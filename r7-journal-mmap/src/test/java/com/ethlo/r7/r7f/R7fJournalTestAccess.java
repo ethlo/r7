@@ -17,6 +17,11 @@ public final class R7fJournalTestAccess
         return R7fJournal.STAGE_SIZE;
     }
 
+    public static int bodyPieceSize()
+    {
+        return R7fJournal.BODY_PIECE;
+    }
+
     /** See {@link R7fJournal#holdBatchesUntilFull()}. */
     public static R7fJournal holdBatchesUntilFull(final R7fJournal journal)
     {
