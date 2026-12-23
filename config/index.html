@@ -3902,9 +3902,9 @@
 </tr>
 <tr>
 <td><code>max_age</code></td>
-<td>String</td>
+<td>Duration</td>
 <td>No</td>
-<td>Value mapped to <code>Access-Control-Max-Age</code>.</td>
+<td>How long a browser may cache the preflight answer, sent as <code>Access-Control-Max-Age</code> in whole seconds. Defaults to <code>30m</code>. A bare number is refused: write <code>max_age: 600s</code>, not <code>max_age: 600</code>.</td>
 </tr>
 <tr>
 <td><code>allow_credentials</code></td>
