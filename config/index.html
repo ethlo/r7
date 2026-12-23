@@ -3998,7 +3998,7 @@
 </tr>
 </tbody>
 </table>
-<p>A <strong>failure</strong> is an upstream <code>5xx</code>, no response at all (refused, reset, timed out), a response body that broke off, an answer slower than <code>slow_call</code>, or a request that fell back to another route. A <strong>success</strong> is any other upstream answer. <strong>Neither</strong> counts for or against, and leaves the failure count as it is: a request r7 answered itself without asking the upstream (a <code>ReturnResponse</code> <code>5xx</code>, a request another filter refused), or a client that disconnected. A half-open probe that proves nothing returns the circuit to open.</p>
+<p>A <strong>failure</strong> is an upstream <code>5xx</code>, no response at all (refused, reset, timed out), a response body that broke off, an answer slower than <code>slow_call</code>, or a request that fell back to another route. A <strong>success</strong> is any other upstream answer. <strong>Neither</strong> counts for or against, and leaves the failure count as it is: a request r7 answered itself without asking the upstream (a <code>ReturnResponse</code> <code>5xx</code>, a request another filter refused), or a client that disconnected. A half-open probe that proves nothing returns the circuit to open. A probe still without a verdict after another <code>cooldown_period</code>, such as one stuck on a slow upstream, is given up on, and the next request probes.</p>
 <hr />
 <h3 id="short-circuiting-overrides">Short-Circuiting &amp; Overrides</h3>
 <h4 id="returnresponse">ReturnResponse</h4>
