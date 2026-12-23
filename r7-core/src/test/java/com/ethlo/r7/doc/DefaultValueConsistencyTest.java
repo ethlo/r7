@@ -47,7 +47,7 @@ class DefaultValueConsistencyTest
             for (final RecordComponent component : components)
             {
                 final DefaultValue annotation = component.getAnnotation(DefaultValue.class);
-                if (annotation == null || annotation.value().startsWith("{"))
+                if (annotation == null)
                 {
                     continue;
                 }
@@ -120,6 +120,11 @@ class DefaultValueConsistencyTest
         {
             return false;
         }
+        if ("{}".equals(documented))
+        {
+            // An empty block: the accessor gives the block with all of its own defaults
+            return actual.getClass().isRecord();
+        }
         if (actual instanceof Duration duration)
         {
             return HumanUnits.parseDuration(documented).equals(duration);
@@ -130,8 +135,13 @@ class DefaultValueConsistencyTest
         }
         if (actual instanceof Enum<?> e)
         {
-            return e.name().equalsIgnoreCase(documented);
+            return e.name().equals(documented);
         }
-        return documented.equalsIgnoreCase(actual.toString());
+        if (actual instanceof Boolean)
+        {
+            return documented.equalsIgnoreCase(actual.toString());
+        }
+        // Exact: a claim name, a path or a header value is matched as written
+        return documented.equals(actual.toString());
     }
 }
