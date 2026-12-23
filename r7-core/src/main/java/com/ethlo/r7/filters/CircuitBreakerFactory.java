@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.StringJoiner;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 
@@ -152,15 +151,13 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
         private final int failureThreshold;
         private final long slowCallNanos;
 
-        private final AtomicReference<State> state = new AtomicReference<>(State.CLOSED);
-        private final AtomicInteger consecutiveFailures = new AtomicInteger(0);
-        private final AtomicLong openTimestamp = new AtomicLong(0);
         /**
-         * When the current probe was let through. A probe whose exchange never completes would
-         * otherwise leave the circuit half-open for good, refusing every request with none left
-         * to probe; once a cool-down has passed without its verdict, the next request probes.
+         * The state with the times it depends on, replaced as one value: a request that sees a
+         * state also sees when it began, and a transition decided on a phase that has since
+         * changed fails its compare-and-set instead of overwriting the newer one.
          */
-        private final AtomicLong probeTimestamp = new AtomicLong(0);
+        private final AtomicReference<Phase> phase = new AtomicReference<>(Phase.CLOSED);
+        private final AtomicInteger consecutiveFailures = new AtomicInteger(0);
         private final LongAdder rejected = new LongAdder();
 
         public GF(final Config config)
@@ -199,37 +196,23 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
         @Override
         public void onClientRequest(final ClientRequestGatewayExchange exchange)
         {
-            final State currentState = this.state.get();
-
-            if (currentState == State.OPEN)
+            final Phase current = this.phase.get();
+            if (current.state == State.CLOSED)
             {
-                final long now = System.currentTimeMillis();
-                if (now - this.openTimestamp.get() >= this.cooldownMillis)
-                {
-                    // The probe's start is written before the state that makes it count
-                    this.probeTimestamp.set(now);
-                    if (this.state.compareAndSet(State.OPEN, State.HALF_OPEN))
-                    {
-                        mark(exchange, true).probe = true;
-                        return;
-                    }
-                }
-                this.rejectRequest(exchange);
                 return;
             }
-
-            if (currentState == State.HALF_OPEN)
+            final long now = System.currentTimeMillis();
+            // Open past its cool-down: this request probes. Half-open with a probe that has had a
+            // whole cool-down without a verdict, such as one whose exchange never completed:
+            // this request probes instead, or the circuit would stay half-open for good with
+            // nothing left to probe.
+            final long since = current.state == State.OPEN ? current.openedAt : current.probeStartedAt;
+            if (now - since >= this.cooldownMillis && this.phase.compareAndSet(current, new Phase(State.HALF_OPEN, current.openedAt, now)))
             {
-                final long now = System.currentTimeMillis();
-                final long probeStarted = this.probeTimestamp.get();
-                if (now - probeStarted >= this.cooldownMillis && this.probeTimestamp.compareAndSet(probeStarted, now))
-                {
-                    // The last probe has had a whole cool-down without a verdict: probe again
-                    mark(exchange, true).probe = true;
-                    return;
-                }
-                this.rejectRequest(exchange);
+                mark(exchange, true).probe = true;
+                return;
             }
+            this.rejectRequest(exchange);
         }
 
         @Override
@@ -264,7 +247,12 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
                     // next request probes.
                     if (probe)
                     {
-                        this.state.compareAndSet(State.HALF_OPEN, State.OPEN);
+                        // Its opening time is kept, so the cool-down has passed
+                        final Phase current = this.phase.get();
+                        if (current.state == State.HALF_OPEN)
+                        {
+                            this.phase.compareAndSet(current, new Phase(State.OPEN, current.openedAt, 0));
+                        }
                     }
                 }
             }
@@ -293,43 +281,37 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
         // the probe started says nothing about whether the upstream has recovered.
         private void handleFailure(final boolean probe)
         {
-            final State currentState = this.state.get();
+            final Phase current = this.phase.get();
 
-            if (currentState == State.HALF_OPEN)
+            if (current.state == State.HALF_OPEN)
             {
                 if (probe)
                 {
-                    this.openTimestamp.set(System.currentTimeMillis());
-                    this.state.set(State.OPEN);
+                    this.phase.compareAndSet(current, new Phase(State.OPEN, System.currentTimeMillis(), 0));
                 }
             }
-            else if (currentState == State.CLOSED)
+            else if (current.state == State.CLOSED)
             {
                 final int failures = this.consecutiveFailures.incrementAndGet();
                 if (failures >= this.failureThreshold)
                 {
-                    // The timestamp first: a request that sees OPEN must also see when it opened,
-                    // or it reads the previous opening's time, finds the cool-down long over, and
-                    // probes at once. If another thread opened it meanwhile, both times are now.
-                    this.openTimestamp.set(System.currentTimeMillis());
-                    this.state.compareAndSet(State.CLOSED, State.OPEN);
+                    this.phase.compareAndSet(current, new Phase(State.OPEN, System.currentTimeMillis(), 0));
                 }
             }
         }
 
         private void handleSuccess(final boolean probe)
         {
-            final State currentState = this.state.get();
+            final Phase current = this.phase.get();
 
-            if (currentState == State.HALF_OPEN)
+            if (current.state == State.HALF_OPEN)
             {
-                if (probe)
+                if (probe && this.phase.compareAndSet(current, Phase.CLOSED))
                 {
                     this.consecutiveFailures.set(0);
-                    this.state.set(State.CLOSED);
                 }
             }
-            else if (currentState == State.CLOSED)
+            else if (current.state == State.CLOSED)
             {
                 this.consecutiveFailures.set(0);
             }
@@ -367,22 +349,30 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
         @Override
         public ComponentStatus status()
         {
-            final State current = this.state.get();
+            final Phase current = this.phase.get();
             final Map<String, Long> values = new LinkedHashMap<>();
             values.put("consecutive_failures", (long) this.consecutiveFailures.get());
             values.put("rejected_requests", this.rejected.sum());
-            return switch (current)
+            return switch (current.state)
             {
                 case CLOSED -> new ComponentStatus(ComponentStatus.Health.OK, "Closed", values);
                 case HALF_OPEN -> new ComponentStatus(ComponentStatus.Health.WARN, "Half-open: one request is probing the upstream", values);
-                case OPEN -> new ComponentStatus(ComponentStatus.Health.ERROR, openSince(this.openTimestamp.get()), values);
+                case OPEN -> new ComponentStatus(ComponentStatus.Health.ERROR, openSince(current.openedAt), values);
             };
         }
 
-        // The state is switched before its timestamp is set: zero is a circuit that has just opened
         private static String openSince(final long openedAt)
         {
-            return openedAt == 0 ? "Open" : "Open since " + Instant.ofEpochMilli(openedAt);
+            return "Open since " + Instant.ofEpochMilli(openedAt);
+        }
+
+        /**
+         * @param openedAt       when the circuit last opened, for OPEN and HALF_OPEN
+         * @param probeStartedAt when the current probe was let through, for HALF_OPEN
+         */
+        private record Phase(State state, long openedAt, long probeStartedAt)
+        {
+            static final Phase CLOSED = new Phase(State.CLOSED, 0, 0);
         }
     }
 }
