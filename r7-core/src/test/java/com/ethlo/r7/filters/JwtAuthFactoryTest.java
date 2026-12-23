@@ -300,6 +300,51 @@ class JwtAuthFactoryTest
         assertThat(upstream.upstreamRequest().headers().getFirst("X-User-Role")).isNull();
     }
 
+    /**
+     * A left-out claim is logged by name, never by value, so an operator can tell why a user's
+     * header is missing without the log holding the personal data the header would have.
+     */
+    @Test
+    void aLeftOutClaimIsLoggedByNameNotValue() throws Exception
+    {
+        final ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(JwtAuthFactory.class);
+        final ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender = new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try
+        {
+            final JwtAuthFactory.GF filter = filter(config(null, Map.of("name", "X-User-Name"), false));
+            final ClientRequestGatewayExchange exchange = exchange("Bearer " + token(claims().claim("name", "Łukasz").build()));
+            filter.onClientRequest(exchange);
+            filter.onUpstreamRequest(upstream(exchange, "X-Other", "x"));
+
+            assertThat(appender.list).singleElement().satisfies(event ->
+            {
+                assertThat(event.getLevel()).isEqualTo(ch.qos.logback.classic.Level.WARN);
+                assertThat(event.getFormattedMessage()).contains("'name'").contains("X-User-Name").contains("1 claim value").doesNotContain("Łukasz").doesNotContain("ukasz");
+            });
+        }
+        finally
+        {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void leftOutClaimWarningsAreThrottledPerFilterAndCounted() throws Exception
+    {
+        final JwtAuthFactory.GF filter = filter(config(null, Map.of("name", "X-User-Name"), false));
+        final long minute = java.util.concurrent.TimeUnit.MINUTES.toNanos(1);
+        final long start = 1_000_000_000L;
+        assertThat(filter.dropped("name", "X-User-Name", start)).as("the first").isTrue();
+        assertThat(filter.dropped("name", "X-User-Name", start + 1)).as("within the minute").isFalse();
+        assertThat(filter.dropped("role", "X-User-Role", start + minute - 1)).as("another claim, same filter").isFalse();
+        assertThat(filter.dropped("name", "X-User-Name", start + minute)).as("a minute on").isTrue();
+
+        final JwtAuthFactory.GF other = filter(config(null, Map.of("name", "X-User-Name"), false));
+        assertThat(other.dropped("name", "X-User-Name", start + 1)).as("another filter has its own interval").isTrue();
+    }
+
     @Test
     void anUnderscoreSpellingOfAForwardedHeaderIsRemovedToo() throws Exception
     {

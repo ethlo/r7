@@ -35,4 +35,26 @@ class RouteRegistryTest
         assertThat(now.routes()).isEmpty();
         assertThat(now.unrouted()).isNull();
     }
+
+    /**
+     * A fallback route is looked up in the generation its request was matched in, not in
+     * whatever is current by then.
+     */
+    @Test
+    void aSnapshotFindsItsOwnRoutesByIdAfterAReload()
+    {
+        final RouteRegistry registry = new RouteRegistry();
+        final GatewayRoute oldFallback = mock(GatewayRoute.class);
+        org.mockito.Mockito.when(oldFallback.id()).thenReturn("fallback");
+        registry.updateRoutes("v1", List.of(oldFallback), null);
+        final RouteRegistry.Snapshot held = registry.snapshot();
+
+        final GatewayRoute newFallback = mock(GatewayRoute.class);
+        org.mockito.Mockito.when(newFallback.id()).thenReturn("fallback");
+        registry.updateRoutes("v2", List.of(newFallback), null);
+
+        assertThat(held.findRoute("fallback")).containsSame(oldFallback);
+        assertThat(held.findRoute("missing")).isEmpty();
+        assertThat(registry.snapshot().findRoute("fallback")).containsSame(newFallback);
+    }
 }

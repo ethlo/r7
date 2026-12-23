@@ -84,6 +84,21 @@ public class RouteRegistry
         }
 
         /**
+         * The route of this generation with the given id.
+         */
+        public Optional<GatewayRoute> findRoute(final String routeId)
+        {
+            for (final GatewayRoute route : this.routes)
+            {
+                if (route.id().equals(routeId))
+                {
+                    return Optional.of(route);
+                }
+            }
+            return Optional.empty();
+        }
+
+        /**
          * @param exchange the exchange being routed: its client request, and its sample draw
          */
         public GatewayRoute findRoute(final ConditionInput exchange)
