@@ -5,10 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Random;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -121,5 +125,29 @@ class FingerprintTest
     void theKeyIsNeverPrinted()
     {
         assertThat(Fingerprint.of(KEY).toString()).doesNotContain(KEY);
+    }
+
+    /**
+     * The Mac is borrowed per value, so many threads fingerprinting at once leave a bounded
+     * number behind, and each still gets the right answer.
+     */
+    @Test
+    void keepsABoundedNumberOfMacsAcrossManyThreads() throws Exception
+    {
+        final Fingerprint fingerprint = Fingerprint.of(KEY);
+        final String expected = fingerprint.fingerprint(BASIC);
+        final List<Future<String>> results = new ArrayList<>();
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor())
+        {
+            for (int i = 0; i < 2_000; i++)
+            {
+                results.add(executor.submit(() -> fingerprint.fingerprint(BASIC)));
+            }
+        }
+        for (final Future<String> result : results)
+        {
+            assertThat(result.get()).isEqualTo(expected);
+        }
+        assertThat(fingerprint.pooledCount()).isBetween(1, Math.max(4, 2 * Runtime.getRuntime().availableProcessors()));
     }
 }

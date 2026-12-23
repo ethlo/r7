@@ -15,7 +15,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -81,7 +83,7 @@ public final class R7fJournal implements Journal
     private static final int INITIAL_ATTRIBUTE_SLOTS = 128;
 
     /**
-     * Per-thread encoding state.
+     * Encoding state, borrowed for one entry and handed back.
      * <p>
      * Everything an entry needs before it reaches the segment — the FlatBuffer builder, the
      * latin-1 scratch, the offset arrays and the CRC — lives here rather than on the journal,
@@ -89,13 +91,60 @@ public final class R7fJournal implements Journal
      * Held as a single object so the traversal callbacks can carry it as their state and stay
      * free of captures.
      * <p>
-     * A {@link ThreadLocal} is appropriate because journal writes come from the IO threads and
-     * the exchange completion listeners that run on them — a bounded set — which is the same
-     * assumption {@code StartLineBuilder} and {@code Fingerprint} already make on this path. A
-     * write arriving on a short-lived virtual thread costs that thread its own encoder rather
-     * than correctness.
+     * A pool, not a {@link ThreadLocal}: on a server with a virtual thread per connection a
+     * thread-local kept one encoder (about 22 KB, more once its scratch grew) per open
+     * connection and shard, so memory grew with the number of idle keep-alive clients, and with
+     * HTTP/2 one was built and thrown away per stream. Only as many encoders exist as entries are
+     * being encoded at once, and at most {@link #MAX_POOLED_ENCODERS} are kept between them.
      */
-    private final ThreadLocal<EntryEncoder> encoders = ThreadLocal.withInitial(EntryEncoder::new);
+    private final ConcurrentLinkedQueue<EntryEncoder> encoderPool = new ConcurrentLinkedQueue<>();
+    private final AtomicInteger pooledEncoders = new AtomicInteger();
+
+    /**
+     * Encoders kept for reuse. Entries are encoded on request threads, which a server may have
+     * thousands of, but only as many run at once as there are cores to run them.
+     */
+    static final int MAX_POOLED_ENCODERS = Math.max(4, 2 * Runtime.getRuntime().availableProcessors());
+
+    /**
+     * Scratch an encoder may keep when it goes back to the pool; one that grew past this for a
+     * pathological header gives it up, so a single large request does not pin it for good.
+     */
+    private static final int MAX_POOLED_SCRATCH = 64 * 1024;
+
+    private EntryEncoder borrowEncoder()
+    {
+        final EntryEncoder pooled = encoderPool.poll();
+        if (pooled == null)
+        {
+            return new EntryEncoder();
+        }
+        pooledEncoders.decrementAndGet();
+        return pooled;
+    }
+
+    /**
+     * Hands an encoder back once its entry is in the segment or staged. An encoder lost to an
+     * exception before this is simply collected; the pool makes another.
+     */
+    private void releaseEncoder(final EntryEncoder enc)
+    {
+        enc.trimForPool();
+        if (pooledEncoders.incrementAndGet() <= MAX_POOLED_ENCODERS)
+        {
+            encoderPool.offer(enc);
+        }
+        else
+        {
+            pooledEncoders.decrementAndGet();
+        }
+    }
+
+    /** Encoders currently kept for reuse, for tests. */
+    int pooledEncoderCount()
+    {
+        return pooledEncoders.get();
+    }
 
     private final R7fJournalProvider provider;
 
@@ -232,7 +281,7 @@ public final class R7fJournal implements Journal
     @Override
     public int clientRequest(JournalLevel level, String reqId, ByteBuffer startLine, GatewayHeaders headers, final InetAddress inetAddress, IpSource ipSource)
     {
-        final EntryEncoder enc = encoders.get();
+        final EntryEncoder enc = borrowEncoder();
         final FlatBufferBuilder fbb = enc.fbb;
         fbb.clear();
         int reqIdOff = fbb.createByteVector(enc.asciiScratch, 0, enc.copyToScratch(reqId));
@@ -253,7 +302,7 @@ public final class R7fJournal implements Journal
     @Override
     public int upstreamRequest(JournalLevel level, String reqId, ByteBuffer startLine, GatewayHeaders headers, GatewayHeaders base)
     {
-        final EntryEncoder enc = encoders.get();
+        final EntryEncoder enc = borrowEncoder();
         final FlatBufferBuilder fbb = enc.fbb;
         fbb.clear();
         int reqIdOff = fbb.createByteVector(enc.asciiScratch, 0, enc.copyToScratch(reqId));
@@ -283,7 +332,7 @@ public final class R7fJournal implements Journal
     @Override
     public int upstreamResponse(JournalLevel level, String reqId, int statusCode, ByteBuffer startLine, GatewayHeaders headers, boolean relayed)
     {
-        final EntryEncoder enc = encoders.get();
+        final EntryEncoder enc = borrowEncoder();
         final FlatBufferBuilder fbb = enc.fbb;
         fbb.clear();
         int reqIdOff = fbb.createByteVector(enc.asciiScratch, 0, enc.copyToScratch(reqId));
@@ -303,7 +352,7 @@ public final class R7fJournal implements Journal
     @Override
     public int clientResponse(JournalLevel level, String reqId, int statusCode, ByteBuffer startLine, GatewayHeaders headers, GatewayHeaders base)
     {
-        final EntryEncoder enc = encoders.get();
+        final EntryEncoder enc = borrowEncoder();
         final FlatBufferBuilder fbb = enc.fbb;
         fbb.clear();
         int reqIdOff = fbb.createByteVector(enc.asciiScratch, 0, enc.copyToScratch(reqId));
@@ -371,7 +420,7 @@ public final class R7fJournal implements Journal
         while (data.hasRemaining())
         {
             final int length = Math.min(pieceSize, data.remaining());
-            final EntryEncoder enc = encoders.get();
+            final EntryEncoder enc = borrowEncoder();
             final FlatBufferBuilder fbb = enc.fbb;
             fbb.clear();
             final int reqIdOff = fbb.createByteVector(enc.asciiScratch, 0, enc.copyToScratch(reqId));
@@ -409,7 +458,7 @@ public final class R7fJournal implements Journal
     @Override
     public int endExchange(String reqId, GatewayAttributes attributes, final long requestStartTs, final long requestEndTs, int statusCode, long requestHeaderBytes, long requestBodyBytes, long responseHeaderBytes, long responseBodyBytes, final long proxyStartTs, final long proxyFirstByteReceivedTs, final long proxyEndTs, final BodyChecksum requestChecksum, final BodyChecksum responseChecksum, final boolean requestBodyTruncated, final boolean responseBodyTruncated)
     {
-        final EntryEncoder enc = encoders.get();
+        final EntryEncoder enc = borrowEncoder();
         final FlatBufferBuilder fbb = enc.fbb;
         fbb.clear();
         int reqIdOff = fbb.createByteVector(enc.asciiScratch, 0, enc.copyToScratch(reqId));
@@ -472,11 +521,18 @@ public final class R7fJournal implements Journal
         JournalEvent.addEventType(fbb, type);
         JournalEvent.addEvent(fbb, offset);
         fbb.finish(JournalEvent.endJournalEvent(fbb));
-        if (batcher != null)
+        try
         {
-            return batcher.stage(enc, rawData);
+            if (batcher != null)
+            {
+                return batcher.stage(enc, rawData);
+            }
+            return writeEntry(enc, rawData);
         }
-        return writeEntry(enc, rawData);
+        finally
+        {
+            releaseEncoder(enc);
+        }
     }
 
     /**
@@ -486,7 +542,7 @@ public final class R7fJournal implements Journal
      * the journal's, not the caller's: the sequence must be contiguous within a segment and
      * the bytes must land where the sequence says they do, so claiming and copying cannot be
      * separated without a different publication protocol. The encoder it reads from is
-     * thread-confined, so no other thread can be building into it while this runs.
+     * borrowed by this entry alone, so no other thread can be building into it while this runs.
      * <p>
      * The entry's content is {@code sequence fbLen rawLen fb raw}, stored as one FULL fragment
      * when it fits the rest of the current block and split across blocks otherwise
@@ -706,7 +762,7 @@ public final class R7fJournal implements Journal
      */
     private static final class EntryEncoder
     {
-        private final FlatBufferBuilder fbb = new FlatBufferBuilder(8192);
+        private FlatBufferBuilder fbb = new FlatBufferBuilder(8192);
         private final CRC32C crc = new CRC32C();
 
         private byte[] asciiScratch = new byte[INITIAL_SCRATCH];
@@ -935,7 +991,32 @@ public final class R7fJournal implements Journal
         }
 
         /**
-         * Drops the references to the caller's buffers, which this thread-local would
+         * Gives up what grew too large to keep in the pool, and the references to the caller's
+         * buffers, before the encoder is handed back.
+         */
+        private void trimForPool()
+        {
+            releaseSources();
+            // The last delta's header names and values, which would otherwise stay reachable
+            // from the pool after their request is long gone
+            deltaOps.reset();
+            deltaOps.releaseUnusedEmitted();
+            if (asciiScratch.length > MAX_POOLED_SCRATCH)
+            {
+                asciiScratch = new byte[INITIAL_SCRATCH];
+            }
+            if (plain != null && plain.capacity() > MAX_POOLED_SCRATCH)
+            {
+                plain = null;
+            }
+            if (fbb.dataBuffer().capacity() > MAX_POOLED_SCRATCH)
+            {
+                fbb = new FlatBufferBuilder(8192);
+            }
+        }
+
+        /**
+         * Drops the references to the caller's buffers, which a pooled encoder would
          * otherwise keep alive until its next entry.
          */
         private void releaseSources()
