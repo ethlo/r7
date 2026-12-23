@@ -56,9 +56,9 @@ When an upstream body fails part-way, the server aborts the client connection
 - **An early upstream answer is kept.** If writing the request body fails, the relay tries to
   read a response before giving up, so an upstream's 413 is not turned into a 502.
 - **Bounded waiting.** Per target, `max_connections_per_target` requests are in flight and
-  `max_queue_size` wait; past that the answer is 503. `max_request_time` bounds the whole
-  exchange, pool wait included, enforced by one sweeper thread that closes overdue
-  connections. Idle pooled connections expire after `ttl`.
+  `max_queue_size` wait; past that the answer is 503. `max_request_time` bounds the exchange
+  up to the response head, pool wait included, enforced by one sweeper thread that closes
+  overdue connections; the response body is bounded only by the read timeout. Idle pooled connections expire after `ttl`.
 - **https upstreams** use `SSLSocket` from the JVM's default `SSLContext`, with SNI, and
   verify the certificate chain and the host name.
 - **HTTP/2 to HTTP/1.1.** The client side can be h2c (`http.enable_http2`, off by default);

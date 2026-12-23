@@ -152,6 +152,8 @@ public final class UpstreamRelay
                 switchProtocols(upgraded, exchange, response);
                 return;
             }
+            // max_request_time bounds getting an answer, not how long the answer takes to relay
+            HttpUpstream.liftDeadline(connection);
             final boolean reusable = relayResponse(connection, exchange, response, options);
             HttpUpstream.untrack(connection);
             if (reusable && !connection.expired)

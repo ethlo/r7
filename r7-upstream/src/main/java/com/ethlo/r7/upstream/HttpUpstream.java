@@ -35,7 +35,7 @@ import com.ethlo.r7.server.UpstreamHandle;
  * <p>
  * HTTP/1.1, over TCP or TLS. Per target, at most {@link UpstreamOptions#maxConnectionsPerTarget}
  * requests are in flight and at most {@link UpstreamOptions#maxQueuePerTarget} wait for one;
- * every exchange is bounded by {@link UpstreamOptions#maxRequestTime}. Names no server type, so
+ * every exchange's wait for a response head is bounded by {@link UpstreamOptions#maxRequestTime}. Names no server type, so
  * every server shares it.
  */
 public final class HttpUpstream implements UpstreamHandle
@@ -140,6 +140,18 @@ public final class HttpUpstream implements UpstreamHandle
     {
         connection.deadline = deadline;
         IN_FLIGHT.add(connection);
+    }
+
+    /**
+     * Ends the exchange's deadline but keeps the read timeout: once the response head is in,
+     * max_request_time has done its job. The body may take as long as it keeps arriving, as a
+     * large download over a slow link does; an upstream that stops sending is still ended by
+     * read_timeout, and a client that stops reading by the server's own write timeout.
+     */
+    static void liftDeadline(final Connection connection)
+    {
+        // Far enough ahead that it never comes, near enough that now - deadline cannot overflow
+        connection.deadline = System.nanoTime() + Long.MAX_VALUE / 2;
     }
 
     static void untrack(final Connection connection)

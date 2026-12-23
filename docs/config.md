@@ -202,7 +202,7 @@ The monitor starts when the routes are loaded, not with a route's first request,
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `read` | Duration | `30s` | The longest wait for any one read from the upstream: the response head, or the next bytes of its body. A slow body that keeps sending bytes is not cut off by it; the exchange as a whole is bounded by the proxy's `max_request_time`. A wait is checked every 250 ms, so it ends at most 250 ms past `read`. At least `1ms` and at most `24d` (2147483647 ms, the proxy client's int millisecond limit). |
+| `read` | Duration | `30s` | The longest wait for any one read from the upstream: the response head, or the next bytes of its body. A slow body that keeps sending bytes is not cut off by it, and neither is it cut off by the proxy's `max_request_time`, which ends once the response head is in: a large download takes as long as it keeps arriving. A wait is checked every 250 ms, so it ends at most 250 ms past `read`. At least `1ms` and at most `24d` (2147483647 ms, the proxy client's int millisecond limit). |
 | `connect` | Duration | `5s` | Maximum time to wait for a connection to a target, including the TLS handshake for `https` targets. A target that does not answer in time counts as unreachable, and nothing has been sent to it, so the request can go to another target. Connecting never runs past the proxy's `max_request_time`: once that is used up the request is answered `504`. At least `1ms` and at most `24d`. |
 
 ### Fallback (`fallback`)
@@ -1381,7 +1381,7 @@ Configures r7's upstream client, an HTTP/1.1 client with a keep-alive pool per t
 | --- | --- | --- |
 | `max_connections_per_target` | Integer | Requests in flight to one upstream target, each on a connection of its own. Defaults to `4096`. |
 | `max_queue_size` | Integer | Requests that may wait for one of those to finish; past it a request is answered `503`. Defaults to `1000`. |
-| `max_request_time` | Duration | The longest a proxied exchange may take, waiting for a connection included, before it is answered `504`. Defaults to `60s`; at most `24d` (2147483647 ms). |
+| `max_request_time` | Duration | The longest a proxied exchange may take to get the upstream's response head, waiting for a connection and sending the request body included, before it is answered `504`. The response body is not bounded by it: it is relayed for as long as it keeps arriving, each wait bounded by the upstream's `read` timeout. Defaults to `60s`; at most `24d` (2147483647 ms). |
 | `ttl` | Duration | How long an idle pooled connection is kept (e.g., `30s`): below the upstream's own keep-alive timeout, since a request that fails on a connection the upstream already closed is retried only when it is idempotent. At most `24d` (2147483647 ms). |
 
 Response framing is checked strictly: conflicting `Content-Length`s, folded headers, malformed chunks and transfer codings other than `chunked` are answered `502`, and the connection is not reused. A target that refuses the connection is skipped for the next. `https` targets are verified against the JVM's trust store, host name included. A WebSocket handshake the upstream accepts (`101`) becomes a tunnel that carries bytes both ways until either side closes; see `idle_timeout` above.
