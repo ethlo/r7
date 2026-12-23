@@ -84,6 +84,52 @@ class CircuitBreakerOutcomeTest
         assertThat(breaker.health()).isEqualTo("ERROR");
     }
 
+    /**
+     * A probe whose exchange never completes would leave the circuit half-open for good,
+     * refusing everything with nothing left to probe. After a cool-down without its verdict, the
+     * next request probes instead.
+     */
+    @Test
+    void aProbeThatNeverCompletesIsReplacedAfterACooldown() throws InterruptedException
+    {
+        final CircuitBreakerKit.Breaker breaker = CircuitBreakerKit.breaker(1, Duration.ofMillis(200), null);
+        breaker.complete(CircuitBreakerKit.answered(500));
+        assertThat(breaker.health()).isEqualTo("ERROR");
+        Thread.sleep(250);
+
+        assertThat(breaker.through(CircuitBreakerKit.answered(200))).as("the first probe, never completed").isTrue();
+        assertThat(breaker.through(CircuitBreakerKit.answered(200))).as("refused while the probe has time").isFalse();
+        Thread.sleep(250);
+
+        final CircuitBreakerKit.Exchange second = CircuitBreakerKit.answered(200);
+        assertThat(breaker.through(second)).as("a new probe once a cool-down has passed").isTrue();
+        breaker.complete(second);
+        assertThat(breaker.health()).isEqualTo("OK");
+    }
+
+    /**
+     * A probe's recovery closes the circuit and clears the streak that opened it in one step, so
+     * the first failure after it counts from zero.
+     */
+    @Test
+    void aRecoveredCircuitCountsFailuresFromZero()
+    {
+        final CircuitBreakerKit.Breaker breaker = CircuitBreakerKit.breaker(2, Duration.ZERO, null);
+        breaker.complete(CircuitBreakerKit.answered(500));
+        breaker.complete(CircuitBreakerKit.answered(500));
+        assertThat(breaker.health()).isEqualTo("ERROR");
+
+        final CircuitBreakerKit.Exchange probe = CircuitBreakerKit.answered(200);
+        assertThat(breaker.through(probe)).isTrue();
+        breaker.complete(probe);
+        assertThat(breaker.health()).isEqualTo("OK");
+        assertThat(breaker.reporting().status().values()).containsEntry("consecutive_failures", 0L);
+
+        breaker.complete(CircuitBreakerKit.answered(500));
+        assertThat(breaker.health()).as("one failure of two").isEqualTo("OK");
+        assertThat(breaker.reporting().status().values()).containsEntry("consecutive_failures", 1L);
+    }
+
     @Test
     void aRequestAdmittedBeforeTheProbeCannotResolveTheProbe()
     {
