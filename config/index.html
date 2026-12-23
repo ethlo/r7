@@ -2836,7 +2836,7 @@
 <hr />
 <h3 id="network-environment-matching">Network &amp; Environment Matching</h3>
 <h4 id="host">Host</h4>
-<p>Matches the incoming request against a list of allowed <code>Host</code> headers, ignoring case and any port. An IPv6 literal matches with or without its brackets (<code>[::1]:8080</code> matches <code>::1</code> and <code>[::1]</code>), and a trailing dot names the same host (<code>example.com.</code> matches <code>example.com</code>).</p>
+<p>Matches the incoming request against a list of allowed <code>Host</code> headers. It automatically handles matching with or without port numbers included in the header.</p>
 <table>
 <thead>
 <tr>
