@@ -92,30 +92,65 @@ public class HostFactory implements GatewayPredicateFactory<HostFactory.Config>
 
         public GP(Config config)
         {
-            this.hosts = config.names().toArray(new String[0]);
+            this.hosts = config.names().stream().map(GP::normalise).toArray(String[]::new);
         }
 
+        /**
+         * A configured name as the request's will be compared: no IPv6 brackets and no trailing
+         * dot. Case is ignored in the comparison itself.
+         */
+        static String normalise(final String host)
+        {
+            String name = host;
+            if (name.length() >= 2 && name.charAt(0) == '[' && name.charAt(name.length() - 1) == ']')
+            {
+                name = name.substring(1, name.length() - 1);
+            }
+            if (name.length() > 1 && name.charAt(name.length() - 1) == '.')
+            {
+                name = name.substring(0, name.length() - 1);
+            }
+            return name;
+        }
+
+        /**
+         * Matches the host part of the Host header: an IPv6 literal is the text between its
+         * brackets, whose colons are not a port separator, and a fully qualified name's trailing
+         * dot ({@code example.com.}) names the same host as without it.
+         */
         @Override
         public boolean test(GatewayRequest request)
         {
             final String requestHost = request.headers().getFirst("host");
             if (requestHost == null) return false;
 
-            int colonIndex = -1;
-            for (int i = 0; i < requestHost.length(); i++)
+            final int start;
+            int end;
+            if (!requestHost.isEmpty() && requestHost.charAt(0) == '[')
             {
-                if (requestHost.charAt(i) == ':')
+                final int close = requestHost.indexOf(']');
+                if (close < 0)
                 {
-                    colonIndex = i;
-                    break;
+                    return false;
+                }
+                start = 1;
+                end = close;
+            }
+            else
+            {
+                start = 0;
+                final int colon = requestHost.indexOf(':');
+                end = colon != -1 ? colon : requestHost.length();
+                if (end - start > 1 && requestHost.charAt(end - 1) == '.')
+                {
+                    end--;
                 }
             }
-
-            int hostLength = (colonIndex != -1) ? colonIndex : requestHost.length();
+            final int hostLength = end - start;
 
             for (final String host : this.hosts)
             {
-                if (host.length() == hostLength && requestHost.regionMatches(true, 0, host, 0, hostLength))
+                if (host.length() == hostLength && requestHost.regionMatches(true, start, host, 0, hostLength))
                 {
                     return true;
                 }

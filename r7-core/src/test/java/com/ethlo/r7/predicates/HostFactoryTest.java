@@ -57,4 +57,24 @@ class HostFactoryTest
 
         assertThat(result.getErrors()).singleElement().asString().contains("hosts", "no host name");
     }
+
+    @Test
+    void anIpv6LiteralMatchesWithOrWithoutPort()
+    {
+        final GatewayPredicate predicate = predicate("[::1]");
+        assertThat(predicate.test(requestWithHost("[::1]"))).isTrue();
+        assertThat(predicate.test(requestWithHost("[::1]:8080"))).isTrue();
+        assertThat(predicate.test(requestWithHost("[::2]:8080"))).isFalse();
+        assertThat(predicate("::1").test(requestWithHost("[::1]:8080"))).as("configured without brackets").isTrue();
+        assertThat(predicate.test(requestWithHost("[::1"))).as("unterminated").isFalse();
+    }
+
+    @Test
+    void aTrailingDotNamesTheSameHost()
+    {
+        assertThat(predicate("example.com").test(requestWithHost("example.com."))).isTrue();
+        assertThat(predicate("example.com").test(requestWithHost("Example.COM.:443"))).isTrue();
+        assertThat(predicate("example.com.").test(requestWithHost("example.com"))).isTrue();
+        assertThat(predicate("example.com").test(requestWithHost("example.co"))).isFalse();
+    }
 }
