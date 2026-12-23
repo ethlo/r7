@@ -2291,6 +2291,7 @@
 <p>r7 supports zero-downtime configuration reloads.</p>
 <ul>
 <li>Swapping the <code>routes.yaml</code> configuration is an <strong>atomic operation</strong>.</li>
+<li>r7 checks <code>routes.yaml</code> every second and loads a change once two checks at least half a second apart see the same content, so an ordinary in-place save is not loaded halfway. A change goes live within about two seconds; one that fails validation leaves the running routes in place. Only replacing the file by rename (write a temporary file, then <code>mv</code> it over <code>routes.yaml</code>) guarantees a half-written file is never seen, whatever pauses the writer makes.</li>
 <li>In-flight requests are gracefully drained using the pipeline configuration that was active when the request was accepted.</li>
 <li>Stateful filter data (like <code>CircuitBreaker</code> tripping states and <code>RateLimiter</code> token buckets) is intentionally reset upon reload. This is <strong>by design and not configurable</strong>, guaranteeing immediate, strict adherence to the new configuration parameters.</li>
 <li>A filter is instantiated <strong>once per declaration</strong>, and that instance is shared by every route beneath the level it is declared on. A <code>RateLimiter</code> in the root <code>filters</code> enforces one limit across the whole gateway, drawing from one set of buckets no matter which route a request matched; one in a group's <code>filters</code> enforces one limit across that group's routes. The same filter declared under several routes' own <code>filters:</code> blocks gives each route its own independent instance and state.</li>
@@ -2835,7 +2836,7 @@
 <hr />
 <h3 id="network-environment-matching">Network &amp; Environment Matching</h3>
 <h4 id="host">Host</h4>
-<p>Matches the incoming request against a list of allowed <code>Host</code> headers. It automatically handles matching with or without port numbers included in the header.</p>
+<p>Matches the incoming request against a list of allowed <code>Host</code> headers, ignoring case and any port. An IPv6 literal matches with or without its brackets (<code>[::1]:8080</code> matches <code>::1</code> and <code>[::1]</code>), and a trailing dot names the same host (<code>example.com.</code> matches <code>example.com</code>).</p>
 <table>
 <thead>
 <tr>
