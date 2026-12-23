@@ -28,6 +28,7 @@ public final class HotReloadService
     private final RouteRegistry routeRegistry;
     private final Set<RouteGenerationListener> listeners = new LinkedHashSet<>();
     private FileFingerprint lastKnownFingerprint;
+    private FileFingerprint pendingFingerprint;
     private volatile Instant loadedAt;
     private volatile Instant rejectedAt;
 
@@ -36,28 +37,86 @@ public final class HotReloadService
         this.configFilePath = configFilePath;
         this.configManager = configManager;
         this.routeRegistry = routeRegistry;
-        this.lastKnownFingerprint = FileFingerprint.of(configFilePath);
+        final byte[] content = read(configFilePath);
+        this.lastKnownFingerprint = FileFingerprint.of(modifiedTime(configFilePath), content);
 
-        reloadPipeline(true);
+        reloadPipeline(true, content);
 
         // Last, so the poller never sees a half-constructed service
         scheduler.scheduleEvery(Duration.ofSeconds(1), this::pollForChanges);
     }
 
+    /**
+     * Loads a changed file once two polls in a row have seen it the same.
+     * <p>
+     * An editor or {@code cp} that writes the file in place leaves it half-written for a moment,
+     * and a poll in that moment would load whatever part of it parses: a truncated routes list
+     * is valid YAML, and would go live as the gateway's whole config. Waiting for the next poll
+     * to see the same fingerprint costs a second and skips that. What is loaded is the content
+     * fingerprinted, not a second read that could differ from it. Replacing the file by rename
+     * is atomic and needs none of this, but nothing makes people do that.
+     */
     void pollForChanges()
     {
-        final FileFingerprint current = FileFingerprint.of(configFilePath);
+        final byte[] content;
+        final FileFingerprint current;
+        try
+        {
+            final FileTime modified = Files.getLastModifiedTime(configFilePath);
+            content = Files.readAllBytes(configFilePath);
+            current = FileFingerprint.of(modified, content);
+        }
+        catch (final IOException e)
+        {
+            // Between an unlink and the rename that replaces it, or deleted outright: keep the
+            // running routes and look again on the next poll
+            log.debug("Could not read configuration file {}: {}", configFilePath.toAbsolutePath(), e.toString());
+            this.pendingFingerprint = null;
+            return;
+        }
 
         // A newer-mtime-only check misses a `cp -p` rollback, which restores an older file's
         // timestamp along with its content: the clock moves backwards, but it is still a change
         // that must be picked up. Comparing the full fingerprint - mtime, size and a content hash
         // - catches that, and any other edit a bare 'greater than' would miss (e.g. an editor that
         // preserves mtime, or a filesystem with second-granularity timestamps).
-        if (!current.equals(this.lastKnownFingerprint))
+        if (current.equals(this.lastKnownFingerprint))
         {
-            log.debug("Detected change in configuration file {}", configFilePath.toAbsolutePath());
-            this.lastKnownFingerprint = current;
-            reloadPipeline(false);
+            this.pendingFingerprint = null;
+            return;
+        }
+        if (!current.equals(this.pendingFingerprint))
+        {
+            log.debug("Detected change in configuration file {}; loading it once it stops changing", configFilePath.toAbsolutePath());
+            this.pendingFingerprint = current;
+            return;
+        }
+        this.pendingFingerprint = null;
+        this.lastKnownFingerprint = current;
+        reloadPipeline(false, content);
+    }
+
+    private static byte[] read(final Path path)
+    {
+        try
+        {
+            return Files.readAllBytes(path);
+        }
+        catch (final IOException e)
+        {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static FileTime modifiedTime(final Path path)
+    {
+        try
+        {
+            return Files.getLastModifiedTime(path);
+        }
+        catch (final IOException e)
+        {
+            throw new UncheckedIOException(e);
         }
     }
 
@@ -67,21 +126,18 @@ public final class HotReloadService
      */
     private record FileFingerprint(FileTime modifiedTime, long size, long contentHash)
     {
-        static FileFingerprint of(final Path path)
+        static FileFingerprint of(final FileTime modifiedTime, final byte[] content)
         {
-            try
-            {
-                final byte[] content = Files.readAllBytes(path);
-                final FileTime modifiedTime = Files.getLastModifiedTime(path);
-                final CRC32 crc = new CRC32();
-                crc.update(content);
-                return new FileFingerprint(modifiedTime, content.length, crc.getValue());
-            }
-            catch (IOException e)
-            {
-                throw new UncheckedIOException(e);
-            }
+            final CRC32 crc = new CRC32();
+            crc.update(content);
+            return new FileFingerprint(modifiedTime, content.length, crc.getValue());
         }
+    }
+
+    /** Reads the file again and loads it, for tests and callers that have not read it. */
+    void reloadPipeline(final boolean initial)
+    {
+        reloadPipeline(initial, read(configFilePath));
     }
 
     /**
@@ -90,12 +146,12 @@ public final class HotReloadService
      * listener added mid-reload misses the generation that goes live, which then runs without
      * what the listener attaches to it.
      */
-    synchronized void reloadPipeline(boolean initial)
+    synchronized void reloadPipeline(final boolean initial, final byte[] content)
     {
         try
         {
             log.info("Loading routes from {}", configFilePath.toAbsolutePath());
-            final RouteRegistry.Snapshot snapshot = this.configManager.buildFrom(this.configFilePath);
+            final RouteRegistry.Snapshot snapshot = this.configManager.buildFrom(this.configFilePath, content);
             this.prepare(snapshot.routes());
             final List<GatewayRoute> previous = this.routeRegistry.getRoutes();
             this.routeRegistry.publish(snapshot);

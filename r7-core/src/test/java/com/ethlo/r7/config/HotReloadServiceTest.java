@@ -120,6 +120,7 @@ class HotReloadServiceTest
 
         this.write("second");
         service.pollForChanges();
+        service.pollForChanges();
         assertThat(this.routeIds()).containsExactly("second");
 
         // Simulate `cp -p` restoring the original file: older content, older mtime.
@@ -127,8 +128,46 @@ class HotReloadServiceTest
         Files.setLastModifiedTime(this.dir.resolve("routes.yaml"),
                 java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1)));
         service.pollForChanges();
+        service.pollForChanges();
 
         assertThat(this.routeIds()).containsExactly("first");
+    }
+
+    /**
+     * A file caught mid-write parses as a shorter, valid config. It is loaded only once two
+     * polls in a row see the same content, and then the content those polls saw.
+     */
+    @Test
+    void aFileStillBeingWrittenIsNotLoadedUntilItStopsChanging() throws IOException
+    {
+        final HotReloadService service = this.start("first");
+        final Path file = this.dir.resolve("routes.yaml");
+
+        Files.writeString(file, "version: test\nroutes: []\n");
+        service.pollForChanges();
+        assertThat(this.routeIds()).as("one poll is not enough").containsExactly("first");
+
+        this.write("second");
+        service.pollForChanges();
+        assertThat(this.routeIds()).as("changed again since the last poll").containsExactly("first");
+
+        service.pollForChanges();
+        assertThat(this.routeIds()).containsExactly("second");
+    }
+
+    @Test
+    void aMissingFileKeepsTheRunningRoutes() throws IOException
+    {
+        final HotReloadService service = this.start("first");
+        Files.delete(this.dir.resolve("routes.yaml"));
+        service.pollForChanges();
+        service.pollForChanges();
+        assertThat(this.routeIds()).containsExactly("first");
+
+        this.write("second");
+        service.pollForChanges();
+        service.pollForChanges();
+        assertThat(this.routeIds()).containsExactly("second");
     }
 
     @Test

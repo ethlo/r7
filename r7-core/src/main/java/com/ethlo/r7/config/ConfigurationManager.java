@@ -142,7 +142,16 @@ public final class ConfigurationManager
         {
             throw new UncheckedIOException(e);
         }
+        return buildFrom(routesFile, bytes);
+    }
 
+    /**
+     * As {@link #buildFrom(Path)}, from content already read, so that what is built is exactly
+     * what the caller looked at. {@code routesFile} names the file in messages and resolves
+     * relative paths; it is not read again.
+     */
+    public RouteRegistry.Snapshot buildFrom(final Path routesFile, final byte[] bytes)
+    {
         RoutesDefinition routesConfig = this.loadRoutes(routesFile, decode(routesFile, bytes));
         if (routesConfig == null)
         {

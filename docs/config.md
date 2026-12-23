@@ -112,6 +112,7 @@ r7 strictly separates intentional request termination from runtime failures. If 
 r7 supports zero-downtime configuration reloads.
 
 * Swapping the `routes.yaml` configuration is an **atomic operation**.
+* r7 checks `routes.yaml` every second and loads a change once two checks in a row see the same content, so a file caught halfway through being written is never loaded. A change goes live within about two seconds; one that fails validation leaves the running routes in place.
 * In-flight requests are gracefully drained using the pipeline configuration that was active when the request was accepted.
 * Stateful filter data (like `CircuitBreaker` tripping states and `RateLimiter` token buckets) is intentionally reset upon reload. This is **by design and not configurable**, guaranteeing immediate, strict adherence to the new configuration parameters.
 * A filter is instantiated **once per declaration**, and that instance is shared by every route beneath the level it is declared on. A `RateLimiter` in the root `filters` enforces one limit across the whole gateway, drawing from one set of buckets no matter which route a request matched; one in a group's `filters` enforces one limit across that group's routes. The same filter declared under several routes' own `filters:` blocks gives each route its own independent instance and state.
