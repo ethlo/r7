@@ -641,14 +641,24 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
          */
         private void dropped(final String claim, final String header)
         {
+            dropped(claim, header, System.nanoTime());
+        }
+
+        /**
+         * @param now a {@link System#nanoTime()} reading
+         * @return whether a warning was logged
+         */
+        boolean dropped(final String claim, final String header, final long now)
+        {
             this.droppedClaims.increment();
-            final long now = System.nanoTime();
             final long last = this.lastDropWarning.get();
             if ((last == 0 || now - last >= DROP_WARNING_INTERVAL_NANOS) && this.lastDropWarning.compareAndSet(last, now))
             {
                 logger.warn("JwtAuth left claim '{}' out of header {}: its value holds a character beyond ISO-8859-1 or a control character. "
                         + "{} claim value(s) left out so far.", claim, header, this.droppedClaims.sum());
+                return true;
             }
+            return false;
         }
 
         /**
