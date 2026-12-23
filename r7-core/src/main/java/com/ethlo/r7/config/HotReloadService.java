@@ -32,8 +32,25 @@ public final class HotReloadService
     private volatile Instant loadedAt;
     private volatile Instant rejectedAt;
 
+    /**
+     * The least time between the two polls that must agree before a change is loaded. The
+     * scheduler runs polls at a fixed rate, so after a pause it runs the overdue ones back to
+     * back, and those could both see the same half-written file.
+     */
+    static final Duration SETTLE_TIME = Duration.ofMillis(500);
+
+    private final long settleNanos;
+    private long pendingSince;
+
     public HotReloadService(final GatewayScheduler scheduler, final Path configFilePath, final ConfigurationManager configManager, final RouteRegistry routeRegistry)
     {
+        this(scheduler, configFilePath, configManager, routeRegistry, SETTLE_TIME);
+    }
+
+    HotReloadService(final GatewayScheduler scheduler, final Path configFilePath, final ConfigurationManager configManager, final RouteRegistry routeRegistry,
+                     final Duration settleTime)
+    {
+        this.settleNanos = settleTime.toNanos();
         this.configFilePath = configFilePath;
         this.configManager = configManager;
         this.routeRegistry = routeRegistry;
@@ -51,8 +68,8 @@ public final class HotReloadService
      * <p>
      * An editor or {@code cp} that writes the file in place leaves it half-written for a moment,
      * and a poll in that moment would load whatever part of it parses: a truncated routes list
-     * is valid YAML, and would go live as the gateway's whole config. Waiting for the next poll
-     * to see the same fingerprint costs a second and skips that. What is loaded is the content
+     * is valid YAML, and would go live as the gateway's whole config. Waiting for a later poll,
+     * at least {@link #SETTLE_TIME} on, to see the same fingerprint costs a second and skips that. What is loaded is the content
      * fingerprinted, not a second read that could differ from it. Replacing the file by rename
      * is atomic and needs none of this, but nothing makes people do that.
      */
@@ -85,10 +102,16 @@ public final class HotReloadService
             this.pendingFingerprint = null;
             return;
         }
+        final long now = System.nanoTime();
         if (!current.equals(this.pendingFingerprint))
         {
             log.debug("Detected change in configuration file {}; loading it once it stops changing", configFilePath.toAbsolutePath());
             this.pendingFingerprint = current;
+            this.pendingSince = now;
+            return;
+        }
+        if (now - this.pendingSince < this.settleNanos)
+        {
             return;
         }
         this.pendingFingerprint = null;
