@@ -391,7 +391,7 @@ Matches if a specific cookie exists and its value matches a regular expression.
 
 #### Host
 
-Matches the incoming request against a list of allowed `Host` headers. It automatically handles matching with or without port numbers included in the header.
+Matches the incoming request against a list of allowed `Host` headers, ignoring case and any port. An IPv6 literal matches with or without its brackets (`[::1]:8080` matches `::1` and `[::1]`), and a trailing dot names the same host (`example.com.` matches `example.com`).
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
