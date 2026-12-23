@@ -70,8 +70,9 @@ public final class HotReloadService
      * and a poll in that moment would load whatever part of it parses: a truncated routes list
      * is valid YAML, and would go live as the gateway's whole config. Waiting for a later poll,
      * at least {@link #SETTLE_TIME} on, to see the same fingerprint costs a second and skips that. What is loaded is the content
-     * fingerprinted, not a second read that could differ from it. Replacing the file by rename
-     * is atomic and needs none of this, but nothing makes people do that.
+     * fingerprinted, not a second read that could differ from it. A writer that pauses longer
+     * than that mid-write can still be caught; only replacing the file by rename, which is
+     * atomic, rules it out, and nothing makes people do that.
      */
     void pollForChanges()
     {
