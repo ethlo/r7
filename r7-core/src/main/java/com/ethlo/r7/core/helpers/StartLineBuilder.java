@@ -9,8 +9,12 @@ import com.ethlo.r7.util.constants.HttpStatuses;
 
 public final class StartLineBuilder
 {
-    // 2KB is usually enough for even the nastiest URIs
-    private static final ThreadLocal<ByteBuffer> BUFFER = ThreadLocal.withInitial(() -> ByteBuffer.allocateDirect(2048));
+    /*
+     * Each line gets a heap buffer of its exact size. A line is short-lived and usually around a
+     * hundred bytes, which a TLAB allocation hands out for next to nothing. A per-thread direct
+     * buffer was used before, but on a server with a virtual thread per connection that pinned
+     * 2 KB of native memory to every open connection, and two lines built in a row shared it.
+     */
 
     private static final byte[] SPACE = " ".getBytes(StandardCharsets.US_ASCII);
 
@@ -25,15 +29,10 @@ public final class StartLineBuilder
         final String protocol = request.protocol();
         final boolean hasQuery = queryString != null && !queryString.isEmpty();
 
-        // The request line is bounded by the listener's max_header_size (8KB by default), not by
-        // this buffer, and a rewritten path grows further once percent-encoded. A line that does
-        // not fit gets a one-off buffer of its own size rather than a BufferOverflowException that
-        // fails the request; the per-thread buffer is not grown, so one long URI does not pin a
-        // large direct buffer to every thread that ever served one.
+        // The request line is bounded by the listener's max_header_size (8KB by default), and a
+        // rewritten path grows further once percent-encoded, so the size is counted, not assumed.
         final int required = length(method) + length(uri) + (hasQuery ? 1 + queryString.length() : 0) + length(protocol) + 2 * SPACE.length;
-        final ByteBuffer threadBuffer = BUFFER.get();
-        final ByteBuffer buffer = required <= threadBuffer.capacity() ? threadBuffer : ByteBuffer.allocate(required);
-        buffer.clear();
+        final ByteBuffer buffer = ByteBuffer.allocate(required);
 
         // 1. Method
         putAscii(buffer, method);
@@ -62,19 +61,20 @@ public final class StartLineBuilder
      */
     public static ByteBuffer buildResponseLine(final String protocol, final GatewayResponse response)
     {
-        final ByteBuffer buffer = BUFFER.get();
-        buffer.clear();
+        final String code = Integer.toString(response.status());
+        final String reason = HttpStatuses.getReason(response.status());
+        final ByteBuffer buffer = ByteBuffer.allocate(length(protocol) + code.length() + length(reason) + 2 * SPACE.length);
 
         // 1. Protocol
         putAscii(buffer, protocol);
         buffer.put(SPACE);
 
         // 2. Status Code
-        putAscii(buffer, Integer.toString(response.status()));
+        putAscii(buffer, code);
         buffer.put(SPACE);
 
         // 3. Reason Phrase
-        putAscii(buffer, HttpStatuses.getReason(response.status()));
+        putAscii(buffer, reason);
 
         buffer.flip();
         return buffer;

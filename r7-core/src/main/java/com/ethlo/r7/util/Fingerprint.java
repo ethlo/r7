@@ -3,6 +3,8 @@ package com.ethlo.r7.util;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -50,16 +52,24 @@ public final class Fingerprint
      * measured: about ten times the allocation (528 bytes per value against 48), for a time
      * saving the measurement could not separate from noise. This is on the journal path, so
      * the allocation decided it.
+     *
+     * Pooled rather than per thread: with a virtual thread per connection a ThreadLocal kept a
+     * Mac for every connection that ever fingerprinted a value. Only as many exist as values are
+     * being fingerprinted at once, and at most MAX_POOLED are kept between them.
      */
-    private final ThreadLocal<Mac> mac;
+    private static final int MAX_POOLED = Math.max(4, 2 * Runtime.getRuntime().availableProcessors());
+
+    private final SecretKeySpec spec;
+    private final ConcurrentLinkedQueue<Mac> pool = new ConcurrentLinkedQueue<>();
+    private final AtomicInteger pooled = new AtomicInteger();
 
     private Fingerprint(final byte[] key)
     {
         final SecretKeySpec spec = new SecretKeySpec(key, ALGORITHM);
         // Tried once here so that a JVM without HmacSHA256 fails at startup, not on the first
         // redacted value, where it would be a runtime failure on the request path.
-        newMac(spec);
-        this.mac = ThreadLocal.withInitial(() -> newMac(spec));
+        this.spec = spec;
+        release(newMac(spec));
     }
 
     /**
@@ -78,7 +88,16 @@ public final class Fingerprint
     public String fingerprint(final String value)
     {
         Objects.requireNonNull(value, "value");
-        final byte[] digest = this.mac.get().doFinal(value.getBytes(StandardCharsets.UTF_8));
+        final Mac mac = borrow();
+        final byte[] digest;
+        try
+        {
+            digest = mac.doFinal(value.getBytes(StandardCharsets.UTF_8));
+        }
+        finally
+        {
+            release(mac);
+        }
         final char[] out = new char[PREFIX.length() + ENCODED_LENGTH];
         PREFIX.getChars(0, PREFIX.length(), out, 0);
 
@@ -96,6 +115,36 @@ public final class Fingerprint
         }
         out[pos] = BASE64URL[(int) (bits << 2) & 0x3F];
         return new String(out);
+    }
+
+    private Mac borrow()
+    {
+        final Mac mac = pool.poll();
+        if (mac == null)
+        {
+            return newMac(spec);
+        }
+        pooled.decrementAndGet();
+        return mac;
+    }
+
+    /** doFinal leaves the Mac reset, so it can go straight back. */
+    private void release(final Mac mac)
+    {
+        if (pooled.incrementAndGet() <= MAX_POOLED)
+        {
+            pool.offer(mac);
+        }
+        else
+        {
+            pooled.decrementAndGet();
+        }
+    }
+
+    /** Macs currently kept for reuse, for tests. */
+    int pooledCount()
+    {
+        return pooled.get();
     }
 
     private static Mac newMac(final SecretKeySpec spec)
