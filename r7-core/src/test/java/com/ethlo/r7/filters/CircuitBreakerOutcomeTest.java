@@ -107,6 +107,29 @@ class CircuitBreakerOutcomeTest
         assertThat(breaker.health()).isEqualTo("OK");
     }
 
+    /**
+     * A probe's recovery closes the circuit and clears the streak that opened it in one step, so
+     * the first failure after it counts from zero.
+     */
+    @Test
+    void aRecoveredCircuitCountsFailuresFromZero()
+    {
+        final CircuitBreakerKit.Breaker breaker = CircuitBreakerKit.breaker(2, Duration.ZERO, null);
+        breaker.complete(CircuitBreakerKit.answered(500));
+        breaker.complete(CircuitBreakerKit.answered(500));
+        assertThat(breaker.health()).isEqualTo("ERROR");
+
+        final CircuitBreakerKit.Exchange probe = CircuitBreakerKit.answered(200);
+        assertThat(breaker.through(probe)).isTrue();
+        breaker.complete(probe);
+        assertThat(breaker.health()).isEqualTo("OK");
+        assertThat(breaker.reporting().status().values()).containsEntry("consecutive_failures", 0L);
+
+        breaker.complete(CircuitBreakerKit.answered(500));
+        assertThat(breaker.health()).as("one failure of two").isEqualTo("OK");
+        assertThat(breaker.reporting().status().values()).containsEntry("consecutive_failures", 1L);
+    }
+
     @Test
     void aRequestAdmittedBeforeTheProbeCannotResolveTheProbe()
     {

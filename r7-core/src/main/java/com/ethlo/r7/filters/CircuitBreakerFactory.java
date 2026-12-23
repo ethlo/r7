@@ -8,7 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.StringJoiner;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 
@@ -157,7 +156,6 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
          * changed fails its compare-and-set instead of overwriting the newer one.
          */
         private final AtomicReference<Phase> phase = new AtomicReference<>(Phase.CLOSED);
-        private final AtomicInteger consecutiveFailures = new AtomicInteger(0);
         private final LongAdder rejected = new LongAdder();
 
         public GF(final Config config)
@@ -207,7 +205,7 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
             // this request probes instead, or the circuit would stay half-open for good with
             // nothing left to probe.
             final long since = current.state == State.OPEN ? current.openedAt : current.probeStartedAt;
-            if (now - since >= this.cooldownMillis && this.phase.compareAndSet(current, new Phase(State.HALF_OPEN, current.openedAt, now)))
+            if (now - since >= this.cooldownMillis && this.phase.compareAndSet(current, new Phase(State.HALF_OPEN, current.openedAt, now, 0)))
             {
                 mark(exchange, true).probe = true;
                 return;
@@ -251,7 +249,7 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
                         final Phase current = this.phase.get();
                         if (current.state == State.HALF_OPEN)
                         {
-                            this.phase.compareAndSet(current, new Phase(State.OPEN, current.openedAt, 0));
+                            this.phase.compareAndSet(current, new Phase(State.OPEN, current.openedAt, 0, 0));
                         }
                     }
                 }
@@ -279,41 +277,62 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
 
         // Only the probe resolves half-open. A request admitted while closed that finishes after
         // the probe started says nothing about whether the upstream has recovered.
+        /**
+         * The failure count lives in the phase too, so a probe's recovery resets it in the same
+         * step that closes the circuit: no request admitted by the closing can count a failure
+         * onto the streak that opened it.
+         */
         private void handleFailure(final boolean probe)
         {
-            final Phase current = this.phase.get();
-
-            if (current.state == State.HALF_OPEN)
+            while (true)
             {
-                if (probe)
+                final Phase current = this.phase.get();
+                final Phase next;
+                if (current.state == State.HALF_OPEN)
                 {
-                    this.phase.compareAndSet(current, new Phase(State.OPEN, System.currentTimeMillis(), 0));
+                    if (!probe)
+                    {
+                        return;
+                    }
+                    next = new Phase(State.OPEN, System.currentTimeMillis(), 0, 0);
                 }
-            }
-            else if (current.state == State.CLOSED)
-            {
-                final int failures = this.consecutiveFailures.incrementAndGet();
-                if (failures >= this.failureThreshold)
+                else if (current.state == State.CLOSED)
                 {
-                    this.phase.compareAndSet(current, new Phase(State.OPEN, System.currentTimeMillis(), 0));
+                    final int failures = current.consecutiveFailures + 1;
+                    next = failures >= this.failureThreshold
+                            ? new Phase(State.OPEN, System.currentTimeMillis(), 0, 0)
+                            : new Phase(State.CLOSED, 0, 0, failures);
+                }
+                else
+                {
+                    return;
+                }
+                if (this.phase.compareAndSet(current, next) || current.state == State.HALF_OPEN)
+                {
+                    // A probe's verdict applies to the phase it probed; if that has moved on, so
+                    // has the circuit
+                    return;
                 }
             }
         }
 
         private void handleSuccess(final boolean probe)
         {
-            final Phase current = this.phase.get();
-
-            if (current.state == State.HALF_OPEN)
+            while (true)
             {
-                if (probe && this.phase.compareAndSet(current, Phase.CLOSED))
+                final Phase current = this.phase.get();
+                if (current.state == State.HALF_OPEN)
                 {
-                    this.consecutiveFailures.set(0);
+                    if (probe)
+                    {
+                        this.phase.compareAndSet(current, Phase.CLOSED);
+                    }
+                    return;
                 }
-            }
-            else if (current.state == State.CLOSED)
-            {
-                this.consecutiveFailures.set(0);
+                if (current.state != State.CLOSED || current.consecutiveFailures == 0 || this.phase.compareAndSet(current, Phase.CLOSED))
+                {
+                    return;
+                }
             }
         }
 
@@ -351,7 +370,7 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
         {
             final Phase current = this.phase.get();
             final Map<String, Long> values = new LinkedHashMap<>();
-            values.put("consecutive_failures", (long) this.consecutiveFailures.get());
+            values.put("consecutive_failures", (long) current.consecutiveFailures);
             values.put("rejected_requests", this.rejected.sum());
             return switch (current.state)
             {
@@ -367,12 +386,13 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
         }
 
         /**
-         * @param openedAt       when the circuit last opened, for OPEN and HALF_OPEN
-         * @param probeStartedAt when the current probe was let through, for HALF_OPEN
+         * @param openedAt            when the circuit last opened, for OPEN and HALF_OPEN
+         * @param probeStartedAt      when the current probe was let through, for HALF_OPEN
+         * @param consecutiveFailures the failure streak, for CLOSED
          */
-        private record Phase(State state, long openedAt, long probeStartedAt)
+        private record Phase(State state, long openedAt, long probeStartedAt, int consecutiveFailures)
         {
-            static final Phase CLOSED = new Phase(State.CLOSED, 0, 0);
+            static final Phase CLOSED = new Phase(State.CLOSED, 0, 0, 0);
         }
     }
 }
