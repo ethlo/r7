@@ -54,8 +54,9 @@ class JournalCompressionTest
     Path journalDir;
 
     /**
-     * Small entries share batches and entries larger than a stage get one of their own; both
-     * round-trip byte for byte, and the journal is a fraction of the same one uncompressed.
+     * Small entries share batches, and a body larger than a stage is written as pieces that are
+     * staged like any other entry; both round-trip byte for byte, and the journal is a fraction
+     * of the same one uncompressed.
      */
     @Test
     void batchesRoundTripAndTheJournalShrinks() throws IOException
@@ -68,16 +69,20 @@ class JournalCompressionTest
         final Path segment = onlySealedSegment(compressed);
         assertThat(header(segment).getShort(R7fConstants.PREAMBLE_OFF_CODEC)).isEqualTo(R7fConstants.CODEC_ZSTD_BATCH);
 
+        final int piece = R7fJournalTestAccess.bodyPieceSize();
+        final int piecesPerLargeBody = (body(49).length + piece - 1) / piece;
+        final int expected = 1200 + 8 * (piecesPerLargeBody - 1);
         final List<EntryRef> entries = R7fTestFraming.entriesOf(segment);
-        assertThat(entries).hasSize(1200);
+        assertThat(entries).hasSize(expected);
         assertThat(entries).extracting(EntryRef::sequence)
                 .as("one run of Sequences across every batch")
-                .isEqualTo(IntStream.rangeClosed(1, 1200).boxed().toList());
+                .isEqualTo(IntStream.rangeClosed(1, expected).boxed().toList());
         assertThat(entries).as("small entries share batches").anyMatch(e -> e.batchSize() > 50);
-        assertThat(entries.stream().filter(e -> e.rawLen() > R7fJournalTestAccess.stageSize()))
-                .as("an entry larger than a stage is a batch of its own")
-                .hasSize(8)
-                .allMatch(e -> e.batchSize() == 1);
+        assertThat(entries).as("no body entry is larger than a piece").allMatch(e -> e.rawLen() <= piece);
+        assertThat(entries.stream().filter(e -> e.rawLen() == piece))
+                .as("a large body's pieces share batches with other entries")
+                .hasSize(8 * (piecesPerLargeBody - 1))
+                .anyMatch(e -> e.batchSize() > 1);
 
         final CollectingSink sink = tail(compressed);
         assertThat(sink.isClean()).as("sink: %s", sink).isTrue();
@@ -90,6 +95,47 @@ class JournalCompressionTest
         final long compressedEnd = header(segment).getLong(R7fConstants.PREAMBLE_OFF_DATA_END);
         final long plainEnd = header(onlySealedSegment(plain)).getLong(R7fConstants.PREAMBLE_OFF_DATA_END);
         assertThat(compressedEnd).as("compressed %d bytes, plain %d", compressedEnd, plainEnd).isLessThan(plainEnd / 4);
+    }
+
+    /**
+     * An entry that cannot be split, such as a header block larger than a stage, is still a
+     * batch of its own and round-trips.
+     */
+    @Test
+    void anEntryLargerThanAStageIsABatchOfItsOwn() throws IOException
+    {
+        // Several headers, each within the listener's header limit, together larger than a stage
+        final String value = "v".repeat(6000);
+        try (R7fJournal journal = journal(journalDir, 1))
+        {
+            for (int i = 0; i < 20; i++)
+            {
+                final MutableFastGatewayHeaders headers = new MutableFastGatewayHeaders();
+                if (i == 10)
+                {
+                    for (int h = 0; h < 7; h++)
+                    {
+                        headers.set("x-large-" + h, value);
+                    }
+                }
+                else
+                {
+                    headers.set("x-small", "small");
+                }
+                journal.clientRequest(JournalLevel.HEADERS, "h-" + i, ByteBuffer.wrap(("GET /h-" + i + " HTTP/1.1").getBytes(StandardCharsets.ISO_8859_1)),
+                        headers, InetAddress.getLoopbackAddress(), IpSource.SOCKET);
+                journal.endExchange("h-" + i, new FastGatewayAttributes(), 1L, 2L, 200, 0L, 0L, 0L, 0L, 0L, 0L, 0L,
+                        BodyChecksum.NOT_RECORDED, BodyChecksum.NOT_RECORDED, false, false);
+            }
+        }
+        final List<EntryRef> entries = R7fTestFraming.entriesOf(onlySealedSegment(journalDir));
+        assertThat(entries).hasSize(40);
+        assertThat(entries.stream().filter(e -> e.fbLen() > R7fJournalTestAccess.stageSize()))
+                .hasSize(1)
+                .allMatch(e -> e.batchSize() == 1);
+        final CollectingSink sink = tail(journalDir);
+        assertThat(sink.isClean()).as("sink: %s", sink).isTrue();
+        assertThat(sink.completed).hasSize(20);
     }
 
     /**
@@ -378,7 +424,7 @@ class JournalCompressionTest
     {
         if (i % 50 == 49)
         {
-            // Larger than a stage, which makes it a batch of its own whatever it compresses to
+            // Larger than a stage, so the journal writes it in pieces
             final StringBuilder large = new StringBuilder();
             for (int n = 0; large.length() < 2 * BLOCK; n++)
             {

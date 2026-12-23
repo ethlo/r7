@@ -24,7 +24,7 @@ import com.ethlo.r7.server.config.ServerConfig;
  * @param maxHeaderCount          most header lines in an upstream response head
  * @param maxConnectionsPerTarget most requests in flight to one target at a time
  * @param maxQueuePerTarget       most requests waiting for one of those; beyond it, 503
- * @param maxRequestTime          longest a whole upstream exchange may take, waiting included
+ * @param maxRequestTime          longest an upstream exchange may take to get the response head, waiting included
  * @param sslContext              for https targets; null for the JVM's default
  * @param preserveHost            forward the client's Host header instead of the target's
  */

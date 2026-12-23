@@ -202,7 +202,7 @@ The monitor starts when the routes are loaded, not with a route's first request,
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `read` | Duration | `30s` | The longest wait for any one read from the upstream: the response head, or the next bytes of its body. A slow body that keeps sending bytes is not cut off by it; the exchange as a whole is bounded by the proxy's `max_request_time`. A wait is checked every 250 ms, so it ends at most 250 ms past `read`. At least `1ms` and at most `24d` (2147483647 ms, the proxy client's int millisecond limit). |
+| `read` | Duration | `30s` | The longest wait for any one read from the upstream: the response head, or the next bytes of its body. A slow body that keeps sending bytes is not cut off by it, and neither is it cut off by the proxy's `max_request_time`, which ends once the response head is in: a large download takes as long as it keeps arriving. A wait is checked every 250 ms, so it ends at most 250 ms past `read`. At least `1ms` and at most `24d` (2147483647 ms, the proxy client's int millisecond limit). |
 | `connect` | Duration | `5s` | Maximum time to wait for a connection to a target, including the TLS handshake for `https` targets. A target that does not answer in time counts as unreachable, and nothing has been sent to it, so the request can go to another target. Connecting never runs past the proxy's `max_request_time`: once that is used up the request is answered `504`. At least `1ms` and at most `24d`. |
 
 ### Fallback (`fallback`)
@@ -735,7 +735,7 @@ Only bcrypt hashes are accepted (`$2a$`, `$2b$`, `$2x$` or `$2y$`, cost 4-31); h
 
 A request carrying more than one `Authorization` value is refused with `401`: the field is a singleton, and only one value could be verified.
 
-bcrypt is deliberately expensive, so the number of verifications running at once is capped at the number of CPU cores, shared by every `BasicAuth` filter. A request that cannot get a slot within 250 ms is answered with `503 Service Unavailable` and `Retry-After: 1`. Credentials that already verified are cached and skip bcrypt, so a flood of wrong passwords sheds its own requests rather than starving the gateway. The listener is plaintext HTTP, so Basic credentials are visible to anyone on the network path between client and gateway: use this filter only on a trusted network segment.
+bcrypt is deliberately expensive, so the number of verifications running at once is capped at half the number of CPU cores (at least one), shared by every `BasicAuth` filter, which leaves the other half to the rest of the gateway. A request that cannot get a slot within 250 ms is answered with `503 Service Unavailable` and `Retry-After: 1`. Credentials that already verified are cached and skip bcrypt, so a flood of wrong passwords sheds its own requests rather than starving the gateway. The listener is plaintext HTTP, so Basic credentials are visible to anyone on the network path between client and gateway: use this filter only on a trusted network segment.
 
 ```yaml
 filters:
@@ -781,7 +781,7 @@ Verifies a `Bearer` JWT against the signing keys of its issuer, and short-circui
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `issuer` | String | One of `issuer` or `issuers` | The `iss` a token must carry, for a single issuer. |
-| `jwks_url` | String | With `issuer` | The JWKS endpoint the issuer's signing keys are fetched from, `http` or `https`. |
+| `jwks_url` | String | With `issuer` | The JWKS endpoint the issuer's signing keys are fetched from. Must be `https`; plain `http` is accepted only for a loopback host (`localhost`, `127.0.0.1`, `[::1]`), since whoever can alter the keys in transit can sign in as anyone. |
 | `issuers` | List | One of `issuer` or `issuers` | The issuers whose tokens are accepted, each with its own keys, in place of `issuer` and `jwks_url`. Each entry has an `issuer` and an optional `jwks_url`; see [several issuers](#several-issuers). |
 | `audience` | String | Yes | A value the token's `aud` must contain. |
 | `username_claim` | String | No | The claim journaled as the caller's username. Defaults to `preferred_username`. |
@@ -828,7 +828,7 @@ filters:
 * **Each issuer's keys are cached on their own**, for `jwks_cache_duration` and refreshed in the background. When one issuer's keys cannot be fetched, only that issuer's tokens get `503`; the others are unaffected.
 * **Key upstream users on the issuer and the subject.** `sub` is unique only within its issuer, and a username even less so: two tenants can both have an `alice`. Forward `iss` beside `sub`, as above, so the upstream never mistakes one tenant's user for another's. The journal records the issuer with every identity.
 
-`issuers` replaces `issuer` and `jwks_url`; setting both forms is refused. So are an empty list, an issuer listed twice, a malformed `jwks_url`, and an entry without `jwks_url` whose issuer is not an `http` or `https` URL to derive it from.
+`issuers` replaces `issuer` and `jwks_url`; setting both forms is refused. So are an empty list, an issuer listed twice, a malformed or plain-`http` `jwks_url`, and an entry without `jwks_url` whose issuer is not an `https` URL to derive it from (`http` only for a loopback host).
 
 #### InjectBasicAuth
 
@@ -1366,10 +1366,10 @@ A request over `max_header_size` or `max_header_count` is refused before any fil
 
 Before a request is proxied, r7 removes the client headers an upstream must not receive as written. The journal and filters still see the client's original headers.
 
-* **Hop-by-hop headers** (RFC 9110 §7.6.1): `Connection`, `Keep-Alive`, `Proxy-Connection`, `Proxy-Authorization`, `Upgrade`, `TE` (except `TE: trailers`), and every header named in `Connection`. A WebSocket upgrade keeps `Upgrade: websocket` and is sent with `Connection: Upgrade`. `Host`, `Content-Length` and `Transfer-Encoding` are never removed because a client named them in `Connection`.
-* **Forwarding and identity claims**, unless the peer is in `trusted_proxies`: `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `X-Client-IP`, `True-Client-IP`, `X-Cluster-Client-IP`, and the path overrides `X-Original-URL` and `X-Rewrite-URL`. The `X-Forwarded-*` match is on the header name's letters, not its exact spelling: `X_Forwarded_For` and other underscore or mixed-separator variants are stripped too, since CGI-derived backends (classic CGI, FastCGI, and frameworks that read headers out of a CGI-style environment) fold every `-` in a header name to `_` before their application code ever sees it, so such a backend reads either spelling identically.
+* **Hop-by-hop headers** (RFC 9110 §7.6.1): `Connection`, `Keep-Alive`, `Proxy-Connection`, `Proxy-Authorization`, `Upgrade`, `TE` (`TE: trailers` too, since the relay does not pass response trailers on), and every header named in `Connection`. A WebSocket upgrade keeps `Upgrade: websocket` and is sent with `Connection: Upgrade`. `Host`, `Content-Length` and `Transfer-Encoding` are never removed because a client named them in `Connection`.
+* **Forwarding and identity claims**: `Forwarded`, `X-Real-IP`, `X-Client-IP`, `True-Client-IP`, `X-Cluster-Client-IP`, every `X-Forwarded-*`, and the path overrides `X-Original-URL` and `X-Rewrite-URL`, whoever the peer is. From a peer in `trusted_proxies`, `X-Forwarded-For` and `X-Forwarded-Proto` stay, in that exact spelling: a CDN or tunnel appends to the first and a TLS-terminating proxy sets the second, but either passes the end client's other forwarding headers through untouched. Names match on their letters, not their separators: `X_Original_URL`, `X_Forwarded_For` and other underscore or mixed spellings are stripped too, since CGI-derived backends (classic CGI, FastCGI, and frameworks that read headers out of a CGI-style environment) fold every `-` in a header name to `_` before their application code sees it.
 
-r7 then sets `X-Forwarded-For`, `-Proto`, `-Host`, `-Port` and `-Server` itself. For a trusted proxy it extends that proxy's values (its client's address stays in `X-Forwarded-For`, followed by the proxy's own); for anyone else they describe the direct connection. Upstreams can therefore trust the `X-Forwarded-*` headers they receive from r7.
+r7 then sets `X-Forwarded-For`, `-Proto`, `-Host`, `-Port` and `-Server` itself. For a trusted proxy it extends that proxy's `X-Forwarded-For` (its client's address stays, followed by the proxy's own) and keeps its `X-Forwarded-Proto`; the rest always describe the request as r7 received it. Upstreams can therefore trust the `X-Forwarded-*` headers they receive from r7.
 
 r7 sends the target's own `Host` (its host, and its port when the target URL names one), or the client's with [`preserve_host`](#4-upstream-configuration).
 
@@ -1381,7 +1381,7 @@ Configures r7's upstream client, an HTTP/1.1 client with a keep-alive pool per t
 | --- | --- | --- |
 | `max_connections_per_target` | Integer | Requests in flight to one upstream target, each on a connection of its own. Defaults to `4096`. |
 | `max_queue_size` | Integer | Requests that may wait for one of those to finish; past it a request is answered `503`. Defaults to `1000`. |
-| `max_request_time` | Duration | The longest a proxied exchange may take, waiting for a connection included, before it is answered `504`. Defaults to `60s`; at most `24d` (2147483647 ms). |
+| `max_request_time` | Duration | The longest a proxied exchange may take to get the upstream's response head, waiting for a connection and sending the request body included, before it is answered `504`. The response body is not bounded by it: it is relayed for as long as it keeps arriving, each wait bounded by the upstream's `read` timeout. Defaults to `60s`; at most `24d` (2147483647 ms). |
 | `ttl` | Duration | How long an idle pooled connection is kept (e.g., `30s`): below the upstream's own keep-alive timeout, since a request that fails on a connection the upstream already closed is retried only when it is idempotent. At most `24d` (2147483647 ms). |
 
 Response framing is checked strictly: conflicting `Content-Length`s, folded headers, malformed chunks and transfer codings other than `chunked` are answered `502`, and the connection is not reused. A target that refuses the connection is skipped for the next. `https` targets are verified against the JVM's trust store, host name included. A WebSocket handshake the upstream accepts (`101`) becomes a tunnel that carries bytes both ways until either side closes; see `idle_timeout` above.

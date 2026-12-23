@@ -65,12 +65,16 @@ class UpstreamHeaderSanitizerTest
         assertThat(map.getFirst("X-Drop")).isNull();
     }
 
+    /**
+     * Not even "TE: trailers": the relay does not pass trailers on, so the upstream must not be
+     * told it may answer with them.
+     */
     @Test
-    void keepsOnlyTeTrailers()
+    void removesTeEvenForTrailers()
     {
         final TestHeaders trailers = headers("TE", "trailers");
         UpstreamHeaderSanitizer.sanitize(trailers, false);
-        assertThat(trailers.getFirst("TE")).isEqualTo("trailers");
+        assertThat(trailers.getFirst("TE")).isNull();
 
         final TestHeaders other = headers("TE", "gzip, trailers");
         UpstreamHeaderSanitizer.sanitize(other, false);
@@ -119,18 +123,66 @@ class UpstreamHeaderSanitizerTest
     }
 
     @Test
-    void keepsForwardingHeadersFromATrustedProxy()
+    void keepsOnlyTheProxyChainFromATrustedProxy()
     {
         final TestHeaders map = headers(
                 "X-Forwarded-For", "203.0.113.9",
                 "X-Forwarded-Proto", "https",
-                "X-Real-IP", "203.0.113.9");
+                "Accept", "*/*");
 
         UpstreamHeaderSanitizer.sanitize(map, true);
 
         assertThat(map.getFirst("X-Forwarded-For")).isEqualTo("203.0.113.9");
         assertThat(map.getFirst("X-Forwarded-Proto")).isEqualTo("https");
-        assertThat(map.getFirst("X-Real-IP")).isEqualTo("203.0.113.9");
+        assertThat(map.names()).containsExactly("X-Forwarded-For", "X-Forwarded-Proto", "Accept");
+    }
+
+    /**
+     * A CDN or tunnel in trusted_proxies appends to X-Forwarded-For but passes the end client's
+     * other forwarding headers through untouched; kept, they reached the upstream as if the
+     * trusted proxy had vouched for them.
+     */
+    @Test
+    void dropsClientClaimsThatATrustedProxyPassedThrough()
+    {
+        final TestHeaders map = headers(
+                "X-Forwarded-For", "203.0.113.9",
+                "X-Forwarded-Host", "evil.example",
+                "X-Forwarded-Port", "8443",
+                "X-Forwarded-Server", "evil.example",
+                "X-Forwarded-Prefix", "/admin",
+                "X-Forwarded-User", "admin",
+                "Forwarded", "for=6.6.6.6",
+                "X-Real-IP", "6.6.6.6",
+                "True-Client-IP", "6.6.6.6",
+                "X-Client-IP", "6.6.6.6",
+                "X-Cluster-Client-IP", "6.6.6.6",
+                "X-Original-URL", "/admin",
+                "X-Rewrite-URL", "/admin",
+                "X_Forwarded_For", "6.6.6.6",
+                "X-Forwarded_Proto", "https",
+                "Accept", "*/*");
+
+        UpstreamHeaderSanitizer.sanitize(map, true);
+
+        assertThat(map.names()).containsExactly("X-Forwarded-For", "Accept");
+    }
+
+    @Test
+    void dropsUnderscoreSpellingsOfEveryForwardingClaim()
+    {
+        final TestHeaders map = headers(
+                "X_Real_IP", "6.6.6.6",
+                "True_Client_IP", "6.6.6.6",
+                "x_client_ip", "6.6.6.6",
+                "X_Cluster_Client_IP", "6.6.6.6",
+                "X_Original_URL", "/admin",
+                "X-Rewrite_URL", "/admin",
+                "Accept", "*/*");
+
+        UpstreamHeaderSanitizer.sanitize(map, false);
+
+        assertThat(map.names()).containsExactly("Accept");
     }
 
     @Test

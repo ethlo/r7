@@ -256,13 +256,14 @@ public abstract class GatewaySecurityKit
     }
 
     /**
-     * "TE: trailers" is how a client says it accepts trailers (gRPC depends on it), so it passes.
+     * "TE: trailers" tells the upstream it may answer with trailers, which the relay does not
+     * pass on, so it is removed like any other TE.
      */
     @Test
-    void teTrailersPasses() throws Exception
+    void teTrailersIsRemoved() throws Exception
     {
         final RecordingUpstream.Received received = forward("GET /kit/te-trailers HTTP/1.1\r\nHost: localhost\r\nTE: trailers\r\n\r\n");
-        assertThat(received.values("TE")).containsExactly("trailers");
+        assertThat(received.has("TE")).as("TE reached the upstream:%n%s", received).isFalse();
     }
 
     /**
