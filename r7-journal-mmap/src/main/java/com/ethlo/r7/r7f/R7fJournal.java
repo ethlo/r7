@@ -371,7 +371,6 @@ public final class R7fJournal implements Journal
         while (data.hasRemaining())
         {
             final int length = Math.min(pieceSize, data.remaining());
-            final ByteBuffer piece = data.slice(data.position(), length);
             final EntryEncoder enc = encoders.get();
             final FlatBufferBuilder fbb = enc.fbb;
             fbb.clear();
@@ -391,8 +390,18 @@ public final class R7fJournal implements Journal
                 ResponseBody.addLength(fbb, length);
                 offset = ResponseBody.endResponseBody(fbb);
             }
-            written += finishAndWrite(enc, type, offset, piece);
-            data.position(data.position() + length);
+            // Bounded in place rather than sliced, so a body that fits in one piece, the usual
+            // case, costs no extra buffer view. Every write path consumes what it is given.
+            final int limit = data.limit();
+            data.limit(data.position() + length);
+            try
+            {
+                written += finishAndWrite(enc, type, offset, data);
+            }
+            finally
+            {
+                data.limit(limit);
+            }
         }
         return written;
     }
