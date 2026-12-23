@@ -12,6 +12,7 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.MappedByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -1360,16 +1361,43 @@ public final class R7Tailer
             checkpoints.forEach((k, v) -> props.setProperty(k, v.serialize()));
             OpenExchanges.write(resumePoints, props);
 
-            try (final OutputStream out = Files.newOutputStream(tempFile, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING))
+            // Forced to disk before the rename, and the directory after it: a rename can reach
+            // the disk before the data it names, and after a crash the checkpoint would then be
+            // empty or truncated. The reaper deletes segments by what it says has been read.
+            try (final FileChannel channel = FileChannel.open(tempFile, StandardOpenOption.WRITE, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING))
             {
+                final OutputStream out = Channels.newOutputStream(channel);
                 props.store(out, "R7 Tailer Progress");
+                out.flush();
+                channel.force(true);
             }
             Files.move(tempFile, checkpointPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            forceDirectory(checkpointPath.toAbsolutePath().getParent());
             rememberSaved(resumePoints);
         }
         catch (final IOException e)
         {
             logger.error("Save failed: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * Makes a rename in {@code directory} durable. Not every platform can open a directory for
+     * this (Windows cannot); there the rename is as durable as the file system makes it.
+     */
+    private static void forceDirectory(final Path directory)
+    {
+        if (directory == null)
+        {
+            return;
+        }
+        try (final FileChannel channel = FileChannel.open(directory, StandardOpenOption.READ))
+        {
+            channel.force(true);
+        }
+        catch (final IOException | UnsupportedOperationException e)
+        {
+            logger.debug("Could not force directory {} to disk: {}", directory, e.toString());
         }
     }
 
