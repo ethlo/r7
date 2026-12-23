@@ -951,6 +951,10 @@ public final class R7fJournal implements Journal
         private void trimForPool()
         {
             releaseSources();
+            // The last delta's header names and values, which would otherwise stay reachable
+            // from the pool after their request is long gone
+            deltaOps.reset();
+            deltaOps.releaseUnusedEmitted();
             if (asciiScratch.length > MAX_POOLED_SCRATCH)
             {
                 asciiScratch = new byte[INITIAL_SCRATCH];
