@@ -80,6 +80,7 @@ class CorsFactoryTest
         assertThat(response.status()).isEqualTo(HttpStatuses.NO_CONTENT);
         assertThat(response.headers().getFirst("Access-Control-Allow-Origin")).isEqualTo(ALLOWED);
         assertThat(response.headers().getFirst("Access-Control-Allow-Credentials")).isEqualTo("true");
+        assertThat(response.headers().getFirst("Access-Control-Max-Age")).as("max_age 10m, in seconds").isEqualTo("600");
         // Vary is left to the response phase, which merges it (below)
         assertThat(response.headers().getFirst("Vary")).isNull();
     }
@@ -175,5 +176,16 @@ class CorsFactoryTest
 
         assertThat(headers.getFirst("Access-Control-Allow-Origin")).isEqualTo(ALLOWED);
         assertThat(headers.getFirst("Access-Control-Allow-Credentials")).isNull();
+    }
+
+    @Test
+    void maxAgeDefaultsToThirtyMinutesAndMustNotBeNegative()
+    {
+        final CorsFactory.Config unset = new CorsFactory.Config(Set.of(ALLOWED), Set.of("GET"), null, null, null);
+        assertThat(unset.maxAge()).isEqualTo(java.time.Duration.ofMinutes(30));
+
+        final com.ethlo.r7.validation.ValidationResult result = new com.ethlo.r7.validation.ValidationResult();
+        new CorsFactory.Config(Set.of(ALLOWED), Set.of("GET"), null, java.time.Duration.ofSeconds(-1), null).validate(result);
+        assertThat(result.getErrors()).singleElement().asString().contains("max_age");
     }
 }
