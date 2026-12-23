@@ -110,7 +110,7 @@ $defs:
           properties:
             cooldown_period:
               type: string
-              pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+              pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
               errorMessage:
                 pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
               description: "The duration the circuit remains open before attempting to close. (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
@@ -122,7 +122,7 @@ $defs:
               description: The number of consecutive failures before the circuit opens.
             slow_call:
               type: string
-              pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+              pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
               errorMessage:
                 pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
               description: "An upstream response head that arrives later than this after the request was forwarded counts as a failure, whatever its status and whether or not the client waited. Without it, slowness counts only through the read timeout. (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
@@ -164,7 +164,7 @@ $defs:
               description: List of allowed origins.
             max_age:
               type: string
-              pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+              pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
               errorMessage:
                 pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
               description: "How long a browser may cache the preflight answer, sent as Access-Control-Max-Age in whole seconds. Defaults to 30m. (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
@@ -246,7 +246,7 @@ $defs:
               description: "The issuers whose tokens are accepted, each with its own keys, in place of 'issuer' and 'jwks_url'. A token's 'iss' must equal one of them exactly; a token from any other issuer is refused before any keys are fetched."
             jwks_cache_duration:
               type: string
-              pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+              pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
               errorMessage:
                 pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
               description: "How long the fetched keys are cached. Shortly before the cache expires, the next request starts a refresh on a background thread. (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
@@ -305,7 +305,7 @@ $defs:
               default: 64
             max_bucket_ttl:
               type: string
-              pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+              pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
               errorMessage:
                 pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
               description: "How long a bucket remains in memory after its last access before being purged. Defaults to the time an empty bucket takes to refill to capacity, and at least 30s. (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
@@ -318,7 +318,7 @@ $defs:
               default: 10000
             refill_period:
               type: string
-              pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+              pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
               errorMessage:
                 pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
               description: "The time interval between token refills (e.g., 1s, 500ms). (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
@@ -702,7 +702,7 @@ $defs:
               default: true
             max_age:
               type: string
-              pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+              pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
               errorMessage:
                 pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
               description: "The cookie max-age duration. (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
@@ -782,13 +782,13 @@ $defs:
           properties:
             interval:
               type: string
-              pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+              pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
               errorMessage:
                 pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
               description: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
             period:
               type: string
-              pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+              pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
               errorMessage:
                 pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
               description: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
@@ -1098,7 +1098,7 @@ $defs:
                 default: 2
               interval:
                 type: string
-                pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+                pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
                 errorMessage:
                   pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
                 description: "Interval between health checks (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
@@ -1165,14 +1165,14 @@ $defs:
             properties:
               connect:
                 type: string
-                pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+                pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
                 errorMessage:
                   pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
                 description: "Maximum time to wait for a connection to a target, including the TLS handshake for https targets. (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
                 default: 5s
               read:
                 type: string
-                pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+                pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
                 errorMessage:
                   pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
                 description: "Maximum time to wait for a response after sending the request. (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
@@ -2113,7 +2113,7 @@ $defs:
                 default: 2
               interval:
                 type: string
-                pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+                pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
                 errorMessage:
                   pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
                 description: "Interval between health checks (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
@@ -2180,14 +2180,14 @@ $defs:
             properties:
               connect:
                 type: string
-                pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+                pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
                 errorMessage:
                   pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
                 description: "Maximum time to wait for a connection to a target, including the TLS handshake for https targets. (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
                 default: 5s
               read:
                 type: string
-                pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+                pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
                 errorMessage:
                   pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
                 description: "Maximum time to wait for a response after sending the request. (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
@@ -2811,7 +2811,7 @@ properties:
             default: 2
           interval:
             type: string
-            pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+            pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
             errorMessage:
               pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
             description: "Interval between health checks (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
@@ -2878,14 +2878,14 @@ properties:
         properties:
           connect:
             type: string
-            pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+            pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
             errorMessage:
               pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
             description: "Maximum time to wait for a connection to a target, including the TLS handshake for https targets. (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
             default: 5s
           read:
             type: string
-            pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+            pattern: "^(?:[0-9]+([mM][sS]|[sSmMhHdD])|\\$\\{.*\\})$"
             errorMessage:
               pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
             description: "Maximum time to wait for a response after sending the request. (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
