@@ -65,12 +65,16 @@ class UpstreamHeaderSanitizerTest
         assertThat(map.getFirst("X-Drop")).isNull();
     }
 
+    /**
+     * Not even "TE: trailers": the relay does not pass trailers on, so the upstream must not be
+     * told it may answer with them.
+     */
     @Test
-    void keepsOnlyTeTrailers()
+    void removesTeEvenForTrailers()
     {
         final TestHeaders trailers = headers("TE", "trailers");
         UpstreamHeaderSanitizer.sanitize(trailers, false);
-        assertThat(trailers.getFirst("TE")).isEqualTo("trailers");
+        assertThat(trailers.getFirst("TE")).isNull();
 
         final TestHeaders other = headers("TE", "gzip, trailers");
         UpstreamHeaderSanitizer.sanitize(other, false);
