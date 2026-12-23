@@ -6,8 +6,10 @@ import java.net.InetAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.concurrent.CountDownLatch;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,29 +32,25 @@ class EncoderPoolTest
         try (R7fJournal journal = new R7fJournal(provider))
         {
             final InetAddress client = InetAddress.getByAddress(new byte[]{127, 0, 0, 1});
-            final CountDownLatch done = new CountDownLatch(threads);
+            final List<Future<Integer>> writes = new ArrayList<>();
             try (var executor = Executors.newVirtualThreadPerTaskExecutor())
             {
                 for (int i = 0; i < threads; i++)
                 {
                     final String id = "req-" + i;
-                    executor.submit(() ->
+                    writes.add(executor.submit(() ->
                     {
-                        try
-                        {
-                            final MutableFastGatewayHeaders headers = new MutableFastGatewayHeaders();
-                            headers.add("Host", "example.com");
-                            final ByteBuffer line = ByteBuffer.wrap("GET / HTTP/1.1".getBytes(StandardCharsets.US_ASCII));
-                            journal.clientRequest(JournalLevel.HEADERS, id, line, headers, client, IpSource.SOCKET);
-                        }
-                        finally
-                        {
-                            done.countDown();
-                        }
-                    });
+                        final MutableFastGatewayHeaders headers = new MutableFastGatewayHeaders();
+                        headers.add("Host", "example.com");
+                        final ByteBuffer line = ByteBuffer.wrap("GET / HTTP/1.1".getBytes(StandardCharsets.US_ASCII));
+                        return journal.clientRequest(JournalLevel.HEADERS, id, line, headers, client, IpSource.SOCKET);
+                    }));
                 }
             }
-            done.await();
+            for (final Future<Integer> write : writes)
+            {
+                assertThat(write.get()).isPositive();
+            }
             assertThat(journal.pooledEncoderCount()).isBetween(1, R7fJournal.MAX_POOLED_ENCODERS);
         }
     }
