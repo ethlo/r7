@@ -2460,7 +2460,7 @@
 <td><code>read</code></td>
 <td>Duration</td>
 <td><code>30s</code></td>
-<td>The longest wait for any one read from the upstream: the response head, or the next bytes of its body. A slow body that keeps sending bytes is not cut off by it; the exchange as a whole is bounded by the proxy's <code>max_request_time</code>. A wait is checked every 250 ms, so it ends at most 250 ms past <code>read</code>. At least <code>1ms</code> and at most <code>24d</code> (2147483647 ms, the proxy client's int millisecond limit).</td>
+<td>The longest wait for any one read from the upstream: the response head, or the next bytes of its body. A slow body that keeps sending bytes is not cut off by it, and neither is it cut off by the proxy's <code>max_request_time</code>, which ends once the response head is in: a large download takes as long as it keeps arriving. A wait is checked every 250 ms, so it ends at most 250 ms past <code>read</code>. At least <code>1ms</code> and at most <code>24d</code> (2147483647 ms, the proxy client's int millisecond limit).</td>
 </tr>
 <tr>
 <td><code>connect</code></td>
@@ -4771,7 +4771,7 @@
 <tr>
 <td><code>max_request_time</code></td>
 <td>Duration</td>
-<td>The longest a proxied exchange may take, waiting for a connection included, before it is answered <code>504</code>. Defaults to <code>60s</code>; at most <code>24d</code> (2147483647 ms).</td>
+<td>The longest a proxied exchange may take to get the upstream's response head, waiting for a connection and sending the request body included, before it is answered <code>504</code>. The response body is not bounded by it: it is relayed for as long as it keeps arriving, each wait bounded by the upstream's <code>read</code> timeout. Defaults to <code>60s</code>; at most <code>24d</code> (2147483647 ms).</td>
 </tr>
 <tr>
 <td><code>ttl</code></td>
