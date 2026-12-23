@@ -3684,7 +3684,7 @@
 </table>
 <p>Only bcrypt hashes are accepted (<code>$2a$</code>, <code>$2b$</code>, <code>$2x$</code> or <code>$2y$</code>, cost 4-31); htpasswd's MD5, SHA-1 and crypt formats are rejected at startup, as are duplicate usernames and malformed entries.</p>
 <p>A request carrying more than one <code>Authorization</code> value is refused with <code>401</code>: the field is a singleton, and only one value could be verified.</p>
-<p>bcrypt is deliberately expensive, so the number of verifications running at once is capped at the number of CPU cores, shared by every <code>BasicAuth</code> filter. A request that cannot get a slot within 250 ms is answered with <code>503 Service Unavailable</code> and <code>Retry-After: 1</code>. Credentials that already verified are cached and skip bcrypt, so a flood of wrong passwords sheds its own requests rather than starving the gateway. The listener is plaintext HTTP, so Basic credentials are visible to anyone on the network path between client and gateway: use this filter only on a trusted network segment.</p>
+<p>bcrypt is deliberately expensive, so the number of verifications running at once is capped at half the number of CPU cores (at least one), shared by every <code>BasicAuth</code> filter, which leaves the other half to the rest of the gateway. A request that cannot get a slot within 250 ms is answered with <code>503 Service Unavailable</code> and <code>Retry-After: 1</code>. Credentials that already verified are cached and skip bcrypt, so a flood of wrong passwords sheds its own requests rather than starving the gateway. The listener is plaintext HTTP, so Basic credentials are visible to anyone on the network path between client and gateway: use this filter only on a trusted network segment.</p>
 <div class="language-yaml highlight"><pre><span></span><code><span id="True-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">filters</span><span class="p">:</span>
 </span><span id="True-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">BasicAuth</span><span class="p">:</span>
 </span><span id="True-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">      </span><span class="nt">realm</span><span class="p">:</span><span class="w"> </span><span class="s">"Admin</span><span class="nv"> </span><span class="s">API"</span>
@@ -3735,7 +3735,7 @@
 <td><code>jwks_url</code></td>
 <td>String</td>
 <td>With <code>issuer</code></td>
-<td>The JWKS endpoint the issuer's signing keys are fetched from, <code>http</code> or <code>https</code>.</td>
+<td>The JWKS endpoint the issuer's signing keys are fetched from. Must be <code>https</code>; plain <code>http</code> is accepted only for a loopback host (<code>localhost</code>, <code>127.0.0.1</code>, <code>[::1]</code>), since whoever can alter the keys in transit can sign in as anyone.</td>
 </tr>
 <tr>
 <td><code>issuers</code></td>
@@ -3812,7 +3812,7 @@
 <li><strong>Each issuer's keys are cached on their own</strong>, for <code>jwks_cache_duration</code> and refreshed in the background. When one issuer's keys cannot be fetched, only that issuer's tokens get <code>503</code>; the others are unaffected.</li>
 <li><strong>Key upstream users on the issuer and the subject.</strong> <code>sub</code> is unique only within its issuer, and a username even less so: two tenants can both have an <code>alice</code>. Forward <code>iss</code> beside <code>sub</code>, as above, so the upstream never mistakes one tenant's user for another's. The journal records the issuer with every identity.</li>
 </ul>
-<p><code>issuers</code> replaces <code>issuer</code> and <code>jwks_url</code>; setting both forms is refused. So are an empty list, an issuer listed twice, a malformed <code>jwks_url</code>, and an entry without <code>jwks_url</code> whose issuer is not an <code>http</code> or <code>https</code> URL to derive it from.</p>
+<p><code>issuers</code> replaces <code>issuer</code> and <code>jwks_url</code>; setting both forms is refused. So are an empty list, an issuer listed twice, a malformed or plain-<code>http</code> <code>jwks_url</code>, and an entry without <code>jwks_url</code> whose issuer is not an <code>https</code> URL to derive it from (<code>http</code> only for a loopback host).</p>
 <h4 id="injectbasicauth">InjectBasicAuth</h4>
 <p>Generates a Base64 encoded Basic Authentication string and injects it into the <code>Authorization</code> header of the upstream request.</p>
 <table>
