@@ -15,9 +15,10 @@ import com.ethlo.r7.api.MutableGatewayHeaders;
  *   <li><b>Forwarding and client-identity headers</b> ({@code X-Real-IP}, {@code Forwarded},
  *   {@code X-Forwarded-*}, ...). {@link RemoteAddressResolver} already refuses to believe them
  *   from a peer that is not a trusted proxy, but the upstream never learns that and would
- *   believe them instead. They are removed for untrusted peers, so the proxy writes fresh
- *   {@code X-Forwarded-*} values, and kept for trusted ones, so the proxy extends their
- *   chain.</li>
+ *   believe them instead. {@code X-Forwarded-For} and {@code X-Forwarded-Proto} are kept
+ *   from a trusted proxy, so the relay extends its chain; everything else in the family is
+ *   removed whoever the peer is, because a trusted CDN passes the end client's copies through,
+ *   and the relay writes its own.</li>
  * </ul>
  * Runs on the live request headers after the client-request snapshot is taken, so filters and
  * the journal still see what the client actually sent. The headers must match names ignoring
@@ -84,7 +85,8 @@ public final class UpstreamHeaderSanitizer
                 case HOP_BY_HOP -> true;
                 case KIND_TE -> !keepTe;
                 case KIND_UPGRADE -> !webSocket;
-                case FORWARDING -> !trustedPeer;
+                case PROXY_CHAIN -> !trustedPeer;
+                case FORWARDING -> true;
                 default -> false;
             };
             if (remove)
@@ -110,12 +112,24 @@ public final class UpstreamHeaderSanitizer
     private static final int KIND_TE = 2;
     private static final int KIND_UPGRADE = 3;
     /**
-     * Client address and original-request claims that only a trusted proxy may make: Forwarded,
-     * X-Real-IP, X-Client-IP, True-Client-IP, X-Cluster-Client-IP, the X-Forwarded-* family, and
-     * X-Original-URL and X-Rewrite-URL, which IIS, Symfony and others route by in place of the
-     * request line - undoing the path the gateway matched and checked.
+     * The two forwarding headers a trusted proxy in front of r7 legitimately sets, in their exact
+     * hyphenated spelling: {@code X-Forwarded-For}, whose chain the relay extends, and
+     * {@code X-Forwarded-Proto}, which a proxy terminating TLS must pass on. Kept from a trusted
+     * peer, removed from anyone else.
      */
-    private static final int FORWARDING = 4;
+    private static final int PROXY_CHAIN = 4;
+
+    /**
+     * Every other client-address and original-request claim, removed whoever the peer is:
+     * Forwarded, X-Real-IP, X-Client-IP, True-Client-IP, X-Cluster-Client-IP, every other
+     * X-Forwarded-* (Host, Port, Server, Prefix, User, ...), and X-Original-URL and
+     * X-Rewrite-URL, which IIS, Symfony and others route by in place of the request line. A
+     * trusted CDN or tunnel appends to X-Forwarded-For but passes these through from the end
+     * client untouched, so keeping them for a trusted peer handed every client on the internet a
+     * way to forge them. The relay writes X-Forwarded-Host, -Port and -Server itself. Matched
+     * with {@code _} and {@code -} alike, as CGI-style backends read both spellings as one.
+     */
+    private static final int FORWARDING = 5;
 
     /**
      * Which rule, if any, can remove a header of this name. Screened by length, so a name that
@@ -127,17 +141,41 @@ public final class UpstreamHeaderSanitizer
         {
             case 2 -> name.equalsIgnoreCase(TE) ? KIND_TE : NONE;
             case 7 -> name.equalsIgnoreCase(UPGRADE) ? KIND_UPGRADE : NONE;
-            case 9 -> name.equalsIgnoreCase("Forwarded") || name.equalsIgnoreCase("X-Real-IP") ? FORWARDING : NONE;
+            case 9 -> isName(name, "forwarded") || isName(name, "x-real-ip") ? FORWARDING : NONE;
             case 10 -> name.equalsIgnoreCase(CONNECTION) || name.equalsIgnoreCase("Keep-Alive") ? HOP_BY_HOP : NONE;
-            case 11 -> name.equalsIgnoreCase("X-Client-IP") ? FORWARDING : NONE;
-            case 13 -> name.equalsIgnoreCase("X-Rewrite-URL") || isForwardedFamilyName(name) ? FORWARDING : NONE;
-            case 14 -> name.equalsIgnoreCase("True-Client-IP") || name.equalsIgnoreCase("X-Original-URL") || isForwardedFamilyName(name) ? FORWARDING : NONE;
+            case 11 -> isName(name, "x-client-ip") ? FORWARDING : NONE;
+            case 13 -> isName(name, "x-rewrite-url") || isForwardedFamilyName(name) ? FORWARDING : NONE;
+            case 14 -> isName(name, "true-client-ip") || isName(name, "x-original-url") || isForwardedFamilyName(name) ? FORWARDING : NONE;
+            case 15 -> name.equalsIgnoreCase("X-Forwarded-For") ? PROXY_CHAIN : isForwardedFamilyName(name) ? FORWARDING : NONE;
             case 16 -> name.equalsIgnoreCase("Proxy-Connection") ? HOP_BY_HOP
                     : isForwardedFamilyName(name) ? FORWARDING : NONE;
+            case 17 -> name.equalsIgnoreCase("X-Forwarded-Proto") ? PROXY_CHAIN : isForwardedFamilyName(name) ? FORWARDING : NONE;
             case 19 -> name.equalsIgnoreCase("Proxy-Authorization") ? HOP_BY_HOP
-                    : name.equalsIgnoreCase("X-Cluster-Client-IP") || isForwardedFamilyName(name) ? FORWARDING : NONE;
+                    : isName(name, "x-cluster-client-ip") || isForwardedFamilyName(name) ? FORWARDING : NONE;
             default -> isForwardedFamilyName(name) ? FORWARDING : NONE;
         };
+    }
+
+    /**
+     * Whether {@code name} is {@code lowerHyphenated} ignoring ASCII case, with {@code _} read as
+     * {@code -}: the name a CGI-style backend sees either way.
+     */
+    static boolean isName(final String name, final String lowerHyphenated)
+    {
+        if (name.length() != lowerHyphenated.length())
+        {
+            return false;
+        }
+        for (int i = 0; i < name.length(); i++)
+        {
+            final char expected = lowerHyphenated.charAt(i);
+            final char c = name.charAt(i);
+            if (expected == '-' ? !isSeparator(c) : !isCharIgnoreCase(c, expected) && c != expected)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
