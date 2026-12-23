@@ -3778,7 +3778,7 @@
 <td><code>forward_claims_as_headers</code></td>
 <td>Map</td>
 <td>No</td>
-<td>Claim name to upstream header name. Each listed string claim is set on the upstream request under that header; a value that cannot be a header (a character beyond ISO-8859-1, or a control character) is left out. Every listed header is removed from the client's own request first, in any spelling a backend could read as it (<code>X_User_Id</code> as well as <code>x-user-id</code>), so a client can never supply one itself.</td>
+<td>Claim name to upstream header name. Each listed string claim is set on the upstream request under that header; a value that cannot be a header (a character beyond ISO-8859-1, or a control character) is left out, and the gateway logs a warning naming the claim, never its value, at most once a minute per filter. Every listed header is removed from the client's own request first, in any spelling a backend could read as it (<code>X_User_Id</code> as well as <code>x-user-id</code>), so a client can never supply one itself.</td>
 </tr>
 </tbody>
 </table>
