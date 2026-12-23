@@ -14,12 +14,13 @@ import com.ethlo.r7.validation.ValidationResult;
 public record UpstreamConfig(
         @DefaultValue("ROUND_ROBIN")
         @Description("How requests are spread across the healthy targets.") Strategy strategy,
-        @DefaultValue("{}") HealthCheckConfig healthCheck,
+        @Nullable
+        @Description("Probes each target and stops sending to one that fails. Left out, targets are not probed.") HealthCheckConfig healthCheck,
         @DefaultValue("{}") TimeoutConfig timeouts,
         @Nullable
         @Description("List of backend servers to forward traffic to. Required after inheritance: a route takes it from its group or the root when it names none.")
         List<TargetConfig> targets,
-        @DefaultValue("{}")
+        @Nullable
         @Description("How to handle routing if upstream servers becomes unavailable") FallbackConfig fallback,
         @DefaultValue("false")
         @Description("Send the client's Host header to the target instead of the target's own. TLS server name indication and certificate checks still use the target's host.") Boolean preserveHost
@@ -63,6 +64,15 @@ public record UpstreamConfig(
     {
         return this.strategy != null || this.healthCheck != null || this.timeouts != null
                 || this.targets != null || this.fallback != null || this.preserveHost != null;
+    }
+
+    /**
+     * Left out is the same as {@code timeouts: {}}: every timeout at its default.
+     */
+    @Override
+    public TimeoutConfig timeouts()
+    {
+        return this.timeouts != null ? this.timeouts : TimeoutConfig.defaults();
     }
 
     @Override

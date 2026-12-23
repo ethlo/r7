@@ -70,6 +70,14 @@ public final class TemplateRedirectFactory implements GatewayFilterFactory<Templ
             @DefaultValue("302")
             HttpStatus status) implements ValidatableConfig
     {
+        private static final HttpStatus DEFAULT_STATUS = new HttpStatus(HttpStatuses.FOUND);
+
+        @Override
+        public HttpStatus status()
+        {
+            return this.status != null ? this.status : DEFAULT_STATUS;
+        }
+
         /**
          * The source pattern, {@link ReplacementTemplate#NO_GROUPS} when there is none, or null
          * when it does not compile (reported on its own).
@@ -302,14 +310,7 @@ public final class TemplateRedirectFactory implements GatewayFilterFactory<Templ
             this.targetTemplate = config.target();
             this.targetParts = ReplacementTemplate.parse(config.target(), this.sourcePattern != null ? this.sourcePattern : ReplacementTemplate.NO_GROUPS, true);
 
-            if (config.status() != null)
-            {
-                this.responseStatus = config.status().code();
-            }
-            else
-            {
-                this.responseStatus = HttpStatuses.FOUND;
-            }
+            this.responseStatus = config.status().code();
 
             this.invalidLocationBody = ByteBuffer.wrap(
                     "Redirect target could not be computed for this request".getBytes(StandardCharsets.UTF_8));

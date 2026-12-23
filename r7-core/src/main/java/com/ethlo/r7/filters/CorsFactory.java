@@ -1,6 +1,7 @@
 package com.ethlo.r7.filters;
 
 import java.nio.ByteBuffer;
+import java.time.Duration;
 import java.util.Set;
 
 import com.ethlo.r7.api.ClientRequestGatewayExchange;
@@ -66,19 +67,21 @@ public final class CorsFactory implements GatewayFilterFactory<CorsFactory.Confi
             Set<String> allowedHeaders,
 
             @DefaultValue("30m")
-            @Description("The max age for preflight caching. Defaults to 1800 seconds (30 minutes).")
-            String maxAge,
+            @Description("How long a browser may cache the preflight answer, sent as Access-Control-Max-Age in whole seconds. Defaults to 30m.")
+            Duration maxAge,
 
             @DefaultValue("false")
             @Description("Whether credentials are allowed. Defaults to false.")
             Boolean allowCredentials) implements ValidatableConfig
     {
+        private static final Duration DEFAULT_MAX_AGE = Duration.ofMinutes(30);
+
         // Compact constructor to assign secure defaults
         public Config
         {
-            if (maxAge == null || maxAge.isBlank())
+            if (maxAge == null)
             {
-                maxAge = "1800";
+                maxAge = DEFAULT_MAX_AGE;
             }
             if (allowCredentials == null)
             {
@@ -93,6 +96,10 @@ public final class CorsFactory implements GatewayFilterFactory<CorsFactory.Confi
 
             validator.required("allowed_origins", this.allowedOrigins());
             validator.required("allowed_methods", this.allowedMethods());
+            if (this.maxAge().isNegative())
+            {
+                result.addError("max_age", "must not be negative");
+            }
 
             // Enforce CORS specification: Cannot use wildcards with credentials
             if (Boolean.TRUE.equals(this.allowCredentials()) && this.allowedOrigins() != null && this.allowedOrigins().contains("*"))
@@ -117,7 +124,7 @@ public final class CorsFactory implements GatewayFilterFactory<CorsFactory.Confi
         {
             this.allowedMethodsString = config.allowedMethods() != null ? String.join(",", config.allowedMethods()) : null;
             this.allowedHeadersString = config.allowedHeaders() != null ? String.join(",", config.allowedHeaders()) : null;
-            this.maxAge = config.maxAge();
+            this.maxAge = Long.toString(config.maxAge().toSeconds());
             this.allowCredentials = config.allowCredentials() != null && config.allowCredentials();
 
             final Set<String> originsConfig = config.allowedOrigins();

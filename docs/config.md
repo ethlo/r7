@@ -866,7 +866,7 @@ Handles Cross-Origin Resource Sharing (CORS). Answers CORS preflights (`OPTIONS`
 | `allowed_origins` | String | Yes | Comma-separated list of permitted origins, or `*` to allow any origin. |
 | `allowed_methods` | String | No | Value mapped to `Access-Control-Allow-Methods`. |
 | `allowed_headers` | String | No | Value mapped to `Access-Control-Allow-Headers`. |
-| `max_age` | String | No | Value mapped to `Access-Control-Max-Age`. |
+| `max_age` | Duration | No | How long a browser may cache the preflight answer, sent as `Access-Control-Max-Age` in whole seconds. Defaults to `30m`. A bare number is refused: write `max_age: 600s`, not `max_age: 600`. |
 | `allow_credentials` | Boolean | No | If `true`, sets `Access-Control-Allow-Credentials` to `true`. |
 
 ---

@@ -674,7 +674,7 @@ public final class JsonSchemaGenerator
 
         if (type == Duration.class)
         {
-            final String basePattern = customPattern != null ? customPattern : "^[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)$";
+            final String basePattern = customPattern != null ? customPattern : "^[\\x00-\\x20]*[0-9]+([mM][sS]|[sSmMhHdD])[\\x00-\\x20]*$";
             final String patternWithPlaceholder = "^(?:" + basePattern.replace("^", "").replace("$", "") + "|\\$\\{.*\\})$";
             final String friendlyHint = "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}";
 

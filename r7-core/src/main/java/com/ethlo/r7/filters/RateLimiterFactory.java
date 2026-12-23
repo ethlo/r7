@@ -82,12 +82,12 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
 
                          @Nullable
                          @Description("The maximum number of distinct client buckets to track in memory. Limits memory consumption under heavy load.")
-                         @DefaultValue("100000")
+                         @DefaultValue("10000")
                          Long maxBuckets,
 
                          @Nullable
-                         @Description("How long a bucket remains in memory after its last access before being purged.")
-                         @DefaultValue("10m")
+                         @Description("How long a bucket remains in memory after its last access before being purged. "
+                                 + "Defaults to the time an empty bucket takes to refill to capacity, and at least 30s.")
                          Duration maxBucketTTL,
 
                          @Nullable
