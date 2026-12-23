@@ -350,9 +350,30 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
                 else if (!isDerivableIssuer(entry.issuer))
                 {
                     validator.invalid(property + ".issuer", entry.issuer,
-                            "Must be an http or https URL with a host and no query or fragment for jwks_url to be derived from it; otherwise set jwks_url");
+                            "Must be an https URL (http only for a loopback host) with a host and no query or fragment for jwks_url to be derived from it; otherwise set jwks_url");
                 }
             }
+        }
+
+        /**
+         * Whether keys fetched from this scheme and host can be trusted. The keys decide which
+         * tokens pass, so whoever can change them in transit can sign in as anyone: over plain
+         * http that is anyone on the path to the identity provider. A loopback host never
+         * leaves the machine, which is what a local identity provider or a sidecar that
+         * terminates TLS looks like.
+         */
+        static boolean isSecureScheme(final String scheme, final String host)
+        {
+            if ("https".equalsIgnoreCase(scheme))
+            {
+                return true;
+            }
+            if (!"http".equalsIgnoreCase(scheme))
+            {
+                return false;
+            }
+            final String bare = host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
+            return "localhost".equalsIgnoreCase(bare) || "::1".equals(bare) || bare.equals("0:0:0:0:0:0:0:1") || bare.matches("127(\\.\\d{1,3}){3}");
         }
 
         private static boolean isDerivableIssuer(final String issuer)
@@ -360,9 +381,8 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
             try
             {
                 final URI uri = URI.create(issuer);
-                final String scheme = uri.getScheme();
-                return ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
-                        && uri.getHost() != null && uri.getRawQuery() == null && uri.getRawFragment() == null;
+                return uri.getHost() != null && isSecureScheme(uri.getScheme(), uri.getHost())
+                        && uri.getRawQuery() == null && uri.getRawFragment() == null;
             }
             catch (final IllegalArgumentException e)
             {
@@ -388,6 +408,11 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
                 if (uri.getHost() == null)
                 {
                     validator.invalid(property, value, "Must contain a valid host");
+                    return false;
+                }
+                if (!isSecureScheme(protocol, uri.getHost()))
+                {
+                    validator.invalid(property, value, "Must be https; plain http is accepted only for a loopback host");
                     return false;
                 }
                 return true;

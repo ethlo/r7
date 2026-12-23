@@ -374,6 +374,27 @@ class JwtAuthFactoryTest
         }
     }
 
+    /**
+     * The keys decide which tokens pass, so they are fetched over https; plain http only from a
+     * loopback host, which never leaves the machine.
+     */
+    @Test
+    void keysAreFetchedOverHttpsUnlessTheHostIsLoopback()
+    {
+        for (final String insecure : List.of("http://auth.example.com/keys", "http://10.0.0.5/keys", "http://keycloak:8080/realms/a/protocol/openid-connect/certs"))
+        {
+            assertThat(errors(new JwtAuthFactory.Config(insecure, ISSUER, null, AUDIENCE, null, null, null, null, null)))
+                    .as(insecure).singleElement().asString().contains("Must be https");
+        }
+        for (final String loopback : List.of("http://localhost:8080/keys", "http://127.0.0.1/keys", "http://[::1]:8080/keys", "https://auth.example.com/keys"))
+        {
+            assertThat(errors(new JwtAuthFactory.Config(loopback, ISSUER, null, AUDIENCE, null, null, null, null, null))).as(loopback).isEmpty();
+        }
+        assertThat(errors(issuersConfig(List.of(new JwtAuthFactory.TrustedIssuer("http://auth.example.com/realms/tenant-a", null)))))
+                .singleElement().asString().contains("issuers[0].issuer").contains("https");
+        assertThat(errors(issuersConfig(List.of(new JwtAuthFactory.TrustedIssuer("http://localhost:8080/realms/tenant-a", null))))).isEmpty();
+    }
+
     @Test
     void eachListedIssuerIsVerifiedWithItsOwnKeys() throws Exception
     {

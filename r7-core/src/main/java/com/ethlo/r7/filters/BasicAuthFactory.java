@@ -191,8 +191,12 @@ public final class BasicAuthFactory implements GatewayFilterFactory<BasicAuthFac
      * passwords runs as many rounds in parallel as it has requests, on virtual threads with no
      * limit, and takes every core from the rest of the gateway. Shared by every BasicAuth filter,
      * since the cores are.
+     * <p>
+     * Half the cores, not all of them: with a permit per core, a flood of wrong passwords still
+     * keeps every core busy hashing, and the requests that need no bcrypt at all - every other
+     * route - queue behind it. Half leaves the gateway the other half to keep serving them.
      */
-    static final Semaphore BCRYPT_PERMITS = new Semaphore(Math.max(1, Runtime.getRuntime().availableProcessors()));
+    static final Semaphore BCRYPT_PERMITS = new Semaphore(Math.max(1, Runtime.getRuntime().availableProcessors() / 2));
 
     /**
      * How long a verification waits for a permit before answering 503. Long enough to ride out a
