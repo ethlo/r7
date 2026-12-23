@@ -84,6 +84,29 @@ class CircuitBreakerOutcomeTest
         assertThat(breaker.health()).isEqualTo("ERROR");
     }
 
+    /**
+     * A probe whose exchange never completes would leave the circuit half-open for good,
+     * refusing everything with nothing left to probe. After a cool-down without its verdict, the
+     * next request probes instead.
+     */
+    @Test
+    void aProbeThatNeverCompletesIsReplacedAfterACooldown() throws InterruptedException
+    {
+        final CircuitBreakerKit.Breaker breaker = CircuitBreakerKit.breaker(1, Duration.ofMillis(200), null);
+        breaker.complete(CircuitBreakerKit.answered(500));
+        assertThat(breaker.health()).isEqualTo("ERROR");
+        Thread.sleep(250);
+
+        assertThat(breaker.through(CircuitBreakerKit.answered(200))).as("the first probe, never completed").isTrue();
+        assertThat(breaker.through(CircuitBreakerKit.answered(200))).as("refused while the probe has time").isFalse();
+        Thread.sleep(250);
+
+        final CircuitBreakerKit.Exchange second = CircuitBreakerKit.answered(200);
+        assertThat(breaker.through(second)).as("a new probe once a cool-down has passed").isTrue();
+        breaker.complete(second);
+        assertThat(breaker.health()).isEqualTo("OK");
+    }
+
     @Test
     void aRequestAdmittedBeforeTheProbeCannotResolveTheProbe()
     {

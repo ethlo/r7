@@ -895,7 +895,7 @@ Judges what the **upstream** did for each exchange, once it is complete, and tem
 | `cooldown_period` | Duration | Yes | The time to wait (e.g., `12s`) before transitioning to a half-open state to probe upstream health. |
 | `slow_call` | Duration | No | An upstream that takes longer than this to start its response (measured from when r7 began proxying) counts as a failure, whatever its status. Must be greater than zero. |
 
-A **failure** is an upstream `5xx`, no response at all (refused, reset, timed out), a response body that broke off, an answer slower than `slow_call`, or a request that fell back to another route. A **success** is any other upstream answer. **Neither** counts for or against, and leaves the failure count as it is: a request r7 answered itself without asking the upstream (a `ReturnResponse` `5xx`, a request another filter refused), or a client that disconnected. A half-open probe that proves nothing returns the circuit to open.
+A **failure** is an upstream `5xx`, no response at all (refused, reset, timed out), a response body that broke off, an answer slower than `slow_call`, or a request that fell back to another route. A **success** is any other upstream answer. **Neither** counts for or against, and leaves the failure count as it is: a request r7 answered itself without asking the upstream (a `ReturnResponse` `5xx`, a request another filter refused), or a client that disconnected. A half-open probe that proves nothing returns the circuit to open. A probe still without a verdict after another `cooldown_period`, such as one stuck on a slow upstream, is given up on, and the next request probes.
 
 ---
 

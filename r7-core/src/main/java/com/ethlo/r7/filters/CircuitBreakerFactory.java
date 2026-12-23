@@ -155,6 +155,12 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
         private final AtomicReference<State> state = new AtomicReference<>(State.CLOSED);
         private final AtomicInteger consecutiveFailures = new AtomicInteger(0);
         private final AtomicLong openTimestamp = new AtomicLong(0);
+        /**
+         * When the current probe was let through. A probe whose exchange never completes would
+         * otherwise leave the circuit half-open for good, refusing every request with none left
+         * to probe; once a cool-down has passed without its verdict, the next request probes.
+         */
+        private final AtomicLong probeTimestamp = new AtomicLong(0);
         private final LongAdder rejected = new LongAdder();
 
         public GF(final Config config)
@@ -197,8 +203,11 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
 
             if (currentState == State.OPEN)
             {
-                if (System.currentTimeMillis() - this.openTimestamp.get() >= this.cooldownMillis)
+                final long now = System.currentTimeMillis();
+                if (now - this.openTimestamp.get() >= this.cooldownMillis)
                 {
+                    // The probe's start is written before the state that makes it count
+                    this.probeTimestamp.set(now);
                     if (this.state.compareAndSet(State.OPEN, State.HALF_OPEN))
                     {
                         mark(exchange, true).probe = true;
@@ -211,6 +220,14 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
 
             if (currentState == State.HALF_OPEN)
             {
+                final long now = System.currentTimeMillis();
+                final long probeStarted = this.probeTimestamp.get();
+                if (now - probeStarted >= this.cooldownMillis && this.probeTimestamp.compareAndSet(probeStarted, now))
+                {
+                    // The last probe has had a whole cool-down without a verdict: probe again
+                    mark(exchange, true).probe = true;
+                    return;
+                }
                 this.rejectRequest(exchange);
             }
         }
@@ -291,10 +308,11 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
                 final int failures = this.consecutiveFailures.incrementAndGet();
                 if (failures >= this.failureThreshold)
                 {
-                    if (this.state.compareAndSet(State.CLOSED, State.OPEN))
-                    {
-                        this.openTimestamp.set(System.currentTimeMillis());
-                    }
+                    // The timestamp first: a request that sees OPEN must also see when it opened,
+                    // or it reads the previous opening's time, finds the cool-down long over, and
+                    // probes at once. If another thread opened it meanwhile, both times are now.
+                    this.openTimestamp.set(System.currentTimeMillis());
+                    this.state.compareAndSet(State.CLOSED, State.OPEN);
                 }
             }
         }
