@@ -735,7 +735,7 @@ Only bcrypt hashes are accepted (`$2a$`, `$2b$`, `$2x$` or `$2y$`, cost 4-31); h
 
 A request carrying more than one `Authorization` value is refused with `401`: the field is a singleton, and only one value could be verified.
 
-bcrypt is deliberately expensive, so the number of verifications running at once is capped at the number of CPU cores, shared by every `BasicAuth` filter. A request that cannot get a slot within 250 ms is answered with `503 Service Unavailable` and `Retry-After: 1`. Credentials that already verified are cached and skip bcrypt, so a flood of wrong passwords sheds its own requests rather than starving the gateway. The listener is plaintext HTTP, so Basic credentials are visible to anyone on the network path between client and gateway: use this filter only on a trusted network segment.
+bcrypt is deliberately expensive, so the number of verifications running at once is capped at half the number of CPU cores (at least one), shared by every `BasicAuth` filter, which leaves the other half to the rest of the gateway. A request that cannot get a slot within 250 ms is answered with `503 Service Unavailable` and `Retry-After: 1`. Credentials that already verified are cached and skip bcrypt, so a flood of wrong passwords sheds its own requests rather than starving the gateway. The listener is plaintext HTTP, so Basic credentials are visible to anyone on the network path between client and gateway: use this filter only on a trusted network segment.
 
 ```yaml
 filters:
@@ -781,7 +781,7 @@ Verifies a `Bearer` JWT against the signing keys of its issuer, and short-circui
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `issuer` | String | One of `issuer` or `issuers` | The `iss` a token must carry, for a single issuer. |
-| `jwks_url` | String | With `issuer` | The JWKS endpoint the issuer's signing keys are fetched from, `http` or `https`. |
+| `jwks_url` | String | With `issuer` | The JWKS endpoint the issuer's signing keys are fetched from. Must be `https`; plain `http` is accepted only for a loopback host (`localhost`, `127.0.0.1`, `[::1]`), since whoever can alter the keys in transit can sign in as anyone. |
 | `issuers` | List | One of `issuer` or `issuers` | The issuers whose tokens are accepted, each with its own keys, in place of `issuer` and `jwks_url`. Each entry has an `issuer` and an optional `jwks_url`; see [several issuers](#several-issuers). |
 | `audience` | String | Yes | A value the token's `aud` must contain. |
 | `username_claim` | String | No | The claim journaled as the caller's username. Defaults to `preferred_username`. |
@@ -828,7 +828,7 @@ filters:
 * **Each issuer's keys are cached on their own**, for `jwks_cache_duration` and refreshed in the background. When one issuer's keys cannot be fetched, only that issuer's tokens get `503`; the others are unaffected.
 * **Key upstream users on the issuer and the subject.** `sub` is unique only within its issuer, and a username even less so: two tenants can both have an `alice`. Forward `iss` beside `sub`, as above, so the upstream never mistakes one tenant's user for another's. The journal records the issuer with every identity.
 
-`issuers` replaces `issuer` and `jwks_url`; setting both forms is refused. So are an empty list, an issuer listed twice, a malformed `jwks_url`, and an entry without `jwks_url` whose issuer is not an `http` or `https` URL to derive it from.
+`issuers` replaces `issuer` and `jwks_url`; setting both forms is refused. So are an empty list, an issuer listed twice, a malformed or plain-`http` `jwks_url`, and an entry without `jwks_url` whose issuer is not an `https` URL to derive it from (`http` only for a loopback host).
 
 #### InjectBasicAuth
 
