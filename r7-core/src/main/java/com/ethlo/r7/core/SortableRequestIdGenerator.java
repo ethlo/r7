@@ -8,7 +8,13 @@ public class SortableRequestIdGenerator implements RequestIdGenerator
     // Base58 alphabet: Excludes 0, O, I, and l
     private static final char[] ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz".toCharArray();
     private static final int TIMESTAMP_CHARS = 8;
-    private static final int RANDOM_CHARS = 8;
+    /**
+     * A whole unsigned 64-bit random value, which base58 needs 11 characters for. Eight held 47
+     * bits: at 100,000 requests a second, about one pair of ids a year collides within the same
+     * millisecond, and the journal and its readers tell exchanges apart by id. At 64 bits that is
+     * once in over a hundred thousand years.
+     */
+    private static final int RANDOM_CHARS = 11;
     private static final int TOTAL_LENGTH = TIMESTAMP_CHARS + RANDOM_CHARS;
 
     // Fast O(1) lookup for parsing
@@ -30,7 +36,7 @@ public class SortableRequestIdGenerator implements RequestIdGenerator
         final ThreadLocalRandom rng = ThreadLocalRandom.current();
 
         long timestamp = System.currentTimeMillis();
-        long random = rng.nextLong() & Long.MAX_VALUE;
+        long random = rng.nextLong();
 
         // Fill timestamp (index 0 to 7)
         // Fixed loop ensures exactly 8 characters, padding with ALPHABET[0] ('1') if needed
@@ -40,11 +46,11 @@ public class SortableRequestIdGenerator implements RequestIdGenerator
             timestamp /= 58;
         }
 
-        // Fill random (index 8 to 15)
+        // Fill random (index 8 to 18), unsigned so that all 64 bits count
         for (int i = TOTAL_LENGTH - 1; i >= TIMESTAMP_CHARS; i--)
         {
-            buffer[i] = ALPHABET[(int) (random % 58)];
-            random /= 58;
+            buffer[i] = ALPHABET[(int) Long.remainderUnsigned(random, 58)];
+            random = Long.divideUnsigned(random, 58);
         }
 
         return new String(buffer);
@@ -53,7 +59,7 @@ public class SortableRequestIdGenerator implements RequestIdGenerator
     /**
      * Extracts the millisecond epoch from the first 8 characters of the ID.
      *
-     * @param id The 16-character Base58 ID
+     * @param id The 19-character Base58 ID
      * @return The epoch millisecond timestamp
      */
     public long parseTimestamp(final String id)
