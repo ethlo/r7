@@ -25,6 +25,7 @@ import com.ethlo.r7.condition.Draw;
 import com.ethlo.r7.condition.Leg;
 import com.ethlo.r7.condition.UnroutedReason;
 import com.ethlo.r7.config.DefaultGatewayRoute;
+import com.ethlo.r7.config.RouteRegistry;
 import com.ethlo.r7.filters.StaticContentFactory;
 import com.ethlo.r7.journal.StatefulJournal;
 import com.ethlo.r7.status.TrafficMetrics;
@@ -57,6 +58,12 @@ public abstract class ServerExchange implements ConditionInput, ClientRequestGat
     // Set by GatewayPipeline.open(), once a route is chosen (or the unrouted section is used).
     String requestId;
     DefaultGatewayRoute route;
+    /**
+     * The routing generation this request was matched against. A fallback route is looked up in
+     * it too, so a reload between matching and falling back cannot hand the request to a route
+     * of another generation, prepared for a different configuration or already retired.
+     */
+    RouteRegistry.Snapshot routing;
     // The route whose response and completed filters run: route, or the fallback it handed to.
     DefaultGatewayRoute responseRoute;
     GatewayRequest clientRequest;

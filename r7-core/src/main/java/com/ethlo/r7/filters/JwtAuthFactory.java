@@ -19,8 +19,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.ethlo.r7.api.Claims;
 import com.ethlo.r7.api.ClientRequestGatewayExchange;
@@ -495,6 +501,8 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
         private static final byte[] UNAUTHORIZED_PAYLOAD = "Unauthorized".getBytes(UTF_8);
         private static final byte[] UNAVAILABLE_PAYLOAD = "Service Unavailable".getBytes(UTF_8);
         private static final String CHALLENGE = "Bearer";
+        private static final Logger logger = LoggerFactory.getLogger(JwtAuthFactory.class);
+        private static final long DROP_WARNING_INTERVAL_NANOS = TimeUnit.MINUTES.toNanos(1);
         private static final String CHALLENGE_INVALID_TOKEN = "Bearer error=\"invalid_token\"";
 
         /**
@@ -507,6 +515,8 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
         private final Map<String, String> forwardClaimsAsHeaders;
         private final List<String> managedHeaders;
         private final Set<String> canonicalManagedHeaders;
+        private final LongAdder droppedClaims = new LongAdder();
+        private final AtomicLong lastDropWarning = new AtomicLong();
 
         GF(final Config config, final Map<String, ConfigurableJWTProcessor<SecurityContext>> jwtProcessors)
         {
@@ -609,9 +619,35 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
             if (claims != null)
             {
                 this.forwardClaimsAsHeaders.forEach((claim, header) ->
-                        claims.string(claim)
-                                .filter(GF::isHeaderValue)
-                                .ifPresent(value -> exchange.upstreamRequest().headers().set(header, value)));
+                        claims.string(claim).ifPresent(value ->
+                        {
+                            if (isHeaderValue(value))
+                            {
+                                exchange.upstreamRequest().headers().set(header, value);
+                            }
+                            else
+                            {
+                                this.dropped(claim, header);
+                            }
+                        }));
+            }
+        }
+
+        /**
+         * Says that a claim was left out, without its value, at most once a minute per filter: the
+         * upstream sees the request as if the token had no such claim, and an operator who never
+         * hears of it cannot tell why one user's name is missing. The value is not logged; it is
+         * personal data, and the journal already records the caller's identity.
+         */
+        private void dropped(final String claim, final String header)
+        {
+            this.droppedClaims.increment();
+            final long now = System.nanoTime();
+            final long last = this.lastDropWarning.get();
+            if ((last == 0 || now - last >= DROP_WARNING_INTERVAL_NANOS) && this.lastDropWarning.compareAndSet(last, now))
+            {
+                logger.warn("JwtAuth left claim '{}' out of header {}: its value holds a character beyond ISO-8859-1 or a control character. "
+                        + "{} claim value(s) left out so far.", claim, header, this.droppedClaims.sum());
             }
         }
 

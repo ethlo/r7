@@ -162,6 +162,7 @@ public final class GatewayPipeline
         // One routing generation for the whole decision: the route table matched against and the
         // unrouted policy a miss is refused under must come from the same configuration.
         final RouteRegistry.Snapshot routing = this.routeRegistry.snapshot();
+        ex.routing = routing;
 
         // First of all, framing: a Transfer-Encoding the upstream may parse differently from the
         // server would let the two disagree on where this request's body ends. Checked before
@@ -335,7 +336,7 @@ public final class GatewayPipeline
         final RouteUpstreamContext upstreamContext = hasUpstream ? route.attachment(UPSTREAM_CONTEXT) : null;
         if (hasUpstream && (upstreamContext == null || !upstreamContext.hasAvailableTargets()))
         {
-            final DefaultGatewayRoute fallbackRoute = this.fallbackRouteOf(route);
+            final DefaultGatewayRoute fallbackRoute = fallbackRouteOf(ex.routing, route);
             if (fallbackRoute != null)
             {
                 logger.debug("Routing to fallback route: {}", fallbackRoute.id());
@@ -433,7 +434,7 @@ public final class GatewayPipeline
         }
     }
 
-    private DefaultGatewayRoute fallbackRouteOf(final DefaultGatewayRoute route)
+    private static DefaultGatewayRoute fallbackRouteOf(final RouteRegistry.Snapshot routing, final DefaultGatewayRoute route)
     {
         final UpstreamConfig upstream = route.routeDefinition().upstream();
         final FallbackConfig fallbackConfig = upstream != null ? upstream.fallback() : null;
@@ -441,9 +442,9 @@ public final class GatewayPipeline
         {
             return null;
         }
-        // Validated to exist at load time; absent only if a reload removed it mid-request, and
-        // then the configured baseline answer (503) is the right one.
-        return this.routeRegistry.findRoute(fallbackConfig.routeId())
+        // From the generation the request was matched in, where it was validated to exist at
+        // load time
+        return routing.findRoute(fallbackConfig.routeId())
                 .map(DefaultGatewayRoute.class::cast)
                 .map(route::asFallbackOfThis)
                 .orElse(null);
