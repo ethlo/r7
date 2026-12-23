@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -120,6 +121,7 @@ class HotReloadServiceTest
 
         this.write("second");
         service.pollForChanges();
+        service.pollForChanges();
         assertThat(this.routeIds()).containsExactly("second");
 
         // Simulate `cp -p` restoring the original file: older content, older mtime.
@@ -127,8 +129,63 @@ class HotReloadServiceTest
         Files.setLastModifiedTime(this.dir.resolve("routes.yaml"),
                 java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1)));
         service.pollForChanges();
+        service.pollForChanges();
 
         assertThat(this.routeIds()).containsExactly("first");
+    }
+
+    /**
+     * A file caught mid-write parses as a shorter, valid config. It is loaded only once two
+     * polls in a row see the same content, and then the content those polls saw.
+     */
+    @Test
+    void aFileStillBeingWrittenIsNotLoadedUntilItStopsChanging() throws IOException
+    {
+        final HotReloadService service = this.start("first");
+
+        // What a poll could read halfway through a write: valid, and not what was meant
+        this.write("partial");
+        service.pollForChanges();
+        assertThat(this.routeIds()).as("one poll is not enough").containsExactly("first");
+
+        this.write("second");
+        service.pollForChanges();
+        assertThat(this.routeIds()).as("changed again since the last poll").containsExactly("first");
+
+        service.pollForChanges();
+        assertThat(this.routeIds()).containsExactly("second");
+    }
+
+    /**
+     * Overdue polls run back to back after a pause; two of them agreeing within the settle time
+     * do not count as the file having stopped changing.
+     */
+    @Test
+    void pollsCloserThanTheSettleTimeDoNotLoadAChange() throws IOException
+    {
+        this.write("first");
+        final HotReloadService service = new HotReloadService(this.scheduler, this.dir.resolve("routes.yaml"),
+                new ConfigurationManager(new EngineContext(Map.of())), this.registry, Duration.ofHours(1));
+        this.write("second");
+        service.pollForChanges();
+        service.pollForChanges();
+        service.pollForChanges();
+        assertThat(this.routeIds()).containsExactly("first");
+    }
+
+    @Test
+    void aMissingFileKeepsTheRunningRoutes() throws IOException
+    {
+        final HotReloadService service = this.start("first");
+        Files.delete(this.dir.resolve("routes.yaml"));
+        service.pollForChanges();
+        service.pollForChanges();
+        assertThat(this.routeIds()).containsExactly("first");
+
+        this.write("second");
+        service.pollForChanges();
+        service.pollForChanges();
+        assertThat(this.routeIds()).containsExactly("second");
     }
 
     @Test
@@ -223,7 +280,7 @@ class HotReloadServiceTest
     private HotReloadService start(final String routeId) throws IOException
     {
         this.write(routeId);
-        return new HotReloadService(this.scheduler, this.dir.resolve("routes.yaml"), new ConfigurationManager(new EngineContext(Map.of())), this.registry);
+        return new HotReloadService(this.scheduler, this.dir.resolve("routes.yaml"), new ConfigurationManager(new EngineContext(Map.of())), this.registry, Duration.ZERO);
     }
 
     private void write(final String routeId) throws IOException

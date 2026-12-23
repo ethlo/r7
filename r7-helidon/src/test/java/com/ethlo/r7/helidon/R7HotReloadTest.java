@@ -83,8 +83,14 @@ public class R7HotReloadTest extends AbstractR7IntegrationTest
         // 3. Hot reload
         triggerHotReload("configs/hot-reload/routes-v2.yaml");
 
-        // Wait a few seconds for the HotReloadService to swap the routes
-        Thread.sleep(1000);
+        // A change is loaded once two polls a second apart see the same file: wait for the new
+        // route, with traffic still running, rather than for a fixed time
+        final long giveUp = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+        while (given().when().get("/v2/").then().extract().statusCode() != 200)
+        {
+            assertTrue(System.nanoTime() < giveUp, "The new routes were not loaded within 10 seconds");
+            Thread.sleep(100);
+        }
 
         // 4. Stop the traffic simulation
         isTrafficRunning.set(false);
