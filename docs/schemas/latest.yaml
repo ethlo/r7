@@ -164,7 +164,10 @@ $defs:
               description: List of allowed origins.
             max_age:
               type: string
-              description: The max age for preflight caching. Defaults to 1800 seconds (30 minutes).
+              pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
+              errorMessage:
+                pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
+              description: "How long a browser may cache the preflight answer, sent as Access-Control-Max-Age in whole seconds. Defaults to 30m. (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
               default: 30m
           required:
           - allowed_origins
@@ -305,15 +308,14 @@ $defs:
               pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"
               errorMessage:
                 pattern: "Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...}"
-              description: "How long a bucket remains in memory after its last access before being purged. (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
-              default: 10m
+              description: "How long a bucket remains in memory after its last access before being purged. Defaults to the time an empty bucket takes to refill to capacity, and at least 30s. (Format: <number><unit> (e.g., 2s, 5m, 100ms) or a placeholder ${...})"
             max_buckets:
               anyOf:
               - type: integer
               - type: string
                 pattern: "^\\$\\{.*\\}$"
               description: The maximum number of distinct client buckets to track in memory. Limits memory consumption under heavy load.
-              default: 100000
+              default: 10000
             refill_period:
               type: string
               pattern: "^(?:[0-9]+\\s*(ns|us|ms|s|m|h|d|NS|US|MS|S|M|H|D)|\\$\\{.*\\})$"

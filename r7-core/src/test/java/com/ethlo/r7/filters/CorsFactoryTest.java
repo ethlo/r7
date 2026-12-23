@@ -29,7 +29,7 @@ class CorsFactoryTest
 
     private static Object filter(final Set<String> origins, final Boolean credentials)
     {
-        return new CorsFactory().create(new CorsFactory.Config(origins, Set.of("GET", "POST"), Set.of("Content-Type"), "600", credentials), null);
+        return new CorsFactory().create(new CorsFactory.Config(origins, Set.of("GET", "POST"), Set.of("Content-Type"), java.time.Duration.ofMinutes(10), credentials), null);
     }
 
     private static GatewayRequest request(final String method, final String... headerPairs)
