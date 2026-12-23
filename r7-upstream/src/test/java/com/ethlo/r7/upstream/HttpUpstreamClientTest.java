@@ -84,6 +84,47 @@ class HttpUpstreamClientTest
         }
     }
 
+    /**
+     * max_request_time bounds the wait for the response head. A body that keeps arriving may
+     * take longer than that, as a large download does, and is relayed whole.
+     */
+    @Test
+    void aBodyStillArrivingIsNotCutOffByMaxRequestTime() throws Exception
+    {
+        try (ServerSocket server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress()))
+        {
+            Thread.ofVirtual().start(() ->
+            {
+                try (Socket socket = server.accept())
+                {
+                    final InputStream in = socket.getInputStream();
+                    int matched = 0;
+                    int b;
+                    while (matched < 4 && (b = in.read()) != -1)
+                    {
+                        matched = b == "\r\n\r\n".charAt(matched) ? matched + 1 : (b == '\r' ? 1 : 0);
+                    }
+                    final OutputStream out = socket.getOutputStream();
+                    out.write("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nab".getBytes(StandardCharsets.ISO_8859_1));
+                    out.flush();
+                    for (final String part : new String[]{"cd", "ef"})
+                    {
+                        Thread.sleep(400);
+                        out.write(part.getBytes(StandardCharsets.ISO_8859_1));
+                        out.flush();
+                    }
+                }
+                catch (final IOException | InterruptedException ignored)
+                {
+                    // The client went away.
+                }
+            });
+            final HttpUpstream upstream = new HttpUpstream(UpstreamOptions.defaults().withLimits(10, 10, Duration.ofMillis(500)));
+            upstream.onTargetUp(URI.create("http://127.0.0.1:" + server.getLocalPort()));
+            assertThat(relay(upstream).body()).isEqualTo("abcdef");
+        }
+    }
+
     @Test
     void aReadPastTheReadTimeoutIsEndedWith504() throws Exception
     {
