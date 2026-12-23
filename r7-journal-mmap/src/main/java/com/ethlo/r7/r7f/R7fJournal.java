@@ -126,6 +126,12 @@ public final class R7fJournal implements Journal
     static final int STAGE_SIZE = 32 * 1024;
 
     /**
+     * Largest body entry. Half a stage, less room for the entry's own framing and request id,
+     * so a piece always fits a stage next to the small entries around it.
+     */
+    static final int BODY_PIECE = STAGE_SIZE / 2 - 512;
+
+    /**
      * How long an entry may wait in a stage that is not full before the writer thread places
      * it anyway. This, not the stage size, is what a tailer waits at low traffic.
      */
@@ -333,14 +339,7 @@ public final class R7fJournal implements Journal
         {
             throw new IllegalStateException("No data available for request body");
         }
-        final EntryEncoder enc = encoders.get();
-        final FlatBufferBuilder fbb = enc.fbb;
-        fbb.clear();
-        int reqIdOff = fbb.createByteVector(enc.asciiScratch, 0, enc.copyToScratch(reqId));
-        RequestBody.startRequestBody(fbb);
-        RequestBody.addReqId(fbb, reqIdOff);
-        RequestBody.addLength(fbb, data.remaining());
-        return finishAndWrite(enc, EventPayload.RequestBody, RequestBody.endRequestBody(fbb), data);
+        return writeBody(EventPayload.RequestBody, reqId, data);
     }
 
     @Override
@@ -350,14 +349,52 @@ public final class R7fJournal implements Journal
         {
             throw new IllegalStateException("No data available for response body");
         }
-        final EntryEncoder enc = encoders.get();
-        final FlatBufferBuilder fbb = enc.fbb;
-        fbb.clear();
-        int reqIdOff = fbb.createByteVector(enc.asciiScratch, 0, enc.copyToScratch(reqId));
-        ResponseBody.startResponseBody(fbb);
-        ResponseBody.addReqId(fbb, reqIdOff);
-        ResponseBody.addLength(fbb, data.remaining());
-        return finishAndWrite(enc, EventPayload.ResponseBody, ResponseBody.endResponseBody(fbb), data);
+        return writeBody(EventPayload.ResponseBody, reqId, data);
+    }
+
+    /**
+     * Writes {@code data} as body entries of at most {@link #BODY_PIECE} bytes each when the
+     * journal compresses.
+     * <p>
+     * A reader already joins a body from every entry its request id has, in order, because
+     * bodies arrive in whatever chunks the connection delivers. Capping the piece keeps every
+     * body entry well inside a stage, so a large chunk (a 64 KB static file read, a big upload
+     * buffer) is staged and compressed by the writer thread like any other entry, instead of
+     * being compressed on its own while the shard's other writers wait for it.
+     */
+    private int writeBody(final byte type, final String reqId, final ByteBuffer data)
+    {
+        // Uncompressed, an entry is copied straight into the segment and its size costs the
+        // other writers nothing beyond the copy, so it stays whole
+        final int pieceSize = batcher != null ? BODY_PIECE : Integer.MAX_VALUE;
+        int written = 0;
+        while (data.hasRemaining())
+        {
+            final int length = Math.min(pieceSize, data.remaining());
+            final ByteBuffer piece = data.slice(data.position(), length);
+            final EntryEncoder enc = encoders.get();
+            final FlatBufferBuilder fbb = enc.fbb;
+            fbb.clear();
+            final int reqIdOff = fbb.createByteVector(enc.asciiScratch, 0, enc.copyToScratch(reqId));
+            final int offset;
+            if (type == EventPayload.RequestBody)
+            {
+                RequestBody.startRequestBody(fbb);
+                RequestBody.addReqId(fbb, reqIdOff);
+                RequestBody.addLength(fbb, length);
+                offset = RequestBody.endRequestBody(fbb);
+            }
+            else
+            {
+                ResponseBody.startResponseBody(fbb);
+                ResponseBody.addReqId(fbb, reqIdOff);
+                ResponseBody.addLength(fbb, length);
+                offset = ResponseBody.endResponseBody(fbb);
+            }
+            written += finishAndWrite(enc, type, offset, piece);
+            data.position(data.position() + length);
+        }
+        return written;
     }
 
     @Override
@@ -1070,7 +1107,9 @@ public final class R7fJournal implements Journal
                 {
                     requireOpen();
                     final Stage stage = filling;
-                    if (stage.plain.remaining() >= length)
+                    // Once marked full, nobody else gets in, small or not: otherwise a stream of
+                    // small entries could keep a larger one waiting for a stage indefinitely
+                    if (!stage.full && stage.plain.remaining() >= length)
                     {
                         if (stage.count == 0)
                         {
