@@ -74,16 +74,15 @@ public final class UpstreamHeaderSanitizer
             removeNamedIn(scan.connection[i], headers, webSocket);
         }
 
-        // "TE: trailers" is how a client says it accepts trailers (gRPC depends on it); any other
-        // transfer coding is a matter for this connection only.
-        final boolean keepTe = scan.teLines == 1 && "trailers".equalsIgnoreCase(scan.te.strip());
-
         for (int i = 0; i < scan.candidateCount; i++)
         {
             final boolean remove = switch (scan.kinds[i])
             {
                 case HOP_BY_HOP -> true;
-                case KIND_TE -> !keepTe;
+                // TE is hop-by-hop. "TE: trailers" would tell the upstream it may put part of
+                // the answer in trailers (gRPC puts its status there), and the relay does not
+                // pass trailers on, so it is not forwarded either.
+                case KIND_TE -> true;
                 case KIND_UPGRADE -> !webSocket;
                 case PROXY_CHAIN -> !trustedPeer;
                 case FORWARDING -> true;
@@ -223,8 +222,6 @@ public final class UpstreamHeaderSanitizer
     private static final class Scan
     {
         private String upgrade;
-        private String te;
-        private int teLines;
         private String[] connection;
         private int connectionLines;
         private String[] candidates;
@@ -241,10 +238,6 @@ public final class UpstreamHeaderSanitizer
             if (kind == KIND_UPGRADE && upgrade == null)
             {
                 upgrade = value;
-            }
-            else if (kind == KIND_TE && teLines++ == 0)
-            {
-                te = value;
             }
             else if (kind == HOP_BY_HOP && name.equalsIgnoreCase(CONNECTION))
             {
