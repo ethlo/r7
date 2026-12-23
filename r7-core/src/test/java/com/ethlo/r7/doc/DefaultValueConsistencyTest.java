@@ -122,8 +122,8 @@ class DefaultValueConsistencyTest
         }
         if ("{}".equals(documented))
         {
-            // An empty block: the accessor gives the block with all of its own defaults
-            return actual.getClass().isRecord();
+            // An empty block: the accessor gives a block that reads like one with nothing set
+            return actual.getClass().isRecord() && sameAsUnset(actual);
         }
         if (actual instanceof Duration duration)
         {
@@ -143,5 +143,26 @@ class DefaultValueConsistencyTest
         }
         // Exact: a claim name, a path or a header value is matched as written
         return documented.equals(actual.toString());
+    }
+
+    private static boolean sameAsUnset(final Object block)
+    {
+        try
+        {
+            final RecordComponent[] components = block.getClass().getRecordComponents();
+            final Object unset = allUnset(block.getClass(), components);
+            for (final RecordComponent component : components)
+            {
+                if (!java.util.Objects.equals(component.getAccessor().invoke(block), component.getAccessor().invoke(unset)))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        catch (final Exception e)
+        {
+            throw new IllegalStateException(e);
+        }
     }
 }
