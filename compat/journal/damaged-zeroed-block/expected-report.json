@@ -1,5 +1,16 @@
 {
-  "incomplete" : [ ],
+  "incomplete" : [ {
+    "event" : "orphaned_body",
+    "request_id" : "golden0000000011",
+    "kind" : "RESPONSE"
+  }, {
+    "event" : "orphaned_body",
+    "request_id" : "golden0000000011",
+    "kind" : "RESPONSE"
+  }, {
+    "event" : "orphaned_end",
+    "request_id" : "golden0000000011"
+  } ],
   "integrity" : [ {
     "event" : "corrupt_region",
     "segment" : "shard-0-1798279655900-1-1798279655953-1798279656015.r7f",

@@ -318,8 +318,7 @@ class GatewayConfigCompatTest
             normaliseStorage((ObjectNode) effective.path("configuration").path("storage"), Files.exists(server) ? GoldenFiles.readString(server) : "");
             result.set("effective", effective);
         }
-        final String json = PRETTY.writeValueAsString(result) + "\n";
-        return json.replace(caseDir.toString(), CASE_DIR_TOKEN);
+        return GoldenFiles.replacePath(PRETTY.writeValueAsString(result) + "\n", caseDir, CASE_DIR_TOKEN);
     }
 
     /**

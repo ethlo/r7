@@ -170,4 +170,25 @@ public final class GoldenFiles
             throw new UncheckedIOException(e);
         }
     }
+
+    /**
+     * Replaces a path in serialised JSON with a token, in the form JSON writes it (backslashes
+     * and quotes escaped) as well as raw, so that a checkout whose path holds either leaves no
+     * trace of itself in an expected file.
+     */
+    public static String replacePath(final String json, final Path path, final String token)
+    {
+        final String raw = path.toString();
+        final StringBuilder escaped = new StringBuilder();
+        for (final char c : raw.toCharArray())
+        {
+            switch (c)
+            {
+                case '\\' -> escaped.append("\\\\");
+                case '"' -> escaped.append("\\\"");
+                default -> escaped.append(c);
+            }
+        }
+        return json.replace(escaped.toString(), token).replace(raw, token);
+    }
 }
