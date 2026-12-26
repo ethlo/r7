@@ -1243,6 +1243,12 @@
     "yaml" : "a: \"\\U0011FFFF\"",
     "error" : "t.yaml:1:7: invalid YAML: while scanning a double-quoted scalar started at line 1, column 4, found unknown escape character 0011FFFF\nt.yaml: 1 error"
   }, {
+    "yaml" : "a: *foo bar",
+    "error" : "t.yaml:1:4: *foo bar is an alias, which r7 does not read; write the value out in full\nt.yaml: 1 error"
+  }, {
+    "yaml" : "a: &foo bar 1\nb: *foo bar\n",
+    "error" : "t.yaml:2:4: *foo bar is an alias, which r7 does not read; write the value out in full\nt.yaml: 1 error"
+  }, {
     "yaml" : "a: \"line\\nbreak\\t\\u00e6\"",
     "tree" : {
       "map" : {
