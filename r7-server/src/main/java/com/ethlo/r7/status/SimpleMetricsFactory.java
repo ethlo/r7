@@ -49,6 +49,12 @@ public final class SimpleMetricsFactory implements GatewayFilterFactory<SimpleMe
          */
         public static final int MAX_TICKS = 3600;
 
+        /**
+         * The longest tick, so that the longest window, {@link #MAX_TICKS} of them, stays well
+         * within what the scheduler counts in milliseconds.
+         */
+        public static final Duration MAX_INTERVAL = Duration.ofDays(1);
+
         @Override
         public Duration period()
         {
@@ -69,14 +75,16 @@ public final class SimpleMetricsFactory implements GatewayFilterFactory<SimpleMe
         /**
          * Keeps the window one the buckets can hold: a zero interval fails every request with
          * {@code ArithmeticException}, an interval longer than the period gives a window of no
-         * ticks that fails every tick, and a window of billions of ticks overflows {@code int}
-         * or runs out of memory when the route's first request arrives.
+         * ticks that fails every tick, a window of billions of ticks overflows {@code int} or
+         * runs out of memory when the route's first request arrives, and an interval past
+         * {@code long} milliseconds fails when the first request schedules its tick. Nothing
+         * here divides, so no setting can make the check itself throw.
          */
         @Override
         public void validate(final ValidationResult result)
         {
-            new ValidatorUtils(result).requirePositive("interval", interval());
-            if (interval().isZero() || interval().isNegative())
+            new ValidatorUtils(result).requirePositive("interval", interval(), MAX_INTERVAL);
+            if (interval().isZero() || interval().isNegative() || interval().compareTo(MAX_INTERVAL) > 0)
             {
                 return;
             }
@@ -85,7 +93,7 @@ public final class SimpleMetricsFactory implements GatewayFilterFactory<SimpleMe
                 new ValidatorUtils(result).invalid("period", period(),
                         "must be at least one interval long (" + ConfigMessages.quote(interval()) + ")");
             }
-            else if (period().dividedBy(interval()) > MAX_TICKS)
+            else if (period().compareTo(interval().multipliedBy(MAX_TICKS)) > 0)
             {
                 new ValidatorUtils(result).invalid("period", period(),
                         "must be at most " + MAX_TICKS + " intervals long (" + ConfigMessages.quote(interval())
