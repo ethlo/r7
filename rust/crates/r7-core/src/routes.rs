@@ -554,8 +554,16 @@ pub struct TargetAddress {
 }
 
 impl TargetAddress {
-    /// The address of a target URL that passed validation; `None` for one that would not.
+    /// The address of a target URL; `None` for one `TargetConfig` refuses.
     pub fn of(url: &str) -> Option<Self> {
+        let mut problems = Vec::new();
+        TargetConfig {
+            url: Some(url.to_owned()),
+        }
+        .validate(&mut Validation::new(&mut problems));
+        if !problems.is_empty() {
+            return None;
+        }
         let uri = uri::parse(url).ok()?;
         let host = uri.host?;
         let secure = uri.scheme.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("https"));

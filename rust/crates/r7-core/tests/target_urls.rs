@@ -25,7 +25,9 @@ fn target_urls() {
             .map(|e| e.iter().map(|m| m.as_str().unwrap()).collect())
             .unwrap_or_default();
         assert_eq!(errors, expected, "{url}");
-        if expected.is_empty() {
+        if !expected.is_empty() {
+            assert_eq!(TargetAddress::of(url), None, "{url}");
+        } else {
             let address = TargetAddress::of(url).unwrap_or_else(|| panic!("{url}"));
             let actual = json!({
                 "url": url,
