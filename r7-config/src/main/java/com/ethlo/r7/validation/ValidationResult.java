@@ -3,11 +3,12 @@ package com.ethlo.r7.validation;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.ethlo.r7.config.ConfigProblem;
 import com.ethlo.r7.config.ConfigurationException;
 
 public final class ValidationResult
 {
-    private final List<String> errors;
+    private final List<ConfigProblem> errors;
     private final String pathPrefix;
 
     // Root constructor used at the start of validation
@@ -19,7 +20,7 @@ public final class ValidationResult
 
     // Private constructor for nested contexts.
     // Crucially, it shares the exact same ArrayList reference.
-    private ValidationResult(final List<String> errors, final String pathPrefix)
+    private ValidationResult(final List<ConfigProblem> errors, final String pathPrefix)
     {
         this.errors = errors;
         this.pathPrefix = pathPrefix;
@@ -35,13 +36,21 @@ public final class ValidationResult
         return new ValidationResult(this.errors, newPrefix);
     }
 
+    /**
+     * @return the path this result reports under, or {@code null} at the root
+     */
+    public String path()
+    {
+        return this.pathPrefix.isEmpty() ? null : this.pathPrefix;
+    }
+
     public void addError(final String field, final String message)
     {
         final String fullPath;
 
         if (field == null || field.isBlank())
         {
-            fullPath = this.pathPrefix.isEmpty() ? "root" : this.pathPrefix;
+            fullPath = this.pathPrefix.isEmpty() ? null : this.pathPrefix;
         }
         else if (this.pathPrefix.isEmpty())
         {
@@ -52,7 +61,26 @@ public final class ValidationResult
             fullPath = this.pathPrefix + "." + field;
         }
 
-        this.errors.add("[%s] %s".formatted(fullPath, message));
+        this.errors.add(ConfigProblem.of(fullPath, message));
+    }
+
+    /**
+     * Reports every problem of {@code e} here, each under this result's path.
+     */
+    public void addAll(final ConfigurationException e)
+    {
+        for (final ConfigProblem problem : e.problems())
+        {
+            this.errors.add(problem.under(this.pathPrefix));
+        }
+    }
+
+    /**
+     * Reports {@code problem} as it is, its path already whole.
+     */
+    public void add(final ConfigProblem problem)
+    {
+        this.errors.add(problem);
     }
 
     public boolean hasErrors()
@@ -64,15 +92,23 @@ public final class ValidationResult
     {
         if (this.hasErrors())
         {
-            final String report = String.join("\n - ", this.errors);
-            // Generic wording: this class is shared by the gateway and every tailer's own
-            // config loading, so it must not name "Gateway" specifically.
-            throw new ConfigurationException("Configuration is invalid:\n - " + report);
+            throw new ConfigurationException(this.errors);
         }
     }
 
+    /**
+     * @return every problem reported so far, through this result or any nested in it
+     */
+    public List<ConfigProblem> problems()
+    {
+        return List.copyOf(this.errors);
+    }
+
+    /**
+     * @return each problem as {@code [path] message}
+     */
     public List<String> getErrors()
     {
-        return this.errors;
+        return this.errors.stream().map(p -> "[" + (p.path() == null ? "root" : p.path()) + "] " + p.message()).toList();
     }
 }

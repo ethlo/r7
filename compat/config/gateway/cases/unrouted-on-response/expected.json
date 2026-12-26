@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: routes.yaml validation failed. Errors: [unrouted.journal.on_response] r7's answer to a refused request is fixed by its reason; use on_request.\n"
+  "stderr" : "<case>/routes.yaml:5:5: unrouted.journal.on_response: r7's answer to a refused request is fixed by its reason; use on_request.\n<case>/routes.yaml: 1 error\n"
 }

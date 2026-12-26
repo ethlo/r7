@@ -12,7 +12,7 @@ The r7 configuration engine is strictly validated at startup. The gateway will *
 * Invalid regular expressions or malformed CIDR blocks.
 * Cyclic/recursive `fallback` routing loops.
 * Unresolvable environment variables without default values.
-* Duplicate ids. Route ids and group ids share one namespace, so `gateway.route.group` and `fallback.route_id` always name one thing: `[routes.a] id is not unique: group and route ids share one namespace`.
+* Duplicate ids. Route ids and group ids share one namespace, so `gateway.route.group` and `fallback.route_id` always name one thing: `routes.yaml:12:5: routes[1].id: 'a' is not unique: group and route ids share one namespace`, at the later declaration.
 * An entry of `routes` that is neither a route nor a group: `needs 'id' for a route, or 'group' for a group of routes`; one with both, a group inside a group, or a route with `routes` is refused by name too.
 * A `null` that would remove an inherited value (`upstream: null`, `targets: null`, `filters: null`): `null cannot remove an inherited upstream; leave the key out to inherit it.`
 * A journal rule that cannot be honoured, such as one that changes a request level that can be `FULL` after its body has streamed (see [Journal Rules](#journal-rules-on_request-on_response)).
@@ -142,7 +142,8 @@ Route predicates match the decoded request path, while the upstream receives the
 * a `.` or `..` segment, including with path parameters (`..;x`, which Tomcat and Spring treat as `..`);
 * a backslash (`\`), which some servers treat as `/`;
 * a control character (for example from `%00` or `%0a`);
-* percent-encoding of `.`, `/`, `\` or `%` that is still present after decoding — an encoded slash (`%2F`) or double-encoding such as `%252e`.
+* percent-encoding of `.`, `/`, `\` or `%` that is still present after decoding — an encoded slash (`%2F`) or double-encoding such as `%252e`;
+* percent-encoded bytes that are not UTF-8 (`%FF`), or a double-encoded byte from `%80` to `%FF`.
 
 The check always runs and is not configurable: no route is consulted and no filter runs for a rejected request. It is journaled only when [Unrouted Requests](#unrouted-requests-routesyaml-unrouted) is configured. This deliberately refuses some request targets that are valid URIs: a path such as `/a/../b` is legal on the wire, but it is also exactly the shape that lets a gateway and an upstream disagree. Browsers and most HTTP client libraries already resolve dot-segments before sending (RFC 3986 §5.2.4), so their requests are unaffected; a client that sends them literally must normalise its paths first.
 
@@ -411,7 +412,7 @@ Matches the client's IP address against a specific IP or a CIDR subnet block. It
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `source` | String | Yes | The IP address or CIDR notation (e.g., `192.168.1.5` or `10.0.0.0/24`). |
+| `source` | String | Yes | The IP address or CIDR notation (e.g., `192.168.1.5` or `10.0.0.0/24`). An IPv4 address is four numbers from 0 to 255 (`10.0.0/8` and `010.0.0.1` are refused); an IPv4-mapped IPv6 address (`::ffff:10.0.0.1`) is refused in favour of the IPv4 address it maps. The same holds for `trusted_proxies`. |
 
 ### Response Matching
 
@@ -1238,10 +1239,14 @@ A valid configuration prints one line on stdout and exits `0`:
 routes.yaml OK, with the built-in server defaults (no server.yaml)
 ```
 
-An invalid one prints the errors startup would, prefixed with the file, on stderr and exits `1`:
+An invalid one prints the errors startup would on stderr, one per line, and exits `1`. Each line
+is `file:line:column: path: message`, the form editors and terminals jump to; the path names routes
+and groups by their id and every other list entry by its index. A last line counts the errors:
 
 ```text
-routes.yaml: [routes.api] id is not unique
+routes.yaml:11:7: routes.api.filters[0].AddRequestHeader.name: 'name' is required
+routes.yaml:11:7: routes.api.filters[0].AddRequestHeader.value: 'value' is required
+routes.yaml: 2 errors
 ```
 
 Any other argument exits `2`. Extension jars in the plugins directory (`plugins/` in the working directory, `R7_PLUGINS_DIR` to change it, `/app/plugins` in the image) are loaded as at startup, so mount them for the check too, or their filters are reported as unknown. The check reads the environment as startup does: every `${VAR}` without a default must be set, and so must `R7_FINGERPRINT_KEY` when there is no `server.yaml`. A CI job without production secrets sets placeholders; the check verifies their form, not their value.

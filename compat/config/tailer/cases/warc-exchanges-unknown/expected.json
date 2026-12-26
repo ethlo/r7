@@ -1,4 +1,4 @@
 {
   "valid" : false,
-  "error" : "Configuration mapping error in <case>/tailer.yaml at line -1, column -1\nProperty path: warc.exchanges\nCannot deserialize value of type `com.ethlo.r7.tailer.app.WarcOutputConfig$Exchanges` from String \"some\": not one of the values accepted for Enum class: [all, with_body]"
+  "error" : "<case>/tailer.yaml:2:3: warc.exchanges: expected one of all, with_body, got 'some'\n<case>/tailer.yaml: 1 error"
 }

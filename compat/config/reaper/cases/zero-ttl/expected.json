@@ -1,4 +1,4 @@
 {
   "valid" : false,
-  "error" : "Configuration is invalid:\n - [ttl] must be positive, was PT0S"
+  "error" : "<case>/reaper.yaml:1:1: ttl: must be positive, was 0ms\n<case>/reaper.yaml: 1 error"
 }

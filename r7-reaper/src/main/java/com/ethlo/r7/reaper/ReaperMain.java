@@ -9,8 +9,8 @@ import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.ethlo.r7.config.ConfigurationException;
 import com.ethlo.r7.config.YamlConfigSupport;
-import com.ethlo.r7.validation.ValidationResult;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -33,7 +33,18 @@ public final class ReaperMain
     public static void main(final String[] args) throws InterruptedException
     {
         final Path configFile = Paths.get(System.getenv().getOrDefault("REAPER_CONFIG", "reaper.yaml"));
-        final ReaperConfig config = loadConfig(configFile);
+        final ReaperConfig config;
+        try
+        {
+            config = loadConfig(configFile);
+        }
+        catch (final ConfigurationException e)
+        {
+            // The problems one per line, without a stack trace
+            System.err.println(e.getMessage());
+            System.exit(1);
+            return;
+        }
 
         final Path journalDir = Paths.get(config.journalDir());
         final Duration ttl = config.ttl();
@@ -86,9 +97,7 @@ public final class ReaperMain
             logger.warn("No settings found in reaper.yaml, using only defaults");
             config = ReaperConfig.standard();
         }
-        final ValidationResult result = new ValidationResult();
-        config.validate(result);
-        result.throwIfInvalid();
+        YamlConfigSupport.validate(mapper, configFile, config);
         return config;
     }
 }

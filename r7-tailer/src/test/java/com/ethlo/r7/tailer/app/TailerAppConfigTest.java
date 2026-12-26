@@ -55,8 +55,8 @@ class TailerAppConfigTest
                 json:
                   output_dir: /json
                 """))
-                .hasMessageContaining("[warc.max_file_size]")
-                .hasMessageContaining("[json.output]");
+                .hasMessageContaining("warc.max_file_size: ")
+                .hasMessageContaining("json.output: ");
     }
 
     @Test
@@ -67,7 +67,7 @@ class TailerAppConfigTest
                   enabled: true
                   zstd_level: 23
                 """))
-                .hasMessageContaining("[warc.zstd_level] must be between 1 and 22");
+                .hasMessageContaining("warc.zstd_level: must be between 1 and 22");
     }
 
     @Test
@@ -94,12 +94,12 @@ class TailerAppConfigTest
                 json:
                   pretty_print: true
                 """))
-                .hasMessageContaining("Unknown configuration option: 'pretty_print' at [json.pretty_print]");
+                .hasMessageContaining("json.pretty_print: unknown option 'pretty_print'");
         assertThatThrownBy(() -> load("""
                 json:
                   hide_empty_fields: false
                 """))
-                .hasMessageContaining("Unknown configuration option: 'hide_empty_fields' at [json.hide_empty_fields]");
+                .hasMessageContaining("json.hide_empty_fields: unknown option 'hide_empty_fields'");
     }
 
     @Test
@@ -132,7 +132,7 @@ class TailerAppConfigTest
                 json:
                   bodies: files
                 """))
-                .hasMessageContaining("[json.bodies] files cannot be combined with a WARC output that stores bodies");
+                .hasMessageContaining("json.bodies: files cannot be combined with a WARC output that stores bodies");
     }
 
     @Test
@@ -146,7 +146,7 @@ class TailerAppConfigTest
                   body_files:
                     output_dir: /bodies
                 """))
-                .hasMessageContaining("[json.body_files] applies only to bodies: files");
+                .hasMessageContaining("json.body_files: applies only to bodies: files");
         assertThatThrownBy(() -> load("""
                 warc:
                   enabled: false
@@ -156,8 +156,8 @@ class TailerAppConfigTest
                     zstd_level: 0
                     max_file_size: 1kb
                 """))
-                .hasMessageContaining("[json.body_files.zstd_level] must be between 1 and 22")
-                .hasMessageContaining("[json.body_files.max_file_size]");
+                .hasMessageContaining("json.body_files.zstd_level: must be between 1 and 22")
+                .hasMessageContaining("json.body_files.max_file_size: ");
     }
 
     /**

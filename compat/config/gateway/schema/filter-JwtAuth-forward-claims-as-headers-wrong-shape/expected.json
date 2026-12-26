@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: MismatchedInputException: Cannot deserialize value of type `java.util.LinkedHashMap<java.lang.String,java.lang.String>` from Array value (token `JsonToken.START_ARRAY`)\n at [No location information] (through reference chain: com.ethlo.r7.filters.JwtAuthFactory$Config[\"forward_claims_as_headers\"])\n"
+  "stderr" : "<case>/routes.yaml:12:7: routes.docs-example.filters[0].JwtAuth.forward_claims_as_headers: expected a mapping, got a list\n<case>/routes.yaml: 1 error\n"
 }

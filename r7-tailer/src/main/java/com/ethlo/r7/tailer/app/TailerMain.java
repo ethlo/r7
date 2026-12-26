@@ -6,6 +6,7 @@ import java.nio.file.Paths;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.ethlo.r7.config.ConfigurationException;
 import com.ethlo.r7.json.JsonLinesWriter;
 import com.ethlo.r7.tailer.TailerOutput;
 import com.ethlo.r7.tailer.TailerRunner;
@@ -31,8 +32,18 @@ public final class TailerMain
 
     public static void main(final String[] args) throws Exception
     {
-        final TailerAppConfig config = TailerRunner.loadConfig(TailerRunner.configFile("TAILER_CONFIG", "tailer.yaml"),
-                TailerAppConfig.class, TailerAppConfig::standard);
+        final TailerAppConfig config;
+        try
+        {
+            config = TailerRunner.loadConfig(TailerRunner.configFile("TAILER_CONFIG", "tailer.yaml"), TailerAppConfig.class, TailerAppConfig::standard);
+        }
+        catch (final ConfigurationException e)
+        {
+            // The problems one per line, without a stack trace
+            System.err.println(e.getMessage());
+            System.exit(1);
+            return;
+        }
         final WarcOutputConfig warcConfig = config.warc();
         final JsonOutputConfig jsonConfig = config.json();
 

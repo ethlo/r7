@@ -396,7 +396,8 @@ public record ServerConfig(
                 }
                 catch (final IllegalArgumentException e)
                 {
-                    result.addError("trusted_proxies", "invalid IP or CIDR notation: '" + cidr + "'");
+                    // The parser's message says what is wrong and, where it can, what to write
+                    result.addError("trusted_proxies", e.getMessage());
                 }
             }
         }

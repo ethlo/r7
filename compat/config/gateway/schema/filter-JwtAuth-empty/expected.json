@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.docs-example.filters.jwks_url] 'jwks_url' is required\n - [routes.docs-example.filters.issuer] 'issuer' is required\n - [routes.docs-example.filters.audience] 'audience' is required\n"
+  "stderr" : "<case>/routes.yaml:11:5: routes.docs-example.filters[0].JwtAuth.jwks_url: 'jwks_url' is required\n<case>/routes.yaml:11:5: routes.docs-example.filters[0].JwtAuth.issuer: 'issuer' is required\n<case>/routes.yaml:11:5: routes.docs-example.filters[0].JwtAuth.audience: 'audience' is required\n<case>/routes.yaml: 3 errors\n"
 }

@@ -1,4 +1,4 @@
 {
   "valid" : false,
-  "error" : "Configuration mapping error in <case>/tailer.yaml at line -1, column -1\nProperty path: json.output\nCannot deserialize value of type `com.ethlo.r7.tailer.app.JsonOutputConfig$Output` from String \"kafka\": not one of the values accepted for Enum class: [stdout, file]"
+  "error" : "<case>/tailer.yaml:2:3: json.output: expected one of stdout, file, got 'kafka'\n<case>/tailer.yaml: 1 error"
 }

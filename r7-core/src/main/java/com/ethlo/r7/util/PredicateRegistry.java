@@ -22,13 +22,14 @@ import com.ethlo.r7.condition.SampleConfig;
 import com.ethlo.r7.condition.UnroutedReason;
 import com.ethlo.r7.condition.UnroutedReasonCondition;
 import com.ethlo.r7.condition.UnroutedReasonConfig;
+import com.ethlo.r7.config.ConfigMessages;
 import com.ethlo.r7.config.ConfigurationException;
 import com.ethlo.r7.spi.GatewayPredicateFactory;
 import com.ethlo.r7.spi.GatewayResponsePredicateFactory;
 import com.ethlo.r7.validation.ValidatableConfig;
 import com.ethlo.r7.validation.ValidationResult;
+import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.exc.UnrecognizedPropertyException;
 
 /**
  * Every predicate the configuration can name, request and response predicates in one namespace,
@@ -215,7 +216,12 @@ public class PredicateRegistry
         {
             return create.get();
         }
-        catch (final ConfigurationException | IllegalArgumentException e)
+        catch (final ConfigurationException e)
+        {
+            result.addAll(e.under(name));
+            return Condition.FALSE;
+        }
+        catch (final IllegalArgumentException e)
         {
             result.addError(name, e.getMessage());
             return Condition.FALSE;
@@ -255,13 +261,17 @@ public class PredicateRegistry
         {
             config = this.mapper.convertValue(yamlValue, configClass);
         }
-        catch (final UnrecognizedPropertyException e)
+        catch (final DatabindException e)
         {
-            final String knownProps = e.getKnownPropertyIds() != null ? e.getKnownPropertyIds().toString() : "none";
-            result.addError(name, String.format("Unrecognized property '%s'. Known properties are: %s", e.getPropertyName(), knownProps));
+            result.addAll(new ConfigurationException(List.of(ConfigMessages.problemOf(e, this.mapper.valueToTree(yamlValue), name))));
             return null;
         }
-        catch (final ConfigurationException | IllegalArgumentException e)
+        catch (final ConfigurationException e)
+        {
+            result.addAll(e.under(name));
+            return null;
+        }
+        catch (final IllegalArgumentException e)
         {
             result.addError(name, e.getMessage());
             return null;

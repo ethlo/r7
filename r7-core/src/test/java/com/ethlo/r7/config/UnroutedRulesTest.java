@@ -245,7 +245,7 @@ class UnroutedRulesTest
                     request: { level: HEADERS }
                 """))
                 .hasMessageContaining("unrouted.journal.on_request[0]")
-                .hasMessageContaining("Unknown reason 'not_found'");
+                .hasMessageContaining("unknown reason 'not_found'");
     }
 
     @Test

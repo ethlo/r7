@@ -1,5 +1,6 @@
 package com.ethlo.r7.util;
 
+import java.net.Inet4Address;
 import java.net.InetAddress;
 
 /**
@@ -46,6 +47,14 @@ public final class CidrRange
             throw new IllegalArgumentException("Invalid IP or CIDR notation: '" + cidr + "'");
         }
 
+        final boolean ipv6 = parts[0].indexOf(':') >= 0;
+        if (!ipv6 && !parts[0].isEmpty() && parts[0].chars().allMatch(c -> c == '.' || (c >= '0' && c <= '9')) && !isDottedQuad(parts[0]))
+        {
+            // InetAddress also reads 10.0.0 as 10.0.0.0, and 10.1 as 10.0.0.1: forms no other
+            // tool agrees on, where a range the operator did not mean would be trusted.
+            throw new IllegalArgumentException("Invalid IP or CIDR notation: '" + cidr + "' (an IPv4 address is four numbers from 0 to 255, such as 10.0.0.0)");
+        }
+
         final InetAddress address;
         try
         {
@@ -57,6 +66,13 @@ public final class CidrRange
         catch (final IllegalArgumentException e)
         {
             throw new IllegalArgumentException("Invalid IP or CIDR notation: '" + cidr + "'", e);
+        }
+
+        if (ipv6 && address instanceof Inet4Address)
+        {
+            // ::ffff:10.0.0.1 is read as the IPv4 address it maps, so its prefix would count in
+            // IPv4 bits: /128 refused, /32 the one address. Written as IPv4, nothing is in doubt.
+            throw new IllegalArgumentException("Invalid IP or CIDR notation: '" + cidr + "' (an IPv4-mapped address; write the IPv4 address, " + address.getHostAddress() + ")");
         }
 
         final byte[] addressBytes = address.getAddress();
@@ -104,6 +120,27 @@ public final class CidrRange
         }
 
         return new CidrRange(networkBytes, maskBytes, cidr);
+    }
+
+    /**
+     * @return whether {@code value} is four decimal numbers from 0 to 255, joined by dots, none
+     * with a leading zero (which some tools read as octal)
+     */
+    private static boolean isDottedQuad(final String value)
+    {
+        final String[] octets = value.split("\\.", -1);
+        if (octets.length != 4)
+        {
+            return false;
+        }
+        for (final String octet : octets)
+        {
+            if (octet.isEmpty() || octet.length() > 3 || !isAllDigits(octet) || (octet.length() > 1 && octet.charAt(0) == '0') || Integer.parseInt(octet) > 255)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean isAllDigits(final String value)

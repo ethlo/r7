@@ -54,7 +54,7 @@ class DurationLimitsValidationTest
         assertThat(errorsFor(new ServerConfig.ServerCoreConfig(null, null, null, AT_LIMIT, null))).isEmpty();
         assertThat(errorsFor(new ServerConfig.ServerCoreConfig(null, null, null, BEYOND_LIMIT, null))).singleElement().asString()
                 .contains("idle_timeout")
-                .contains(ValidatorUtils.MAX_INT_MILLIS.toString());
+                .contains(ValidatorUtils.MAX_INT_MILLIS.toMillis() + "ms");
     }
 
     @Test

@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.docs-example.filters.name] 'name' is required\n - [routes.docs-example.filters.value] 'value' is required\n"
+  "stderr" : "<case>/routes.yaml:11:5: routes.docs-example.filters[0].AddQueryParameter.name: 'name' is required\n<case>/routes.yaml:11:5: routes.docs-example.filters[0].AddQueryParameter.value: 'value' is required\n<case>/routes.yaml: 2 errors\n"
 }

@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.docs-example.filters.username] 'username' is required\n - [routes.docs-example.filters.password] 'password' is required\n"
+  "stderr" : "<case>/routes.yaml:11:5: routes.docs-example.filters[0].InjectBasicAuth.username: 'username' is required\n<case>/routes.yaml:11:5: routes.docs-example.filters[0].InjectBasicAuth.password: 'password' is required\n<case>/routes.yaml: 2 errors\n"
 }

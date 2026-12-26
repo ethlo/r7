@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.docs-example.match[1].MatchRequestHeader] Unrecognized property 'no_such_property'. Known properties are: [name, regexp]\n"
+  "stderr" : "<case>/routes.yaml:8:7: routes.docs-example.match[1].MatchRequestHeader.no_such_property: unknown option 'no_such_property'; the options here are name, regexp\n<case>/routes.yaml: 1 error\n"
 }

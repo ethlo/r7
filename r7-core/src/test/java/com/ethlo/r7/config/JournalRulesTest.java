@@ -366,7 +366,7 @@ class JournalRulesTest
                           leg: sideways
                     response: { level: FULL }
                 """)))
-                .hasMessageContaining("[routes.r.journal.on_response[0].match[0].Status.leg] Must be client or upstream, received 'sideways'");
+                .hasMessageContaining("routes.r.journal.on_response[0].match[0].Status.leg: must be client or upstream, received 'sideways'");
         assertThatThrownBy(() -> this.build(route("""
                 on_response:
                   - match:
@@ -375,7 +375,7 @@ class JournalRulesTest
                           leg: upstream
                     response: { level: FULL }
                 """)))
-                .hasMessageContaining("[routes.r.journal.on_response[0].match[0].RemoteAddr.leg] RemoteAddr tests the request as the client sent it and has no leg; leg applies to response predicates.");
+                .hasMessageContaining("routes.r.journal.on_response[0].match[0].RemoteAddr.leg: RemoteAddr tests the request as the client sent it and has no leg; leg applies to response predicates.");
     }
 
     @Test
@@ -610,7 +610,7 @@ class JournalRulesTest
                   status_overrides:
                     5xx: FULL
                 """)))
-                .hasMessageContaining("Unknown configuration option: 'status_overrides'");
+                .hasMessageContaining("unknown option 'status_overrides'");
     }
 
     @Test
@@ -633,6 +633,6 @@ class JournalRulesTest
                       targets:
                         - url: http://localhost:1
                 """))
-                .hasMessageContaining("Unknown configuration option: 'status_overrides'");
+                .hasMessageContaining("unknown option 'status_overrides'");
     }
 }

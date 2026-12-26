@@ -58,14 +58,16 @@ public final class ConfigCheck
         }
         catch (final ConfigurationException e)
         {
-            err.println(prefix(checking) + e.getMessage());
+            // Problems in a file name it, with their line, on every line; any other (no routes
+            // file, the built-in defaults refused) says what was being checked first.
+            err.println(e.file().isPresent() ? e.getMessage() : prefix(checking) + e.getMessage());
             return INVALID;
         }
         catch (final RuntimeException e)
         {
             // A filter factory may reject its arguments with any exception; the check reports it
             // as the gateway would fail on it, but as a message, not a stack trace.
-            err.println(prefix(checking) + e.getClass().getSimpleName() + ": " + e.getMessage());
+            err.println(prefix(checking) + e.getMessage());
             return INVALID;
         }
     }

@@ -1,4 +1,4 @@
 {
   "valid" : false,
-  "error" : "Configuration is invalid:\n - [json.bodies] files cannot be combined with a WARC output that stores bodies; set warc.bodies: false or warc.enabled: false"
+  "error" : "<case>/tailer.yaml:2:3: json.bodies: files cannot be combined with a WARC output that stores bodies; set warc.bodies: false or warc.enabled: false\n<case>/tailer.yaml: 1 error"
 }
