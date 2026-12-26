@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:6:8: routes.api.filters[0]: is empty: name a filter, or remove the entry\n<case>/routes.yaml: 1 error\n"
+}

@@ -1,0 +1,10 @@
+routes:
+  - id: api
+    match:
+      - Zeta: 1
+        Alpha: 2
+        Mango: 3
+        Beta: 4
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9

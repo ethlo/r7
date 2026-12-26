@@ -179,3 +179,7 @@ the fixed form becomes the contract, and the files here are regenerated with the
   wrote them, sensitive values masked, so `refill_period: 60s` stays `60s` there.
 - Addresses must be written in full (`10.0.0.0/8`, never `10.0.0/8` or an IPv4-mapped IPv6
   form), and a path whose escapes are not UTF-8 is refused with `400`.
+- A `routes.yaml` entry is read as written or refused, never half-read: a `filters` entry naming
+  two filters is refused rather than keeping the first, an empty entry (`-` alone) in `routes`,
+  `filters` or `upstream.targets` is refused at its line, and the predicates of one `match` entry
+  are built, shown and reported in the order they are written.
