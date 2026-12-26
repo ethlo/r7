@@ -1,0 +1,8 @@
+HTTP/1.1 431 Request Header Fields Too Large\r\n
+Date: <date>\r\n
+Connection: close\r\n
+Content-Length: 31\r\n
+Content-Type: text/plain; charset=utf-8\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+Request Header Fields Too Large

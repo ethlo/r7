@@ -27,6 +27,7 @@ the change: it is the user-visible part of it.
 | `config/environment.json` | `GatewayConfigCompatTest` |
 | `vectors/` | `CompatVectorsTest` (r7-server-blocking); `yaml-trees.json`: `YamlTreeVectorsTest` (r7-config) |
 | `journal/` | `JournalCompatTest` (r7-tailer) |
+| `http/` | `HttpCompatTest` (r7-helidon) |
 
 ## Configuration (`config/`)
 
@@ -116,6 +117,50 @@ never seen the directory makes of it in one pass.
 The JSON lines compare byte for byte. The segments carry the time they were written, so they are
 inputs: `-Dr7.compat.journal.generate=true` writes new ones (and then the expected files must be
 regenerated too).
+
+## HTTP scripts (`http/`)
+
+Raw requests sent to the gateway in front of a recording upstream, and the bytes each side saw.
+Every script runs against one gateway started from `http/routes.yaml` and `http/server.yaml`,
+one script after another.
+
+| File | Holds |
+| --- | --- |
+| `request.txt` | The bytes the client sends, as one write |
+| `upstream.txt` | Optional: the upstream's answer to every request of this script. Without it, `200 OK` with `Content-Type: text/plain`, `Content-Length: 2` and `ok`. An empty file closes the connection without an answer |
+| `expected-upstream.txt` | Every request the upstream received, in order, on whichever connection |
+| `expected-response.txt` | What the client received |
+
+The files hold bytes in a text form: every byte as itself, except `\r`, `\n`, `\t`, `\\` and
+`\xHH` for any other byte outside printable ASCII. Line breaks in a file are only for reading and
+are not part of the bytes; written files break the line after each `\n`.
+
+A runner provides:
+
+| Variable | Value |
+| --- | --- |
+| `COMPAT_GATEWAY_PORT`, `COMPAT_MANAGEMENT_PORT` | Free ports for the gateway's two listeners on 127.0.0.1 |
+| `COMPAT_UPSTREAM_PORT` | The recording upstream's port on 127.0.0.1 |
+| `COMPAT_DEAD_PORT` | A port nothing listens on |
+| `COMPAT_WORK_DIR` | An empty directory for the journal |
+
+The client connects from 127.0.0.1, which `server.yaml` trusts as a proxy. It sends the request
+and reads until the gateway closes the connection, or sends nothing for 1 s. Then it waits 200 ms,
+and after that until no request is still arriving at the upstream (at most 1.5 s more).
+
+The upstream keeps every connection open while it is idle between requests. It reads one request
+at a time: the head, then a body by its `Content-Length`, or chunks up to the last chunk and the
+trailers' empty line. Once a request has begun, 500 ms of silence, the end of the connection or a
+framing it cannot read on (a chunk size that is not hex) ends it as incomplete: it records what
+arrived and closes the connection. It answers each complete request with the script's answer,
+and closes the connection after an answer that is a `101` or says `Connection: close`. A request
+that began during an earlier script is neither recorded nor answered.
+
+Before comparing, both sides are normalised: in each message's head, the value of `Date` becomes
+`<date>` and of `X-Request-Id` becomes `<request-id>` (bodies are framed as HTTP frames them, so
+their bytes are never touched), and the gateway's and upstream's port numbers become
+`<gateway-port>` and `<upstream-port>`. Everything else compares byte for byte, header order
+included.
 
 ## Known Java-isms
 

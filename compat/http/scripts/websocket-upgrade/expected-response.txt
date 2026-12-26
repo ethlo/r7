@@ -1,0 +1,6 @@
+HTTP/1.1 101 Switching Protocols\r\n
+Sec-WebSocket-Accept: ignored-by-the-gateway\r\n
+Upgrade: websocket\r\n
+Connection: Upgrade\r\n
+\r\n
+\x81\x02hi

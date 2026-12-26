@@ -1,0 +1,16 @@
+POST /echo/items HTTP/1.1\r\n
+Host: 127.0.0.1:<upstream-port>\r\n
+Content-Type: text/plain\r\n
+X-Forwarded-For: 127.0.0.1\r\n
+X-Forwarded-Host: api.example.com\r\n
+X-Forwarded-Proto: http\r\n
+X-Forwarded-Server: api.example.com\r\n
+X-Forwarded-Port: 80\r\n
+Transfer-Encoding: chunked\r\n
+\r\n
+5\r\n
+hello\r\n
+6\r\n
+ world\r\n
+0\r\n
+\r\n

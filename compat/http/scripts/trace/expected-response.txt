@@ -1,0 +1,8 @@
+HTTP/1.1 501 Not Implemented\r\n
+Date: <date>\r\n
+Connection: close\r\n
+Content-Length: 39\r\n
+Content-Type: text/plain; charset=utf-8\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+Not Implemented: TRACE is not supported
