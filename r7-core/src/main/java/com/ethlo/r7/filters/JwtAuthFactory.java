@@ -29,6 +29,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.ethlo.r7.config.ConfigMessages;
+import com.ethlo.r7.config.UrlHosts;
 import com.ethlo.r7.api.Claims;
 import com.ethlo.r7.api.ClientRequestGatewayExchange;
 import com.ethlo.r7.api.ClientRequestGatewayFilter;
@@ -388,7 +389,7 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
             try
             {
                 final URI uri = URI.create(issuer);
-                return uri.getHost() != null && isSecureScheme(uri.getScheme(), uri.getHost())
+                return uri.getHost() != null && UrlHosts.problem(uri.getHost()) == null && isSecureScheme(uri.getScheme(), uri.getHost())
                         && uri.getRawQuery() == null && uri.getRawFragment() == null;
             }
             catch (final IllegalArgumentException e)
@@ -423,6 +424,12 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
             if (uri.getHost() == null)
             {
                 validator.invalid(property, value, "Must contain a valid host");
+                return false;
+            }
+            final String hostProblem = UrlHosts.problem(uri.getHost());
+            if (hostProblem != null)
+            {
+                validator.invalid(property, value, Character.toUpperCase(hostProblem.charAt(0)) + hostProblem.substring(1));
                 return false;
             }
             if (!isSecureScheme(scheme, uri.getHost()))
