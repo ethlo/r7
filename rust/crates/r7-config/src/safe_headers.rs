@@ -163,7 +163,7 @@ impl HeaderNameSet {
         if !overrides.is_empty() {
             return Self(overrides);
         }
-        let mut names: HashSet<String> = base.iter().map(|n| (*n).to_owned()).collect();
+        let mut names: HashSet<String> = base.iter().map(|n| n.to_ascii_lowercase()).collect();
         names.extend(additional.into_iter().map(str::to_ascii_lowercase));
         Self(names)
     }
