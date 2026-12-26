@@ -15,6 +15,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonPointer;
 import tools.jackson.core.JsonToken;
+import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.core.TokenStreamLocation;
 import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.DatabindException;
@@ -218,6 +219,9 @@ public final class YamlConfigSupport
      *     {@code <<: *base} would merge nothing, both without a word.</li>
      *     <li>A second document: one file is one config, and Jackson would refuse it with its own
      *     exception, naming its own types.</li>
+     *     <li>A tag other than {@code !!str}: {@code !!binary}, {@code !!float x} or a malformed
+     *     {@code !!int} escaped as Jackson's exceptions, the others changed a value's type in ways
+     *     no setting needs. Plain YAML already says {@code 8080}, {@code true} and {@code null}.</li>
      * </ul>
      */
     private static ConfigProblem shapeProblem(final ObjectMapper mapper, final String contents)
@@ -237,10 +241,19 @@ public final class YamlConfigSupport
                     }
                     root = true;
                 }
-                if (parser instanceof YAMLParser yaml && yaml.isCurrentAlias())
+                if (parser instanceof YAMLParser yaml)
                 {
-                    return new ConfigProblem(null, positionOf(parser), "*" + parser.getString()
-                            + " is an alias, which r7 does not read; write the value out in full");
+                    if (yaml.isCurrentAlias())
+                    {
+                        return new ConfigProblem(null, positionOf(parser), "*" + parser.getString()
+                                + " is an alias, which r7 does not read; write the value out in full");
+                    }
+                    final String tag = yaml.getRawTag();
+                    if (tag != null && !tag.equals("!") && !(tag.equals(STR_TAG) && token.isScalarValue()))
+                    {
+                        return new ConfigProblem(null, positionOf(parser), shorthand(tag)
+                                + " is a YAML tag, which r7 does not read; write the value without it");
+                    }
                 }
                 if (token.isStructStart())
                 {
@@ -253,6 +266,28 @@ public final class YamlConfigSupport
             }
             return null;
         }
+        catch (final JacksonYAMLParseException e)
+        {
+            throw e;
+        }
+        catch (final StreamReadException e)
+        {
+            // A scalar the parser decodes as it reads, such as a !!binary that is not base64
+            final TokenStreamLocation location = e.getLocation();
+            return new ConfigProblem(null, location == null ? null : new YamlSourcePositions.Position(location.getLineNr(), location.getColumnNr()),
+                    "invalid YAML: " + e.getOriginalMessage());
+        }
+    }
+
+    private static final String CORE_TAGS = "tag:yaml.org,2002:";
+    private static final String STR_TAG = CORE_TAGS + "str";
+
+    /**
+     * @return {@code tag} as an author writes it: {@code !!int} for the core schema's
+     */
+    private static String shorthand(final String tag)
+    {
+        return tag.startsWith(CORE_TAGS) ? "!!" + tag.substring(CORE_TAGS.length()) : tag;
     }
 
     private static YamlSourcePositions.Position positionOf(final JsonParser parser)
