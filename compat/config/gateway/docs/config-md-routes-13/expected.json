@@ -8,43 +8,37 @@
         "host" : "0.0.0.0",
         "port" : 8888,
         "max_connections" : 20000,
-        "idle_timeout" : "PT30S",
+        "idle_timeout" : "30s",
         "backlog" : 1000
       },
       "management" : {
         "host" : "127.0.0.1",
         "port" : 18888,
-        "request_parse_timeout" : "PT2S",
-        "idle_timeout" : "PT30S",
+        "request_parse_timeout" : "2s",
+        "idle_timeout" : "30s",
         "max_connections" : 64,
         "allowed_hosts" : [ ]
       },
       "http" : {
         "enable_http2" : false,
-        "request_parse_timeout" : "PT2S"
+        "request_parse_timeout" : "2s"
       },
       "proxy" : {
         "max_connections_per_target" : 4096,
         "max_queue_size" : 1000,
-        "max_request_time" : "PT1M",
-        "ttl" : "PT30S"
+        "max_request_time" : "1m",
+        "ttl" : "30s"
       },
       "limits" : {
-        "max_header_size" : {
-          "bytes" : 8192
-        },
+        "max_header_size" : "8kb",
         "max_header_count" : 50,
-        "max_entity_size" : {
-          "bytes" : 2097152
-        },
+        "max_entity_size" : "2mb",
         "trusted_proxies" : [ ]
       },
       "storage" : {
         "work_dir" : "journals",
         "shard_count" : "<default for the CPU count>",
-        "shard_size" : {
-          "bytes" : 209715200
-        },
+        "shard_size" : "200mb",
         "pre_fault" : false,
         "journal_security" : {
           "additional_safe_request_headers" : [ ],
@@ -83,11 +77,10 @@
         "response_truncate_body_at" : null,
         "rules" : [ ]
       },
-      "destination" : "[TargetConfig[url='http://127.0.0.1:18888']]",
       "upstream" : {
         "targets" : [ "http://127.0.0.1:18888" ],
-        "read_timeout" : "PT30S",
-        "connect_timeout" : "PT5S",
+        "read_timeout" : "30s",
+        "connect_timeout" : "5s",
         "health_check" : null,
         "fallback_route_id" : null,
         "preserve_host" : false
@@ -128,7 +121,7 @@
             "status" : null,
             "child" : {
               "name" : "upstream",
-              "summary" : "UpstreamConfig[strategy=null, healthCheck=null, timeouts=null, targets=[TargetConfig[url='http://127.0.0.1:18888']], fallback=null, preserveHost=null]",
+              "summary" : "http://127.0.0.1:18888",
               "level" : "route",
               "on_client_request" : false,
               "on_upstream_request" : false,
@@ -156,7 +149,6 @@
         "response_truncate_body_at" : null,
         "rules" : [ ]
       },
-      "destination" : null,
       "upstream" : null,
       "filters" : [ {
         "name" : "StripPathPrefix",
@@ -286,14 +278,13 @@
           "may_be_overridden_by" : { }
         } ]
       },
-      "destination" : "[TargetConfig[url='https://admin-1.internal'], TargetConfig[url='https://admin-2.internal']]",
       "upstream" : {
         "targets" : [ "https://admin-1.internal", "https://admin-2.internal" ],
-        "read_timeout" : "PT15S",
-        "connect_timeout" : "PT5S",
+        "read_timeout" : "15s",
+        "connect_timeout" : "5s",
         "health_check" : {
           "path" : "/system/health",
-          "interval" : "PT5S",
+          "interval" : "5s",
           "fall" : 3,
           "rise" : 2,
           "override" : "NONE"
@@ -335,7 +326,7 @@
           "status" : null,
           "child" : {
             "name" : "RateLimiter",
-            "summary" : "RateLimiter[capacity=100, refill_tokens=10, refill_period=PT1S]",
+            "summary" : "RateLimiter[capacity=100, refill_tokens=10, refill_period=1s]",
             "level" : "route",
             "on_client_request" : true,
             "on_upstream_request" : false,
@@ -351,7 +342,7 @@
             },
             "child" : {
               "name" : "CircuitBreaker",
-              "summary" : "CircuitBreaker[failure_threshold=5, cool_down=PT30S, slow_call=null]",
+              "summary" : "CircuitBreaker[failure_threshold=5, cooldown_period=30s, slow_call=off]",
               "level" : "route",
               "on_client_request" : true,
               "on_upstream_request" : false,
@@ -367,7 +358,7 @@
               },
               "child" : {
                 "name" : "upstream",
-                "summary" : "UpstreamConfig[strategy=ROUND_ROBIN, healthCheck=HealthCheckConfig[path=/system/health, interval=PT5S, fall=3, rise=2, override=null], timeouts=TimeoutConfig[read=PT15S, connect=null], targets=[TargetConfig[url='https://admin-1.internal'], TargetConfig[url='https://admin-2.internal']], fallback=FallbackConfig[routeId=fallback-stub], preserveHost=null]",
+                "summary" : "https://admin-1.internal, https://admin-2.internal",
                 "level" : "route",
                 "on_client_request" : false,
                 "on_upstream_request" : false,
@@ -396,7 +387,6 @@
         "response_truncate_body_at" : null,
         "rules" : [ ]
       },
-      "destination" : null,
       "upstream" : null,
       "filters" : [ {
         "name" : "ReturnResponse",

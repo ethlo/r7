@@ -107,6 +107,6 @@ class PrometheusTextTest
         final FilterNode upstream = new FilterNode("upstream", "None", "route", false, false, false, false, null, null);
         final FilterNode breaker = new FilterNode("CircuitBreaker", "", "route", true, false, true, false, own, upstream);
         final FilterNode limiter = new FilterNode("RateLimiter", "", "root", true, false, true, false, global, breaker);
-        return new RouteConfigDto(id, null, 1, null, null, null, null, List.of(), limiter);
+        return new RouteConfigDto(id, null, 1, null, null, null, List.of(), limiter);
     }
 }

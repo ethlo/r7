@@ -141,7 +141,7 @@ class GatewayHealthTest
 
     private static RouteConfigDto route(final String id, final String group, final FilterNode nodes)
     {
-        return new RouteConfigDto(id, group, 1, null, null, null, null, List.of(), nodes);
+        return new RouteConfigDto(id, group, 1, null, null, null, List.of(), nodes);
     }
 
     private static FilterNode node(final String name, final String level, final ComponentStatus status, final FilterNode child)
