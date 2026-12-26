@@ -2,11 +2,14 @@ package com.ethlo.r7.config;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.regex.Pattern;
 
 import com.ethlo.r7.config.model.DataSize;
 import com.ethlo.r7.validation.ValidatableConfig;
@@ -24,17 +27,28 @@ import tools.jackson.core.JsonPointer;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.core.TokenStreamLocation;
+import tools.jackson.databind.BeanDescription;
+import tools.jackson.databind.DeserializationConfig;
 import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JavaType;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.PropertyNamingStrategies;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.cfg.EnumFeature;
+import tools.jackson.databind.deser.ValueDeserializerModifier;
+import tools.jackson.databind.deser.jdk.NumberDeserializers;
+import tools.jackson.databind.deser.std.DelegatingDeserializer;
 import tools.jackson.databind.deser.std.StdDeserializer;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.node.StringNode;
+import tools.jackson.databind.type.LogicalType;
+import tools.jackson.databind.util.AccessPattern;
 import tools.jackson.dataformat.yaml.JacksonYAMLParseException;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 import tools.jackson.dataformat.yaml.YAMLParser;
@@ -66,11 +80,29 @@ public final class YamlConfigSupport
         final SimpleModule module = new SimpleModule();
         module.addDeserializer(Duration.class, new HumanDurationDeserializer());
         module.addDeserializer(DataSize.class, new HumanDataSizeDeserializer());
+        addWholeNumber(module, Integer.class, Integer.MIN_VALUE, Integer.MAX_VALUE, Long::intValue);
+        addWholeNumber(module, int.class, Integer.MIN_VALUE, Integer.MAX_VALUE, Long::intValue);
+        addWholeNumber(module, Long.class, Long.MIN_VALUE, Long.MAX_VALUE, Long::longValue);
+        addWholeNumber(module, long.class, Long.MIN_VALUE, Long.MAX_VALUE, Long::longValue);
+        addStrict(module, Boolean.class, YamlConfigSupport::readBoolean);
+        addStrict(module, boolean.class, YamlConfigSupport::readBoolean);
+        addStrict(module, Double.class, YamlConfigSupport::readDecimal);
+        addStrict(module, double.class, YamlConfigSupport::readDecimal);
+        module.setDeserializerModifier(new ValueDeserializerModifier()
+        {
+            @Override
+            public ValueDeserializer<?> modifyEnumDeserializer(final DeserializationConfig config, final JavaType type, final BeanDescription.Supplier beanDescRef, final ValueDeserializer<?> deserializer)
+            {
+                return new NoNumbersForEnums(deserializer);
+            }
+        });
 
         return YAMLMapper.builder()
                 .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
                 .enable(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY)
                 .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                // 0 or '1' would otherwise pick an enum constant by its place in the declaration
+                .enable(EnumFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
                 .addModule(module);
     }
 
@@ -210,12 +242,68 @@ public final class YamlConfigSupport
             {
                 throw new ConfigurationException(List.of(shape)).in(yamlFile, null);
             }
-            return mapper.readTree(contents);
+            return buildTree(mapper, contents);
         }
         catch (final JacksonYAMLParseException e)
         {
             throw new ConfigurationException(List.of(syntaxProblem(e))).in(yamlFile, null);
         }
+    }
+
+    /**
+     * @return the tree of {@code contents} as Jackson reads it, except that a float stays the
+     * text it was written as. No setting is a float that text would not serve: a {@code Double}
+     * reads the text, and a text setting keeps {@code 1.10} and {@code 1e3} as written where a
+     * {@code double} made them {@code 1.1} and {@code 1000.0}.
+     */
+    private static JsonNode buildTree(final ObjectMapper mapper, final String contents)
+    {
+        try (JsonParser parser = mapper.createParser(contents))
+        {
+            if (parser.nextToken() == null)
+            {
+                return mapper.readTree(contents);
+            }
+            return node(parser, mapper.getNodeFactory());
+        }
+    }
+
+    private static JsonNode node(final JsonParser parser, final JsonNodeFactory nodes)
+    {
+        return switch (parser.currentToken())
+        {
+            case START_OBJECT ->
+            {
+                final ObjectNode object = nodes.objectNode();
+                while (parser.nextToken() == JsonToken.PROPERTY_NAME)
+                {
+                    final String name = parser.currentName();
+                    parser.nextToken();
+                    object.set(name, node(parser, nodes));
+                }
+                yield object;
+            }
+            case START_ARRAY ->
+            {
+                final ArrayNode array = nodes.arrayNode();
+                while (parser.nextToken() != JsonToken.END_ARRAY)
+                {
+                    array.add(node(parser, nodes));
+                }
+                yield array;
+            }
+            case VALUE_STRING, VALUE_NUMBER_FLOAT -> nodes.stringNode(parser.getString());
+            case VALUE_NUMBER_INT -> switch (parser.getNumberType())
+            {
+                case INT -> nodes.numberNode(parser.getIntValue());
+                case LONG -> nodes.numberNode(parser.getLongValue());
+                default -> nodes.numberNode(parser.getBigIntegerValue());
+            };
+            case VALUE_TRUE -> nodes.booleanNode(true);
+            case VALUE_FALSE -> nodes.booleanNode(false);
+            case VALUE_NULL -> nodes.nullNode();
+            default -> nodes.pojoNode(parser.getEmbeddedObject());
+        };
     }
 
     /**
@@ -526,6 +614,193 @@ public final class YamlConfigSupport
                 return (DataSize) ctxt.handleUnexpectedToken(DataSize.class, p);
             }
             return HumanUnits.parseDataSize(p.getString());
+        }
+    }
+
+    private static final Pattern WHOLE = Pattern.compile("[-+]?[0-9]+");
+    private static final Pattern DECIMAL = Pattern.compile("[-+]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][-+]?[0-9]+)?");
+
+    @FunctionalInterface
+    private interface ScalarReader<T>
+    {
+        /**
+         * @return the value of the scalar at {@code parser}, or null when it is not one
+         */
+        T read(JsonParser parser);
+    }
+
+    private static <T> void addWholeNumber(final SimpleModule module, final Class<T> type, final long min, final long max, final Function<Long, ?> narrow)
+    {
+        addStrict(module, type, parser -> wholeNumber(parser, min, max, narrow));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> void addStrict(final SimpleModule module, final Class<T> type, final ScalarReader<?> reader)
+    {
+        module.addDeserializer(type, (ValueDeserializer<T>) new StrictScalarDeserializer<>(type, reader));
+    }
+
+    /**
+     * A whole number written as one, or as text holding one (an interpolated {@code ${PORT:8080}}
+     * is text). Jackson read {@code 1.5} as 1, {@code ''} as no value at all, and a number out of
+     * range as an exception naming its own types.
+     */
+    private static Object wholeNumber(final JsonParser parser, final long min, final long max, final Function<Long, ?> narrow)
+    {
+        final String written;
+        if (parser.currentToken() == JsonToken.VALUE_NUMBER_INT)
+        {
+            written = parser.getBigIntegerValue().toString();
+        }
+        else if (parser.currentToken() == JsonToken.VALUE_STRING && WHOLE.matcher(parser.getString().strip()).matches())
+        {
+            written = parser.getString().strip();
+        }
+        else
+        {
+            return null;
+        }
+        final BigInteger value = new BigInteger(written);
+        if (value.compareTo(BigInteger.valueOf(max)) > 0)
+        {
+            throw new ConfigurationException(written + " is too large; the largest allowed is " + max);
+        }
+        if (value.compareTo(BigInteger.valueOf(min)) < 0)
+        {
+            throw new ConfigurationException(written + " is too small; the smallest allowed is " + min);
+        }
+        return narrow.apply(value.longValue());
+    }
+
+    /**
+     * {@code true} or {@code false}, or text that says one of them in any case. Jackson read any
+     * number as a boolean (0 is false, every other number true) and {@code ''} as no value.
+     */
+    private static Boolean readBoolean(final JsonParser parser)
+    {
+        return switch (parser.currentToken())
+        {
+            case VALUE_TRUE -> Boolean.TRUE;
+            case VALUE_FALSE -> Boolean.FALSE;
+            case VALUE_STRING ->
+            {
+                final String text = parser.getString().strip();
+                yield text.equalsIgnoreCase("true") ? Boolean.TRUE : text.equalsIgnoreCase("false") ? Boolean.FALSE : null;
+            }
+            default -> null;
+        };
+    }
+
+    /**
+     * A number with or without a fraction, written as one or as text: never {@code NaN} or an
+     * infinity, which Java's own parsing would take from text such as {@code Infinity}.
+     */
+    private static Double readDecimal(final JsonParser parser)
+    {
+        final String written = switch (parser.currentToken())
+        {
+            case VALUE_NUMBER_INT, VALUE_NUMBER_FLOAT -> parser.getString();
+            case VALUE_STRING -> parser.getString().strip();
+            default -> null;
+        };
+        if (written == null || !DECIMAL.matcher(written).matches())
+        {
+            return null;
+        }
+        final double value = Double.parseDouble(written);
+        if (Double.isInfinite(value))
+        {
+            throw new ConfigurationException(written + " is too large a number");
+        }
+        return value;
+    }
+
+    /**
+     * Reads a scalar with {@code reader} and refuses anything else as Jackson refuses a value of
+     * the wrong shape. A null, a missing value and an empty one are Jackson's own: for a
+     * primitive, null is refused and a missing value is the default.
+     */
+    private static final class StrictScalarDeserializer<T> extends StdDeserializer<T>
+    {
+        private final ScalarReader<?> reader;
+        private final ValueDeserializer<?> standard;
+
+        private StrictScalarDeserializer(final Class<T> type, final ScalarReader<?> reader)
+        {
+            super(type);
+            this.reader = reader;
+            this.standard = NumberDeserializers.find(type);
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public T deserialize(final JsonParser p, final DeserializationContext ctxt)
+        {
+            final Object value = reader.read(p);
+            if (value == null)
+            {
+                return (T) ctxt.handleUnexpectedToken(handledType(), p);
+            }
+            return (T) value;
+        }
+
+        @Override
+        public Object getNullValue(final DeserializationContext ctxt)
+        {
+            return standard.getNullValue(ctxt);
+        }
+
+        @Override
+        public AccessPattern getNullAccessPattern()
+        {
+            return standard.getNullAccessPattern();
+        }
+
+        @Override
+        public Object getAbsentValue(final DeserializationContext ctxt)
+        {
+            return standard.getAbsentValue(ctxt);
+        }
+
+        @Override
+        public Object getEmptyValue(final DeserializationContext ctxt)
+        {
+            return standard.getEmptyValue(ctxt);
+        }
+
+        @Override
+        public LogicalType logicalType()
+        {
+            return standard.logicalType();
+        }
+    }
+
+    /**
+     * Refuses a number for an enum before Jackson reads it as a constant's place in the
+     * declaration: {@link EnumFeature#FAIL_ON_NUMBERS_FOR_ENUMS} refuses it only once read, and
+     * a number past an {@code int} escaped as an exception naming Jackson's own types.
+     */
+    private static final class NoNumbersForEnums extends DelegatingDeserializer
+    {
+        private NoNumbersForEnums(final ValueDeserializer<?> delegate)
+        {
+            super(delegate);
+        }
+
+        @Override
+        protected ValueDeserializer<?> newDelegatingInstance(final ValueDeserializer<?> delegate)
+        {
+            return new NoNumbersForEnums(delegate);
+        }
+
+        @Override
+        public Object deserialize(final JsonParser p, final DeserializationContext ctxt)
+        {
+            if (p.currentToken() == JsonToken.VALUE_NUMBER_INT || p.currentToken() == JsonToken.VALUE_NUMBER_FLOAT)
+            {
+                return ctxt.handleUnexpectedToken(_delegatee.handledType(), p);
+            }
+            return _delegatee.deserialize(p, ctxt);
         }
     }
 }
