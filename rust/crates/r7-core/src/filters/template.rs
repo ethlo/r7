@@ -97,8 +97,9 @@ pub fn parse(template: &str, groups: &Groups, wire: bool) -> Result<Vec<Part>, S
             };
             let name: String = chars[i + 1..close].iter().collect();
             flush(&mut parts, &mut literal);
-            let is_query =
-                chars[i..].iter().collect::<String>().starts_with(QUERY_PREFIX) && close > i + QUERY_PREFIX.len();
+            let is_query = name
+                .strip_prefix(&QUERY_PREFIX[1..])
+                .is_some_and(|parameter| !parameter.is_empty());
             if !is_query && groups.named(&name).is_none() {
                 return Err(format!(
                     "{{{name}}} needs a source pattern with that named group (write \\{{ for a literal brace)."

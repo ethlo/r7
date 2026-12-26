@@ -554,8 +554,13 @@ impl TargetConfig {
                 {
                     v.invalid_text("url", Some(url), "Target URL must begin with 'http://' or 'https://'");
                 }
-                if uri.host.is_none() {
-                    v.invalid_text("url", Some(url), "Target URL must contain a valid host");
+                match uri.host.as_deref() {
+                    None => v.invalid_text("url", Some(url), "Target URL must contain a valid host"),
+                    Some(host) => {
+                        if let Some(problem) = uri::host_problem(host) {
+                            v.invalid_text("url", Some(url), &format!("Target URL {problem}"));
+                        }
+                    }
                 }
             }
             Err(_) => v.invalid_text("url", Some(url), "Invalid URL format"),

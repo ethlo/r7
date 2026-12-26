@@ -1,7 +1,7 @@
 //! Regular expressions in config. Java compiles them with `java.util.regex`; Rust with
 //! `fancy-regex`, which reads the same syntax for what r7's settings use (classes, groups,
-//! anchors, lookaround, backreferences). A pattern either refuses is refused at startup. The
-//! description after "is not a valid regular expression: " is each engine's own.
+//! anchors, lookaround, backreferences, and `\Q...\E` once translated). A pattern either refuses
+//! is refused at startup. The description after "is not a valid regular expression: " is each engine's own.
 
 use r7_config::validation::Validation;
 
@@ -26,8 +26,8 @@ pub fn required_regexp(v: &mut Validation, field: &str, expression: Option<&str>
 
 /// The compiled pattern, or the engine's description of why it is refused.
 pub fn compile(expression: &str) -> Result<fancy_regex::Regex, String> {
-    java_only_syntax(expression)?;
-    let regex = fancy_regex::Regex::new(expression).map_err(|e| e.to_string())?;
+    let translated = for_the_engine(expression)?;
+    let regex = fancy_regex::Regex::new(&translated).map_err(|e| e.to_string())?;
     // Java refuses a group name used twice; the engine takes the last
     let mut names = std::collections::HashSet::new();
     if let Some(name) = regex.capture_names().flatten().find(|name| !names.insert(*name)) {
@@ -36,11 +36,13 @@ pub fn compile(expression: &str) -> Result<fancy_regex::Regex, String> {
     Ok(regex)
 }
 
-/// Syntax the engine reads and `java.util.regex` refuses: Python's `(?P<name>...)`, `(?P=name)`
-/// and `(?P>name)`, a group name that is not a Latin letter then Latin letters and digits (no
-/// `_`), and `\K`. A pattern Java refuses must be refused here too, or a config that starts on
-/// one gateway fails on the other.
-fn java_only_syntax(expression: &str) -> Result<(), String> {
+/// The pattern as the engine reads it, or Java's refusal. Java's `\Q...\E` quoting, which the
+/// engine lacks, becomes escaped literals. Refused, as Java refuses them, are syntax the engine
+/// reads and `java.util.regex` does not: Python's `(?P<name>...)`, `(?P=name)` and `(?P>name)`,
+/// a group name that is not a Latin letter then Latin letters and digits (no `_`), and `\K`. A
+/// pattern Java refuses must be refused here too, or a config that starts on one gateway fails
+/// on the other. Quoted text, and a comment while the `x` flag is on, are never read as syntax.
+fn for_the_engine(expression: &str) -> Result<String, String> {
     let chars: Vec<char> = expression.chars().collect();
     let name_ok = |name: &[char]| {
         name.first().is_some_and(char::is_ascii_alphabetic) && name.iter().all(char::is_ascii_alphanumeric)
@@ -50,44 +52,105 @@ fn java_only_syntax(expression: &str) -> Result<(), String> {
         let end = chars[from..].iter().position(|c| *c == '>')?;
         Some(&chars[from..from + end])
     };
+    let mut out = String::with_capacity(expression.len());
     let mut class_depth = 0usize;
+    // Whether `x` (comments) is on, and what it was outside each open group
+    let mut comments = false;
+    let mut outer: Vec<bool> = Vec::new();
     let mut i = 0;
     while i < chars.len() {
-        match chars[i] {
-            '\\' => {
-                match chars.get(i + 1) {
-                    Some('K') => {
-                        return Err(format!("Illegal/unsupported escape sequence near index {}", i + 1));
+        let c = chars[i];
+        match c {
+            '\\' => match chars.get(i + 1) {
+                Some('Q') => {
+                    let from = i + 2;
+                    let to = (from..chars.len())
+                        .find(|&j| chars[j] == '\\' && chars.get(j + 1) == Some(&'E'))
+                        .unwrap_or(chars.len());
+                    for &q in &chars[from..to] {
+                        if q.is_alphanumeric() {
+                            out.push(q);
+                        } else {
+                            out.push_str(&format!("\\x{{{:X}}}", u32::from(q)));
+                        }
                     }
-                    Some('k')
-                        if class_depth == 0
-                            && chars.get(i + 2) == Some(&'<')
-                            && !name_at(i + 3).is_some_and(name_ok) =>
-                    {
-                        return Err(format!("named capturing group is missing trailing '>' near index {i}"));
-                    }
-                    _ => {}
+                    i = to + 2;
+                    continue;
                 }
-                i += 2;
+                Some('K') => {
+                    return Err(format!("Illegal/unsupported escape sequence near index {}", i + 1));
+                }
+                Some('k')
+                    if class_depth == 0 && chars.get(i + 2) == Some(&'<') && !name_at(i + 3).is_some_and(name_ok) =>
+                {
+                    return Err(format!("named capturing group is missing trailing '>' near index {i}"));
+                }
+                Some(&next) => {
+                    out.push(c);
+                    out.push(next);
+                    i += 2;
+                    continue;
+                }
+                None => {}
+            },
+            '#' if comments && class_depth == 0 => {
+                let to = (i..chars.len())
+                    .find(|&j| chars[j] == '\n')
+                    .map_or(chars.len(), |j| j + 1);
+                out.extend(&chars[i..to]);
+                i = to;
                 continue;
             }
             '[' => class_depth += 1,
             ']' if class_depth > 0 => class_depth -= 1,
-            '(' if class_depth == 0 && chars.get(i + 1) == Some(&'?') => match chars.get(i + 2) {
-                Some('P') => return Err(format!("Unknown inline modifier near index {}", i + 2)),
-                Some('<') if !matches!(chars.get(i + 3), Some('=' | '!')) && !name_at(i + 3).is_some_and(name_ok) => {
-                    return Err(format!(
-                        "capturing group name does not start with a Latin letter near index {}",
-                        i + 3
-                    ));
+            '(' if class_depth == 0 => {
+                if chars.get(i + 1) == Some(&'?') {
+                    match chars.get(i + 2) {
+                        Some('P') => return Err(format!("Unknown inline modifier near index {}", i + 2)),
+                        Some('<')
+                            if !matches!(chars.get(i + 3), Some('=' | '!')) && !name_at(i + 3).is_some_and(name_ok) =>
+                        {
+                            return Err(format!(
+                                "capturing group name does not start with a Latin letter near index {}",
+                                i + 3
+                            ));
+                        }
+                        _ => {}
+                    }
+                    // Inline flags: `(?x)` holds to the end of the group it is in, `(?x:...)` inside
+                    let flags_end = (i + 2..chars.len()).find(|&j| !chars[j].is_ascii_alphabetic() && chars[j] != '-');
+                    if let Some(end) = flags_end.filter(|&j| matches!(chars[j], ')' | ':')) {
+                        let flags: String = chars[i + 2..end].iter().collect();
+                        let (on, off) = flags.split_once('-').unwrap_or((&flags, ""));
+                        let mut now = comments;
+                        if on.contains('x') {
+                            now = true;
+                        }
+                        if off.contains('x') {
+                            now = false;
+                        }
+                        if chars[end] == ':' {
+                            outer.push(comments);
+                        }
+                        comments = now;
+                        out.extend(&chars[i..=end]);
+                        i = end + 1;
+                        continue;
+                    }
                 }
-                _ => {}
-            },
+                outer.push(comments);
+            }
+            ')' if class_depth == 0 => {
+                if let Some(was) = outer.pop() {
+                    comments = was;
+                }
+            }
             _ => {}
         }
+        out.push(c);
         i += 1;
     }
-    Ok(())
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -104,11 +167,35 @@ mod tests {
             "a\\Kb",
             "(?<id>x)\\k<i_d>",
             "[\\K]",
+            "\\Qa\\E\\K",
         ] {
             assert!(compile(refused).is_err(), "{refused}");
         }
-        for taken in ["(?<id>\\d+)\\k<id>", "(?<=a)b(?<!c)", "[(?P<x>)]", "^/api/(?<rest>.*)$"] {
+        for taken in [
+            "(?<id>\\d+)\\k<id>",
+            "(?<=a)b(?<!c)",
+            "[(?P<x>)]",
+            "^/api/(?<rest>.*)$",
+            "\\Q\\K\\E",
+            "(?x)^/api$ # \\K",
+            "(?x:a # \\K\n)b",
+        ] {
             assert!(compile(taken).is_ok(), "{taken}");
         }
+        // Outside the group its `x` was set in, `#` is a character again
+        assert!(compile("(?x:a)# \\K").is_err());
+    }
+
+    #[test]
+    fn quoted_text_is_matched_as_written() {
+        let regex = compile("^/a\\Q.(b) [c]#\\Ez$").unwrap();
+        assert!(regex.is_match("/a.(b) [c]#z").unwrap());
+        assert!(!regex.is_match("/aX(b) [c]#z").unwrap());
+        let regex = compile("(?x) ^/a \\Q b\\E $").unwrap();
+        assert!(regex.is_match("/a b").unwrap());
+        let regex = compile("^[\\Q-]\\E]+$").unwrap();
+        assert!(regex.is_match("-]-").unwrap());
+        let regex = compile("^\\Q.*").unwrap();
+        assert!(regex.is_match(".*").unwrap() && !regex.is_match("ab").unwrap());
     }
 }

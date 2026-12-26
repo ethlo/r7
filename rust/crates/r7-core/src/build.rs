@@ -130,7 +130,14 @@ pub fn build_from(file: &Path, text: &str, env: Environment) -> Result<Snapshot,
     let mut problems = Vec::new();
     definition.validate(&mut Validation::new(&mut problems));
     fail(problems).map_err(in_file)?;
-    build(&definition, None).map_err(in_file)
+    build(&definition, Some(sha256_hex(text.as_bytes()))).map_err(in_file)
+}
+
+/// The lowercase hex SHA-256 of the file's bytes as read, before `${...}` is filled in: Java's
+/// source digest, which identifies the loaded configuration.
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn fail(problems: Vec<ConfigProblem>) -> Result<(), ConfigError> {
@@ -798,6 +805,20 @@ fn check_query_rewrites(filters: &[Filter], v: &mut Validation) {
         v.field_error(
             "filters",
             "A RewritePath that sets the query (a ? in its replacement) must be the only RewritePath on the route, counting the root's and the group's: give each rewrite a route of its own.",
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_source_digest_is_java_s() {
+        // HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest("abc".getBytes()))
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
     }
 }

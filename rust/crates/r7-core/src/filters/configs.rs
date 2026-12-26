@@ -917,10 +917,9 @@ fn is_loopback_v4(host: &str) -> bool {
 
 fn is_derivable_issuer(issuer: &str) -> bool {
     uri::parse(issuer).is_ok_and(|u| {
-        u.host
-            .as_deref()
-            .is_some_and(|h| u.scheme.as_deref().is_some_and(|s| is_secure_scheme(s, h)))
-            && u.query.is_none()
+        u.host.as_deref().is_some_and(|h| {
+            uri::host_problem(h).is_none() && u.scheme.as_deref().is_some_and(|s| is_secure_scheme(s, h))
+        }) && u.query.is_none()
             && u.fragment.is_none()
     })
 }
@@ -942,6 +941,12 @@ fn validate_http_url(v: &mut Validation, property: &str, value: &str) {
         v.invalid_text(property, Some(value), "Must contain a valid host");
         return;
     };
+    if let Some(problem) = uri::host_problem(host) {
+        let mut message = problem.to_owned();
+        message[..1].make_ascii_uppercase();
+        v.invalid_text(property, Some(value), &message);
+        return;
+    }
     if !is_secure_scheme(scheme, host) {
         v.invalid_text(
             property,

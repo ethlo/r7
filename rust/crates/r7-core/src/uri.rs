@@ -89,17 +89,28 @@ fn scheme_end(text: &str) -> Option<usize> {
     (colon < stop).then_some(colon)
 }
 
+/// Where a bracketed IPv6 host sits in the authority, whose `%` starts a zone, not an escape.
+fn ipv6_span(text: &str) -> Option<std::ops::Range<usize>> {
+    let start = scheme_end(text).map_or(0, |colon| colon + 1) + 2;
+    let after = text.get(start - 2..)?.strip_prefix("//")?;
+    let authority = &after[..after.find(['/', '?', '#']).unwrap_or(after.len())];
+    let open = authority.find('[')?;
+    let close = authority[open..].find(']').map_or(authority.len(), |c| open + c);
+    Some(start + open..start + close)
+}
+
 /// What Java refuses anywhere: a blank, a control character, a character outside its sets, or a
-/// `%` without two hex digits.
+/// `%` without two hex digits (but a zone's, in an IPv6 host).
 fn check_characters(text: &str) -> Result<(), String> {
     let bytes = text.as_bytes();
+    let ipv6 = ipv6_span(text);
     for (i, c) in text.char_indices() {
         let refused =
             c.is_control() || c.is_whitespace() || matches!(c, '"' | '<' | '>' | '\\' | '^' | '`' | '{' | '|' | '}');
         if refused {
             return Err(format!("Illegal character at index {i}"));
         }
-        if c == '%' {
+        if c == '%' && !ipv6.as_ref().is_some_and(|span| span.contains(&i)) {
             let hex = |j: usize| bytes.get(j).is_some_and(u8::is_ascii_hexdigit);
             if !hex(i + 1) || !hex(i + 2) {
                 return Err(format!("Malformed escape pair at index {i}"));
@@ -112,13 +123,34 @@ fn check_characters(text: &str) -> Result<(), String> {
 /// A server-based authority's host and port, or `None` where Java falls back to a registry-based
 /// one. A bracketed IPv6 literal that does not parse, or a port that is not a number, is refused.
 fn server(authority: &str) -> Result<Option<(String, Option<u16>)>, String> {
-    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    // User info ends at the first `@`; a second leaves no server-based authority
+    let host_port = authority.split_once('@').map_or(authority, |(_, h)| h);
+    if host_port.contains('@') {
+        return if host_port.contains('[') {
+            Err("Illegal character in hostname".to_owned())
+        } else {
+            Ok(None)
+        };
+    }
     if let Some(rest) = host_port.strip_prefix('[') {
         let Some((literal, after)) = rest.split_once(']') else {
             return Err("Expected closing bracket for IPv6 address".to_owned());
         };
-        if literal.parse::<std::net::Ipv6Addr>().is_err() {
+        // A zone (scope id) after `%`: ASCII letters, digits, `_` and `.`
+        let (address, zone) = literal.split_once('%').map_or((literal, None), |(a, z)| (a, Some(z)));
+        if address.parse::<std::net::Ipv6Addr>().is_err() {
             return Err("Malformed IPv6 address".to_owned());
+        }
+        match zone {
+            Some("") => return Err("scope id expected".to_owned()),
+            Some(zone)
+                if !zone
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.') =>
+            {
+                return Err("Illegal character in scope id".to_owned());
+            }
+            _ => {}
         }
         let port = match after {
             "" => None,
@@ -146,6 +178,29 @@ fn server(authority: &str) -> Result<Option<(String, Option<u16>)>, String> {
     Ok(Some((host.to_owned(), port)))
 }
 
+/// Java's `UrlHosts.problem`: what is wrong with a host for a URL r7 connects to, or `None`. An
+/// IPv6 zone names an interface on one machine; a name whose only label starts with a digit, such
+/// as `123` or `0x7f`, is read by the system resolver as an IPv4 address.
+pub fn host_problem(host: &str) -> Option<&'static str> {
+    if host.starts_with('[') {
+        return host
+            .contains('%')
+            .then_some("must not name an IPv6 zone (such as %eth0)");
+    }
+    let bare_number = !is_ipv4_quad(host) && !host.contains('.') && host.starts_with(|c: char| c.is_ascii_digit());
+    bare_number
+        .then_some("must have a host that is a name starting with a letter, or an IPv4 address written as four numbers")
+}
+
+/// Java's `[0-9]{1,3}(\.[0-9]{1,3}){3}`: four runs of one to three digits, any value.
+fn is_ipv4_quad(host: &str) -> bool {
+    let parts: Vec<&str> = host.split('.').collect();
+    parts.len() == 4
+        && parts
+            .iter()
+            .all(|p| (1..=3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
 fn port_of(text: &str) -> Result<Option<u16>, String> {
     if text.is_empty() {
         return Ok(None);
@@ -159,7 +214,7 @@ fn port_of(text: &str) -> Result<Option<u16>, String> {
 }
 
 /// RFC 2396's hostname: labels of letters, digits and `-`, not starting or ending with `-`, the
-/// last starting with a letter, an optional trailing dot.
+/// last starting with a letter when there are several, an optional trailing dot.
 fn is_host_name(host: &str) -> bool {
     let host = host.strip_suffix('.').unwrap_or(host);
     if host.is_empty() {
@@ -172,7 +227,8 @@ fn is_host_name(host: &str) -> bool {
             && !l.starts_with('-')
             && !l.ends_with('-')
     };
-    labels.iter().all(label_ok) && labels.last().is_some_and(|l| l.as_bytes()[0].is_ascii_alphabetic())
+    labels.iter().all(label_ok)
+        && (labels.len() == 1 || labels.last().is_some_and(|l| l.as_bytes()[0].is_ascii_alphabetic()))
 }
 
 fn is_ipv4(host: &str) -> bool {
@@ -204,6 +260,34 @@ mod tests {
         assert!(parse("http://a b").is_err());
         assert!(parse("http://").is_err());
         assert!(parse("://x").is_err());
+        // A single label may start with a digit; a last one of several may not
+        assert_eq!(host("http://123:8080"), Some("123".to_owned()));
+        assert_eq!(host("http://0x7f"), Some("0x7f".to_owned()));
+        assert_eq!(host("http://a.0x7f"), None);
+        assert_eq!(host("http://1.2.3:80"), None);
+        // User info ends at the first `@`
+        assert_eq!(host("http://first@second@example.org"), None);
+        assert_eq!(host("http://a%40b@host:1/"), Some("host".to_owned()));
+        assert!(parse("http://a@b@[::1]").is_err());
+    }
+
+    #[test]
+    fn zones_as_java_reads_them() {
+        let host = |text: &str| parse(text).unwrap().host;
+        assert_eq!(host("http://[fe80::1%25eth0]:80"), Some("[fe80::1%25eth0]".to_owned()));
+        assert_eq!(host("http://[fe80::1%eth0]"), Some("[fe80::1%eth0]".to_owned()));
+        assert_eq!(host("http://[fe80::1%e.x]"), Some("[fe80::1%e.x]".to_owned()));
+        for refused in [
+            "http://[fe80::1%]",
+            "http://[fe80::1%e%20]",
+            "http://[fe80::1%e-1]",
+            "http://[fe80::1%e:1]",
+            "http://[zz%1]",
+            "http://a/?q=%zz",
+            "http://a/[%zz]",
+        ] {
+            assert!(parse(refused).is_err(), "{refused}");
+        }
     }
 
     #[test]

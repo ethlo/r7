@@ -87,12 +87,13 @@ pub fn levels(name: &str) -> &'static [DeclarationLevel] {
     }
 }
 
-/// A filter, its settings validated.
+/// A filter, its settings validated. A clone shares the settings, so a root or group filter
+/// copied into each route's chain is held once, as Java shares the filter instance.
 #[derive(Debug, Clone)]
 pub struct Filter {
     pub name: String,
     /// The settings as written.
-    pub args: Node,
+    pub args: std::sync::Arc<Node>,
     /// For RewritePath: whether its replacement sets the query.
     pub sets_query: bool,
 }
@@ -147,7 +148,7 @@ pub fn create(name: &str, args: &Node, v: &mut Validation) -> Option<Filter> {
     }?;
     Some(Filter {
         name: name.to_owned(),
-        args: args.clone(),
+        args: std::sync::Arc::new(args.clone()),
         sets_query,
     })
 }

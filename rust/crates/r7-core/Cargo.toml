@@ -13,6 +13,7 @@ r7-config = { path = "../r7-config" }
 fancy-regex = "0.22.0"
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.11.3"
 
 [lints]
 workspace = true
