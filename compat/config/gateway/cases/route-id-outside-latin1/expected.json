@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:2:5: routes.api-😀.id: character U+1F600 at index 4 is outside ISO-8859-1; this value is recorded in the journal, which stores ISO-8859-1 text only (percent-encode it, or use an ASCII name), got 'api-😀'\n<case>/routes.yaml: 1 error\n"
+}
