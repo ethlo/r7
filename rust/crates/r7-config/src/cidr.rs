@@ -26,6 +26,13 @@ impl CidrRange {
             return Err(invalid(""));
         }
         let host = parts[0];
+        if host.contains(['[', ']', '%']) {
+            // Java's InetAddress also reads [::1] and a zone such as fe80::1%eth0, which name an
+            // address, not a network: refused
+            return Err(invalid(
+                " (write an IPv6 address without brackets or a zone, such as fe80::1)",
+            ));
+        }
         let ipv6 = host.contains(':');
         if !ipv6 && !host.is_empty() && host.bytes().all(|b| b == b'.' || b.is_ascii_digit()) && !is_dotted_quad(host) {
             // Java's InetAddress also reads 10.0.0 as 10.0.0.0 and 10.1 as 10.0.0.1, forms no
