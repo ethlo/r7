@@ -143,7 +143,7 @@ final class ReplacementTemplate
                     throw new IllegalArgumentException("$" + ref + " needs a source pattern with that many groups.");
                 }
                 i += 2;
-                while (i < template.length() && Character.isDigit(template.charAt(i)))
+                while (i < template.length() && template.charAt(i) >= '0' && template.charAt(i) <= '9')
                 {
                     final int next = ref * 10 + (template.charAt(i) - '0');
                     if (next > groupCount)
