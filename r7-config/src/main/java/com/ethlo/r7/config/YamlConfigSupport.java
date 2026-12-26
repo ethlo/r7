@@ -400,9 +400,10 @@ public final class YamlConfigSupport
             }
             return null;
         }
-        catch (final YamlEngineException e)
+        catch (final YamlEngineException | IllegalArgumentException e)
         {
-            // Not YAML from here on: the token pass reports it in the parser's words
+            // Not YAML from here on (a malformed number in a directive or an escape is a
+            // NumberFormatException): the token pass reports it in the parser's words
             return null;
         }
     }
