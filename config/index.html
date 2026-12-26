@@ -648,6 +648,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#yaml" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        YAML
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#environment-variable-interpolation" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2261,6 +2272,8 @@
 <li><strong>Journal.</strong> A route in a group is journaled with <code>gateway.route.group</code> next to <code>gateway.route.id</code>.</li>
 </ul>
 <p>Every load logs the file's <code>version</code> and the SHA-256 of the file as read, before interpolation: <code>Configuration routes.yaml successfully loaded 3 routes from version 2026-10-13, source digest sha256:…</code>. The management API shows them as <code>route_version</code> and <code>route_source_digest</code>, so a running gateway names the exact file it loaded.</p>
+<h3 id="yaml">YAML</h3>
+<p>Each config file is one YAML document; a second (<code>---</code> followed by more) is refused at startup. Anchors (<code>&amp;name</code>) are allowed but do nothing, and an alias (<code>*name</code>) is refused with its line, <code>routes.yaml:13:15: *backend is an alias, which r7 does not read; write the value out in full</code>, rather than read as the text <code>backend</code>. Share settings by declaring them on a group or the root.</p>
 <h3 id="environment-variable-interpolation">Environment Variable Interpolation</h3>
 <p>Configuration values support environment variable injection using the <code>${VAR_NAME:default_value}</code> syntax.</p>
 <ul>
