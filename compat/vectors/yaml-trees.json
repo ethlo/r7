@@ -1418,6 +1418,124 @@
       "/a/c/2/d" : "3:16"
     }
   }, {
+    "yaml" : "- \n- a\n",
+    "tree" : {
+      "seq" : [ {
+        "null" : null
+      }, {
+        "str" : "a"
+      } ]
+    },
+    "positions" : {
+      "" : "1:1",
+      "/0" : "1:2",
+      "/1" : "2:3"
+    },
+    "key_positions" : { }
+  }, {
+    "yaml" : "a:\nb: 1\n",
+    "tree" : {
+      "map" : {
+        "a" : {
+          "null" : null
+        },
+        "b" : {
+          "int" : "1"
+        }
+      }
+    },
+    "positions" : {
+      "" : "1:1",
+      "/a" : "1:3",
+      "/b" : "2:4"
+    },
+    "key_positions" : {
+      "/a" : "1:1",
+      "/b" : "2:1"
+    }
+  }, {
+    "yaml" : "a: {b: , c: 1}",
+    "tree" : {
+      "map" : {
+        "a" : {
+          "map" : {
+            "b" : {
+              "null" : null
+            },
+            "c" : {
+              "int" : "1"
+            }
+          }
+        }
+      }
+    },
+    "positions" : {
+      "" : "1:1",
+      "/a" : "1:4",
+      "/a/b" : "1:7",
+      "/a/c" : "1:13"
+    },
+    "key_positions" : {
+      "/a" : "1:1",
+      "/a/b" : "1:5",
+      "/a/c" : "1:10"
+    }
+  }, {
+    "yaml" : "? x\n",
+    "tree" : {
+      "map" : {
+        "x" : {
+          "null" : null
+        }
+      }
+    },
+    "positions" : {
+      "" : "1:1",
+      "/x" : "2:1"
+    },
+    "key_positions" : {
+      "/x" : "1:3"
+    }
+  }, {
+    "yaml" : "a:   # c\nb: 2\n",
+    "tree" : {
+      "map" : {
+        "a" : {
+          "null" : null
+        },
+        "b" : {
+          "int" : "2"
+        }
+      }
+    },
+    "positions" : {
+      "" : "1:1",
+      "/a" : "1:3",
+      "/b" : "2:4"
+    },
+    "key_positions" : {
+      "/a" : "1:1",
+      "/b" : "2:1"
+    }
+  }, {
+    "yaml" : "a: [ , ]",
+    "error" : "t.yaml:1:6: invalid YAML: while parsing a flow node started at line 1, column 6, expected the node content, but found ','\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-\n  - x\n",
+    "tree" : {
+      "seq" : [ {
+        "seq" : [ {
+          "str" : "x"
+        } ]
+      } ]
+    },
+    "positions" : {
+      "" : "1:1",
+      "/0" : "2:3",
+      "/0/0" : "2:5"
+    },
+    "key_positions" : { }
+  }, {
     "yaml" : "- 1\n- - 2\n  - 3\n",
     "tree" : {
       "seq" : [ {

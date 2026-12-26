@@ -49,7 +49,7 @@ class YamlTreeVectorsTest
             "a: \"line\\nbreak\\t\\u00e6\"", "a: 'it''s'", "a: |\n  one\n  two\n", "a: >\n  one\n  two\n", "a: |-\n  one\n", "a: >+\n  one\n\n",
             "a: x # comment", "a: x#y", "a:  spaced  ",
             // Structure
-            "a:\n  b: 1\n  c: [1, two, {d: 3}]\n", "- 1\n- - 2\n  - 3\n", "a: {}", "a: []", "{a: 1, b: 2}", "[a, b]",
+            "a:\n  b: 1\n  c: [1, two, {d: 3}]\n", "- \n- a\n", "a:\nb: 1\n", "a: {b: , c: 1}", "? x\n", "a:   # c\nb: 2\n", "a: [ , ]", "-\n  - x\n", "- 1\n- - 2\n  - 3\n", "a: {}", "a: []", "{a: 1, b: 2}", "[a, b]",
             "routes:\n  - id: api\n    match:\n      - PathPrefix:\n          prefix: /api\n",
             "a: 1\nb: 2\na: 3\n", "1: a\ntrue: b\nnull: c\n2.5: d\n", "? complex\n: value\n", "\"quoted key\": 1",
             "base: &b\n  x: 1\nuse: *b\n", "base: &b\n  x: 1\nuse:\n  <<: *b\n  y: 2\n", "a: &v 5\nb: *v\n",
