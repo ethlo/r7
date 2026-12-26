@@ -12,7 +12,7 @@ use crate::cidr::CidrRange;
 use crate::human_units::{format_duration, format_size};
 use crate::problem::{ConfigError, ConfigProblem};
 use crate::source::{Source, interpolate_document};
-use crate::validation::{MAX_INT_MILLIS, Validation, is_blank};
+use crate::validation::{MAX_INT_MILLIS, Validation, is_blank, java_strip};
 use crate::yaml::parse;
 
 /// Variables the process reads, as a function so a caller can hold them fixed.
@@ -98,7 +98,7 @@ pub struct Storage {
     pub compression_level: Option<i32>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 pub struct JournalSecurity {
     pub additional_safe_request_headers: Option<Vec<Option<String>>>,
     pub additional_safe_response_headers: Option<Vec<Option<String>>>,
@@ -107,6 +107,28 @@ pub struct JournalSecurity {
     pub fingerprint_key: Option<String>,
     pub safe_query_parameters: Option<Vec<Option<String>>>,
     pub safe_query_parameters_case_sensitive: Option<bool>,
+}
+
+/// The key never shows, as in Java's `JournalSecurityConfig.toString()`: it protects every
+/// fingerprinted value in the journal.
+impl std::fmt::Debug for JournalSecurity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JournalSecurity")
+            .field("additional_safe_request_headers", &self.additional_safe_request_headers)
+            .field(
+                "additional_safe_response_headers",
+                &self.additional_safe_response_headers,
+            )
+            .field("safe_request_headers", &self.safe_request_headers)
+            .field("safe_response_headers", &self.safe_response_headers)
+            .field("fingerprint_key", &self.fingerprint_key.as_ref().map(|_| "******"))
+            .field("safe_query_parameters", &self.safe_query_parameters)
+            .field(
+                "safe_query_parameters_case_sensitive",
+                &self.safe_query_parameters_case_sensitive,
+            )
+            .finish()
+    }
 }
 
 fn list(value: &Option<Vec<Option<String>>>) -> &[Option<String>] {
@@ -566,14 +588,6 @@ fn highest_one_bit(value: i32) -> i32 {
     }
 }
 
-/// Java's `String.strip`.
-fn java_strip(text: &str) -> &str {
-    text.trim_matches(|c: char| {
-        matches!(c, '\u{1C}'..='\u{1F}')
-            || (c.is_whitespace() && !matches!(c, '\u{A0}' | '\u{2007}' | '\u{202F}' | '\u{85}'))
-    })
-}
-
 /// Java's `String.trim`.
 fn java_trim(text: &str) -> &str {
     text.trim_matches(|c| c <= ' ')
@@ -653,6 +667,24 @@ mod tests {
         assert_eq!(decode_for_advice("a+b%2Bc"), "a+b+c");
         assert_eq!(decode_for_advice("%C3%A6"), "æ");
         assert_eq!(decode_for_advice("%zz%20"), "%zz%20");
+    }
+
+    #[test]
+    fn the_fingerprint_key_never_shows_in_debug_output() {
+        let key = "k".repeat(40);
+        let config = ServerConfig {
+            storage: Some(Storage {
+                journal_security: Some(JournalSecurity {
+                    fingerprint_key: Some(key.clone()),
+                    ..JournalSecurity::default()
+                }),
+                ..Storage::default()
+            }),
+            ..ServerConfig::default()
+        };
+        let shown = format!("{config:?} {config:#?}");
+        assert!(!shown.contains(&key), "{shown}");
+        assert!(shown.contains("fingerprint_key: Some(\"******\")"), "{shown}");
     }
 
     #[test]

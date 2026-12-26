@@ -16,6 +16,7 @@ use serde::de::{self, DeserializeOwned, DeserializeSeed, IntoDeserializer, Visit
 use crate::human_units;
 use crate::problem::{ConfigError, ConfigProblem};
 use crate::source::{Step, path_of};
+use crate::validation::{is_blank, java_strip};
 use crate::yaml::Node;
 
 /// Binds `node`, the root of a file's tree, to `T`; a refusal names the path where it happened
@@ -279,7 +280,7 @@ impl<'a> NodeDeserializer<'a> {
     /// As Java's `HttpStatusDeserializer`, which reads the scalar's text with `Integer.parseInt`.
     fn http_status(&self) -> Result<u128, BindError> {
         let text = self.text().ok_or_else(|| self.mismatch("an HTTP status code"))?;
-        if java_trim(&text).is_empty() {
+        if is_blank(&text) {
             return Err(self.fail("an HTTP status code cannot be empty"));
         }
         let code: i32 = java_parse_int(java_trim(&text))
@@ -333,17 +334,6 @@ fn is_decimal(text: &str) -> bool {
     };
     let exponent_ok = exponent.is_none_or(is_whole);
     mantissa_ok && exponent_ok
-}
-
-/// Java's `Character.isWhitespace`, which `String.strip` removes.
-fn is_java_whitespace(c: char) -> bool {
-    matches!(c, '\u{1C}'..='\u{1F}')
-        || (c.is_whitespace() && !matches!(c, '\u{A0}' | '\u{2007}' | '\u{202F}' | '\u{85}'))
-}
-
-/// Java's `String.strip`.
-fn java_strip(text: &str) -> &str {
-    text.trim_matches(is_java_whitespace)
 }
 
 /// Java's `String.trim`: every character up to U+0020 removed from both ends.
@@ -768,6 +758,27 @@ mod tests {
         let tree = crate::yaml::parse("count: x\n").unwrap().root.unwrap();
         let problem = bind_value::<Settings>(&tree, None).unwrap_err();
         assert_eq!(problem.path.as_deref(), Some("count"));
+    }
+
+    #[test]
+    fn a_blank_status_code_is_blank_as_java_counts_blank() {
+        #[derive(serde::Deserialize, Debug)]
+        #[allow(dead_code)]
+        struct Settings {
+            status: HttpStatus,
+        }
+        let message = |text: &str| {
+            let tree = crate::yaml::parse(text).unwrap().root.unwrap();
+            bind_value::<Settings>(&tree, None).unwrap_err().message
+        };
+        assert_eq!(message("status: \"\\u2003\"\n"), "an HTTP status code cannot be empty");
+        assert_eq!(message("status: \"\\x1C\"\n"), "an HTTP status code cannot be empty");
+        assert!(
+            message("status: \"\\x01\"\n").starts_with("expected an HTTP status code, got '"),
+            "{}",
+            message("status: \"\\x01\"\n")
+        );
+        assert!(message("status: \"\\u00A0\"\n").starts_with("expected an HTTP status code, got '"));
     }
 
     #[test]
