@@ -6,6 +6,7 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 import com.ethlo.r7.api.TextValues;
+import com.ethlo.r7.config.ConfigMessages;
 import com.ethlo.r7.config.model.DataSize;
 import com.ethlo.r7.validation.ValidationResult;
 
@@ -71,14 +72,14 @@ public class ValidatorUtils
 
     public void invalid(String property, Object value, String message)
     {
-        result.addError(property, "Invalid value " + value + " for property " + property + ": " + message);
+        result.addError(property, value == null || REDACTED.equals(value) ? message : message + ", got " + quoted(value));
     }
 
     public ValidatorUtils requirePositive(String property, Integer value)
     {
         if (value == null || value <= 0L)
         {
-            result.addError(property, "'" + property + "' must be a positive integer value, got: " + value);
+            result.addError(property, "'" + property + "' must be a positive integer value, got: " + ConfigMessages.quote(value));
         }
         return this;
     }
@@ -87,7 +88,7 @@ public class ValidatorUtils
     {
         if (value == null || value <= 0L)
         {
-            result.addError(property, "'" + property + "' must be a positive integer value, got: " + value);
+            result.addError(property, "'" + property + "' must be a positive integer value, got: " + ConfigMessages.quote(value));
         }
         return this;
     }
@@ -105,11 +106,11 @@ public class ValidatorUtils
     {
         if (value == null || value.compareTo(Duration.ZERO) <= 0)
         {
-            result.addError(property, "'" + property + "' must be a positive duration, got: " + value);
+            result.addError(property, "'" + property + "' must be a positive duration, got: " + ConfigMessages.quote(value));
         }
         else if (value.compareTo(max) > 0)
         {
-            result.addError(property, "'" + property + "' exceeds maximum allowed duration of " + max + ", got: " + value);
+            result.addError(property, "'" + property + "' exceeds maximum allowed duration of " + ConfigMessages.quote(max) + ", got: " + ConfigMessages.quote(value));
         }
         return this;
     }
@@ -144,7 +145,7 @@ public class ValidatorUtils
     {
         if (value == null || value.bytes() <= 0)
         {
-            result.addError(property, "'" + property + "' must be a positive data size, got: " + value);
+            result.addError(property, "'" + property + "' must be a positive data size, got: " + ConfigMessages.quote(value));
         }
         return this;
     }
@@ -269,7 +270,7 @@ public class ValidatorUtils
             }
             catch (final PatternSyntaxException e)
             {
-                invalid(property, expression, "Invalid regex format: " + e.getDescription());
+                result.addError(property, "'" + expression + "' is not a valid regular expression: " + e.getDescription());
             }
         }
         return this;
@@ -299,5 +300,15 @@ public class ValidatorUtils
         }
 
         return this;
+    }
+
+    /**
+     * The value to pass to {@link #invalid} for a secret, which the message must not repeat.
+     */
+    public static final String REDACTED = "<redacted>";
+
+    private static String quoted(final Object value)
+    {
+        return value instanceof CharSequence ? "'" + value + "'" : ConfigMessages.quote(value);
     }
 }

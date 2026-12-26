@@ -1,5 +1,6 @@
 package com.ethlo.r7.config;
 
+import java.math.BigInteger;
 import java.time.Duration;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -15,6 +16,9 @@ import com.ethlo.r7.config.model.DataSize;
  */
 public final class HumanUnits
 {
+    private static final BigInteger NANOS_PER_SECOND = BigInteger.valueOf(1_000_000_000L);
+    private static final BigInteger MILLIS_PER_SECOND = BigInteger.valueOf(1_000L);
+
     private static final Pattern DURATION_PATTERN = Pattern.compile("^(\\d+)(ms|s|m|h|d)$");
     private static final Pattern DATA_SIZE_PATTERN = Pattern.compile("^(\\d+)(b|kb|mb|gb)?$", Pattern.CASE_INSENSITIVE);
 
@@ -33,19 +37,26 @@ public final class HumanUnits
         final Matcher matcher = DURATION_PATTERN.matcher(trimmed);
         if (!matcher.matches())
         {
-            throw new ConfigurationException("Invalid duration format: '" + text + "'. Supported formats: 10ms, 5s, 2m, 1h, 3d");
+            throw new ConfigurationException("'" + text + "' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d");
         }
 
-        final long amount = Long.parseLong(matcher.group(1));
-        return switch (matcher.group(2))
+        try
         {
-            case "ms" -> Duration.ofMillis(amount);
-            case "s" -> Duration.ofSeconds(amount);
-            case "m" -> Duration.ofMinutes(amount);
-            case "h" -> Duration.ofHours(amount);
-            case "d" -> Duration.ofDays(amount);
-            default -> throw new ConfigurationException("Unknown duration unit in '" + text + "'");
-        };
+            final long amount = Long.parseLong(matcher.group(1));
+            return switch (matcher.group(2))
+            {
+                case "ms" -> Duration.ofMillis(amount);
+                case "s" -> Duration.ofSeconds(amount);
+                case "m" -> Duration.ofMinutes(amount);
+                case "h" -> Duration.ofHours(amount);
+                case "d" -> Duration.ofDays(amount);
+                default -> throw new ConfigurationException("Unknown duration unit in '" + text + "'");
+            };
+        }
+        catch (final ArithmeticException | NumberFormatException e)
+        {
+            throw new ConfigurationException("'" + text + "' is too long a duration");
+        }
     }
 
     /**
@@ -58,7 +69,7 @@ public final class HumanUnits
         final Matcher matcher = DATA_SIZE_PATTERN.matcher(trimmed);
         if (!matcher.matches())
         {
-            throw new ConfigurationException("Invalid data size format: '" + text + "'. Supported formats: 1024, 8kb, 200mb, 1gb");
+            throw new ConfigurationException("'" + text + "' is not a size; write it as 1024, 8kb, 200mb or 1gb");
         }
 
         final String unit = matcher.group(2) != null ? matcher.group(2).toLowerCase() : "b";
@@ -76,7 +87,69 @@ public final class HumanUnits
         }
         catch (final ArithmeticException | NumberFormatException e)
         {
-            throw new ConfigurationException("Data size too large: '" + text + "'");
+            throw new ConfigurationException("'" + text + "' is too large a size");
         }
+    }
+
+    /**
+     * @return {@code duration} as a config file writes it, in the largest unit that holds it
+     * exactly: {@code 30s}, {@code 1500ms}, {@code 2m}
+     */
+    public static String format(final Duration duration)
+    {
+        // In whole seconds and their fraction: a Duration the parser accepts can hold more
+        // milliseconds, let alone nanoseconds, than a long does.
+        final long seconds = duration.getSeconds();
+        final int nanos = duration.getNano();
+        if (duration.isNegative() || nanos % 1_000_000 != 0)
+        {
+            return BigInteger.valueOf(seconds).multiply(NANOS_PER_SECOND).add(BigInteger.valueOf(nanos)) + "ns";
+        }
+        if (nanos != 0)
+        {
+            return BigInteger.valueOf(seconds).multiply(MILLIS_PER_SECOND).add(BigInteger.valueOf(nanos / 1_000_000)) + "ms";
+        }
+        if (seconds == 0)
+        {
+            return "0ms";
+        }
+        if (seconds % 86_400L == 0)
+        {
+            return seconds / 86_400L + "d";
+        }
+        if (seconds % 3_600L == 0)
+        {
+            return seconds / 3_600L + "h";
+        }
+        if (seconds % 60L == 0)
+        {
+            return seconds / 60L + "m";
+        }
+        return seconds + "s";
+    }
+
+    /**
+     * @return {@code size} as a config file writes it, in the largest unit that holds it exactly:
+     * {@code 8kb}, {@code 2mb}, {@code 1500b}
+     */
+    public static String format(final DataSize size)
+    {
+        final long bytes = size.bytes();
+        if (bytes != 0)
+        {
+            if (bytes % (1L << 30) == 0)
+            {
+                return bytes / (1L << 30) + "gb";
+            }
+            if (bytes % (1L << 20) == 0)
+            {
+                return bytes / (1L << 20) + "mb";
+            }
+            if (bytes % 1024 == 0)
+            {
+                return bytes / 1024 + "kb";
+            }
+        }
+        return bytes + "b";
     }
 }

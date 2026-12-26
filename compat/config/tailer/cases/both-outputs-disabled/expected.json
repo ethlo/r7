@@ -1,4 +1,4 @@
 {
   "valid" : false,
-  "error" : "Configuration is invalid:\n - [json.enabled] at least one of warc and json must be enabled, or the tailer writes nothing"
+  "error" : "<case>/tailer.yaml:4:3: json.enabled: at least one of warc and json must be enabled, or the tailer writes nothing\n<case>/tailer.yaml: 1 error"
 }

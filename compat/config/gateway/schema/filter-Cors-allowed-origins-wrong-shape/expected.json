@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: MismatchedInputException: Cannot deserialize value of type `java.lang.String` from Object value (token `JsonToken.START_OBJECT`)\n at [No location information] (through reference chain: com.ethlo.r7.filters.CorsFactory$Config[\"allowed_origins\"])\n"
+  "stderr" : "<case>/routes.yaml:12:7: routes.docs-example.filters[0].Cors.allowed_origins: expected text, got a mapping\n<case>/routes.yaml: 1 error\n"
 }

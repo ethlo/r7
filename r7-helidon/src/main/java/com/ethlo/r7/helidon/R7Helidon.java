@@ -21,6 +21,7 @@ import org.slf4j.bridge.SLF4JBridgeHandler;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.LoggerContext;
 
+import com.ethlo.r7.config.ConfigurationException;
 import com.ethlo.r7.logging.LogbackConfiguration;
 import com.ethlo.r7.server.blocking.ConfigCheck;
 import com.ethlo.r7.server.blocking.BlockingGateway;
@@ -309,7 +310,19 @@ public final class R7Helidon
             System.exit(status);
         }
 
-        final R7Helidon gateway = new R7Helidon(BlockingGateway.fromEnvironment());
+        final R7Helidon gateway;
+        try
+        {
+            gateway = new R7Helidon(BlockingGateway.fromEnvironment());
+        }
+        catch (final ConfigurationException e)
+        {
+            // The problems as --validate-only prints them, one per line, without a stack trace
+            System.err.println(e.getMessage());
+            logging.stop();
+            System.exit(1);
+            return;
+        }
         if (Boolean.getBoolean(AOT_TRAINING_PROPERTY))
         {
             train(gateway);

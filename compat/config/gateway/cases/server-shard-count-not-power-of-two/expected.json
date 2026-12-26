@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/server.yaml: Configuration is invalid:\n - [storage.shard_count] must be a power of two, but was 3. The nearest valid values are 2 and 4.\n"
+  "stderr" : "<case>/server.yaml:2:3: storage.shard_count: must be a power of two, but was 3. The nearest valid values are 2 and 4.\n<case>/server.yaml: 1 error\n"
 }

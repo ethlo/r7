@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: routes.yaml validation failed. Errors: [routes.api.timeouts.connect] Connect timeout must be at least 1ms, but was PT0S\n"
+  "stderr" : "<case>/routes.yaml:10:9: routes.api.upstream.timeouts.connect: connect timeout must be at least 1ms, but was 0ms\n<case>/routes.yaml: 1 error\n"
 }

@@ -54,11 +54,11 @@ public record TimeoutConfig(
         // shorter than 1 ms would turn the bound off instead of tightening it
         if (this.read != null && this.read.compareTo(MIN) < 0)
         {
-            result.addError("read", "Read timeout must be at least 1ms, but was " + this.read);
+            result.addError("read", "Read timeout must be at least 1ms, but was " + ConfigMessages.quote(this.read));
         }
         if (this.connect != null && this.connect.compareTo(MIN) < 0)
         {
-            result.addError("connect", "Connect timeout must be at least 1ms, but was " + this.connect);
+            result.addError("connect", "Connect timeout must be at least 1ms, but was " + ConfigMessages.quote(this.connect));
         }
         // The route's upstream client takes both as int-millisecond socket timeouts
         new ValidatorUtils(result)

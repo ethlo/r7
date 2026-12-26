@@ -122,7 +122,7 @@ class ConfigurationManagerBugsTest
             assertThatThrownBy(() -> manager.build(config))
                     .as(match)
                     .isInstanceOf(ConfigurationException.class)
-                    .hasMessageContaining("Empty");
+                    .hasMessageContaining("empty");
         }
     }
 
@@ -147,7 +147,7 @@ class ConfigurationManagerBugsTest
             assertThatThrownBy(() -> manager.build(ConfigurationManager.load(file, RoutesDefinition.class)))
                     .as(match)
                     .hasMessageContaining("takes a list of conditions")
-                    .hasMessageMatching("(?s).*\\[routes\\.bad\\.match(\\[0])?\\.(and|or)].*");
+                    .hasMessageMatching("(?s).*routes\\.bad\\.match(\\[0])?\\.(and|or): .*");
         }
     }
 
@@ -171,7 +171,7 @@ class ConfigurationManagerBugsTest
 
         assertThatThrownBy(() -> manager.build(ConfigurationManager.load(file, RoutesDefinition.class)))
                 .hasMessageContaining("'not' takes one condition")
-                .hasMessageContaining("[routes.bad.match[0].not]");
+                .hasMessageContaining("routes.bad.match[0].not: ");
     }
 
     /**
@@ -198,5 +198,87 @@ class ConfigurationManagerBugsTest
         final Path file = dir.resolve("routes.yaml");
         Files.writeString(file, yaml);
         return file;
+    }
+
+    @Test
+    void everyInvalidFilterIsReportedAtOnce() throws Exception
+    {
+        final Path file = write("""
+                version: test
+                routes:
+                  - id: r
+                    match:
+                      - PathPrefix:
+                          prefix: /
+                    filters:
+                      - AddRequestHeader: {}
+                      - AddRequestHeader: {}
+                    upstream:
+                      targets:
+                        - url: http://localhost:1
+                """);
+
+        final RoutesDefinition config = ConfigurationManager.load(file, RoutesDefinition.class);
+        assertThatThrownBy(() -> manager.build(config))
+                .isInstanceOfSatisfying(ConfigurationException.class, e -> assertThat(e.problems())
+                        .extracting(ConfigProblem::path)
+                        .contains("routes.r.filters[0].AddRequestHeader.name", "routes.r.filters[1].AddRequestHeader.name"));
+    }
+
+    @Test
+    void aDuplicateIdIsReportedAtItsLaterDeclarationInItsGroup() throws Exception
+    {
+        final Path file = write("""
+                version: test
+                routes:
+                  - group: g
+                    match:
+                      - PathPrefix:
+                          prefix: /g
+                    routes:
+                      - id: r
+                        match:
+                          - Method:
+                              methods: [GET]
+                        upstream:
+                          targets:
+                            - url: http://localhost:1
+                      - id: r
+                        match:
+                          - Method:
+                              methods: [GET]
+                        upstream:
+                          targets:
+                            - url: http://localhost:1
+                """);
+
+        final RoutesDefinition config = ConfigurationManager.load(file, RoutesDefinition.class);
+        assertThatThrownBy(() -> manager.build(config))
+                .isInstanceOfSatisfying(ConfigurationException.class, e -> assertThat(e.problems())
+                        .extracting(ConfigProblem::path)
+                        .containsExactly("routes[0].routes[1].id"));
+    }
+
+    @Test
+    void aFilterAfterAnInvalidOneIsStillCheckedInFull() throws Exception
+    {
+        final Path file = write("""
+                version: test
+                routes:
+                  - id: r
+                    match:
+                      - PathPrefix:
+                          prefix: /
+                    filters:
+                      - AddRequestHeader: {}
+                      - StaticContent:
+                          directories: []
+                """);
+
+        final RoutesDefinition config = ConfigurationManager.load(file, RoutesDefinition.class);
+        assertThatThrownBy(() -> manager.build(config))
+                .isInstanceOfSatisfying(ConfigurationException.class, e -> assertThat(e.problems())
+                        .extracting(ConfigProblem::path)
+                        .anyMatch(path -> path.startsWith("routes.r.filters[1].StaticContent")));
     }
 }

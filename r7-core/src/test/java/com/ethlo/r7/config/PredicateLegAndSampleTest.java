@@ -60,7 +60,7 @@ class PredicateLegAndSampleTest
                           leg: %s
                     """.formatted(leg)))
                     .isInstanceOf(ConfigurationException.class)
-                    .hasMessageContaining("[routes.x.match[0].not.PathPrefix.leg] PathPrefix tests the request as the client sent it and has no leg; leg applies to response predicates.");
+                    .hasMessageContaining("routes.x.match[0].not.PathPrefix.leg: PathPrefix tests the request as the client sent it and has no leg; leg applies to response predicates.");
         }
     }
 
@@ -85,13 +85,13 @@ class PredicateLegAndSampleTest
                     rate: 0
                 """))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining("[routes.x.match[0].Sample.rate] Must be greater than 0 and at most 1, received 0.0");
+                .hasMessageContaining("routes.x.match[0].Sample.rate: must be greater than 0 and at most 1, received 0.0");
         assertThatThrownBy(() -> build("""
                 - Sample:
                     rate: 0.5
                     leg: client
                 """))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining("[routes.x.match[0].Sample.leg] Sample draws once per exchange and has no leg.");
+                .hasMessageContaining("routes.x.match[0].Sample.leg: sample draws once per exchange and has no leg.");
     }
 }

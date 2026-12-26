@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.docs-example.filters.max_size] 'max_size' must be a positive data size, got: null\n"
+  "stderr" : "<case>/routes.yaml:11:5: routes.docs-example.filters[0].RequestSizeLimit.max_size: 'max_size' must be a positive data size, got: nothing\n<case>/routes.yaml: 1 error\n"
 }
