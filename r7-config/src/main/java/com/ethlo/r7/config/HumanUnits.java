@@ -40,16 +40,23 @@ public final class HumanUnits
             throw new ConfigurationException("'" + text + "' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d");
         }
 
-        final long amount = Long.parseLong(matcher.group(1));
-        return switch (matcher.group(2))
+        try
         {
-            case "ms" -> Duration.ofMillis(amount);
-            case "s" -> Duration.ofSeconds(amount);
-            case "m" -> Duration.ofMinutes(amount);
-            case "h" -> Duration.ofHours(amount);
-            case "d" -> Duration.ofDays(amount);
-            default -> throw new ConfigurationException("Unknown duration unit in '" + text + "'");
-        };
+            final long amount = Long.parseLong(matcher.group(1));
+            return switch (matcher.group(2))
+            {
+                case "ms" -> Duration.ofMillis(amount);
+                case "s" -> Duration.ofSeconds(amount);
+                case "m" -> Duration.ofMinutes(amount);
+                case "h" -> Duration.ofHours(amount);
+                case "d" -> Duration.ofDays(amount);
+                default -> throw new ConfigurationException("Unknown duration unit in '" + text + "'");
+            };
+        }
+        catch (final ArithmeticException | NumberFormatException e)
+        {
+            throw new ConfigurationException("'" + text + "' is too long a duration");
+        }
     }
 
     /**

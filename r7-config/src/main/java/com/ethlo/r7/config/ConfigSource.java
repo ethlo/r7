@@ -65,7 +65,8 @@ public final class ConfigSource
             final Segment segment = segments.get(i);
             if (segment.kind() == Segment.Kind.INDEX && node.isArray())
             {
-                final int index = Integer.parseInt(segment.text());
+                // Bounded: a path is from an error, and looking it up must not fail in turn
+                final int index = segment.text().length() > 9 ? Integer.MAX_VALUE : Integer.parseInt(segment.text());
                 if (index >= node.size())
                 {
                     break;
@@ -173,7 +174,9 @@ public final class ConfigSource
         for (int i = 0; i < path.length(); i++)
         {
             final char c = path.charAt(i);
-            final int end = c == '[' ? path.indexOf(']', i) : -1;
+            // After a dot, a bracket starts a name, not an index or a key: a route id "[0]"
+            final boolean startsName = i > 0 && path.charAt(i - 1) == '.';
+            final int end = c == '[' && !startsName ? path.indexOf(']', i) : -1;
             if (c == '.')
             {
                 flush(segments, current);

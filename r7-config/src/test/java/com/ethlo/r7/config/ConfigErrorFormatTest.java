@@ -169,4 +169,19 @@ class ConfigErrorFormatTest
         assertThat(path).isEqualTo("claims[tenant.role]");
         assertThat(claims.position(path)).contains(new YamlSourcePositions.Position(2, 3));
     }
+
+    @Test
+    void aBracketAfterADotIsARouteIdNotAnIndex()
+    {
+        final String yaml = """
+                routes:
+                  - id: a
+                  - id: "[0]"
+                    filters:
+                      - AddRequestHeader: {}
+                """;
+        final ConfigSource routes = new ConfigSource(MAPPER.readTree(yaml), new YamlSourcePositions(MAPPER, yaml));
+        assertThat(routes.position("routes.[0].filters[0].AddRequestHeader")).contains(new YamlSourcePositions.Position(5, 9));
+        assertThat(routes.position("routes[2147483648].id")).contains(new YamlSourcePositions.Position(1, 1));
+    }
 }

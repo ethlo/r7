@@ -62,6 +62,15 @@
   }, {
     "text" : "9223372036854775807ms",
     "value" : 9223372036854775807
+  }, {
+    "text" : "9223372036854775808ms",
+    "error" : "'9223372036854775808ms' is too long a duration"
+  }, {
+    "text" : "153722867280912931m",
+    "error" : "'153722867280912931m' is too long a duration"
+  }, {
+    "text" : "99999999999999999999d",
+    "error" : "'99999999999999999999d' is too long a duration"
   } ],
   "data_sizes" : [ {
     "text" : "1",
@@ -114,5 +123,11 @@
   }, {
     "text" : "2TB",
     "error" : "'2TB' is not a size; write it as 1024, 8kb, 200mb or 1gb"
+  }, {
+    "text" : "9223372036854775807kb",
+    "error" : "'9223372036854775807kb' is too large a size"
+  }, {
+    "text" : "99999999999999999999",
+    "error" : "'99999999999999999999' is too large a size"
   } ]
 }

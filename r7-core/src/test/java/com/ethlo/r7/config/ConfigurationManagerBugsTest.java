@@ -256,6 +256,29 @@ class ConfigurationManagerBugsTest
         assertThatThrownBy(() -> manager.build(config))
                 .isInstanceOfSatisfying(ConfigurationException.class, e -> assertThat(e.problems())
                         .extracting(ConfigProblem::path)
-                        .containsExactly("routes.g.routes[1].id"));
+                        .containsExactly("routes[0].routes[1].id"));
+    }
+
+    @Test
+    void aFilterAfterAnInvalidOneIsStillCheckedInFull() throws Exception
+    {
+        final Path file = write("""
+                version: test
+                routes:
+                  - id: r
+                    match:
+                      - PathPrefix:
+                          prefix: /
+                    filters:
+                      - AddRequestHeader: {}
+                      - StaticContent:
+                          directories: []
+                """);
+
+        final RoutesDefinition config = ConfigurationManager.load(file, RoutesDefinition.class);
+        assertThatThrownBy(() -> manager.build(config))
+                .isInstanceOfSatisfying(ConfigurationException.class, e -> assertThat(e.problems())
+                        .extracting(ConfigProblem::path)
+                        .anyMatch(path -> path.startsWith("routes.r.filters[1].StaticContent")));
     }
 }

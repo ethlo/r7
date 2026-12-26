@@ -582,7 +582,7 @@ public final class ConfigurationManager
                 checkUnique(seen, group.group(), "routes[" + i + "].group", result);
                 for (int j = 0; j < group.routes().size(); j++)
                 {
-                    checkUnique(seen, group.routes().get(j).id(), "routes." + group.group() + ".routes[" + j + "].id", result);
+                    checkUnique(seen, group.routes().get(j).id(), "routes[" + i + "].routes[" + j + "].id", result);
                 }
             }
             else
@@ -955,18 +955,19 @@ public final class ConfigurationManager
      */
     private void instantiateFilters(final FilterCreationContext filterCreationContext, final ValidationResult owner, final List<GatewayFilter> instantiatedFilters, final FilterDefinition filterDef, final int index)
     {
-        final ValidationResult validationResult = owner.nested("filters[" + index + "]").nested(filterDef.name());
-        final int before = validationResult.count();
+        // A result of the filter's own: checks that run only on a valid config (ifValid) must
+        // not be skipped for problems an earlier filter had
+        final String path = (owner.path() == null ? "" : owner.path() + ".") + "filters[" + index + "]." + filterDef.name();
+        final ValidationResult validationResult = new ValidationResult().nested(path);
         try
         {
             final GatewayFilterFactory<ValidatableConfig> typedFactory = filterRegistry.get(filterDef.name());
             final ValidatableConfig c = typedFactory.configClass() != null ? mapper.convertValue(filterDef.args(), typedFactory.configClass()) : new GatewayFilterFactory.EmptyConfig();
             c.validate(validationResult);
-            if (validationResult.count() > before)
+            if (!validationResult.hasErrors())
             {
-                return;
+                instantiatedFilters.add(typedFactory.create(c, filterCreationContext));
             }
-            instantiatedFilters.add(typedFactory.create(c, filterCreationContext));
         }
         catch (final DatabindException e)
         {
@@ -983,6 +984,7 @@ public final class ConfigurationManager
             // filter, as the gateway would refuse to start on it.
             validationResult.addError(null, e.getMessage());
         }
+        validationResult.problems().forEach(owner::add);
     }
 
     public static final class HttpStatusDeserializer extends StdDeserializer<HttpStatus>
