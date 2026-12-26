@@ -166,14 +166,15 @@ public class ValidatorUtils
         {
             return this;
         }
-        for (int i = 0, len = value.length(); i < len; i++)
+        final int[] characters = value.codePoints().toArray();
+        for (int i = 0; i < characters.length; i++)
         {
-            final char character = value.charAt(i);
+            final int character = characters[i];
             if (character > TextValues.MAX_STORABLE || character == 0x7F || (character < 0x20 && character != '\t'))
             {
                 invalid(property, value, String.format(
                         "character U+%04X at index %d cannot appear in an HTTP header, cookie, or query "
-                                + "parameter value; use printable ISO-8859-1 text", (int) character, i));
+                                + "parameter value; use printable ISO-8859-1 text", character, i));
                 return this;
             }
         }
@@ -192,13 +193,21 @@ public class ValidatorUtils
      */
     public ValidatorUtils journalText(final String property, final String value)
     {
-        final int index = TextValues.firstUnstorableIndex(value);
-        if (index >= 0)
+        if (value == null)
         {
-            invalid(property, value, String.format(
-                    "character U+%04X at index %d is outside ISO-8859-1; this value is recorded in the journal, "
-                            + "which stores ISO-8859-1 text only (percent-encode it, or use an ASCII name)",
-                    (int) value.charAt(index), index));
+            return this;
+        }
+        final int[] characters = value.codePoints().toArray();
+        for (int i = 0; i < characters.length; i++)
+        {
+            if (characters[i] > TextValues.MAX_STORABLE)
+            {
+                invalid(property, value, String.format(
+                        "character U+%04X at index %d is outside ISO-8859-1; this value is recorded in the journal, "
+                                + "which stores ISO-8859-1 text only (percent-encode it, or use an ASCII name)",
+                        characters[i], i));
+                return this;
+            }
         }
         return this;
     }
@@ -225,9 +234,10 @@ public class ValidatorUtils
             invalid(property, value, "must not be empty; an HTTP token requires at least one character");
             return this;
         }
-        for (int i = 0, len = value.length(); i < len; i++)
+        final int[] characters = value.codePoints().toArray();
+        for (int i = 0; i < characters.length; i++)
         {
-            final char character = value.charAt(i);
+            final int character = characters[i];
             final boolean isTokenChar = (character >= 'a' && character <= 'z')
                     || (character >= 'A' && character <= 'Z')
                     || (character >= '0' && character <= '9')
@@ -237,7 +247,7 @@ public class ValidatorUtils
                 invalid(property, value, String.format(
                         "character '%s' at index %d is not a valid HTTP token character; "
                                 + "names may only contain letters, digits, and !#$%%&'*+-.^_`|~",
-                        character, i));
+                        Character.toString(character), i));
                 return this;
             }
         }

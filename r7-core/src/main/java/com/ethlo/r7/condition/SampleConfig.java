@@ -1,5 +1,6 @@
 package com.ethlo.r7.condition;
 
+import com.ethlo.r7.config.ConfigMessages;
 import com.ethlo.r7.doc.Description;
 import com.ethlo.r7.validation.ValidatableConfig;
 import com.ethlo.r7.validation.ValidationResult;
@@ -22,7 +23,7 @@ public record SampleConfig(
         }
         else if (!(this.rate > 0 && this.rate <= 1))
         {
-            result.addError("rate", "Must be greater than 0 and at most 1, received " + this.rate);
+            result.addError("rate", "Must be greater than 0 and at most 1, received " + ConfigMessages.plainNumber(this.rate));
         }
     }
 }

@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:13:17: routes.api.journal.on_request[0].match[0].Sample.rate: must be greater than 0 and at most 1, received 2\n<case>/routes.yaml: 1 error\n"
+}

@@ -1,5 +1,7 @@
 package com.ethlo.r7.config;
 
+import java.math.BigDecimal;
+
 import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
@@ -237,7 +239,7 @@ public final class ConfigMessages
     /**
      * @return what {@code value} is, in the words {@link #expected} uses
      */
-    static String describe(final JsonNode value)
+    public static String describe(final JsonNode value)
     {
         if (value == null || value.isMissingNode())
         {
@@ -264,6 +266,33 @@ public final class ConfigMessages
             return "the number " + value.asString();
         }
         return "'" + value.asString() + "'";
+    }
+
+    /**
+     * @return what {@code value}, a value of a mapping read from YAML, is, in the words
+     * {@link #describe(JsonNode)} uses: a list is "a list", never its {@code toString()}
+     */
+    public static String describe(final Object value)
+    {
+        return switch (value)
+        {
+            case null -> "null";
+            case JsonNode node -> describe(node);
+            case List<?> ignored -> "a list";
+            case Map<?, ?> ignored -> "a mapping";
+            case Boolean b -> b.toString();
+            case Number n -> "the number " + n;
+            default -> "'" + value + "'";
+        };
+    }
+
+    /**
+     * @return {@code value} as a config file writes it: {@code 1} and {@code 0.0000001}, never
+     * Java's {@code 1.0} and {@code 1.0E-7}
+     */
+    public static String plainNumber(final double value)
+    {
+        return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
     }
 
     /**

@@ -85,7 +85,8 @@ class PredicateLegAndSampleTest
                     rate: 0
                 """))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining("routes.x.match[0].Sample.rate: must be greater than 0 and at most 1, received 0.0");
+                .hasMessageContaining("routes.x.match[0].Sample.rate: must be greater than 0 and at most 1, received 0")
+                .hasMessageNotContaining("received 0.0");
         assertThatThrownBy(() -> build("""
                 - Sample:
                     rate: 0.5
