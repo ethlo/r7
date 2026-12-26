@@ -275,10 +275,7 @@ public final class GatewayPipeline
         final DefaultGatewayRoute unrouted = (DefaultGatewayRoute) unroutedRoute;
         if (unrouted == null)
         {
-            if (ex.clientResponse == null)
-            {
-                ex.clientResponse = ex.openClientResponse();
-            }
+            ex.ownResponse();
             sendOwnResponse(ex, status, body);
             return;
         }
