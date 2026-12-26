@@ -301,6 +301,19 @@ public abstract class ServerExchange implements ConditionInput, ClientRequestGat
         return this.clientResponse;
     }
 
+    /**
+     * The response r7 answers with itself, opened here when no route has opened it yet: a
+     * request a server refuses before the pipeline runs (BlockingGateway's limits) has none.
+     */
+    protected final MutableGatewayResponse ownResponse()
+    {
+        if (this.clientResponse == null)
+        {
+            this.clientResponse = openClientResponse();
+        }
+        return this.clientResponse;
+    }
+
     @Override
     public MutableGatewayAttributes attributes()
     {

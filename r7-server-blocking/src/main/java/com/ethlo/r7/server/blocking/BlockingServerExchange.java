@@ -885,9 +885,10 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
         {
             return;
         }
-        clientResponse().status(status);
-        clientResponse().headers().set("Content-Type", "text/plain; charset=utf-8");
-        clientResponse().headers().set("X-Content-Type-Options", "nosniff");
+        final MutableGatewayResponse response = ownResponse();
+        response.status(status);
+        response.headers().set("Content-Type", "text/plain; charset=utf-8");
+        response.headers().set("X-Content-Type-Options", "nosniff");
         sendBody(ByteBuffer.wrap(message.getBytes(StandardCharsets.UTF_8)));
     }
 

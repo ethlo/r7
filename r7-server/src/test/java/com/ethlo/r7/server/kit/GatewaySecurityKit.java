@@ -379,6 +379,9 @@ public abstract class GatewaySecurityKit
     {
         final int status = send("GET /kit/limits HTTP/1.1\r\nHost: localhost\r\n" + headers(MAX_HEADER_COUNT + 5, 4) + "\r\n");
         assertRefused(status, "more headers than max_header_count");
+        // Refused as the client's doing, not answered 500: Helidon has no count limit, so r7's
+        // own check answers it, and that used to fail on a response no route had opened.
+        assertThat(status).as("more headers than max_header_count").isIn(400, 431);
     }
 
     @Test
