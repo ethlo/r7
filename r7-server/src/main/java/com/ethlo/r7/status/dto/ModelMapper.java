@@ -44,7 +44,6 @@ public class ModelMapper
                 order,
                 toMatchNode(route.match()),
                 journal,
-                def.upstream() != null ? SensitiveConfig.redactUrlCredentials(def.upstream().targets().toString()) : null,
                 toUpstream(def.upstream()),
                 filters,
                 PipelineVisualizer.buildNestedVisualization(route.routeDefinition().upstream(), upstreamStatus, route.filters().toArray(new GatewayFilter[0]), route::filterLevel)

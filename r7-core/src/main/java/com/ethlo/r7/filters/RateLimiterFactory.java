@@ -13,6 +13,7 @@ import java.util.StringJoiner;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
 
+import com.ethlo.r7.config.HumanUnits;
 import com.ethlo.r7.api.ClientRequestGatewayExchange;
 import com.ethlo.r7.api.ClientRequestGatewayFilter;
 import com.ethlo.r7.api.ClientResponseGatewayExchange;
@@ -310,7 +311,7 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
             return new StringJoiner(", ", FILTER_NAME + "[", "]")
                     .add("capacity=" + this.config.capacity())
                     .add("refill_tokens=" + this.config.refillTokens())
-                    .add("refill_period=" + this.config.refillPeriod())
+                    .add("refill_period=" + HumanUnits.format(this.config.refillPeriod()))
                     .toString();
         }
 

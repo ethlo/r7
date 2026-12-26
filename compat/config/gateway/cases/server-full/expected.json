@@ -8,43 +8,37 @@
         "host" : "127.0.0.1",
         "port" : 8080,
         "max_connections" : 1000,
-        "idle_timeout" : "PT10S",
+        "idle_timeout" : "10s",
         "backlog" : 100
       },
       "management" : {
         "host" : "127.0.0.1",
         "port" : 18080,
-        "request_parse_timeout" : "PT2S",
-        "idle_timeout" : "PT30S",
+        "request_parse_timeout" : "2s",
+        "idle_timeout" : "30s",
         "max_connections" : 64,
         "allowed_hosts" : [ "gateway.example.com" ]
       },
       "http" : {
         "enable_http2" : true,
-        "request_parse_timeout" : "PT5S"
+        "request_parse_timeout" : "5s"
       },
       "proxy" : {
         "max_connections_per_target" : 64,
         "max_queue_size" : 10,
-        "max_request_time" : "PT30S",
-        "ttl" : "PT20S"
+        "max_request_time" : "30s",
+        "ttl" : "20s"
       },
       "limits" : {
-        "max_header_size" : {
-          "bytes" : 16384
-        },
+        "max_header_size" : "16kb",
         "max_header_count" : 80,
-        "max_entity_size" : {
-          "bytes" : 10485760
-        },
+        "max_entity_size" : "10mb",
         "trusted_proxies" : [ "10.0.0.0/8", "::1/128" ]
       },
       "storage" : {
         "work_dir" : "/tmp/r7-compat-journals",
         "shard_count" : 2,
-        "shard_size" : {
-          "bytes" : 67108864
-        },
+        "shard_size" : "64mb",
         "pre_fault" : false,
         "journal_security" : {
           "additional_safe_request_headers" : [ "X-Tenant" ],
@@ -77,11 +71,10 @@
         "response_truncate_body_at" : null,
         "rules" : [ ]
       },
-      "destination" : "[TargetConfig[url='http://127.0.0.1:9']]",
       "upstream" : {
         "targets" : [ "http://127.0.0.1:9" ],
-        "read_timeout" : "PT30S",
-        "connect_timeout" : "PT5S",
+        "read_timeout" : "30s",
+        "connect_timeout" : "5s",
         "health_check" : null,
         "fallback_route_id" : null,
         "preserve_host" : false
@@ -89,7 +82,7 @@
       "filters" : [ ],
       "filter_nodes" : {
         "name" : "upstream",
-        "summary" : "UpstreamConfig[strategy=null, healthCheck=null, timeouts=null, targets=[TargetConfig[url='http://127.0.0.1:9']], fallback=null, preserveHost=null]",
+        "summary" : "http://127.0.0.1:9",
         "level" : "route",
         "on_client_request" : false,
         "on_upstream_request" : false,

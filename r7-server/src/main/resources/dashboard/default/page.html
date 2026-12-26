@@ -721,18 +721,9 @@
         }).format(num);
     }
 
-    function formatUptime(iso) {
-        if (!iso) return "--";
-        // java.time.Duration#toString() never emits a "D" component - even a multi-day
-        // uptime is rendered as e.g. "PT127H46M40S" - so deriving days from a "D" group (as
-        // this used to) never matched and large uptimes showed as an ever-growing hour count
-        // instead of "5d 07:46:40". Parse the raw H/M/S components and re-derive days here.
-        const match = iso.match(/^PT(?:([\d.]+)H)?(?:([\d.]+)M)?(?:([\d.]+)S)?$/);
-        if (!match) return esc(iso);
-
-        const totalHours = parseFloat(match[1] || '0');
-        const totalSeconds = Math.floor(totalHours * 3600 + parseFloat(match[2] || '0') * 60 + parseFloat(match[3] || '0'));
-
+    function formatUptime(text) {
+        if (!text) return "--";
+        const totalSeconds = Math.floor(parseDurationMs(text) / 1000);
         const days = Math.floor(totalSeconds / 86400);
         const h = String(Math.floor((totalSeconds % 86400) / 3600)).padStart(2, '0');
         const m = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, '0');
@@ -741,35 +732,18 @@
         return `${days > 0 ? days + 'd ' : ''}${h}:${m}:${s}`;
     }
 
-    function parseDurationMs(iso) {
-        if (!iso || !iso.startsWith('P')) return 0;
-        let ms = 0;
-        const h = iso.match(/([\d.]+)H/);
-        const m = iso.match(/([\d.]+)M/);
-        const s = iso.match(/([\d.]+)S/);
+    // Durations arrive as a config file writes them: a whole number and one unit ("30s", "1500ms",
+    // "2m"), in ns when finer than a millisecond (an average latency).
+    const DURATION_UNIT_MS = {ns: 1e-6, ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000};
 
-        if (h) ms += parseFloat(h[1]) * 3600000;
-        if (m) ms += parseFloat(m[1]) * 60000;
-        if (s) ms += parseFloat(s[1]) * 1000;
-
-        return ms;
+    function parseDurationMs(text) {
+        const match = typeof text === 'string' ? text.match(/^(-?\d+)(ns|ms|s|m|h|d)$/) : null;
+        return match ? Number(match[1]) * DURATION_UNIT_MS[match[2]] : 0;
     }
 
-    // Renders an ISO-8601 duration config value ("PT2S", "PT1M", "PT500MS" wouldn't occur since
-    // Jackson emits sub-second precision as fractional seconds, e.g. "PT0.5S") as a compact
-    // human string, instead of showing the raw ISO literal next to already-formatted rows.
-    function formatDuration(iso) {
-        if (!iso) return '--';
-        const ms = parseDurationMs(iso);
-        if (ms === 0) return '0s';
-        if (ms % 1000 !== 0) return (ms / 1000).toFixed(FRACTION_DIGITS) + 's';
-        const totalSeconds = ms / 1000;
-        if (totalSeconds < 60) return totalSeconds + 's';
-        if (totalSeconds % 60 === 0 && totalSeconds < 3600) return (totalSeconds / 60) + 'm';
-        if (totalSeconds % 3600 === 0) return (totalSeconds / 3600) + 'h';
-        const m = Math.floor(totalSeconds / 60);
-        const s = totalSeconds % 60;
-        return `${m}m ${s}s`;
+    // A configured duration is shown as the file spells it.
+    function formatDuration(text) {
+        return text || '--';
     }
 
     // Latency percentiles arrive in microseconds as histogram bucket upper bounds - accurate to
@@ -1101,20 +1075,15 @@
         if (typeof val === 'boolean') return formatPrimitive(val);
         if (typeof val === 'number') return esc(String(val));
         if (typeof val === 'string') {
-            if (/^PT[\d.HMS]+$/.test(val)) return esc(formatDuration(val));
             return val.length > 28 ? longText(val) : esc(val);
         }
         if (Array.isArray(val)) {
             return val.length === 0 ? '<span class="text-dim">NONE</span>' : val.map(esc).join(', ');
         }
-        if (typeof val === 'object' && typeof val.bytes === 'number' && Object.keys(val).length === 1) {
-            return formatBytes(val.bytes);
-        }
         return esc(JSON.stringify(val));
     }
 
-    const isNested = (v) => v && typeof v === 'object' && !Array.isArray(v)
-        && !(typeof v.bytes === 'number' && Object.keys(v).length === 1);
+    const isNested = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
     // Rendered from whatever ServerConfig serializes to, rather than a hand-kept list of fields,
     // so an option added to server.yaml shows up here without anyone remembering to add it.
@@ -1825,7 +1794,7 @@
             egress: {total_bytes: 0, header_bytes: 0, body_bytes: 0},
             journal_storage_bytes: 0
         },
-        performance_telemetry: {average_latency: "PT0S"}
+        performance_telemetry: {average_latency: "0ms"}
     };
 
     // Without SimpleMetrics in its chain (root, group or route) a route's figures stand still:

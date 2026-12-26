@@ -8,43 +8,37 @@
         "host" : "0.0.0.0",
         "port" : 8888,
         "max_connections" : 20000,
-        "idle_timeout" : "PT30S",
+        "idle_timeout" : "30s",
         "backlog" : 1000
       },
       "management" : {
         "host" : "127.0.0.1",
         "port" : 18888,
-        "request_parse_timeout" : "PT2S",
-        "idle_timeout" : "PT30S",
+        "request_parse_timeout" : "2s",
+        "idle_timeout" : "30s",
         "max_connections" : 64,
         "allowed_hosts" : [ ]
       },
       "http" : {
         "enable_http2" : false,
-        "request_parse_timeout" : "PT2S"
+        "request_parse_timeout" : "2s"
       },
       "proxy" : {
         "max_connections_per_target" : 4096,
         "max_queue_size" : 1000,
-        "max_request_time" : "PT1M",
-        "ttl" : "PT30S"
+        "max_request_time" : "1m",
+        "ttl" : "30s"
       },
       "limits" : {
-        "max_header_size" : {
-          "bytes" : 8192
-        },
+        "max_header_size" : "8kb",
         "max_header_count" : 50,
-        "max_entity_size" : {
-          "bytes" : 2097152
-        },
+        "max_entity_size" : "2mb",
         "trusted_proxies" : [ ]
       },
       "storage" : {
         "work_dir" : "journals",
         "shard_count" : "<default for the CPU count>",
-        "shard_size" : {
-          "bytes" : 209715200
-        },
+        "shard_size" : "200mb",
         "pre_fault" : false,
         "journal_security" : {
           "additional_safe_request_headers" : [ ],
@@ -111,14 +105,13 @@
           "may_be_overridden_by" : { }
         } ]
       },
-      "destination" : "[TargetConfig[url='http://api-node-01:8090'], TargetConfig[url='http://api-node-02:8090']]",
       "upstream" : {
         "targets" : [ "http://api-node-01:8090", "http://api-node-02:8090" ],
-        "read_timeout" : "PT30S",
-        "connect_timeout" : "PT2S",
+        "read_timeout" : "30s",
+        "connect_timeout" : "2s",
         "health_check" : {
           "path" : "/health",
-          "interval" : "PT5S",
+          "interval" : "5s",
           "fall" : 2,
           "rise" : 2,
           "override" : "NONE"
@@ -144,7 +137,7 @@
         "status" : null,
         "child" : {
           "name" : "RequestSizeLimit",
-          "summary" : "RequestSizeLimit (DataSize[bytes=10485760] bytes)",
+          "summary" : "RequestSizeLimit (10mb)",
           "level" : "root",
           "on_client_request" : true,
           "on_upstream_request" : false,
@@ -162,7 +155,7 @@
             "status" : null,
             "child" : {
               "name" : "RateLimiter",
-              "summary" : "RateLimiter[capacity=100, refill_tokens=10, refill_period=PT1S]",
+              "summary" : "RateLimiter[capacity=100, refill_tokens=10, refill_period=1s]",
               "level" : "group",
               "on_client_request" : true,
               "on_upstream_request" : false,
@@ -196,7 +189,7 @@
                   "status" : null,
                   "child" : {
                     "name" : "upstream",
-                    "summary" : "UpstreamConfig[strategy=null, healthCheck=HealthCheckConfig[path=/health, interval=PT5S, fall=null, rise=null, override=null], timeouts=TimeoutConfig[read=PT30S, connect=PT2S], targets=[TargetConfig[url='http://api-node-01:8090'], TargetConfig[url='http://api-node-02:8090']], fallback=FallbackConfig[routeId=maintenance-mode], preserveHost=null]",
+                    "summary" : "http://api-node-01:8090, http://api-node-02:8090",
                     "level" : "route",
                     "on_client_request" : false,
                     "on_upstream_request" : false,
@@ -255,14 +248,13 @@
           "may_be_overridden_by" : { }
         } ]
       },
-      "destination" : "[TargetConfig[url='http://api-node-01:8090'], TargetConfig[url='http://api-node-02:8090']]",
       "upstream" : {
         "targets" : [ "http://api-node-01:8090", "http://api-node-02:8090" ],
-        "read_timeout" : "PT2M",
-        "connect_timeout" : "PT2S",
+        "read_timeout" : "2m",
+        "connect_timeout" : "2s",
         "health_check" : {
           "path" : "/health",
-          "interval" : "PT5S",
+          "interval" : "5s",
           "fall" : 2,
           "rise" : 2,
           "override" : "NONE"
@@ -282,7 +274,7 @@
         "status" : null,
         "child" : {
           "name" : "RequestSizeLimit",
-          "summary" : "RequestSizeLimit (DataSize[bytes=10485760] bytes)",
+          "summary" : "RequestSizeLimit (10mb)",
           "level" : "root",
           "on_client_request" : true,
           "on_upstream_request" : false,
@@ -300,7 +292,7 @@
             "status" : null,
             "child" : {
               "name" : "RateLimiter",
-              "summary" : "RateLimiter[capacity=100, refill_tokens=10, refill_period=PT1S]",
+              "summary" : "RateLimiter[capacity=100, refill_tokens=10, refill_period=1s]",
               "level" : "group",
               "on_client_request" : true,
               "on_upstream_request" : false,
@@ -325,7 +317,7 @@
                 "status" : null,
                 "child" : {
                   "name" : "upstream",
-                  "summary" : "UpstreamConfig[strategy=null, healthCheck=HealthCheckConfig[path=/health, interval=PT5S, fall=null, rise=null, override=null], timeouts=TimeoutConfig[read=PT2M, connect=PT2S], targets=[TargetConfig[url='http://api-node-01:8090'], TargetConfig[url='http://api-node-02:8090']], fallback=FallbackConfig[routeId=maintenance-mode], preserveHost=null]",
+                  "summary" : "http://api-node-01:8090, http://api-node-02:8090",
                   "level" : "route",
                   "on_client_request" : false,
                   "on_upstream_request" : false,
@@ -365,7 +357,6 @@
           "may_be_overridden_by" : { }
         } ]
       },
-      "destination" : null,
       "upstream" : null,
       "filters" : [ {
         "name" : "ReturnResponse",
@@ -386,7 +377,7 @@
         "status" : null,
         "child" : {
           "name" : "RequestSizeLimit",
-          "summary" : "RequestSizeLimit (DataSize[bytes=10485760] bytes)",
+          "summary" : "RequestSizeLimit (10mb)",
           "level" : "root",
           "on_client_request" : true,
           "on_upstream_request" : false,
@@ -452,7 +443,6 @@
           "may_be_overridden_by" : { }
         } ]
       },
-      "destination" : null,
       "upstream" : null,
       "filters" : [ {
         "name" : "StripPathPrefix",
@@ -476,7 +466,7 @@
         "status" : null,
         "child" : {
           "name" : "RequestSizeLimit",
-          "summary" : "RequestSizeLimit (DataSize[bytes=10485760] bytes)",
+          "summary" : "RequestSizeLimit (10mb)",
           "level" : "root",
           "on_client_request" : true,
           "on_upstream_request" : false,

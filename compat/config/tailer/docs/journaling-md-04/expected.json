@@ -3,16 +3,14 @@
   "effective" : {
     "journal_dir" : "/journals",
     "checkpoint_dir" : "/checkpoints",
-    "poll_interval" : "PT1S",
+    "poll_interval" : "1s",
     "warc" : {
       "enabled" : false,
       "exchanges" : "with_body",
       "output_dir" : "/warc",
       "file_prefix" : "r7",
-      "max_file_size" : {
-        "bytes" : 1073741824
-      },
-      "max_file_age" : "PT15M",
+      "max_file_size" : "1gb",
+      "max_file_age" : "15m",
       "zstd_level" : 9,
       "dedup_cache_entries" : 100000,
       "cdxj_index" : false,
@@ -23,18 +21,14 @@
       "output" : "file",
       "output_dir" : "/json",
       "file_prefix" : "r7",
-      "max_file_size" : {
-        "bytes" : 268435456
-      },
-      "max_file_age" : "PT15M",
+      "max_file_size" : "256mb",
+      "max_file_age" : "15m",
       "bodies" : "files",
       "body_files" : {
         "output_dir" : "/bodies",
         "file_prefix" : "r7",
-        "max_file_size" : {
-          "bytes" : 1073741824
-        },
-        "max_file_age" : "PT15M",
+        "max_file_size" : "1gb",
+        "max_file_age" : "15m",
         "zstd_level" : 3,
         "dedup_cache_entries" : 100000
       }
