@@ -261,60 +261,41 @@ pub fn interpolate_document(
     document: &mut Document,
     lookup: impl Fn(&str) -> Option<String>,
 ) -> Result<(), ConfigError> {
-    let mut texts = Vec::new();
-    if let Some(root) = &document.root {
-        collect_texts(root, &mut Vec::new(), &mut texts);
-    }
-    for steps in texts {
-        let Some(Node::Str(value)) = node_at(document.root.as_ref(), &steps) else {
-            continue;
-        };
-        let interpolated = match interpolate(value, &lookup) {
-            Ok(interpolated) => interpolated,
-            Err(e) => return Err(e.under(&path_of(document.root.as_ref(), &steps))),
-        };
-        if let Some(Node::Str(value)) = node_at_mut(document.root.as_mut(), &steps) {
-            *value = interpolated;
-        }
+    let mut steps = Vec::new();
+    if let Some(root) = document.root.as_mut()
+        && let Err(e) = interpolate_node(root, &mut steps, &lookup)
+    {
+        return Err(e.under(&path_of(document.root.as_ref(), &steps)));
     }
     Ok(())
 }
 
-fn collect_texts(node: &Node, steps: &mut Vec<Step>, out: &mut Vec<Vec<Step>>) {
+/// Interpolates the text values under `node` in file order, visiting each once. On a failure,
+/// `steps` is left at the value that failed.
+fn interpolate_node(
+    node: &mut Node,
+    steps: &mut Vec<Step>,
+    lookup: &impl Fn(&str) -> Option<String>,
+) -> Result<(), ConfigError> {
     match node {
-        Node::Str(_) => out.push(steps.clone()),
+        Node::Str(value) => *value = interpolate(value, lookup)?,
         Node::Map(entries) => {
-            for (key, value) in entries {
+            for (key, value) in entries.iter_mut() {
                 steps.push(Step::Key(key.clone()));
-                collect_texts(value, steps, out);
+                interpolate_node(value, steps, lookup)?;
                 steps.pop();
             }
         }
         Node::Seq(items) => {
-            for (index, item) in items.iter().enumerate() {
+            for (index, item) in items.iter_mut().enumerate() {
                 steps.push(Step::Index(index));
-                collect_texts(item, steps, out);
+                interpolate_node(item, steps, lookup)?;
                 steps.pop();
             }
         }
         _ => {}
     }
-}
-
-fn node_at<'n>(root: Option<&'n Node>, steps: &[Step]) -> Option<&'n Node> {
-    steps.iter().try_fold(root?, |node, step| match (step, node) {
-        (Step::Key(key), _) => node.get(key),
-        (Step::Index(index), Node::Seq(items)) => items.get(*index),
-        _ => None,
-    })
-}
-
-fn node_at_mut<'n>(root: Option<&'n mut Node>, steps: &[Step]) -> Option<&'n mut Node> {
-    steps.iter().try_fold(root?, |node, step| match (step, node) {
-        (Step::Key(key), Node::Map(entries)) => entries.iter_mut().find(|(k, _)| k == key).map(|(_, v)| v),
-        (Step::Index(index), Node::Seq(items)) => items.get_mut(*index),
-        _ => None,
-    })
+    Ok(())
 }
 
 #[cfg(test)]
