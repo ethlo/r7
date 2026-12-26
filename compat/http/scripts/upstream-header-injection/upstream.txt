@@ -1,0 +1,5 @@
+HTTP/1.1 200 OK\r\n
+X-Bad: a\rb\r\n
+Content-Length: 2\r\n
+\r\n
+ok

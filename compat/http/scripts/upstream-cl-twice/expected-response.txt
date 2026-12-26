@@ -1,0 +1,8 @@
+HTTP/1.1 502 Bad Gateway\r\n
+Date: <date>\r\n
+Connection: close\r\n
+Content-Length: 15\r\n
+Content-Type: text/plain; charset=utf-8\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+Upstream failed

@@ -1,0 +1,7 @@
+POST /echo/items HTTP/1.1\r\n
+Host: api.example.com\r\n
+Content-Type: application/json\r\n
+Content-Length: 13\r\n
+Connection: close\r\n
+\r\n
+{"name":"x"}\n

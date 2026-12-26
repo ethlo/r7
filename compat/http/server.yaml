@@ -1,0 +1,22 @@
+# The gateway every script in scripts/ runs against. The runner picks the ports and the work
+# directory (compat/README.md).
+server:
+  host: 127.0.0.1
+  port: ${COMPAT_GATEWAY_PORT}
+management:
+  host: 127.0.0.1
+  port: ${COMPAT_MANAGEMENT_PORT}
+limits:
+  max_header_size: 4KB
+  max_header_count: 40
+  max_entity_size: 64KB
+  # The client connects from 127.0.0.1, so X-Forwarded-For is walked
+  trusted_proxies: [127.0.0.1/32, 10.0.0.0/8]
+proxy:
+  max_request_time: 5s
+storage:
+  work_dir: ${COMPAT_WORK_DIR}
+  shard_count: 1
+  compression: none
+  journal_security:
+    fingerprint_key: compat-fingerprint-key-of-at-least-32-characters

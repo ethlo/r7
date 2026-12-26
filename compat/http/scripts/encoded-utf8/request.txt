@@ -1,0 +1,4 @@
+GET /echo/caf%C3%A9 HTTP/1.1\r\n
+Host: api.example.com\r\n
+Connection: close\r\n
+\r\n

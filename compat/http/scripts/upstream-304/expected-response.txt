@@ -1,0 +1,5 @@
+HTTP/1.1 304 Not Modified\r\n
+Date: <date>\r\n
+Connection: close\r\n
+ETag: "v1"\r\n
+\r\n

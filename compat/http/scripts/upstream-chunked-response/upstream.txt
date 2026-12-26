@@ -1,0 +1,11 @@
+HTTP/1.1 200 OK\r\n
+Transfer-Encoding: chunked\r\n
+Content-Type: text/plain\r\n
+\r\n
+3\r\n
+abc\r\n
+2\r\n
+de\r\n
+0\r\n
+X-Trailer: t\r\n
+\r\n
