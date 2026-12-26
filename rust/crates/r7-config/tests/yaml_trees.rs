@@ -23,7 +23,6 @@ fn typed(node: &Node) -> Value {
         Node::BigInt(v) => json!({ "bigint": v }),
         Node::Double(v) => json!({ "double": v }),
         Node::Str(s) => json!({ "str": s }),
-        Node::Binary(b) => json!({ "binary": b }),
         Node::Map(entries) => {
             let mut map = Map::new();
             for (k, v) in entries {
@@ -35,13 +34,12 @@ fn typed(node: &Node) -> Value {
     }
 }
 
-/// The expected tree with Java's double strings turned into numbers and base64 into bytes, so it
+/// The expected tree with Java's double strings turned into numbers, so it
 /// compares with [`typed`].
 fn normalised(expected: &Value) -> Value {
     let (kind, value) = expected.as_object().unwrap().iter().next().unwrap();
     match kind.as_str() {
         "double" => json!({ "double": java_double(value.as_str().unwrap()) }),
-        "binary" => json!({ "binary": base64(value.as_str().unwrap()) }),
         "map" => {
             let mut map = Map::new();
             for (k, v) in value.as_object().unwrap() {
@@ -60,22 +58,6 @@ fn java_double(text: &str) -> Value {
         "NaN" | "Infinity" | "-Infinity" => json!(text),
         _ => json!(text.parse::<f64>().unwrap()),
     }
-}
-
-fn base64(text: &str) -> Vec<u8> {
-    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = Vec::new();
-    let (mut buffer, mut bits) = (0u32, 0);
-    for c in text.bytes().take_while(|c| *c != b'=') {
-        buffer = (buffer << 6) | ALPHABET.iter().position(|a| *a == c).unwrap() as u32;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((buffer >> bits) as u8);
-            buffer &= (1 << bits) - 1;
-        }
-    }
-    out
 }
 
 fn doubles_by_name(value: Value) -> Value {

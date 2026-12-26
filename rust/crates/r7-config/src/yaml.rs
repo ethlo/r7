@@ -22,7 +22,6 @@ pub enum Node {
     BigInt(String),
     Double(f64),
     Str(String),
-    Binary(Vec<u8>),
     /// In the order the keys were first written. A key written twice keeps its first place and
     /// takes its last value.
     Map(Vec<(String, Node)>),
@@ -74,7 +73,10 @@ pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
                 column: mark.col() as u32 + 1,
             };
             if e.info().contains("unknown anchor") {
-                alias_problem(&chars, position)
+                builder
+                    .value_pointer(position)
+                    .err()
+                    .unwrap_or_else(|| alias_problem(&chars, position))
             } else {
                 problem(position, format!("invalid YAML: {}", e.info()))
             }
@@ -186,22 +188,30 @@ impl Builder {
                     ..
                 }) = self.stack.last_mut()
                 {
+                    // Java reads a key as a property name, not a scalar, so even !!str is refused
+                    if let Some(problem) = tag_problem(tag.as_deref(), false, position) {
+                        return Err(problem);
+                    }
                     let child = format!("{pointer}/{}", escape(&value));
                     self.key_positions.entry(child).or_insert(position);
                     *key = Some(value.into_owned());
                     return Ok(());
                 }
-                let position = if value.is_empty() && style == ScalarStyle::Plain && tag.is_none() {
+                let at = if value.is_empty() && style == ScalarStyle::Plain && tag.is_none() {
                     empty_value_position(chars, &span).unwrap_or(position)
                 } else {
                     position
                 };
-                let pointer = self.value_pointer(position)?;
-                self.positions.entry(pointer).or_insert(position);
+                // In the order the Java loader checks: a second document, then the tag
+                let pointer = self.value_pointer(at)?;
+                if let Some(problem) = tag_problem(tag.as_deref(), true, position) {
+                    return Err(problem);
+                }
+                self.positions.entry(pointer).or_insert(at);
                 let node = scalar(&value, style, tag.as_deref());
                 self.add(node);
             }
-            Event::MappingStart(..) | Event::SequenceStart(..) => {
+            Event::MappingStart(_, ref tag) | Event::SequenceStart(_, ref tag) => {
                 if let Some(Frame::Map { key: None, .. }) = self.stack.last() {
                     return Err(problem(
                         position,
@@ -209,6 +219,9 @@ impl Builder {
                     ));
                 }
                 let pointer = self.value_pointer(position)?;
+                if let Some(problem) = tag_problem(tag.as_deref(), false, position) {
+                    return Err(problem);
+                }
                 self.positions.entry(pointer.clone()).or_insert(position);
                 self.stack.push(match event {
                     Event::MappingStart(..) => Frame::Map {
@@ -230,7 +243,10 @@ impl Builder {
                 };
                 self.add(node);
             }
-            Event::Alias(_) => return Err(alias_problem(chars, position)),
+            Event::Alias(_) => {
+                self.value_pointer(position)?;
+                return Err(alias_problem(chars, position));
+            }
             Event::DocumentStart(_) => self.documents += 1,
             _ => {}
         }
@@ -270,29 +286,31 @@ fn escape(key: &str) -> String {
     key.replace('~', "~0").replace('/', "~1")
 }
 
-/// A scalar as Jackson's YAML parser types it.
+/// A scalar as Jackson's YAML parser types it. The caller has refused every tag but `!!str`
+/// and the non-specific `!`, both of which make the value text.
 fn scalar(value: &str, style: ScalarStyle, tag: Option<&Tag>) -> Node {
-    let Some(tag) = tag else {
-        return if style == ScalarStyle::Plain {
-            implicit(value)
-        } else {
-            Node::Str(value.to_owned())
-        };
-    };
-    let full = format!("{}{}", tag.handle, tag.suffix);
-    let name = full
-        .strip_prefix("tag:yaml.org,2002:")
-        .map(|rest| rest.split(',').next().unwrap_or(""))
-        .unwrap_or(&full);
-    match name {
-        "binary" => Node::Binary(base64_mime(value.trim())),
-        "bool" => match_bool(value).map_or_else(|| Node::Str(value.to_owned()), Node::Bool),
-        _ if value.is_empty() => Node::Str(String::new()),
-        "int" => tagged_int(value),
-        "float" => float(value),
-        "null" => Node::Null,
-        _ => Node::Str(value.to_owned()),
+    if tag.is_none() && style == ScalarStyle::Plain {
+        implicit(value)
+    } else {
+        Node::Str(value.to_owned())
     }
+}
+
+/// The refusal of a tag the Java loader does not read, or `None` for `!!str` on a scalar and the
+/// non-specific `!`.
+fn tag_problem(tag: Option<&Tag>, scalar: bool, position: Position) -> Option<ConfigProblem> {
+    let tag = tag?;
+    let full = format!("{}{}", tag.handle, tag.suffix);
+    if full == "!" || (scalar && full == "tag:yaml.org,2002:str") {
+        return None;
+    }
+    let shorthand = full
+        .strip_prefix("tag:yaml.org,2002:")
+        .map_or_else(|| full.clone(), |name| format!("!!{name}"));
+    Some(problem(
+        position,
+        format!("{shorthand} is a YAML tag, which r7 does not read; write the value without it"),
+    ))
 }
 
 /// YAML 1.2's JSON schema, as snakeyaml-engine's `JsonScalarResolver` applies it to an untagged
@@ -346,17 +364,6 @@ fn is_json_float(value: &str) -> bool {
     i == bytes.len()
 }
 
-/// Jackson's `true`/`false` in any case, for a `!!bool` scalar.
-fn match_bool(value: &str) -> Option<bool> {
-    if value.eq_ignore_ascii_case("true") {
-        Some(true)
-    } else if value.eq_ignore_ascii_case("false") {
-        Some(false)
-    } else {
-        None
-    }
-}
-
 /// A decimal integer in Jackson's node for its size.
 fn integer(digits: &str) -> Node {
     if let Ok(v) = digits.parse::<i32>() {
@@ -370,78 +377,15 @@ fn integer(digits: &str) -> Node {
     }
 }
 
-/// A `!!int` scalar as Jackson decodes it: a sign, then `0b`, `0o`, `0x` or decimal digits, with
-/// underscores ignored and leading zeros read as decimal. Anything else stays text.
-fn tagged_int(value: &str) -> Node {
-    let (negative, rest) = match value.as_bytes()[0] {
-        b'-' => (true, &value[1..]),
-        b'+' => (false, &value[1..]),
-        _ => (false, value),
-    };
-    let (radix, digits) = match rest.as_bytes() {
-        [b'0', b'b' | b'B', ..] => (2, &rest[2..]),
-        [b'0', b'o', ..] => (8, &rest[2..]),
-        [b'0', b'x' | b'X', ..] => (16, &rest[2..]),
-        _ => (10, rest),
-    };
-    let cleaned: String = digits.chars().filter(|c| *c != '_').collect();
-    if cleaned.is_empty() || !cleaned.chars().all(|c| c.is_digit(radix)) {
-        return Node::Str(value.to_owned());
-    }
-    match i128::from_str_radix(&cleaned, radix) {
-        Ok(v) => integer(&(if negative { -v } else { v }).to_string()),
-        Err(_) if radix == 10 => integer(&format!("{}{cleaned}", if negative { "-" } else { "" })),
-        Err(_) => Node::Str(value.to_owned()),
-    }
-}
-
-/// A float as Jackson reads it: `.inf` and `.nan` in their YAML spellings, otherwise Java's
-/// `Double.parseDouble` of the text with underscores removed.
+/// A float of the JSON schema's form as Java's `Double.parseDouble` reads it ("1." is 1.0,
+/// "1e400" infinity, as in Rust).
 fn float(value: &str) -> Node {
-    let (sign, rest) = match value.as_bytes().first() {
-        Some(b'-') => (-1.0, &value[1..]),
-        Some(b'+') => (1.0, &value[1..]),
-        _ => (1.0, value),
-    };
-    if matches!(rest, ".inf" | ".Inf" | ".INF") {
-        return Node::Double(sign * f64::INFINITY);
-    }
-    if matches!(value, ".nan" | ".NaN" | ".NAN") {
-        return Node::Double(f64::NAN);
-    }
-    let cleaned: String = value.chars().filter(|c| *c != '_').collect();
-    let cleaned = cleaned.strip_prefix('+').unwrap_or(&cleaned);
-    // Rust reads "1." and "1e400" as Java does (1.0, infinity), but not a trailing type suffix,
-    // which a YAML float never has.
-    cleaned
-        .parse::<f64>()
-        .map_or_else(|_| Node::Str(value.to_owned()), Node::Double)
-}
-
-/// Base64 as Java's MIME decoder reads it: characters outside the alphabet are skipped.
-fn base64_mime(text: &str) -> Vec<u8> {
-    let mut out = Vec::with_capacity(text.len() * 3 / 4);
-    let mut buffer = 0u32;
-    let mut bits = 0;
-    for c in text.bytes() {
-        let v = match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            b'=' => break,
-            _ => continue,
-        };
-        buffer = (buffer << 6) | u32::from(v);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((buffer >> bits) as u8);
-            buffer &= (1 << bits) - 1;
-        }
-    }
-    out
+    Node::Double(match value {
+        ".inf" => f64::INFINITY,
+        "-.inf" => f64::NEG_INFINITY,
+        ".nan" => f64::NAN,
+        _ => value.parse().unwrap_or(f64::NAN),
+    })
 }
 
 #[cfg(test)]
@@ -457,9 +401,15 @@ mod tests {
     }
 
     #[test]
-    fn mime_base64() {
-        assert_eq!(base64_mime("aGk="), b"hi");
-        assert_eq!(base64_mime("aG\nk="), b"hi");
+    fn a_second_document_is_refused_before_what_it_holds() {
+        for yaml in ["a: 1\n---\n*missing\n", "a: &x 1\n---\n*x\n", "a: 1\n---\n!!int 5\n"] {
+            let problem = parse(yaml).unwrap_err();
+            assert_eq!(problem.position, Some(Position { line: 3, column: 1 }), "{yaml:?}");
+            assert_eq!(
+                problem.message,
+                "a second YAML document starts here; a config file holds one"
+            );
+        }
     }
 
     #[test]
