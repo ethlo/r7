@@ -10,8 +10,10 @@ publish.workspace = true
 
 [dependencies]
 saphyr-parser = "0.4.1"
+serde.workspace = true
 
 [dev-dependencies]
+serde.workspace = true
 serde_json.workspace = true
 
 [lints]
