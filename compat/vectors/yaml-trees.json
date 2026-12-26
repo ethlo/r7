@@ -1253,6 +1253,27 @@
       "/a" : "3:1"
     }
   }, {
+    "yaml" : "# c\n\n%YAML 2.0\n---\na: 1\n",
+    "error" : "t.yaml:3:1: invalid YAML: %YAML 2.0 is a version r7 does not read; write a 1.x version or leave the directive out\nt.yaml: 1 error"
+  }, {
+    "yaml" : "%TAG !e! tag:example.com,2026:\n%YAML 2.0\n---\na: 1\n",
+    "error" : "t.yaml:2:1: invalid YAML: %YAML 2.0 is a version r7 does not read; write a 1.x version or leave the directive out\nt.yaml: 1 error"
+  }, {
+    "yaml" : "a: 1\n...\n%YAML 2.0\n---\nb: 2\n",
+    "error" : "t.yaml:3:1: invalid YAML: %YAML 2.0 is a version r7 does not read; write a 1.x version or leave the directive out\nt.yaml: 1 error"
+  }, {
+    "yaml" : "%YAML 2.0 # c\n---\na: 1\n",
+    "error" : "t.yaml:1:1: invalid YAML: %YAML 2.0 is a version r7 does not read; write a 1.x version or leave the directive out\nt.yaml: 1 error"
+  }, {
+    "yaml" : "%YAML 1.2\n---\n",
+    "tree" : {
+      "null" : null
+    },
+    "positions" : {
+      "" : "3:1"
+    },
+    "key_positions" : { }
+  }, {
     "yaml" : "%YAML 0.9\n---\na: 1\n",
     "error" : "t.yaml:1:1: invalid YAML: %YAML 0.9 is a version r7 does not read; write a 1.x version or leave the directive out\nt.yaml: 1 error"
   }, {
