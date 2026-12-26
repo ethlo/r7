@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:12:7: routes.api.filters[0].SimpleMetrics.interval: 'interval' exceeds maximum allowed duration of 1d, got: 9223372036854776s\n<case>/routes.yaml: 1 error\n"
+}
