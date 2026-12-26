@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK\r\n
+Connection: X-Up\r\n
+X-Up: 1\r\n
+Keep-Alive: timeout=5\r\n
+Proxy-Authenticate: Basic\r\n
+Trailer: X-T\r\n
+Upgrade: foo\r\n
+Content-Length: 2\r\n
+\r\n
+ok

@@ -1,0 +1,77 @@
+# The routes every script in scripts/ runs against (compat/README.md).
+version: compat-http
+
+routes:
+  - id: echo
+    match:
+      - PathPrefix:
+          prefix: /echo
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: strip
+    match:
+      - PathPrefix:
+          prefix: /strip
+    filters:
+      - StripPathPrefix:
+          parts: 1
+      - AddRequestHeader:
+          name: X-Added
+          value: added
+      - SetResponseHeader:
+          name: X-Gateway
+          value: r7
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}/base
+
+  - id: preserve-host
+    match:
+      - PathPrefix:
+          prefix: /host
+    upstream:
+      preserve_host: true
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: limited
+    match:
+      - PathPrefix:
+          prefix: /limited
+    filters:
+      - RequestSizeLimit:
+          max_size: 1KB
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: down
+    match:
+      - PathPrefix:
+          prefix: /down
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+      health_check:
+        override: FORCE_DOWN
+      fallback:
+        route_id: maintenance
+
+  - id: maintenance
+    match: []
+    filters:
+      - ReturnResponse:
+          status: 503
+          body: down for maintenance
+
+  - id: dead
+    match:
+      - PathPrefix:
+          prefix: /dead
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_DEAD_PORT}
+      timeouts:
+        connect: 1s

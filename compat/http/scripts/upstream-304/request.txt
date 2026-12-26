@@ -1,0 +1,5 @@
+GET /echo/items HTTP/1.1\r\n
+Host: api.example.com\r\n
+If-None-Match: "v1"\r\n
+Connection: close\r\n
+\r\n

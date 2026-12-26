@@ -1,0 +1,7 @@
+POST /echo/items HTTP/1.1\r\n
+Host: api.example.com\r\n
+Content-Length: 5\r\n
+Expect: 100-continue\r\n
+Connection: close\r\n
+\r\n
+hello

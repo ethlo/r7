@@ -1,0 +1,6 @@
+GET /echo/items?a=1&b=two HTTP/1.1\r\n
+Host: api.example.com\r\n
+Accept: application/json\r\n
+User-Agent: compat/1.0\r\n
+Connection: close\r\n
+\r\n

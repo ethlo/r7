@@ -1,0 +1,11 @@
+POST /echo/items HTTP/1.1\r\n
+Host: 127.0.0.1:<upstream-port>\r\n
+Content-Type: application/json\r\n
+X-Forwarded-For: 127.0.0.1\r\n
+X-Forwarded-Host: api.example.com\r\n
+X-Forwarded-Proto: http\r\n
+X-Forwarded-Server: api.example.com\r\n
+X-Forwarded-Port: 80\r\n
+Content-Length: 13\r\n
+\r\n
+{"name":"x"}\n
