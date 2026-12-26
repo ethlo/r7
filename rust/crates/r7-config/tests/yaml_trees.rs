@@ -7,9 +7,16 @@ use std::path::PathBuf;
 use r7_config::yaml::{Node, parse};
 use serde_json::{Map, Value, json};
 
+/// The refusals of invalid YAML that r7 words itself, rather than the parser.
+const R7_WORDED: [&str; 3] = ["levels deep", "a number longer than", "is a version r7 does not read"];
+
 fn vectors() -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../compat/vectors/yaml-trees.json");
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    // The nesting vectors are deeper than serde_json reads by default
+    let text = std::fs::read_to_string(path).unwrap();
+    let mut deserializer = serde_json::Deserializer::from_str(&text);
+    deserializer.disable_recursion_limit();
+    deserializer.into_iter::<Value>().next().unwrap().unwrap()
 }
 
 /// A node in the vectors' typed form.
@@ -63,8 +70,8 @@ fn yaml_trees() {
                     .unwrap_or_default();
                 let first = error.lines().next().unwrap();
                 // Where a syntax error is reported, and how it is worded, is each parser's own:
-                // only the refusal is held to
-                if first.contains("invalid YAML: ") {
+                // only the refusal is held to. r7's own limits are held to in full.
+                if first.contains("invalid YAML: ") && !R7_WORDED.iter().any(|w| first.contains(w)) {
                     continue;
                 }
                 if !first.starts_with(&position) {

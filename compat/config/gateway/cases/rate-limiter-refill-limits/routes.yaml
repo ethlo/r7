@@ -1,0 +1,24 @@
+routes:
+  - id: fast
+    match:
+      - PathPrefix: {prefix: /fast}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    filters:
+      - RateLimiter:
+          capacity: 10
+          refill_tokens: 2000000
+          refill_period: 1ms
+  - id: slow
+    match:
+      - PathPrefix: {prefix: /slow}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    filters:
+      - RateLimiter:
+          capacity: 10
+          refill_tokens: 1
+          refill_period: 110000d
+          max_bucket_ttl: 1h

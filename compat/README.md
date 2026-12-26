@@ -179,3 +179,15 @@ the fixed form becomes the contract, and the files here are regenerated with the
   wrote them, sensitive values masked, so `refill_period: 60s` stays `60s` there.
 - Addresses must be written in full (`10.0.0.0/8`, never `10.0.0/8` or an IPv4-mapped IPv6
   form), and a path whose escapes are not UTF-8 is refused with `400`.
+- A `routes.yaml` entry is read as written or refused, never half-read: a `filters` entry naming
+  two filters is refused rather than keeping the first, an empty entry (`-` alone) in `routes`,
+  `filters` or `upstream.targets` is refused at its line, and the predicates of one `match` entry
+  are built, shown and reported in the order they are written.
+- YAML limits are refused in r7's words at their place: mappings and lists nested more than 100
+  levels deep (Jackson's own limit was 500, named its constraint class and had no position), and a
+  `%YAML` directive other than `1.x` (`invalid YAML: %YAML 2.0 is a version r7 does not read`).
+- Filter messages name settings and durations as the file writes them: `same_site` (not
+  `sameSite`), `must be at least 1m` (not `PT1M`), a RateLimiter refill problem under
+  `refill_period` (not a path `refill_tokens/refill_period` no line can be found for), and a
+  BasicAuth realm's characters by code point. A JwtAuth URL that is not a URL says so without
+  `java.net.URI`'s own text (`Illegal character in authority at index 12: ...`, `unknown protocol`).

@@ -81,7 +81,7 @@ public final class SetResponseCookieFactory implements GatewayFilterFactory<SetR
                     .safeHeaderText("value", this.value())
                     .safeHeaderText("domain", this.domain())
                     .safeHeaderText("path", this.path())
-                    .safeHeaderText("sameSite", this.sameSite())
+                    .safeHeaderText("same_site", this.sameSite())
                     .excludesChar("value", this.value(), ';', "cookie value cannot contain ';'")
                     .excludesChar("domain", this.domain(), ';', "cookie domain cannot contain ';'")
                     .excludesChar("path", this.path(), ';', "cookie path cannot contain ';'")
@@ -93,13 +93,13 @@ public final class SetResponseCookieFactory implements GatewayFilterFactory<SetR
                     !this.sameSite().equalsIgnoreCase("Lax") &&
                     !this.sameSite().equalsIgnoreCase("None"))
             {
-                validator.invalid("sameSite", this.sameSite(), "Must be Strict, Lax, or None");
+                validator.invalid("same_site", this.sameSite(), "Must be Strict, Lax, or None");
             }
             // Browsers drop a SameSite=None cookie that is not also Secure, so the operator would
             // get no cookie at all rather than a cross-site one.
             else if (this.sameSite().equalsIgnoreCase("None") && !this.secure())
             {
-                validator.invalid("sameSite", this.sameSite(), "SameSite=None requires secure: true");
+                validator.invalid("same_site", this.sameSite(), "SameSite=None requires secure: true");
             }
         }
 

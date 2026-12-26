@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:4:8: routes.api.match[0]: empty condition: name at least one predicate, or remove it\n<case>/routes.yaml: 1 error\n"
+}

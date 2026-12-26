@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:2:4: routes[0]: is empty: write a route with 'id' or a group of routes with 'group', or remove the entry\n<case>/routes.yaml: 1 error\n"
+}

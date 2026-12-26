@@ -1,0 +1,17 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix: {prefix: /api}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    filters:
+      - SetResponseCookie:
+          name: session
+          value: abc
+          same_site: Strictish
+      - SetResponseCookie:
+          name: other
+          value: abc
+          same_site: None
+          secure: false

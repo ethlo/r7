@@ -65,6 +65,16 @@ impl Document {
 /// Reads `text` as one YAML document, or the problem that stops it, at its position.
 pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
     let chars: Vec<char> = text.chars().collect();
+    // The YAML parser's own limit in Java, refused there before parsing
+    if chars.len() > MAX_CHARACTERS {
+        return Err(ConfigProblem::new(
+            None,
+            format!(
+                "a config file holds at most {MAX_CHARACTERS} characters; this one has {}",
+                chars.len()
+            ),
+        ));
+    }
     let mut builder = Builder::default();
     // A second document, an alias or a key that is not text: Java finds these in a pass of its
     // own and tags in another, and reports whichever comes first, the tag where both are at
@@ -92,6 +102,14 @@ pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
                 .flatten()
             {
                 tag
+            } else if e.info() == "recursion limit exceeded" {
+                // saphyr counts flow levels to 255 and scans ahead of its events, so it stops
+                // before the level Java refuses is read: read the text up to here again, which
+                // holds that level
+                let prefix: String = chars[..mark.index().min(chars.len())].iter().collect();
+                parse(&prefix)
+                    .err()
+                    .unwrap_or_else(|| problem(position, format!("invalid YAML: {}", e.info())))
             } else {
                 problem(position, format!("invalid YAML: {}", e.info()))
             }
@@ -194,6 +212,65 @@ fn empty_value_position(chars: &[char], span: &Span) -> Option<Position> {
     }
 }
 
+/// The first `%YAML` directive in `chars[from..to]` naming a major version other than 1, at the
+/// directive, as Java refuses it. saphyr has checked the directives' syntax already.
+fn version_problem(chars: &[char], from: usize, to: usize) -> Option<ConfigProblem> {
+    let mut line_start = true;
+    for index in from..to.min(chars.len()) {
+        let c = chars[index];
+        if line_start && c == '%' {
+            let rest: String = chars[index + 1..to]
+                .iter()
+                .take_while(|c| !matches!(c, '\n' | '\r'))
+                .collect();
+            if let Some(version) = rest.strip_prefix("YAML")
+                && version.starts_with([' ', '\t'])
+            {
+                let version = version.trim_start_matches([' ', '\t']);
+                let (major, minor) = version.split_once('.')?;
+                let minor: String = minor.chars().take_while(char::is_ascii_digit).collect();
+                let (major, minor) = (major.parse::<u32>().ok()?, minor.parse::<u32>().ok()?);
+                if major != 1 {
+                    return Some(problem(
+                        line_and_column(chars, index),
+                        format!(
+                            "invalid YAML: %YAML {major}.{minor} is a version r7 does not read; write a 1.x version or leave the directive out"
+                        ),
+                    ));
+                }
+            }
+        }
+        // A byte order mark leaves the first line where it starts
+        if c != '\u{FEFF}' {
+            line_start = c == '\n' || (c == '\r' && chars.get(index + 1) != Some(&'\n'));
+        }
+    }
+    None
+}
+
+/// The line and column of `chars[index]`, counting a line break as YAML does.
+fn line_and_column(chars: &[char], index: usize) -> Position {
+    let mut line = 1;
+    let mut column = 1;
+    let mut i = 0;
+    while i < index {
+        match chars[i] {
+            '\r' if chars.get(i + 1) == Some(&'\n') => {
+                i += 1;
+                line += 1;
+                column = 1;
+            }
+            '\n' | '\r' => {
+                line += 1;
+                column = 1;
+            }
+            _ => column += 1,
+        }
+        i += 1;
+    }
+    Position { line, column }
+}
+
 fn position_of(span: &Span) -> Position {
     Position {
         line: span.start.line() as u32,
@@ -205,6 +282,8 @@ enum Frame {
     Map {
         pointer: String,
         entries: Vec<(String, Node)>,
+        /// Where each key is in `entries`, so a repeated key replaces its value in place.
+        index: HashMap<String, usize>,
         key: Option<String>,
     },
     Seq {
@@ -222,6 +301,8 @@ struct Builder {
     key_positions: HashMap<String, Position>,
     /// The first number too long to read, refused only if nothing else is wrong.
     number_problem: Option<ConfigProblem>,
+    /// Where the next document's directives may start: after the previous document's end.
+    prologue_from: usize,
 }
 
 impl Builder {
@@ -279,12 +360,20 @@ impl Builder {
                         "invalid YAML: a key must be text, not a mapping or a list",
                     )));
                 }
+                // Java counts the root as the first level and finds this in its token pass
+                if self.stack.len() >= MAX_NESTING {
+                    return Err(Stop::Shape(problem(
+                        position,
+                        format!("invalid YAML: nested more than {MAX_NESTING} levels deep"),
+                    )));
+                }
                 let pointer = self.value_pointer(position).map_err(Stop::Shape)?;
                 self.positions.entry(pointer.clone()).or_insert(position);
                 self.stack.push(match event {
                     Event::MappingStart(..) => Frame::Map {
                         pointer,
                         entries: Vec::new(),
+                        index: HashMap::new(),
                         key: None,
                     },
                     _ => Frame::Seq {
@@ -305,7 +394,14 @@ impl Builder {
                 self.value_pointer(position).map_err(Stop::Shape)?;
                 return Err(Stop::Shape(alias_problem(chars, span.start.index(), position)));
             }
-            Event::DocumentStart(_) => self.documents += 1,
+            Event::DocumentStart(explicit) => {
+                self.documents += 1;
+                // Directives stand only before an explicit start: saphyr reads every version
+                if explicit && let Some(problem) = version_problem(chars, self.prologue_from, span.start.index()) {
+                    return Err(Stop::Now(problem));
+                }
+            }
+            Event::DocumentEnd => self.prologue_from = span.end.index(),
             _ => {}
         }
         Ok(())
@@ -326,11 +422,16 @@ impl Builder {
 
     fn add(&mut self, node: Node) {
         match self.stack.last_mut() {
-            Some(Frame::Map { entries, key, .. }) => {
+            Some(Frame::Map {
+                entries, index, key, ..
+            }) => {
                 let key = key.take().unwrap_or_default();
-                match entries.iter_mut().find(|(k, _)| *k == key) {
-                    Some(entry) => entry.1 = node,
-                    None => entries.push((key, node)),
+                match index.get(&key) {
+                    Some(&at) => entries[at].1 = node,
+                    None => {
+                        index.insert(key.clone(), entries.len());
+                        entries.push((key, node));
+                    }
                 }
             }
             Some(Frame::Seq { items, .. }) => items.push(node),
@@ -391,28 +492,53 @@ fn tag_problem(
 /// error at `index` is in, at its start.
 fn escaped_tag_problem(chars: &[char], index: usize, position: Position) -> Option<ConfigProblem> {
     let index = index.min(chars.len());
-    let start = chars[..index]
-        .iter()
-        .rposition(|c| is_yaml_blank(*c))
-        .map_or(0, |b| b + 1);
-    let Some(WrittenTag::Shorthand(suffix)) = written_tag(chars, start) else {
-        return None;
+    let before = &chars[..index];
+    // A verbatim tag may hold flow indicators; a shorthand one starts after a blank or one of them
+    let verbatim = before
+        .windows(2)
+        .rposition(|w| w == ['!', '<'])
+        .filter(|at| !before[*at..].contains(&'>'));
+    let start = verbatim.unwrap_or_else(|| {
+        before
+            .iter()
+            .rposition(|c| is_yaml_blank(*c) || matches!(c, '[' | '{' | ','))
+            .map_or(0, |b| b + 1)
+    });
+    let shorthand = match written_tag(chars, start)? {
+        WrittenTag::Verbatim(text) => {
+            let full = percent_decoded(&text);
+            full.strip_prefix("tag:yaml.org,2002:")
+                .map_or_else(|| full.clone(), |name| format!("!!{name}"))
+        }
+        WrittenTag::Shorthand(suffix) => {
+            let written: String = chars[start..]
+                .iter()
+                .take_while(|c| **c == '!' || !is_tag_end(**c))
+                .collect();
+            let handle_end = written.rfind('!')? + 1;
+            // A handle a %TAG directive declares is shown as written, not resolved
+            format!("{}{}", &written[..handle_end], percent_decoded(&suffix))
+        }
     };
-    let decoded = percent_decoded(&suffix);
-    if decoded.contains('\u{FFFD}') {
+    if shorthand.contains('\u{FFFD}') {
         return None;
     }
-    let handle_end = chars[start..]
+    // Java places a node, and so its tag, where its anchor is written
+    let blanks = chars[..start]
         .iter()
-        .position(|c| is_yaml_blank(*c))
-        .map_or(chars.len(), |e| start + e);
-    let handle: String = {
-        let written = &chars[start..handle_end];
-        let last = written.iter().rposition(|c| *c == '!')?;
-        written[..=last].iter().collect()
+        .rev()
+        .take_while(|c| matches!(c, ' ' | '\t'))
+        .count();
+    let anchor = chars[..start - blanks]
+        .iter()
+        .rposition(|c| is_tag_end(*c))
+        .map_or(0, |b| b + 1);
+    let node = if blanks > 0 && chars.get(anchor) == Some(&'&') {
+        anchor
+    } else {
+        start
     };
-    let shorthand = format!("{handle}{decoded}");
-    let column = position.column.checked_sub(u32::try_from(index - start).ok()?)?;
+    let column = position.column.checked_sub(u32::try_from(index - node).ok()?)?;
     Some(problem(
         Position {
             line: position.line,
@@ -445,13 +571,15 @@ fn written_tag(chars: &[char], index: usize) -> Option<WrittenTag> {
         let end = rest.iter().position(|c| *c == '>')?;
         return Some(WrittenTag::Verbatim(rest[2..end].iter().collect()));
     }
-    let end = rest
-        .iter()
-        .position(|c| is_yaml_blank(*c) || matches!(c, ',' | '[' | ']' | '{' | '}'))
-        .unwrap_or(rest.len());
+    let end = rest.iter().position(|c| is_tag_end(*c)).unwrap_or(rest.len());
     let token = &rest[..end];
     let handle = token.iter().rposition(|c| *c == '!')?;
     Some(WrittenTag::Shorthand(token[handle + 1..].iter().collect()))
+}
+
+/// Where a shorthand tag ends: a blank, or a flow indicator, which a tag character cannot be.
+fn is_tag_end(c: char) -> bool {
+    is_yaml_blank(c) || matches!(c, ',' | '[' | ']' | '{' | '}')
 }
 
 fn is_yaml_blank(c: char) -> bool {
@@ -538,6 +666,12 @@ fn is_json_float(value: &str) -> bool {
 /// Jackson's `StreamReadConstraints` default: a longer number is refused as it is read.
 const MAX_NUMBER_LENGTH: usize = 1000;
 
+/// How many characters a config file may hold, as Java allows: its YAML parser's limit.
+const MAX_CHARACTERS: usize = 3 * 1024 * 1024;
+
+/// How deep mappings and lists may nest, the root counted, as Java allows.
+const MAX_NESTING: usize = 100;
+
 fn integer(digits: &str) -> Node {
     if let Ok(v) = digits.parse::<i32>() {
         Node::Int(v)
@@ -594,6 +728,21 @@ mod tests {
                 problem.message
             );
         }
+    }
+
+    #[test]
+    fn a_file_over_the_limit_is_refused_as_java_refuses_it() {
+        // YamlSizeLimitTest asserts the same line in Java
+        let yaml = format!("a: {}", "x".repeat(MAX_CHARACTERS - 2));
+        let problem = parse(&yaml).unwrap_err();
+        assert_eq!(problem.position, None);
+        assert_eq!(
+            problem.message,
+            "a config file holds at most 3145728 characters; this one has 3145729"
+        );
+        // Characters, not bytes: under the limit however many bytes each takes
+        let yaml = format!("a: {}", "\u{1F600}".repeat(MAX_CHARACTERS / 2));
+        assert!(parse(&yaml).is_ok());
     }
 
     #[test]

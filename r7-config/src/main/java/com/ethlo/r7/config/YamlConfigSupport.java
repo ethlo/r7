@@ -21,6 +21,11 @@ import org.snakeyaml.engine.v2.events.Event;
 import org.snakeyaml.engine.v2.events.ScalarEvent;
 import org.snakeyaml.engine.v2.exceptions.MarkedYamlEngineException;
 import org.snakeyaml.engine.v2.exceptions.YamlEngineException;
+import org.snakeyaml.engine.v2.exceptions.YamlVersionException;
+import org.snakeyaml.engine.v2.scanner.ScannerImpl;
+import org.snakeyaml.engine.v2.scanner.StreamReader;
+import org.snakeyaml.engine.v2.tokens.DirectiveToken;
+import org.snakeyaml.engine.v2.tokens.Token;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonPointer;
@@ -245,6 +250,10 @@ public final class YamlConfigSupport
             }
             return treeAsWritten(mapper, contents);
         }
+        catch (final NumberTooLong e)
+        {
+            throw new ConfigurationException(List.of(e.problem)).in(yamlFile, null);
+        }
         catch (final JacksonYAMLParseException e)
         {
             throw new ConfigurationException(List.of(syntaxProblem(e))).in(yamlFile, null);
@@ -275,6 +284,21 @@ public final class YamlConfigSupport
         }
     }
 
+    /**
+     * A whole number longer than the parser reads, at its place: Jackson's own refusal names its
+     * constraint class and has no position.
+     */
+    private static final class NumberTooLong extends RuntimeException
+    {
+        private final transient ConfigProblem problem;
+
+        private NumberTooLong(final ConfigProblem problem)
+        {
+            super(problem.message(), null, false, false);
+            this.problem = problem;
+        }
+    }
+
     private static JsonNode node(final JsonParser parser, final JsonNodeFactory nodes)
     {
         return switch (parser.currentToken())
@@ -300,12 +324,20 @@ public final class YamlConfigSupport
                 yield array;
             }
             case VALUE_STRING, VALUE_NUMBER_FLOAT -> nodes.stringNode(parser.getString());
-            case VALUE_NUMBER_INT -> switch (parser.getNumberType())
+            case VALUE_NUMBER_INT ->
             {
-                case INT -> nodes.numberNode(parser.getIntValue());
-                case LONG -> nodes.numberNode(parser.getLongValue());
-                default -> nodes.numberNode(parser.getBigIntegerValue());
-            };
+                final int max = parser.streamReadConstraints().getMaxNumberLength();
+                if (parser.getString().length() > max)
+                {
+                    throw new NumberTooLong(new ConfigProblem(null, positionOf(parser), "invalid YAML: a number longer than " + max + " characters"));
+                }
+                yield switch (parser.getNumberType())
+                {
+                    case INT -> nodes.numberNode(parser.getIntValue());
+                    case LONG -> nodes.numberNode(parser.getLongValue());
+                    default -> nodes.numberNode(parser.getBigIntegerValue());
+                };
+            }
             case VALUE_TRUE -> nodes.booleanNode(true);
             case VALUE_FALSE -> nodes.booleanNode(false);
             case VALUE_NULL -> nodes.nullNode();
@@ -408,6 +440,12 @@ public final class YamlConfigSupport
         }
     }
 
+    /**
+     * How deep mappings and lists may nest. No config comes near it, and Jackson's own limit
+     * (500) is refused in its own words with no position.
+     */
+    static final int MAX_NESTING = 100;
+
     private static ConfigProblem tokenProblem(final ObjectMapper mapper, final String contents)
     {
         try (JsonParser parser = mapper.createParser(contents))
@@ -436,6 +474,10 @@ public final class YamlConfigSupport
                 if (token.isStructStart())
                 {
                     depth++;
+                    if (depth > MAX_NESTING)
+                    {
+                        return new ConfigProblem(null, positionOf(parser), "invalid YAML: nested more than " + MAX_NESTING + " levels deep");
+                    }
                 }
                 else if (token.isStructEnd())
                 {
@@ -446,12 +488,56 @@ public final class YamlConfigSupport
         }
         catch (final JacksonYAMLParseException e)
         {
+            if (e.getCause() instanceof YamlVersionException)
+            {
+                // The parser names the version as its toString(), Version{major=2, minor=0},
+                // at whatever it read last
+                final ConfigProblem version = versionProblem(contents);
+                if (version != null)
+                {
+                    return version;
+                }
+            }
             throw e;
         }
         catch (final StreamReadException | StreamConstraintsException e)
         {
             // A limit the parser enforces as it reads, such as nesting deeper than it allows
             return limitProblem(e);
+        }
+    }
+
+    /**
+     * @return the first {@code %YAML} directive naming a major version other than 1, at the
+     * directive, or null
+     */
+    private static ConfigProblem versionProblem(final String contents)
+    {
+        final LoadSettings settings = LoadSettings.builder().build();
+        try
+        {
+            final ScannerImpl scanner = new ScannerImpl(settings, new StreamReader(settings, contents));
+            while (scanner.hasNext())
+            {
+                final Token token = scanner.next();
+                if (token instanceof DirectiveToken<?> directive && DirectiveToken.YAML_DIRECTIVE.equals(directive.getName()))
+                {
+                    final List<?> version = directive.getValue().orElse(List.of());
+                    if (version.size() == 2 && !Integer.valueOf(1).equals(version.get(0)))
+                    {
+                        final YamlSourcePositions.Position position = token.getStartMark()
+                                .map(mark -> new YamlSourcePositions.Position(mark.getLine() + 1, mark.getColumn() + 1))
+                                .orElse(null);
+                        return new ConfigProblem(null, position, "invalid YAML: %YAML " + version.get(0) + "." + version.get(1)
+                                + " is a version r7 does not read; write a 1.x version or leave the directive out");
+                    }
+                }
+            }
+            return null;
+        }
+        catch (final YamlEngineException | IllegalArgumentException e)
+        {
+            return null;
         }
     }
 
