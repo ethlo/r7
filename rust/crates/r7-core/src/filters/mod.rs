@@ -88,14 +88,23 @@ pub fn levels(name: &str) -> &'static [DeclarationLevel] {
 }
 
 /// A filter, its settings validated. A clone shares the settings, so a root or group filter
-/// copied into each route's chain is held once, as Java shares the filter instance.
-#[derive(Debug, Clone)]
+/// copied into each route's chain is held once, as Java shares the filter instance. Its `Debug`
+/// shows the name only: settings can be secrets.
+#[derive(Clone)]
 pub struct Filter {
     pub name: String,
     /// The settings as written.
     pub args: std::sync::Arc<Node>,
     /// For RewritePath: whether its replacement sets the query.
     pub sets_query: bool,
+}
+
+impl std::fmt::Debug for Filter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Filter")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A filter's settings as its Java factory's `Config` reads and validates them.

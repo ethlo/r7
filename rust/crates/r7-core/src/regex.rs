@@ -39,9 +39,18 @@ pub fn compile(expression: &str) -> Result<fancy_regex::Regex, String> {
 /// The pattern as the engine reads it, or Java's refusal. Java's `\Q...\E` quoting, which the
 /// engine lacks, becomes escaped literals. Refused, as Java refuses them, are syntax the engine
 /// reads and `java.util.regex` does not: Python's `(?P<name>...)`, `(?P=name)` and `(?P>name)`,
-/// a group name that is not a Latin letter then Latin letters and digits (no `_`), and `\K`. A
+/// a group name that is not a Latin letter then Latin letters and digits (no `_`), and an escaped
+/// letter Java does not know (`\K`, `\g`, `\O`). A
 /// pattern Java refuses must be refused here too, or a config that starts on one gateway fails
 /// on the other. Quoted text, and a comment while the `x` flag is on, are never read as syntax.
+/// Whether `java.util.regex` reads `\` then `letter` as an escape, inside a character class or
+/// outside one. It refuses every other letter, where the engine may read some (`\K`, `\g`, `\O`).
+fn java_escape(letter: char, in_class: bool) -> bool {
+    const ANYWHERE: &str = "DHNPQSVWacdefhnprstuvwx";
+    const OUTSIDE_ONLY: &str = "ABGRXZbkz";
+    ANYWHERE.contains(letter) || (!in_class && OUTSIDE_ONLY.contains(letter))
+}
+
 fn for_the_engine(expression: &str) -> Result<String, String> {
     let chars: Vec<char> = expression.chars().collect();
     let name_ok = |name: &[char]| {
@@ -77,7 +86,13 @@ fn for_the_engine(expression: &str) -> Result<String, String> {
                     i = to + 2;
                     continue;
                 }
-                Some('K') => {
+                // Java's control character: the next character with bit 6 flipped
+                Some('c') if i + 2 < chars.len() => {
+                    out.push_str(&format!("\\x{{{:X}}}", u32::from(chars[i + 2]) ^ 64));
+                    i += 3;
+                    continue;
+                }
+                Some(&letter) if letter.is_ascii_alphabetic() && !java_escape(letter, class_depth > 0) => {
                     return Err(format!("Illegal/unsupported escape sequence near index {}", i + 1));
                 }
                 Some('k')
@@ -173,6 +188,13 @@ mod tests {
             "(?<id>x)\\k<i_d>",
             "[\\K]",
             "\\Qa\\E\\K",
+            "a\\gb",
+            "a\\g{1}",
+            "a\\Ob",
+            "[\\g]",
+            "[\\O]",
+            "[\\G]",
+            "[\\b]",
         ] {
             assert!(compile(refused).is_err(), "{refused}");
         }
@@ -184,11 +206,14 @@ mod tests {
             "\\Q\\K\\E",
             "(?x)^/api$ # \\K",
             "(?x:a # \\K\n)b",
+            "\\x41\\p{L}\\Aa\\b\\z",
+            "[\\x41\\p{L}\\d\\cA]",
         ] {
             assert!(compile(taken).is_ok(), "{taken}");
         }
         // Outside the group its `x` was set in, `#` is a character again
         assert!(compile("(?x:a)# \\K").is_err());
+        assert!(compile("^\\cA\\c?$").unwrap().is_match("\u{1}\u{7F}").unwrap());
         // A comment inside a class
         let regex = compile("^(?x)[a# \\K\n]$").unwrap();
         assert!(regex.is_match("a").unwrap() && !regex.is_match("#").unwrap());

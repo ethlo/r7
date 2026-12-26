@@ -3,6 +3,7 @@
 //! the same refusals in the same order.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -38,8 +39,9 @@ impl Level {
     }
 }
 
-/// A journal rule, built where it is declared.
-#[derive(Debug, Clone)]
+/// A journal rule, built where it is declared. Its `Debug` leaves out its condition, whose
+/// values can be secrets.
+#[derive(Clone)]
 pub struct JournalRule {
     /// Its id, or its path when it has none: what the journal records when it fires.
     pub label: String,
@@ -65,8 +67,9 @@ pub struct JournalPolicy {
     pub on_response: Vec<Arc<JournalRule>>,
 }
 
-/// A route, built.
-#[derive(Debug, Clone)]
+/// A route, built. Its `Debug` names its parts but leaves out every value a setting could
+/// hold a secret in: filter settings, match values, the route as written.
+#[derive(Clone)]
 pub struct BuiltRoute {
     pub id: String,
     pub group: Option<String>,
@@ -94,6 +97,30 @@ pub struct Snapshot {
     pub source_digest: Option<String>,
     pub routes: Vec<BuiltRoute>,
     pub unrouted: Option<JournalPolicy>,
+}
+
+impl fmt::Debug for JournalRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JournalRule")
+            .field("label", &self.label)
+            .field("path", &self.path)
+            .field("stage", &self.stage)
+            .field("request", &self.request)
+            .field("response", &self.response)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for BuiltRoute {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BuiltRoute")
+            .field("id", &self.id)
+            .field("group", &self.group)
+            .field("filters", &self.filters)
+            .field("journal", &self.journal)
+            .field("upstream_level", &self.upstream_level)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Reads `routes.yaml` (its `text`, from `file`) to its definitions and the document they
@@ -811,6 +838,34 @@ fn check_query_rewrites(filters: &[Filter], v: &mut Validation) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_snapshot_never_shows_a_secret_in_debug_output() {
+        let text = r#"
+filters:
+  - InjectBasicAuth: {username: svc, password: root-s3cret}
+journal:
+  on_request:
+    - match:
+        - MatchRequestHeader: {name: X-Key, regexp: rule-s3cret}
+      request: {level: FULL}
+routes:
+  - id: api
+    match:
+      - PathPrefix: {prefix: /api}
+      - MatchRequestHeader: {name: X-Key, regexp: match-s3cret}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    filters:
+      - SetRequestHeader: {name: Authorization, value: Bearer header-s3cret}
+"#;
+        let env = |_: &str| None;
+        let snapshot = build_from(Path::new("routes.yaml"), text, &env).unwrap();
+        let shown = format!("{snapshot:?} {snapshot:#?}");
+        assert!(shown.contains("api") && shown.contains("SetRequestHeader"), "{shown}");
+        assert!(!shown.contains("s3cret"), "{shown}");
+    }
 
     #[test]
     fn the_source_digest_is_java_s() {

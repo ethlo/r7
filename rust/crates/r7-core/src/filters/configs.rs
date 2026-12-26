@@ -875,7 +875,7 @@ impl JwtAuth {
                 continue;
             };
             if !seen.insert(issuer) {
-                v.invalid_text(&issuer_property, Some(issuer), "Is listed already");
+                v.invalid_text(&issuer_property, Some(&uri::redacted(issuer)), "Is listed already");
             }
             if let Some(url) = entry.jwks_url.as_deref() {
                 let url_property = format!("{property}.jwks_url");
