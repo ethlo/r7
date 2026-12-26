@@ -1,0 +1,374 @@
+{
+  "exit" : 0,
+  "stdout" : "<case>/routes.yaml OK, with the built-in server defaults (no server.yaml)\n",
+  "stderr" : "",
+  "effective" : {
+    "configuration" : {
+      "server" : {
+        "host" : "0.0.0.0",
+        "port" : 8888,
+        "max_connections" : 20000,
+        "idle_timeout" : "30s",
+        "backlog" : 1000
+      },
+      "management" : {
+        "host" : "127.0.0.1",
+        "port" : 18888,
+        "request_parse_timeout" : "2s",
+        "idle_timeout" : "30s",
+        "max_connections" : 64,
+        "allowed_hosts" : [ ]
+      },
+      "http" : {
+        "enable_http2" : false,
+        "request_parse_timeout" : "2s"
+      },
+      "proxy" : {
+        "max_connections_per_target" : 4096,
+        "max_queue_size" : 1000,
+        "max_request_time" : "1m",
+        "ttl" : "30s"
+      },
+      "limits" : {
+        "max_header_size" : "8kb",
+        "max_header_count" : 50,
+        "max_entity_size" : "2mb",
+        "trusted_proxies" : [ ]
+      },
+      "storage" : {
+        "work_dir" : "journals",
+        "shard_count" : "<default for the CPU count>",
+        "shard_size" : "200mb",
+        "pre_fault" : false,
+        "journal_security" : {
+          "additional_safe_request_headers" : [ ],
+          "additional_safe_response_headers" : [ ],
+          "safe_request_headers" : [ ],
+          "safe_response_headers" : [ ],
+          "safe_query_parameters" : [ ],
+          "safe_query_parameters_case_sensitive" : false
+        },
+        "compression" : "zstd",
+        "compression_level" : 1
+      }
+    },
+    "route_version" : "view-1",
+    "route_source_digest" : "8f3cfe86eb6621a304f2aa8141d34c5449a8912f6ec3d0a6d6500a999466cda7",
+    "unrouted_journal" : {
+      "request_level" : "METADATA",
+      "response_level" : "NONE",
+      "request_truncate_body_at" : null,
+      "response_truncate_body_at" : null,
+      "rules" : [ {
+        "stage" : "on_request",
+        "label" : "misses",
+        "path" : "unrouted.journal.on_request[0]",
+        "request" : "HEADERS",
+        "response" : null,
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rule_errors" : 0,
+        "may_be_overridden_by" : { }
+      }, {
+        "stage" : "on_request",
+        "label" : "bad-paths",
+        "path" : "unrouted.journal.on_request[1]",
+        "request" : null,
+        "response" : "HEADERS",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rule_errors" : 0,
+        "may_be_overridden_by" : { }
+      } ]
+    },
+    "route_configs" : [ {
+      "id" : "requests",
+      "group" : null,
+      "order" : 1,
+      "match" : {
+        "name" : "and",
+        "summary" : "and",
+        "children" : [ {
+          "name" : "Host",
+          "summary" : "Host: api.example.com, *.example.org, www.example.com, ::1, 2001:db8::1",
+          "children" : [ ]
+        }, {
+          "name" : "Method",
+          "summary" : "Method: [GET, POST]",
+          "children" : [ ]
+        }, {
+          "name" : "or",
+          "summary" : "or",
+          "children" : [ {
+            "name" : "Path",
+            "summary" : "Path: /a/b",
+            "children" : [ ]
+          }, {
+            "name" : "MatchPath",
+            "summary" : "MatchPath: ^/items/[0-9]+$",
+            "children" : [ ]
+          }, {
+            "name" : "PathPrefix",
+            "summary" : "PathPrefix: /v2",
+            "children" : [ ]
+          } ]
+        }, {
+          "name" : "not",
+          "summary" : "not",
+          "children" : [ {
+            "name" : "RemoteAddr",
+            "summary" : "RemoteAddr: 10.0.0.0/8",
+            "children" : [ ]
+          } ]
+        }, {
+          "name" : "HasRequestHeader",
+          "summary" : "HasRequestHeader: X-A",
+          "children" : [ ]
+        }, {
+          "name" : "RequestHeader",
+          "summary" : "RequestHeader: X-B == ******",
+          "children" : [ ]
+        }, {
+          "name" : "MatchRequestHeader",
+          "summary" : "MatchRequestHeader: X-C ~ ******",
+          "children" : [ ]
+        }, {
+          "name" : "HasCookie",
+          "summary" : "HasCookie: c1",
+          "children" : [ ]
+        }, {
+          "name" : "Cookie",
+          "summary" : "Cookie: c2 == ******",
+          "children" : [ ]
+        }, {
+          "name" : "MatchCookie",
+          "summary" : "MatchCookie: c3 ~ ******",
+          "children" : [ ]
+        }, {
+          "name" : "HasQueryParameter",
+          "summary" : "HasQueryParameter: q1",
+          "children" : [ ]
+        }, {
+          "name" : "QueryParameter",
+          "summary" : "QueryParameter: q2 == ******",
+          "children" : [ ]
+        }, {
+          "name" : "MatchQueryParameter",
+          "summary" : "MatchQueryParameter: q3 ~ ******",
+          "children" : [ ]
+        } ]
+      },
+      "journal" : {
+        "request_level" : "HEADERS",
+        "response_level" : "METADATA",
+        "request_truncate_body_at" : "8kb",
+        "response_truncate_body_at" : null,
+        "rules" : [ {
+          "stage" : "on_request",
+          "label" : "sampled",
+          "path" : "routes.requests.journal.on_request[0]",
+          "request" : "FULL",
+          "response" : null,
+          "request_truncate_body_at" : null,
+          "response_truncate_body_at" : null,
+          "rule_errors" : 0,
+          "may_be_overridden_by" : { }
+        }, {
+          "stage" : "on_request",
+          "label" : "root-skip",
+          "path" : "journal.on_request[0]",
+          "request" : "NONE",
+          "response" : "NONE",
+          "request_truncate_body_at" : null,
+          "response_truncate_body_at" : null,
+          "rule_errors" : 0,
+          "may_be_overridden_by" : {
+            "request" : [ "sampled" ],
+            "response" : [ "upstream-errors", "journal.on_response[0]" ]
+          }
+        }, {
+          "stage" : "on_response",
+          "label" : "slow-headers",
+          "path" : "routes.requests.journal.on_response[0]",
+          "request" : null,
+          "response" : null,
+          "request_truncate_body_at" : null,
+          "response_truncate_body_at" : "2kb",
+          "rule_errors" : 0,
+          "may_be_overridden_by" : { }
+        }, {
+          "stage" : "on_response",
+          "label" : "upstream-errors",
+          "path" : "routes.requests.journal.on_response[1]",
+          "request" : null,
+          "response" : "HEADERS",
+          "request_truncate_body_at" : null,
+          "response_truncate_body_at" : null,
+          "rule_errors" : 0,
+          "may_be_overridden_by" : { }
+        }, {
+          "stage" : "on_response",
+          "label" : "journal.on_response[0]",
+          "path" : "journal.on_response[0]",
+          "request" : null,
+          "response" : "FULL",
+          "request_truncate_body_at" : null,
+          "response_truncate_body_at" : "1mb",
+          "rule_errors" : 0,
+          "may_be_overridden_by" : {
+            "response" : [ "upstream-errors" ],
+            "response.truncate_body_at" : [ "slow-headers" ]
+          }
+        } ]
+      },
+      "upstream" : {
+        "targets" : [ "http://127.0.0.1:9", "http://localhost:9/base" ],
+        "read_timeout" : "45s",
+        "connect_timeout" : "2s",
+        "health_check" : {
+          "path" : "/ready",
+          "interval" : "5s",
+          "fall" : 3,
+          "rise" : 1,
+          "override" : "NONE"
+        },
+        "fallback_route_id" : "spare",
+        "preserve_host" : true
+      },
+      "filters" : [ ],
+      "filter_nodes" : {
+        "name" : "upstream",
+        "summary" : "http://127.0.0.1:9, http://localhost:9/base",
+        "level" : "route",
+        "on_client_request" : false,
+        "on_upstream_request" : false,
+        "on_client_response" : false,
+        "on_completed" : false,
+        "status" : null,
+        "child" : null
+      }
+    }, {
+      "id" : "spare",
+      "group" : null,
+      "order" : 2,
+      "match" : {
+        "name" : "false",
+        "summary" : "false",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "HEADERS",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : "8kb",
+        "response_truncate_body_at" : null,
+        "rules" : [ {
+          "stage" : "on_request",
+          "label" : "root-skip",
+          "path" : "journal.on_request[0]",
+          "request" : "NONE",
+          "response" : "NONE",
+          "request_truncate_body_at" : null,
+          "response_truncate_body_at" : null,
+          "rule_errors" : 0,
+          "may_be_overridden_by" : {
+            "response" : [ "journal.on_response[0]" ]
+          }
+        }, {
+          "stage" : "on_response",
+          "label" : "journal.on_response[0]",
+          "path" : "journal.on_response[0]",
+          "request" : null,
+          "response" : "FULL",
+          "request_truncate_body_at" : null,
+          "response_truncate_body_at" : "1mb",
+          "rule_errors" : 0,
+          "may_be_overridden_by" : { }
+        } ]
+      },
+      "upstream" : {
+        "targets" : [ "http://127.0.0.1:9" ],
+        "read_timeout" : "45s",
+        "connect_timeout" : "2s",
+        "health_check" : {
+          "path" : "/health",
+          "interval" : "10s",
+          "fall" : 2,
+          "rise" : 2,
+          "override" : "NONE"
+        },
+        "fallback_route_id" : null,
+        "preserve_host" : false
+      },
+      "filters" : [ ],
+      "filter_nodes" : {
+        "name" : "upstream",
+        "summary" : "http://127.0.0.1:9",
+        "level" : "route",
+        "on_client_request" : false,
+        "on_upstream_request" : false,
+        "on_client_response" : false,
+        "on_completed" : false,
+        "status" : null,
+        "child" : null
+      }
+    }, {
+      "id" : "plain",
+      "group" : null,
+      "order" : 3,
+      "match" : {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "HEADERS",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : "8kb",
+        "response_truncate_body_at" : null,
+        "rules" : [ {
+          "stage" : "on_request",
+          "label" : "root-skip",
+          "path" : "journal.on_request[0]",
+          "request" : "NONE",
+          "response" : "NONE",
+          "request_truncate_body_at" : null,
+          "response_truncate_body_at" : null,
+          "rule_errors" : 0,
+          "may_be_overridden_by" : {
+            "response" : [ "journal.on_response[0]" ]
+          }
+        }, {
+          "stage" : "on_response",
+          "label" : "journal.on_response[0]",
+          "path" : "journal.on_response[0]",
+          "request" : null,
+          "response" : "FULL",
+          "request_truncate_body_at" : null,
+          "response_truncate_body_at" : "1mb",
+          "rule_errors" : 0,
+          "may_be_overridden_by" : { }
+        } ]
+      },
+      "upstream" : {
+        "targets" : [ "http://127.0.0.1:9/via/http://******@other.example/" ],
+        "read_timeout" : "45s",
+        "connect_timeout" : "2s",
+        "health_check" : null,
+        "fallback_route_id" : null,
+        "preserve_host" : false
+      },
+      "filters" : [ ],
+      "filter_nodes" : {
+        "name" : "upstream",
+        "summary" : "http://127.0.0.1:9/via/http://******@other.example/",
+        "level" : "route",
+        "on_client_request" : false,
+        "on_upstream_request" : false,
+        "on_client_response" : false,
+        "on_completed" : false,
+        "status" : null,
+        "child" : null
+      }
+    } ]
+  }
+}

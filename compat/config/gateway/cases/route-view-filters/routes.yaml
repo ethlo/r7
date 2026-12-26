@@ -1,0 +1,133 @@
+# Every filter, with its settings and its place (root, group, route), as the management view shows it
+filters:
+  - SimpleMetrics
+  - AddCorrelationId: {trust_incoming: true}
+routes:
+  - group: api
+    match:
+      - PathPrefix: {prefix: /api}
+    filters:
+      - RateLimiter: {capacity: 10, refill_tokens: 5, refill_period: 1s}
+    routes:
+      - id: headers
+        match:
+          - PathPrefix: {prefix: /api/headers}
+        filters:
+          - AddRequestHeader: {name: X-Tenant, value: tenant-a}
+          - AddRequestHeader: {name: X-Secret, value: s3cret-add}
+          - SetRequestHeader: {name: X-Tenant, value: tenant-b}
+          - SetRequestHeader: {name: Authorization, value: Bearer s3cret-set}
+          - AddResponseHeader: {name: X-Shown, value: visible}
+          - AddResponseHeader: {name: X-Hidden, value: s3cret-resp}
+          - SetResponseHeader: {name: x-shown, value: visible-too}
+          - SetResponseHeader: {name: X-Hidden, value: s3cret-resp2}
+          - RemoveRequestHeader: {name: X-Remove}
+          - RemoveResponseHeader: {name: Server}
+        upstream:
+          targets:
+            - url: http://127.0.0.1:9
+      - id: query-and-cookies
+        match:
+          - PathPrefix: {prefix: /api/q}
+        filters:
+          - AddQueryParameter: {name: page, value: '1'}
+          - SetQueryParameter: {name: token, value: s3cret-q}
+          - RemoveQueryParameter: {name: debug}
+          - SetRequestCookie: {name: session, value: s3cret-cookie}
+          - RemoveRequestCookie: {name: tracking}
+          - SetResponseCookie: {name: pref, value: s3cret-pref, domain: example.com, path: /api, max_age: 1h}
+        upstream:
+          targets:
+            - url: http://127.0.0.1:9
+            - url: https://api.example.com:8443/base
+  - group: guarded
+    match:
+      - PathPrefix: {prefix: /guarded}
+    routes:
+      - id: requirements
+        match:
+          - PathPrefix: {prefix: /guarded/req}
+        filters:
+          - RequireRequestHeader: {name: X-Need}
+          - RequireMatchRequestHeader: {name: X-Key, regexp: '^s3cret-[0-9]+$'}
+          - RequireCookie: {name: session, reject_status_code: 401}
+          - RequireMatchCookie: {name: session, regexp: 's3cret.*'}
+          - RequireQueryParameter: {name: id}
+          - RequireMatchQueryParameter: {name: key, regexp: 's3cret[0-9]', reject_status_code: 403}
+          - RequestSizeLimit: {max_size: 1536kb}
+        upstream:
+          targets:
+            - url: http://127.0.0.1:9
+  - id: auth
+    match:
+      - PathPrefix: {prefix: /auth}
+    filters:
+      - BasicAuth:
+          realm: Admin API
+          users:
+            - "alice:${ALICE_HTPASSWD_ENTRY}"
+            - "bob:${BOB_HTPASSWD_ENTRY}"
+      - InjectBasicAuth: {username: svc, password: s3cret-pw}
+      - CircuitBreaker: {failure_threshold: 5, cooldown_period: 30s, slow_call: 2500ms}
+      - Cors:
+          allowed_origins: [https://app.example.com, https://admin.example.com]
+          allowed_methods: [GET, POST]
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+  - id: jwt-one
+    match:
+      - PathPrefix: {prefix: /jwt1}
+    filters:
+      - JwtAuth: {issuer: 'https://auth.example.com/realms/tenant-a', jwks_url: 'https://auth.example.com/realms/tenant-a/certs', audience: api}
+      - Cors: {allowed_origins: ['*'], allowed_methods: [GET]}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+  - id: jwt-many
+    match:
+      - PathPrefix: {prefix: /jwt2}
+    filters:
+      - JwtAuth:
+          audience: api
+          issuers:
+            - issuer: https://auth.example.com/realms/tenant-a
+            - issuer: https://auth.example.com/realms/tenant-b
+              jwks_url: https://keys.example.com/b
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+  - id: rewrites
+    match:
+      - PathPrefix: {prefix: /old}
+    filters:
+      - StripPathPrefix: {parts: 2}
+      - RewritePath: {regexp: '^/old/(?<rest>.*)$', replacement: '/new/{rest}'}
+      - SetStatus: {status: 299}
+      - AddCorrelationId: {}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+  - id: redirect
+    match:
+      - PathPrefix: {prefix: /moved}
+    filters:
+      - StripPathPrefix: {parts: 1}
+      - TemplateRedirect: {source: '^/moved/(?<p>.*)$', target: 'https://www.example.com/{p}', status: 308}
+  - id: canned
+    match:
+      - PathPrefix: {prefix: /down}
+    filters:
+      - AddCorrelationId
+      - ReturnResponse: {status: 503, body: 'down', content_type: text/plain}
+  - id: canned-default
+    match:
+      - PathPrefix: {prefix: /gone}
+    filters:
+      - ReturnResponse: {status: 410, body: ''}
+  - id: static
+    match:
+      - PathPrefix: {prefix: /static}
+    filters:
+      - StaticContent:
+          directories: ["${COMPAT_CASE_DIR}/static"]

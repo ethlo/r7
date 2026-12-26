@@ -3,6 +3,7 @@ package com.ethlo.r7.filters;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.Set;
+import java.util.TreeSet;
 
 import com.ethlo.r7.api.ClientRequestGatewayExchange;
 import com.ethlo.r7.api.ClientRequestGatewayFilter;
@@ -300,7 +301,8 @@ public final class CorsFactory implements GatewayFilterFactory<CorsFactory.Confi
         @Override
         public String summary()
         {
-            return FILTER_NAME + " (Origins: " + (this.isAnyOrigin ? "*" : String.join(", ", this.specificOrigins)) + ")";
+            // Sorted: a Set's own order can change from one run to the next
+            return FILTER_NAME + " (Origins: " + (this.isAnyOrigin ? "*" : String.join(", ", new TreeSet<>(this.specificOrigins))) + ")";
         }
     }
 }

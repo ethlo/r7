@@ -4,7 +4,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use r7_config::ConfigError;
-use r7_core::build;
+use r7_config::server;
+use r7_core::{build, view};
 use serde_json::Value;
 
 /// Where a regular expression's refusal stops being the same: the rest is the engine's own
@@ -70,6 +71,7 @@ fn routes_yaml_as_java_builds_it() {
     let base = environment();
     let mut failures = Vec::new();
     let mut checked = 0;
+    let mut views = 0;
     for dir in cases() {
         let expected: Value =
             serde_json::from_str(&std::fs::read_to_string(dir.join("expected.json")).unwrap()).unwrap();
@@ -90,20 +92,37 @@ fn routes_yaml_as_java_builds_it() {
             .filter(|l| l.starts_with("<case>/routes.yaml"))
             .map(comparable)
             .collect();
-        let got = match build::load(&file, &text, &lookup) {
-            Err(error) => Some(lines(&error, &case_dir)),
-            Ok(_) => build::build_from(&file, &text, &lookup)
-                .err()
-                .map(|e| lines(&e, &case_dir)),
-        };
+        let built = build::load(&file, &text, &lookup)
+            .and_then(|_| build::build_from(&file, &text, &lookup))
+            .map_err(|e| lines(&e, &case_dir));
         checked += 1;
+        if let (Ok(snapshot), Some(want)) = (&built, expected["effective"].as_object()) {
+            let server_text = std::fs::read_to_string(dir.join("server.yaml")).ok();
+            let config = server::load(Path::new("server.yaml"), server_text.as_deref(), &lookup).unwrap();
+            let security = config.storage().journal_security();
+            let (request, response) = (security.safe_request_headers(), security.safe_response_headers());
+            let safe = view::SafeHeaders {
+                request: &request,
+                response: &response,
+            };
+            let got = Value::Object(view::routes(snapshot, &safe));
+            let got: Value = serde_json::from_str(&got.to_string().replace(&case_dir, "<case>")).unwrap();
+            let mut want = want.clone();
+            want.remove("configuration");
+            let want = Value::Object(want);
+            if got != want {
+                failures.push(format!("{name}: view differs:\n{}", first_difference(&got, &want, "")));
+            }
+            views += 1;
+        }
+        let got = built.err();
         match got {
             Some(got) if got != want => failures.push(format!("{name}: refused with {got:#?}\n  expected {want:#?}")),
             None if !want.is_empty() => failures.push(format!("{name}: built, expected {want:#?}")),
             _ => {}
         }
     }
-    println!("{checked} cases checked");
+    println!("{checked} cases checked, {views} views compared");
     assert!(checked > 50, "only {checked} cases");
     assert!(
         failures.is_empty(),
@@ -111,4 +130,28 @@ fn routes_yaml_as_java_builds_it() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+/// Where two JSON values first differ, as a path and both values.
+fn first_difference(got: &Value, want: &Value, path: &str) -> String {
+    match (got, want) {
+        (Value::Object(g), Value::Object(w)) => {
+            for (k, wv) in w {
+                match g.get(k) {
+                    Some(gv) if gv != wv => return first_difference(gv, wv, &format!("{path}.{k}")),
+                    None => return format!("{path}.{k}: missing, expected {wv}"),
+                    _ => {}
+                }
+            }
+            match g.keys().find(|k| !w.contains_key(*k)) {
+                Some(k) => format!("{path}.{k}: not expected"),
+                None => format!("{path}: key order or equal"),
+            }
+        }
+        (Value::Array(g), Value::Array(w)) if g.len() == w.len() => {
+            let i = (0..g.len()).find(|&i| g[i] != w[i]).unwrap_or(0);
+            first_difference(&g[i], &w[i], &format!("{path}[{i}]"))
+        }
+        _ => format!("{path}: got {got}, expected {want}"),
+    }
 }

@@ -1,0 +1,6 @@
+storage:
+  work_dir: /tmp/r7-compat-journals
+  journal_security:
+    fingerprint_key: compat-fingerprint-key-of-at-least-32-characters
+    additional_safe_request_headers: [X-Tenant]
+    additional_safe_response_headers: [X-Shown]

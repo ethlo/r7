@@ -1,0 +1,85 @@
+# Every predicate, journal rule and upstream setting, as the management view shows them
+version: view-1
+upstream:
+  targets:
+    - url: http://127.0.0.1:9
+  timeouts: {read: 45s, connect: 2s}
+journal:
+  request: {level: HEADERS, truncate_body_at: 8kb}
+  on_request:
+    - id: root-skip
+      match:
+        - Method: {include: [OPTIONS]}
+      request: {level: NONE}
+      response: {level: NONE}
+  on_response:
+    - match:
+        - Status: {include: [5xx, 404], leg: upstream}
+        - ResponseHeader: {name: X-Trace, value: s3cret-trace}
+      response: {level: FULL, truncate_body_at: 1mb}
+routes:
+  - id: requests
+    match:
+      - Host: {hosts: [api.example.com, '*.example.org', ' www.example.com., [::1] ,[2001:db8::1]']}
+      - Method: {include: [GET, POST]}
+      - or:
+          - Path: {path: /a/b}
+          - MatchPath: {regexp: '^/items/[0-9]+$'}
+          - PathPrefix: {prefix: /v2}
+      - not: {RemoteAddr: {source: 10.0.0.0/8}}
+      - HasRequestHeader: {name: X-A}
+      - RequestHeader: {name: X-B, value: s3cret-b}
+      - MatchRequestHeader: {name: X-C, regexp: 's3cret-c.*'}
+      - HasCookie: {name: c1}
+      - Cookie: {name: c2, value: s3cret-c2}
+      - MatchCookie: {name: c3, regexp: 's3cret-c3.*'}
+      - HasQueryParameter: {name: q1}
+      - QueryParameter: {name: q2, value: s3cret-q2}
+      - MatchQueryParameter: {name: q3, regexp: 's3cret-q3.*'}
+    journal:
+      response: {level: METADATA}
+      on_request:
+        - id: sampled
+          match:
+            - Sample: {rate: 0.25}
+          request: {level: FULL}
+      on_response:
+        - id: slow-headers
+          match:
+            - HasResponseHeader: {name: X-Slow}
+            - MatchResponseHeader: {name: X-Slow, regexp: 's3cret.*'}
+          response: {truncate_body_at: 2kb}
+        - id: upstream-errors
+          match:
+            - Status: {include: ['503']}
+          response: {level: HEADERS}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+        - url: http://localhost:9/base
+      strategy: ROUND_ROBIN
+      health_check: {path: /ready, interval: 5s, fall: 3, rise: 1}
+      fallback: {route_id: spare}
+      preserve_host: true
+  - id: spare
+    match: []
+    upstream:
+      health_check: {}
+  - id: plain
+    match:
+      - PathPrefix: {prefix: /}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9/via/http://svc:pw@other.example/
+unrouted:
+  journal:
+    request: {level: METADATA}
+    on_request:
+      - id: misses
+        match:
+          - PathPrefix: {prefix: /api}
+        request: {level: HEADERS}
+      - id: bad-paths
+        match:
+          - UnroutedReason: {include: [no_route, ambiguous_path]}
+        response: {level: HEADERS}

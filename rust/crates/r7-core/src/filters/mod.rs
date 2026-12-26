@@ -97,6 +97,8 @@ pub struct Filter {
     pub args: std::sync::Arc<Node>,
     /// For RewritePath: whether its replacement sets the query.
     pub sets_query: bool,
+    /// The one line the management view shows for it, any secret masked: Java's `summary()`.
+    pub summary: String,
 }
 
 impl std::fmt::Debug for Filter {
@@ -115,6 +117,11 @@ trait FilterConfig: DeserializeOwned {
     fn sets_query(&self) -> bool {
         false
     }
+
+    /// The filter's summary, once validated: its name unless the filter says more.
+    fn summary(&self, name: &str) -> String {
+        name.to_owned()
+    }
 }
 
 /// The filter `name` with settings `args`, or `None` with its problems on `v`, the filter's own
@@ -125,46 +132,47 @@ pub fn create(name: &str, args: &Node, v: &mut Validation) -> Option<Filter> {
         return None;
     }
     use configs::*;
-    let sets_query = match name {
-        "AddCorrelationId" => check::<AddCorrelationId>(args, v),
-        "AddQueryParameter" | "SetQueryParameter" => check::<QueryValue>(args, v),
+    let (sets_query, summary) = match name {
+        "AddCorrelationId" => check::<AddCorrelationId>(name, args, v),
+        "AddQueryParameter" | "SetQueryParameter" => check::<QueryValue>(name, args, v),
         "AddRequestHeader" | "AddResponseHeader" | "SetRequestHeader" | "SetResponseHeader" => {
-            check::<HeaderValue>(args, v)
+            check::<HeaderValue>(name, args, v)
         }
-        "BasicAuth" => check::<BasicAuth>(args, v),
-        "CircuitBreaker" => check::<CircuitBreaker>(args, v),
-        "Cors" => check::<Cors>(args, v),
-        "InjectBasicAuth" => check::<InjectBasicAuth>(args, v),
-        "JwtAuth" => check::<JwtAuth>(args, v),
-        "RateLimiter" => check::<RateLimiter>(args, v),
+        "BasicAuth" => check::<BasicAuth>(name, args, v),
+        "CircuitBreaker" => check::<CircuitBreaker>(name, args, v),
+        "Cors" => check::<Cors>(name, args, v),
+        "InjectBasicAuth" => check::<InjectBasicAuth>(name, args, v),
+        "JwtAuth" => check::<JwtAuth>(name, args, v),
+        "RateLimiter" => check::<RateLimiter>(name, args, v),
         "RemoveQueryParameter" | "RemoveRequestCookie" | "RemoveRequestHeader" | "RemoveResponseHeader" => {
-            check::<NameOnly>(args, v)
+            check::<NameOnly>(name, args, v)
         }
-        "RequestSizeLimit" => check::<RequestSizeLimit>(args, v),
-        "RequireCookie" | "RequireQueryParameter" | "RequireRequestHeader" => check::<RequireNamed>(args, v),
-        "RequireMatchCookie" => check::<RequireMatchCookie>(args, v),
-        "RequireMatchQueryParameter" | "RequireMatchRequestHeader" => check::<RequireMatch>(args, v),
-        "ReturnResponse" => check::<ReturnResponse>(args, v),
-        "RewritePath" => check::<RewritePath>(args, v),
-        "SetRequestCookie" => check::<CookieValue>(args, v),
-        "SetResponseCookie" => check::<SetResponseCookie>(args, v),
-        "SetStatus" => check::<SetStatus>(args, v),
-        "SimpleMetrics" => check::<SimpleMetrics>(args, v),
-        "StaticContent" => check::<StaticContent>(args, v),
-        "StripPathPrefix" => check::<StripPathPrefix>(args, v),
-        "TemplateRedirect" => check::<TemplateRedirect>(args, v),
+        "RequestSizeLimit" => check::<RequestSizeLimit>(name, args, v),
+        "RequireCookie" | "RequireQueryParameter" | "RequireRequestHeader" => check::<RequireNamed>(name, args, v),
+        "RequireMatchCookie" => check::<RequireMatchCookie>(name, args, v),
+        "RequireMatchQueryParameter" | "RequireMatchRequestHeader" => check::<RequireMatch>(name, args, v),
+        "ReturnResponse" => check::<ReturnResponse>(name, args, v),
+        "RewritePath" => check::<RewritePath>(name, args, v),
+        "SetRequestCookie" => check::<CookieValue>(name, args, v),
+        "SetResponseCookie" => check::<SetResponseCookie>(name, args, v),
+        "SetStatus" => check::<SetStatus>(name, args, v),
+        "SimpleMetrics" => check::<SimpleMetrics>(name, args, v),
+        "StaticContent" => check::<StaticContent>(name, args, v),
+        "StripPathPrefix" => check::<StripPathPrefix>(name, args, v),
+        "TemplateRedirect" => check::<TemplateRedirect>(name, args, v),
         _ => None,
     }?;
     Some(Filter {
         name: name.to_owned(),
         args: std::sync::Arc::new(args.clone()),
         sets_query,
+        summary,
     })
 }
 
-/// Binds and validates `C`: whether the filter's replacement sets the query, or `None` with its
-/// problems on `v`.
-fn check<C: FilterConfig>(args: &Node, v: &mut Validation) -> Option<bool> {
+/// Binds and validates `C`: whether the filter's replacement sets the query, and its summary, or
+/// `None` with its problems on `v`.
+fn check<C: FilterConfig>(name: &str, args: &Node, v: &mut Validation) -> Option<(bool, String)> {
     let config: C = match bind_value(args, v.path()) {
         Ok(config) => config,
         Err(problem) => {
@@ -173,5 +181,5 @@ fn check<C: FilterConfig>(args: &Node, v: &mut Validation) -> Option<bool> {
         }
     };
     config.validate(v);
-    (!v.has_errors()).then(|| config.sets_query())
+    (!v.has_errors()).then(|| (config.sets_query(), config.summary(name)))
 }

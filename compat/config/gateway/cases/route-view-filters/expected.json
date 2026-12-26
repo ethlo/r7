@@ -1,0 +1,1349 @@
+{
+  "exit" : 0,
+  "stdout" : "<case>/routes.yaml and <case>/server.yaml OK\n",
+  "stderr" : "",
+  "effective" : {
+    "configuration" : {
+      "server" : {
+        "host" : "0.0.0.0",
+        "port" : 8888,
+        "max_connections" : 20000,
+        "idle_timeout" : "30s",
+        "backlog" : 1000
+      },
+      "management" : {
+        "host" : "127.0.0.1",
+        "port" : 18888,
+        "request_parse_timeout" : "2s",
+        "idle_timeout" : "30s",
+        "max_connections" : 64,
+        "allowed_hosts" : [ ]
+      },
+      "http" : {
+        "enable_http2" : false,
+        "request_parse_timeout" : "2s"
+      },
+      "proxy" : {
+        "max_connections_per_target" : 4096,
+        "max_queue_size" : 1000,
+        "max_request_time" : "1m",
+        "ttl" : "30s"
+      },
+      "limits" : {
+        "max_header_size" : "8kb",
+        "max_header_count" : 50,
+        "max_entity_size" : "2mb",
+        "trusted_proxies" : [ ]
+      },
+      "storage" : {
+        "work_dir" : "/tmp/r7-compat-journals",
+        "shard_count" : "<default for the CPU count>",
+        "shard_size" : "200mb",
+        "pre_fault" : false,
+        "journal_security" : {
+          "additional_safe_request_headers" : [ "X-Tenant" ],
+          "additional_safe_response_headers" : [ "X-Shown" ],
+          "safe_request_headers" : [ ],
+          "safe_response_headers" : [ ],
+          "safe_query_parameters" : [ ],
+          "safe_query_parameters_case_sensitive" : false
+        },
+        "compression" : "zstd",
+        "compression_level" : 1
+      }
+    },
+    "route_version" : null,
+    "route_source_digest" : "813d052d5f52303116b84317e2a36db10249fe71aaf303b14d96cb3687d83bb0",
+    "unrouted_journal" : null,
+    "route_configs" : [ {
+      "id" : "headers",
+      "group" : "api",
+      "order" : 1,
+      "match" : {
+        "name" : "and",
+        "summary" : "and",
+        "children" : [ {
+          "name" : "PathPrefix",
+          "summary" : "PathPrefix: /api",
+          "children" : [ ]
+        }, {
+          "name" : "PathPrefix",
+          "summary" : "PathPrefix: /api/headers",
+          "children" : [ ]
+        } ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "upstream" : {
+        "targets" : [ "http://127.0.0.1:9" ],
+        "read_timeout" : "30s",
+        "connect_timeout" : "5s",
+        "health_check" : null,
+        "fallback_route_id" : null,
+        "preserve_host" : false
+      },
+      "filters" : [ {
+        "name" : "AddRequestHeader",
+        "args" : {
+          "name" : "X-Tenant",
+          "value" : "tenant-a"
+        }
+      }, {
+        "name" : "AddRequestHeader",
+        "args" : {
+          "name" : "X-Secret",
+          "value" : "******"
+        }
+      }, {
+        "name" : "SetRequestHeader",
+        "args" : {
+          "name" : "X-Tenant",
+          "value" : "tenant-b"
+        }
+      }, {
+        "name" : "SetRequestHeader",
+        "args" : {
+          "name" : "Authorization",
+          "value" : "******"
+        }
+      }, {
+        "name" : "AddResponseHeader",
+        "args" : {
+          "name" : "X-Shown",
+          "value" : "visible"
+        }
+      }, {
+        "name" : "AddResponseHeader",
+        "args" : {
+          "name" : "X-Hidden",
+          "value" : "******"
+        }
+      }, {
+        "name" : "SetResponseHeader",
+        "args" : {
+          "name" : "x-shown",
+          "value" : "visible-too"
+        }
+      }, {
+        "name" : "SetResponseHeader",
+        "args" : {
+          "name" : "X-Hidden",
+          "value" : "******"
+        }
+      }, {
+        "name" : "RemoveRequestHeader",
+        "args" : {
+          "name" : "X-Remove"
+        }
+      }, {
+        "name" : "RemoveResponseHeader",
+        "args" : {
+          "name" : "Server"
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "AddCorrelationId",
+          "summary" : "AddCorrelationId: X-Correlation-Id (trusts incoming)",
+          "level" : "root",
+          "on_client_request" : false,
+          "on_upstream_request" : true,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "RateLimiter",
+            "summary" : "RateLimiter[capacity=10, refill_tokens=5, refill_period=1s]",
+            "level" : "group",
+            "on_client_request" : true,
+            "on_upstream_request" : false,
+            "on_client_response" : true,
+            "on_completed" : false,
+            "status" : {
+              "health" : "OK",
+              "detail" : null,
+              "values" : {
+                "rejected_requests" : 0,
+                "tracked_clients" : 0
+              }
+            },
+            "child" : {
+              "name" : "AddRequestHeader",
+              "summary" : "AddRequestHeader: X-Tenant: ******",
+              "level" : "route",
+              "on_client_request" : false,
+              "on_upstream_request" : true,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : {
+                "name" : "AddRequestHeader",
+                "summary" : "AddRequestHeader: X-Secret: ******",
+                "level" : "route",
+                "on_client_request" : false,
+                "on_upstream_request" : true,
+                "on_client_response" : false,
+                "on_completed" : false,
+                "status" : null,
+                "child" : {
+                  "name" : "SetRequestHeader",
+                  "summary" : "SetRequestHeader: X-Tenant: ******",
+                  "level" : "route",
+                  "on_client_request" : false,
+                  "on_upstream_request" : true,
+                  "on_client_response" : false,
+                  "on_completed" : false,
+                  "status" : null,
+                  "child" : {
+                    "name" : "SetRequestHeader",
+                    "summary" : "SetRequestHeader: Authorization: ******",
+                    "level" : "route",
+                    "on_client_request" : false,
+                    "on_upstream_request" : true,
+                    "on_client_response" : false,
+                    "on_completed" : false,
+                    "status" : null,
+                    "child" : {
+                      "name" : "AddResponseHeader",
+                      "summary" : "AddResponseHeader: X-Shown: ******",
+                      "level" : "route",
+                      "on_client_request" : false,
+                      "on_upstream_request" : false,
+                      "on_client_response" : true,
+                      "on_completed" : false,
+                      "status" : null,
+                      "child" : {
+                        "name" : "AddResponseHeader",
+                        "summary" : "AddResponseHeader: X-Hidden: ******",
+                        "level" : "route",
+                        "on_client_request" : false,
+                        "on_upstream_request" : false,
+                        "on_client_response" : true,
+                        "on_completed" : false,
+                        "status" : null,
+                        "child" : {
+                          "name" : "SetResponseHeader",
+                          "summary" : "SetResponseHeader: x-shown: ******",
+                          "level" : "route",
+                          "on_client_request" : false,
+                          "on_upstream_request" : false,
+                          "on_client_response" : true,
+                          "on_completed" : false,
+                          "status" : null,
+                          "child" : {
+                            "name" : "SetResponseHeader",
+                            "summary" : "SetResponseHeader: X-Hidden: ******",
+                            "level" : "route",
+                            "on_client_request" : false,
+                            "on_upstream_request" : false,
+                            "on_client_response" : true,
+                            "on_completed" : false,
+                            "status" : null,
+                            "child" : {
+                              "name" : "RemoveRequestHeader",
+                              "summary" : "RemoveRequestHeader: X-Remove",
+                              "level" : "route",
+                              "on_client_request" : false,
+                              "on_upstream_request" : true,
+                              "on_client_response" : false,
+                              "on_completed" : false,
+                              "status" : null,
+                              "child" : {
+                                "name" : "RemoveResponseHeader",
+                                "summary" : "RemoveResponseHeader: Server",
+                                "level" : "route",
+                                "on_client_request" : false,
+                                "on_upstream_request" : false,
+                                "on_client_response" : true,
+                                "on_completed" : false,
+                                "status" : null,
+                                "child" : {
+                                  "name" : "upstream",
+                                  "summary" : "http://127.0.0.1:9",
+                                  "level" : "route",
+                                  "on_client_request" : false,
+                                  "on_upstream_request" : false,
+                                  "on_client_response" : false,
+                                  "on_completed" : false,
+                                  "status" : null,
+                                  "child" : null
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }, {
+      "id" : "query-and-cookies",
+      "group" : "api",
+      "order" : 2,
+      "match" : {
+        "name" : "and",
+        "summary" : "and",
+        "children" : [ {
+          "name" : "PathPrefix",
+          "summary" : "PathPrefix: /api",
+          "children" : [ ]
+        }, {
+          "name" : "PathPrefix",
+          "summary" : "PathPrefix: /api/q",
+          "children" : [ ]
+        } ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "upstream" : {
+        "targets" : [ "http://127.0.0.1:9", "https://api.example.com:8443/base" ],
+        "read_timeout" : "30s",
+        "connect_timeout" : "5s",
+        "health_check" : null,
+        "fallback_route_id" : null,
+        "preserve_host" : false
+      },
+      "filters" : [ {
+        "name" : "AddQueryParameter",
+        "args" : {
+          "name" : "page",
+          "value" : "******"
+        }
+      }, {
+        "name" : "SetQueryParameter",
+        "args" : {
+          "name" : "token",
+          "value" : "******"
+        }
+      }, {
+        "name" : "RemoveQueryParameter",
+        "args" : {
+          "name" : "debug"
+        }
+      }, {
+        "name" : "SetRequestCookie",
+        "args" : {
+          "name" : "session",
+          "value" : "******"
+        }
+      }, {
+        "name" : "RemoveRequestCookie",
+        "args" : {
+          "name" : "tracking"
+        }
+      }, {
+        "name" : "SetResponseCookie",
+        "args" : {
+          "name" : "pref",
+          "value" : "******",
+          "domain" : "example.com",
+          "path" : "/api",
+          "max_age" : "1h"
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "AddCorrelationId",
+          "summary" : "AddCorrelationId: X-Correlation-Id (trusts incoming)",
+          "level" : "root",
+          "on_client_request" : false,
+          "on_upstream_request" : true,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "RateLimiter",
+            "summary" : "RateLimiter[capacity=10, refill_tokens=5, refill_period=1s]",
+            "level" : "group",
+            "on_client_request" : true,
+            "on_upstream_request" : false,
+            "on_client_response" : true,
+            "on_completed" : false,
+            "status" : {
+              "health" : "OK",
+              "detail" : null,
+              "values" : {
+                "rejected_requests" : 0,
+                "tracked_clients" : 0
+              }
+            },
+            "child" : {
+              "name" : "AddQueryParameter",
+              "summary" : "AddQueryParameter: page=******",
+              "level" : "route",
+              "on_client_request" : false,
+              "on_upstream_request" : true,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : {
+                "name" : "SetQueryParameter",
+                "summary" : "SetQueryParameter: token=******",
+                "level" : "route",
+                "on_client_request" : false,
+                "on_upstream_request" : true,
+                "on_client_response" : false,
+                "on_completed" : false,
+                "status" : null,
+                "child" : {
+                  "name" : "RemoveQueryParameter",
+                  "summary" : "RemoveQueryParameter: debug",
+                  "level" : "route",
+                  "on_client_request" : false,
+                  "on_upstream_request" : true,
+                  "on_client_response" : false,
+                  "on_completed" : false,
+                  "status" : null,
+                  "child" : {
+                    "name" : "SetRequestCookie",
+                    "summary" : "SetRequestCookie: session=******",
+                    "level" : "route",
+                    "on_client_request" : false,
+                    "on_upstream_request" : true,
+                    "on_client_response" : false,
+                    "on_completed" : false,
+                    "status" : null,
+                    "child" : {
+                      "name" : "RemoveRequestCookie",
+                      "summary" : "RemoveRequestCookie: tracking",
+                      "level" : "route",
+                      "on_client_request" : false,
+                      "on_upstream_request" : true,
+                      "on_client_response" : false,
+                      "on_completed" : false,
+                      "status" : null,
+                      "child" : {
+                        "name" : "SetResponseCookie",
+                        "summary" : "SetResponseCookie: pref=******",
+                        "level" : "route",
+                        "on_client_request" : false,
+                        "on_upstream_request" : false,
+                        "on_client_response" : true,
+                        "on_completed" : false,
+                        "status" : null,
+                        "child" : {
+                          "name" : "upstream",
+                          "summary" : "http://127.0.0.1:9, https://api.example.com:8443/base",
+                          "level" : "route",
+                          "on_client_request" : false,
+                          "on_upstream_request" : false,
+                          "on_client_response" : false,
+                          "on_completed" : false,
+                          "status" : null,
+                          "child" : null
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }, {
+      "id" : "requirements",
+      "group" : "guarded",
+      "order" : 3,
+      "match" : {
+        "name" : "and",
+        "summary" : "and",
+        "children" : [ {
+          "name" : "PathPrefix",
+          "summary" : "PathPrefix: /guarded",
+          "children" : [ ]
+        }, {
+          "name" : "PathPrefix",
+          "summary" : "PathPrefix: /guarded/req",
+          "children" : [ ]
+        } ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "upstream" : {
+        "targets" : [ "http://127.0.0.1:9" ],
+        "read_timeout" : "30s",
+        "connect_timeout" : "5s",
+        "health_check" : null,
+        "fallback_route_id" : null,
+        "preserve_host" : false
+      },
+      "filters" : [ {
+        "name" : "RequireRequestHeader",
+        "args" : {
+          "name" : "X-Need"
+        }
+      }, {
+        "name" : "RequireMatchRequestHeader",
+        "args" : {
+          "name" : "X-Key",
+          "regexp" : "******"
+        }
+      }, {
+        "name" : "RequireCookie",
+        "args" : {
+          "name" : "session",
+          "reject_status_code" : 401
+        }
+      }, {
+        "name" : "RequireMatchCookie",
+        "args" : {
+          "name" : "session",
+          "regexp" : "******"
+        }
+      }, {
+        "name" : "RequireQueryParameter",
+        "args" : {
+          "name" : "id"
+        }
+      }, {
+        "name" : "RequireMatchQueryParameter",
+        "args" : {
+          "name" : "key",
+          "regexp" : "******",
+          "reject_status_code" : 403
+        }
+      }, {
+        "name" : "RequestSizeLimit",
+        "args" : {
+          "max_size" : "1536kb"
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "AddCorrelationId",
+          "summary" : "AddCorrelationId: X-Correlation-Id (trusts incoming)",
+          "level" : "root",
+          "on_client_request" : false,
+          "on_upstream_request" : true,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "RequireRequestHeader",
+            "summary" : "RequireRequestHeader: X-Need",
+            "level" : "route",
+            "on_client_request" : true,
+            "on_upstream_request" : false,
+            "on_client_response" : false,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "RequireMatchRequestHeader",
+              "summary" : "RequireMatchRequestHeader: X-Key ~= ******",
+              "level" : "route",
+              "on_client_request" : true,
+              "on_upstream_request" : false,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : {
+                "name" : "RequireCookie",
+                "summary" : "RequireCookie: session",
+                "level" : "route",
+                "on_client_request" : true,
+                "on_upstream_request" : false,
+                "on_client_response" : false,
+                "on_completed" : false,
+                "status" : null,
+                "child" : {
+                  "name" : "RequireMatchCookie",
+                  "summary" : "RequireMatchCookie: session ~= ******",
+                  "level" : "route",
+                  "on_client_request" : true,
+                  "on_upstream_request" : false,
+                  "on_client_response" : false,
+                  "on_completed" : false,
+                  "status" : null,
+                  "child" : {
+                    "name" : "RequireQueryParameter",
+                    "summary" : "RequireQueryParameter: id",
+                    "level" : "route",
+                    "on_client_request" : true,
+                    "on_upstream_request" : false,
+                    "on_client_response" : false,
+                    "on_completed" : false,
+                    "status" : null,
+                    "child" : {
+                      "name" : "RequireMatchQueryParameter",
+                      "summary" : "RequireMatchQueryParameter: key ~= ******",
+                      "level" : "route",
+                      "on_client_request" : true,
+                      "on_upstream_request" : false,
+                      "on_client_response" : false,
+                      "on_completed" : false,
+                      "status" : null,
+                      "child" : {
+                        "name" : "RequestSizeLimit",
+                        "summary" : "RequestSizeLimit (1536kb)",
+                        "level" : "route",
+                        "on_client_request" : true,
+                        "on_upstream_request" : false,
+                        "on_client_response" : false,
+                        "on_completed" : false,
+                        "status" : null,
+                        "child" : {
+                          "name" : "upstream",
+                          "summary" : "http://127.0.0.1:9",
+                          "level" : "route",
+                          "on_client_request" : false,
+                          "on_upstream_request" : false,
+                          "on_client_response" : false,
+                          "on_completed" : false,
+                          "status" : null,
+                          "child" : null
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }, {
+      "id" : "auth",
+      "group" : null,
+      "order" : 4,
+      "match" : {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /auth",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "upstream" : {
+        "targets" : [ "http://127.0.0.1:9" ],
+        "read_timeout" : "30s",
+        "connect_timeout" : "5s",
+        "health_check" : null,
+        "fallback_route_id" : null,
+        "preserve_host" : false
+      },
+      "filters" : [ {
+        "name" : "BasicAuth",
+        "args" : {
+          "realm" : "Admin API",
+          "users" : "******"
+        }
+      }, {
+        "name" : "InjectBasicAuth",
+        "args" : {
+          "username" : "svc",
+          "password" : "******"
+        }
+      }, {
+        "name" : "CircuitBreaker",
+        "args" : {
+          "failure_threshold" : 5,
+          "cooldown_period" : "30s",
+          "slow_call" : "2500ms"
+        }
+      }, {
+        "name" : "Cors",
+        "args" : {
+          "allowed_origins" : [ "https://app.example.com", "https://admin.example.com" ],
+          "allowed_methods" : [ "GET", "POST" ]
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "AddCorrelationId",
+          "summary" : "AddCorrelationId: X-Correlation-Id (trusts incoming)",
+          "level" : "root",
+          "on_client_request" : false,
+          "on_upstream_request" : true,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "BasicAuth",
+            "summary" : "BasicAuth (2 users, realm 'Admin API')",
+            "level" : "route",
+            "on_client_request" : true,
+            "on_upstream_request" : false,
+            "on_client_response" : false,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "InjectBasicAuth",
+              "summary" : "InjectBasicAuth",
+              "level" : "route",
+              "on_client_request" : false,
+              "on_upstream_request" : true,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : {
+                "name" : "CircuitBreaker",
+                "summary" : "CircuitBreaker[failure_threshold=5, cooldown_period=30s, slow_call=2500ms]",
+                "level" : "route",
+                "on_client_request" : true,
+                "on_upstream_request" : false,
+                "on_client_response" : false,
+                "on_completed" : true,
+                "status" : {
+                  "health" : "OK",
+                  "detail" : "Closed",
+                  "values" : {
+                    "consecutive_failures" : 0,
+                    "rejected_requests" : 0
+                  }
+                },
+                "child" : {
+                  "name" : "Cors",
+                  "summary" : "Cors (Origins: https://admin.example.com, https://app.example.com)",
+                  "level" : "route",
+                  "on_client_request" : true,
+                  "on_upstream_request" : false,
+                  "on_client_response" : true,
+                  "on_completed" : false,
+                  "status" : null,
+                  "child" : {
+                    "name" : "upstream",
+                    "summary" : "http://127.0.0.1:9",
+                    "level" : "route",
+                    "on_client_request" : false,
+                    "on_upstream_request" : false,
+                    "on_client_response" : false,
+                    "on_completed" : false,
+                    "status" : null,
+                    "child" : null
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }, {
+      "id" : "jwt-one",
+      "group" : null,
+      "order" : 5,
+      "match" : {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /jwt1",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "upstream" : {
+        "targets" : [ "http://127.0.0.1:9" ],
+        "read_timeout" : "30s",
+        "connect_timeout" : "5s",
+        "health_check" : null,
+        "fallback_route_id" : null,
+        "preserve_host" : false
+      },
+      "filters" : [ {
+        "name" : "JwtAuth",
+        "args" : {
+          "issuer" : "https://auth.example.com/realms/tenant-a",
+          "jwks_url" : "https://auth.example.com/realms/tenant-a/certs",
+          "audience" : "api"
+        }
+      }, {
+        "name" : "Cors",
+        "args" : {
+          "allowed_origins" : [ "*" ],
+          "allowed_methods" : [ "GET" ]
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "AddCorrelationId",
+          "summary" : "AddCorrelationId: X-Correlation-Id (trusts incoming)",
+          "level" : "root",
+          "on_client_request" : false,
+          "on_upstream_request" : true,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "JwtAuth",
+            "summary" : "JwtAuth: https://auth.example.com/realms/tenant-a/certs",
+            "level" : "route",
+            "on_client_request" : true,
+            "on_upstream_request" : true,
+            "on_client_response" : false,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "Cors",
+              "summary" : "Cors (Origins: *)",
+              "level" : "route",
+              "on_client_request" : true,
+              "on_upstream_request" : false,
+              "on_client_response" : true,
+              "on_completed" : false,
+              "status" : null,
+              "child" : {
+                "name" : "upstream",
+                "summary" : "http://127.0.0.1:9",
+                "level" : "route",
+                "on_client_request" : false,
+                "on_upstream_request" : false,
+                "on_client_response" : false,
+                "on_completed" : false,
+                "status" : null,
+                "child" : null
+              }
+            }
+          }
+        }
+      }
+    }, {
+      "id" : "jwt-many",
+      "group" : null,
+      "order" : 6,
+      "match" : {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /jwt2",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "upstream" : {
+        "targets" : [ "http://127.0.0.1:9" ],
+        "read_timeout" : "30s",
+        "connect_timeout" : "5s",
+        "health_check" : null,
+        "fallback_route_id" : null,
+        "preserve_host" : false
+      },
+      "filters" : [ {
+        "name" : "JwtAuth",
+        "args" : {
+          "audience" : "api",
+          "issuers" : [ {
+            "issuer" : "https://auth.example.com/realms/tenant-a"
+          }, {
+            "issuer" : "https://auth.example.com/realms/tenant-b",
+            "jwks_url" : "https://keys.example.com/b"
+          } ]
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "AddCorrelationId",
+          "summary" : "AddCorrelationId: X-Correlation-Id (trusts incoming)",
+          "level" : "root",
+          "on_client_request" : false,
+          "on_upstream_request" : true,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "JwtAuth",
+            "summary" : "JwtAuth: 2 issuers",
+            "level" : "route",
+            "on_client_request" : true,
+            "on_upstream_request" : true,
+            "on_client_response" : false,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "upstream",
+              "summary" : "http://127.0.0.1:9",
+              "level" : "route",
+              "on_client_request" : false,
+              "on_upstream_request" : false,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : null
+            }
+          }
+        }
+      }
+    }, {
+      "id" : "rewrites",
+      "group" : null,
+      "order" : 7,
+      "match" : {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /old",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "upstream" : {
+        "targets" : [ "http://127.0.0.1:9" ],
+        "read_timeout" : "30s",
+        "connect_timeout" : "5s",
+        "health_check" : null,
+        "fallback_route_id" : null,
+        "preserve_host" : false
+      },
+      "filters" : [ {
+        "name" : "StripPathPrefix",
+        "args" : {
+          "parts" : 2
+        }
+      }, {
+        "name" : "RewritePath",
+        "args" : {
+          "regexp" : "^/old/(?<rest>.*)$",
+          "replacement" : "/new/{rest}"
+        }
+      }, {
+        "name" : "SetStatus",
+        "args" : {
+          "status" : 299
+        }
+      }, {
+        "name" : "AddCorrelationId",
+        "args" : { }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "AddCorrelationId",
+          "summary" : "AddCorrelationId: X-Correlation-Id (trusts incoming)",
+          "level" : "root",
+          "on_client_request" : false,
+          "on_upstream_request" : true,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "StripPathPrefix",
+            "summary" : "StripPathPrefix: 2 parts",
+            "level" : "route",
+            "on_client_request" : false,
+            "on_upstream_request" : true,
+            "on_client_response" : false,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "RewritePath",
+              "summary" : "RewritePath: ^/old/(?<rest>.*)$ -> /new/{rest}",
+              "level" : "route",
+              "on_client_request" : false,
+              "on_upstream_request" : true,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : {
+                "name" : "SetStatus",
+                "summary" : "SetStatus: 299",
+                "level" : "route",
+                "on_client_request" : false,
+                "on_upstream_request" : false,
+                "on_client_response" : true,
+                "on_completed" : false,
+                "status" : null,
+                "child" : {
+                  "name" : "AddCorrelationId",
+                  "summary" : "AddCorrelationId: X-Correlation-Id",
+                  "level" : "route",
+                  "on_client_request" : false,
+                  "on_upstream_request" : true,
+                  "on_client_response" : true,
+                  "on_completed" : false,
+                  "status" : null,
+                  "child" : {
+                    "name" : "upstream",
+                    "summary" : "http://127.0.0.1:9",
+                    "level" : "route",
+                    "on_client_request" : false,
+                    "on_upstream_request" : false,
+                    "on_client_response" : false,
+                    "on_completed" : false,
+                    "status" : null,
+                    "child" : null
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }, {
+      "id" : "redirect",
+      "group" : null,
+      "order" : 8,
+      "match" : {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /moved",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "upstream" : null,
+      "filters" : [ {
+        "name" : "StripPathPrefix",
+        "args" : {
+          "parts" : 1
+        }
+      }, {
+        "name" : "TemplateRedirect",
+        "args" : {
+          "source" : "^/moved/(?<p>.*)$",
+          "target" : "https://www.example.com/{p}",
+          "status" : 308
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "AddCorrelationId",
+          "summary" : "AddCorrelationId: X-Correlation-Id (trusts incoming)",
+          "level" : "root",
+          "on_client_request" : false,
+          "on_upstream_request" : true,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "StripPathPrefix",
+            "summary" : "StripPathPrefix: 1 part",
+            "level" : "route",
+            "on_client_request" : false,
+            "on_upstream_request" : true,
+            "on_client_response" : false,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "TemplateRedirect",
+              "summary" : "TemplateRedirect: 308 -> https://www.example.com/{p}",
+              "level" : "route",
+              "on_client_request" : true,
+              "on_upstream_request" : false,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : {
+                "name" : "upstream",
+                "summary" : "None",
+                "level" : "route",
+                "on_client_request" : false,
+                "on_upstream_request" : false,
+                "on_client_response" : false,
+                "on_completed" : false,
+                "status" : null,
+                "child" : null
+              }
+            }
+          }
+        }
+      }
+    }, {
+      "id" : "canned",
+      "group" : null,
+      "order" : 9,
+      "match" : {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /down",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "upstream" : null,
+      "filters" : [ {
+        "name" : "AddCorrelationId",
+        "args" : { }
+      }, {
+        "name" : "ReturnResponse",
+        "args" : {
+          "status" : 503,
+          "body" : "down",
+          "content_type" : "text/plain"
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "AddCorrelationId",
+          "summary" : "AddCorrelationId: X-Correlation-Id (trusts incoming)",
+          "level" : "root",
+          "on_client_request" : false,
+          "on_upstream_request" : true,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "AddCorrelationId",
+            "summary" : "AddCorrelationId: X-Correlation-Id",
+            "level" : "route",
+            "on_client_request" : false,
+            "on_upstream_request" : true,
+            "on_client_response" : true,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "ReturnResponse",
+              "summary" : "ReturnResponse: 503 [text/plain]",
+              "level" : "route",
+              "on_client_request" : true,
+              "on_upstream_request" : false,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : {
+                "name" : "upstream",
+                "summary" : "None",
+                "level" : "route",
+                "on_client_request" : false,
+                "on_upstream_request" : false,
+                "on_client_response" : false,
+                "on_completed" : false,
+                "status" : null,
+                "child" : null
+              }
+            }
+          }
+        }
+      }
+    }, {
+      "id" : "canned-default",
+      "group" : null,
+      "order" : 10,
+      "match" : {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /gone",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "upstream" : null,
+      "filters" : [ {
+        "name" : "ReturnResponse",
+        "args" : {
+          "status" : 410,
+          "body" : ""
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "AddCorrelationId",
+          "summary" : "AddCorrelationId: X-Correlation-Id (trusts incoming)",
+          "level" : "root",
+          "on_client_request" : false,
+          "on_upstream_request" : true,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "ReturnResponse",
+            "summary" : "ReturnResponse: 410 [text/plain; charset=utf-8]",
+            "level" : "route",
+            "on_client_request" : true,
+            "on_upstream_request" : false,
+            "on_client_response" : false,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "upstream",
+              "summary" : "None",
+              "level" : "route",
+              "on_client_request" : false,
+              "on_upstream_request" : false,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : null
+            }
+          }
+        }
+      }
+    }, {
+      "id" : "static",
+      "group" : null,
+      "order" : 11,
+      "match" : {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /static",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "upstream" : null,
+      "filters" : [ {
+        "name" : "StaticContent",
+        "args" : {
+          "directories" : [ "<case>/static" ]
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "AddCorrelationId",
+          "summary" : "AddCorrelationId: X-Correlation-Id (trusts incoming)",
+          "level" : "root",
+          "on_client_request" : false,
+          "on_upstream_request" : true,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "StaticContent",
+            "summary" : "StaticContent",
+            "level" : "route",
+            "on_client_request" : false,
+            "on_upstream_request" : true,
+            "on_client_response" : false,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "upstream",
+              "summary" : "None",
+              "level" : "route",
+              "on_client_request" : false,
+              "on_upstream_request" : false,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : null
+            }
+          }
+        }
+      }
+    } ]
+  }
+}
