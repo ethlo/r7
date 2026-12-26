@@ -558,8 +558,11 @@ impl JournalSecurity {
                 Some(name) if has_percent_escape(name) => v.field_error(
                     "safe_query_parameters",
                     format!(
-                        "'{name}' contains a percent-escape, but names are matched after decoding; write '{}' instead",
-                        decode_for_advice(name)
+                        "'{name}' contains a percent-escape, but names are matched after decoding; {}",
+                        match decode_for_advice(name) {
+                            Some(decoded) => format!("write '{decoded}' instead"),
+                            None => "its escapes are not UTF-8, so no name matches it".to_owned(),
+                        }
                     ),
                 ),
                 Some(_) => {}
@@ -600,9 +603,9 @@ fn has_percent_escape(name: &str) -> bool {
         .any(|w| w[0] == b'%' && w[1].is_ascii_hexdigit() && w[2].is_ascii_hexdigit())
 }
 
-/// `name` decoded as Java's `URLDecoder` decodes it, with `+` kept, or `name` itself where
-/// that refuses it (a `%` without two hex digits after it).
-fn decode_for_advice(name: &str) -> String {
+/// `name` decoded as Java's `decodeForAdvice` decodes it, with `+` kept, or `name` itself where
+/// a `%` has no two ASCII hex digits after it. `None` where the escaped bytes are not UTF-8.
+fn decode_for_advice(name: &str) -> Option<String> {
     let bytes = name.as_bytes();
     let mut out = String::new();
     let mut i = 0;
@@ -618,13 +621,13 @@ fn decode_for_advice(name: &str) -> String {
             let hex = name.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok());
             match hex {
                 Some(byte) if bytes[i + 1].is_ascii_hexdigit() && bytes[i + 2].is_ascii_hexdigit() => run.push(byte),
-                _ => return name.to_owned(),
+                _ => return Some(name.to_owned()),
             }
             i += 3;
         }
-        out.push_str(&String::from_utf8_lossy(&run));
+        out.push_str(&String::from_utf8(run).ok()?);
     }
-    out
+    Some(out)
 }
 
 /// Reads `server.yaml` at `file`, or the built-in defaults when `text` is `None` (no file), and
@@ -663,10 +666,11 @@ mod tests {
 
     #[test]
     fn advice_decodes_as_url_decoder() {
-        assert_eq!(decode_for_advice("a%20b"), "a b");
-        assert_eq!(decode_for_advice("a+b%2Bc"), "a+b+c");
-        assert_eq!(decode_for_advice("%C3%A6"), "æ");
-        assert_eq!(decode_for_advice("%zz%20"), "%zz%20");
+        assert_eq!(decode_for_advice("a%20b").as_deref(), Some("a b"));
+        assert_eq!(decode_for_advice("a+b%2Bc").as_deref(), Some("a+b+c"));
+        assert_eq!(decode_for_advice("%C3%A6").as_deref(), Some("æ"));
+        assert_eq!(decode_for_advice("%zz%20").as_deref(), Some("%zz%20"));
+        assert_eq!(decode_for_advice("x%ED%A0%80"), None);
     }
 
     #[test]
