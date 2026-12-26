@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:10:1: a second YAML document starts here; a config file holds one\n<case>/routes.yaml: 1 error\n"
+}

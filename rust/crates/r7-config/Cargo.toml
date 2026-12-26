@@ -1,0 +1,17 @@
+[package]
+name = "r7-config"
+description = "r7's configuration: YAML loading, interpolation, units, the models and their validation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
