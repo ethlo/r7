@@ -29,7 +29,6 @@ import com.ethlo.r7.status.ManagementEndpoint;
 import com.ethlo.r7.status.VersionProvider;
 import com.ethlo.r7.util.SystemUtil;
 import io.helidon.http.HeaderNames;
-import io.helidon.http.Status;
 import io.helidon.webserver.ProtocolConfigs;
 import io.helidon.webserver.WebServer;
 import io.helidon.webserver.http1.Http1Config;
@@ -204,7 +203,7 @@ public final class R7Helidon
     {
         final ManagementEndpoint.Response response = endpoint.handle(req.prologue().method().text(), req.path().path(),
                 req.headers().first(HeaderNames.HOST).orElse(null), req.headers().first(HeaderNames.ACCEPT).orElse(null));
-        res.status(Status.create(response.status()));
+        res.status(HelidonStatuses.of(response.status()));
         for (final Map.Entry<String, String> header : response.headers().entrySet())
         {
             res.header(HeaderNames.create(header.getKey()), header.getValue());

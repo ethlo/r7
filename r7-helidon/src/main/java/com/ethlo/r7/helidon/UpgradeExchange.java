@@ -13,7 +13,6 @@ import com.ethlo.r7.server.blocking.BlockingServerExchange;
 import com.ethlo.r7.upstream.Tunnel;
 import io.helidon.common.buffers.BufferData;
 import io.helidon.http.HttpPrologue;
-import io.helidon.http.Status;
 import io.helidon.http.WritableHeaders;
 import io.helidon.webserver.ConnectionContext;
 
@@ -134,7 +133,7 @@ final class UpgradeExchange extends BlockingServerExchange
     private static byte[] head(final int status, final GatewayHeaders headers, final boolean close, final long contentLength)
     {
         final StringBuilder head = new StringBuilder(256);
-        head.append("HTTP/1.1 ").append(status).append(' ').append(Status.create(status).reasonPhrase()).append("\r\n");
+        head.append("HTTP/1.1 ").append(status).append(' ').append(HelidonStatuses.of(status).reasonPhrase()).append("\r\n");
         headers.forEach(head, (h, name, value) ->
         {
             // Connection is this hop's, set below; a given length replaces any other.

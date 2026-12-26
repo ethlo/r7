@@ -409,11 +409,14 @@ public abstract class GatewaySecurityKit
     @Test
     void moreHeadersThanMaxHeaderCountAreRefused() throws Exception
     {
-        final int status = send("GET /kit/limits HTTP/1.1\r\nHost: localhost\r\n" + headers(MAX_HEADER_COUNT + 5, 4) + "\r\n");
+        final String statusLine = statusLine("GET /kit/limits HTTP/1.1\r\nHost: localhost\r\n" + headers(MAX_HEADER_COUNT + 5, 4) + "\r\n");
+        final int status = statusOf(statusLine);
         assertRefused(status, "more headers than max_header_count");
         // Refused as the client's doing, not answered 500: Helidon has no count limit, so r7's
         // own check answers it, and that used to fail on a response no route had opened.
         assertThat(status).as("more headers than max_header_count").isIn(400, 431);
+        // Helidon has no reason phrase of its own for 431 and wrote the code in its place.
+        assertThat(statusLine).as("status line").doesNotEndWith(" " + status + " " + status);
     }
 
     @Test
@@ -487,6 +490,21 @@ public abstract class GatewaySecurityKit
      */
     private int send(final String request) throws IOException
     {
+        return statusOf(statusLine(request));
+    }
+
+    private static int statusOf(final String statusLine)
+    {
+        final String[] parts = statusLine.split(" ", 3);
+        return parts.length >= 2 ? Integer.parseInt(parts[1]) : -1;
+    }
+
+    /**
+     * The response's status line, or an empty string when the server closed the connection
+     * without answering.
+     */
+    private String statusLine(final String request) throws IOException
+    {
         try (Socket socket = new Socket("127.0.0.1", this.gatewayPort))
         {
             socket.setSoTimeout(10_000);
@@ -500,12 +518,11 @@ public abstract class GatewaySecurityKit
             {
                 statusLine.append((char) b);
             }
-            final String[] parts = statusLine.toString().split(" ", 3);
-            return parts.length >= 2 ? Integer.parseInt(parts[1]) : -1;
+            return statusLine.toString();
         }
         catch (final java.net.SocketException e)
         {
-            return -1;
+            return "";
         }
     }
 
