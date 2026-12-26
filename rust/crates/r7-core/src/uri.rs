@@ -214,12 +214,14 @@ pub fn redacted(url: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// Where the authority starts: after `://`, or after a leading `//` (a scheme-relative URL).
+/// Where the authority starts: after a leading `//` (a scheme-relative URL), or after the
+/// scheme's `://`, not one in the path, query or fragment.
 fn authority_start(url: &str) -> Option<usize> {
-    match url.find("://") {
-        Some(scheme) => Some(scheme + 3),
-        None => url.starts_with("//").then_some(2),
+    if url.starts_with("//") {
+        return Some(2);
     }
+    let scheme = url.find("://")?;
+    (!url[..scheme].contains(['/', '?', '#'])).then_some(scheme + 3)
 }
 
 /// The last `@` in the authority.
@@ -320,6 +322,10 @@ mod tests {
         assert_eq!(redacted("http://backend/x@y"), "http://backend/x@y");
         assert_eq!(redacted("backend@x"), "backend@x");
         assert_eq!(redacted("//svc:pw@backend/x"), "//******@backend/x");
+        assert_eq!(
+            redacted("//svc:pw@backend/x?next=https://example.org"),
+            "//******@backend/x?next=https://example.org"
+        );
         assert!(has_user_info("http://******@backend") && !has_user_info("http://backend/x@y"));
     }
 
