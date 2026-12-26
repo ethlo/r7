@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:6:21: routes.fullwidth.filters[0].SetStatus.status: expected an HTTP status code, got '２００'\n<case>/routes.yaml:14:21: routes.arabic-indic.filters[0].SetStatus.status: expected an HTTP status code, got '٤٠٤'\n<case>/routes.yaml: 2 errors\n"
+}

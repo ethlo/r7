@@ -86,7 +86,7 @@ a value that fails holds `error`, the message, instead of a result.
 | --- | --- |
 | `fingerprints.json` | The journal's `fp:` fingerprint of a value under a key |
 | `yaml-trees.json` | YAML text as the config loader reads it before binding: each node with its type (`int`, `long`, `bigint`, `bool`, `null`, `str`, `map`, `seq`), where each value and key was written (`line:column` by JSON Pointer), or the error and its position. Scalars resolve by YAML 1.2's JSON schema (`True`, `yes`, `~` and `0x1F` are text), except that a float stays the text it was written as (`1.10`, `1e3`); aliases, second documents and tags other than `!!str` and `!` are refused. Where a syntax error is reported and how it is worded after `invalid YAML: ` are the Java parser's own: another implementation must refuse the same texts, and place an alias or a second document where Java does |
-| `yaml-binding.json` | Each of a set of YAML values (`v: <value>`) bound to each kind of setting r7 has: `Boolean`, `boolean`, `Integer`, `int`, `Long`, `Double`, `String`, `Duration`, `DataSize`, enums, `HttpStatus`, lists, maps and a record. Holds the bound value (durations and sizes as config files write them, enums by name) or the error. A whole number is a number or text holding one, in range; a boolean is `true` or `false`, or text saying one of them in any case; an enum is its name as written, never a number; an empty value is refused where it is not text |
+| `yaml-binding.json` | Each of a set of YAML values (`v: <value>`) bound to each kind of setting r7 has: `Boolean`, `boolean`, `Integer`, `int`, `Long`, `Double`, `String`, `Duration`, `DataSize`, enums, `HttpStatus`, lists, maps and a record. Holds the bound value (durations and sizes as config files write them, enums by name) or the error. A whole number is a number or text holding one, in range; a boolean is `true` or `false`, or text saying one of them in any ASCII case; an enum is its name as written (spaces around it are dropped), never a number; an empty value is refused where it is not text |
 | `human-units.json` | Durations (to milliseconds) and data sizes (to bytes) as config files write them |
 | `cidr-ranges.json` | Parsing a `trusted_proxies` or `RemoteAddr` range, and whether it contains an address |
 | `request-paths.json` | Percent-decoding a request path, the path guard's verdict (`DOT_SEGMENT`, `BACKSLASH`, ...), and re-encoding the path for the upstream; encoding a query value |
@@ -178,7 +178,13 @@ the fixed form becomes the contract, and the files here are regenerated with the
   the upstream's target URLs). A filter's `args` are the exception: they are shown as the file
   wrote them, sensitive values masked, so `refill_period: 60s` stays `60s` there.
 - Addresses must be written in full (`10.0.0.0/8`, never `10.0.0/8` or an IPv4-mapped IPv6
-  form), and a path whose escapes are not UTF-8 is refused with `400`.
+  form), plainly (no `[::1]` brackets or `%eth0` zone), with ASCII digits, and a path whose
+  escapes are not UTF-8 is refused with `400`.
+- Numbers r7 reads from text, such as an HTTP status, are ASCII digits: `Integer.parseInt` also
+  read `２００` as 200.
+- A list that holds an empty entry is refused (`holds an empty entry: give an origin, or remove
+  the entry`) rather than handing the filter a null: a null Cors origin crashed startup, and a null
+  Cors method was sent as `GET,null`.
 - A `routes.yaml` entry is read as written or refused, never half-read: a `filters` entry naming
   two filters is refused rather than keeping the first, an empty entry (`-` alone) in `routes`,
   `filters` or `upstream.targets` is refused at its line, and the predicates of one `match` entry

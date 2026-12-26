@@ -1,8 +1,10 @@
 package com.ethlo.r7.util;
 
 import java.time.Duration;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -67,6 +69,21 @@ public class ValidatorUtils
         if (value != null && value.isBlank())
         {
             this.result.addError(property, "'" + property + "' cannot be blank");
+        }
+        return this;
+    }
+
+    /**
+     * Refuses a list that holds an empty entry (a bare {@code -} or {@code null}), which would
+     * otherwise reach the filter or predicate as a null it cannot use.
+     *
+     * @param what what an entry holds, such as "an origin"
+     */
+    public ValidatorUtils noEmptyEntries(final String property, final Collection<?> values, final String what)
+    {
+        if (values != null && values.stream().anyMatch(Objects::isNull))
+        {
+            this.result.addError(property, "holds an empty entry: give " + what + ", or remove the entry");
         }
         return this;
     }
