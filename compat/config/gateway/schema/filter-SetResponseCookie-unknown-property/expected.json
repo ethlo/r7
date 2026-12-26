@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: Invalid configuration file: null\n\nUnknown configuration option: 'no_such_property' at [no_such_property]\nLocation: line -1, column -1\n\nKnown properties are: [name, value, domain, path, max_age, secure, http_only, same_site]\n\nRemove the option or check for spelling mistakes.\n"
+  "stderr" : "<case>/routes.yaml:12:7: routes.docs-example.filters[0].SetResponseCookie.no_such_property: unknown option 'no_such_property'; the options here are domain, http_only, max_age, name, path, same_site, secure, value\n<case>/routes.yaml: 1 error\n"
 }

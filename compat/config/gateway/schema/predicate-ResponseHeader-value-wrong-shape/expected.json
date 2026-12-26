@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: MismatchedInputException: Cannot deserialize value of type `java.lang.String` from Array value (token `JsonToken.START_ARRAY`)\n at [No location information] (through reference chain: com.ethlo.r7.predicates.ResponseHeaderFactory$Config[\"value\"])\n"
+  "stderr" : "<case>/routes.yaml:14:11: routes.docs-example.journal.on_response[0].match[0].ResponseHeader.value: expected text, got a list\n<case>/routes.yaml: 1 error\n"
 }

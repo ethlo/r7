@@ -80,7 +80,7 @@ class ConfigCheckTest
         final Path routes = Files.writeString(this.dir.resolve("routes.yaml"), ROUTES.replace("    match:", "    matches:"));
 
         assertThat(check(routes, this.server)).isEqualTo(ConfigCheck.INVALID);
-        assertThat(err()).startsWith(routes + ": ").contains("matches");
+        assertThat(err()).startsWith(routes + ":6:5: routes.echo.matches: unknown option 'matches'; did you mean 'match'?");
         assertThat(out()).isEmpty();
         assertThat(this.journals).doesNotExist();
     }
@@ -91,7 +91,7 @@ class ConfigCheckTest
         final Path routes = Files.writeString(this.dir.resolve("routes.yaml"), ROUTES + ROUTES.replace("routes:\n", ""));
 
         assertThat(check(routes, this.server)).isEqualTo(ConfigCheck.INVALID);
-        assertThat(err()).contains("[routes.echo] id is not unique").doesNotContain("\tat ");
+        assertThat(err()).contains("routes.echo: id is not unique").doesNotContain("\tat ");
     }
 
     @Test
@@ -102,7 +102,7 @@ class ConfigCheckTest
                           interval: 1x"""));
 
         assertThat(check(routes, this.server)).isEqualTo(ConfigCheck.INVALID);
-        assertThat(err()).startsWith(routes + ": ").contains("interval");
+        assertThat(err()).startsWith(routes + ":").contains("routes.echo.filters[0].SimpleMetrics.interval: '1x' is not a duration");
     }
 
     @Test
@@ -116,7 +116,7 @@ class ConfigCheckTest
                 """.formatted(this.journals));
 
         assertThat(check(routes, this.server)).isEqualTo(ConfigCheck.INVALID);
-        assertThat(err()).startsWith(this.server + ": ").contains("[storage.shard_count]");
+        assertThat(err()).startsWith(this.server + ":").contains(": storage.shard_count: must be a power of two");
         assertThat(this.journals).doesNotExist();
     }
 
@@ -127,7 +127,7 @@ class ConfigCheckTest
                 ROUTES.replace("http://127.0.0.1:9", "${R7_CONFIG_CHECK_TEST_UNSET_UPSTREAM}"));
 
         assertThat(check(routes, this.server)).isEqualTo(ConfigCheck.INVALID);
-        assertThat(err()).contains("Missing required environment variable 'R7_CONFIG_CHECK_TEST_UNSET_UPSTREAM'");
+        assertThat(err()).contains("routes.echo.upstream.targets[0].url: ${R7_CONFIG_CHECK_TEST_UNSET_UPSTREAM} is not set");
     }
 
     @Test

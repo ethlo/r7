@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 
+import com.ethlo.r7.config.ConfigMessages;
 import com.ethlo.r7.validation.ValidatableConfig;
 import com.ethlo.r7.validation.ValidationResult;
 
@@ -81,7 +82,7 @@ public record ReaperConfig(
         }
         if (!ttl().isPositive())
         {
-            result.addError("ttl", "must be positive, was " + ttl());
+            result.addError("ttl", "must be positive, was " + ConfigMessages.quote(ttl()));
         }
         if (minAge().isNegative())
         {
@@ -96,7 +97,7 @@ public record ReaperConfig(
         }
         if (!pollInterval().isPositive())
         {
-            result.addError("poll_interval", "must be positive, was " + pollInterval());
+            result.addError("poll_interval", "must be positive, was " + ConfigMessages.quote(pollInterval()));
         }
     }
 }

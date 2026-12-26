@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: No routes defined\n"
+  "stderr" : "<case>/routes.yaml: no routes defined\n<case>/routes.yaml: 1 error\n"
 }

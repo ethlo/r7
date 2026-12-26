@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.docs-example.filters.capacity] 'capacity' must be a positive integer value, got: null\n - [routes.docs-example.filters.refill_tokens] 'refill_tokens' must be a positive integer value, got: null\n - [routes.docs-example.filters.refill_period] 'refill_period' must be a positive duration, got: null\n - [routes.docs-example.filters.max_bucket_ttl] 'max_bucket_ttl' must be a positive duration, got: null\n"
+  "stderr" : "<case>/routes.yaml:11:5: routes.docs-example.filters[0].RateLimiter.capacity: 'capacity' must be a positive integer value, got: nothing\n<case>/routes.yaml:11:5: routes.docs-example.filters[0].RateLimiter.refill_tokens: 'refill_tokens' must be a positive integer value, got: nothing\n<case>/routes.yaml:11:5: routes.docs-example.filters[0].RateLimiter.refill_period: 'refill_period' must be a positive duration, got: nothing\n<case>/routes.yaml:11:5: routes.docs-example.filters[0].RateLimiter.max_bucket_ttl: 'max_bucket_ttl' must be a positive duration, got: nothing\n<case>/routes.yaml: 4 errors\n"
 }

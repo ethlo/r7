@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.a.upstream] null cannot remove an inherited upstream; leave the key out to inherit it.\n"
+  "stderr" : "<case>/routes.yaml:9:5: routes.a.upstream: null cannot remove an inherited upstream; leave the key out to inherit it.\n<case>/routes.yaml: 1 error\n"
 }

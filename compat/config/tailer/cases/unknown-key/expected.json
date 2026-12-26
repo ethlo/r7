@@ -1,4 +1,4 @@
 {
   "valid" : false,
-  "error" : "Invalid configuration file: <case>/tailer.yaml\n\nUnknown configuration option: 'jsn' at [jsn]\nLocation: line -1, column -1\n\nKnown properties are: [journal_dir, checkpoint_dir, poll_interval, warc, json]\n\nRemove the option or check for spelling mistakes."
+  "error" : "<case>/tailer.yaml:1:1: jsn: unknown option 'jsn'; did you mean 'json'?\n<case>/tailer.yaml: 1 error"
 }

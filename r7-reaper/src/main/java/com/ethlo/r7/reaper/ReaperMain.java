@@ -10,7 +10,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.ethlo.r7.config.YamlConfigSupport;
-import com.ethlo.r7.validation.ValidationResult;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -86,9 +85,7 @@ public final class ReaperMain
             logger.warn("No settings found in reaper.yaml, using only defaults");
             config = ReaperConfig.standard();
         }
-        final ValidationResult result = new ValidationResult();
-        config.validate(result);
-        result.throwIfInvalid();
+        YamlConfigSupport.validate(mapper, configFile, config);
         return config;
     }
 }

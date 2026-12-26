@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.api.match[0].or] Empty 'or': name at least one predicate, or remove it\n"
+  "stderr" : "<case>/routes.yaml:4:9: routes.api.match[0].or: empty 'or': name at least one predicate, or remove it\n<case>/routes.yaml: 1 error\n"
 }

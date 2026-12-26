@@ -1,4 +1,4 @@
 {
   "valid" : false,
-  "error" : "Invalid duration format: 'five minutes'. Supported formats: 10ms, 5s, 2m, 1h, 3d\n at [No location information] (through reference chain: com.ethlo.r7.tailer.app.TailerAppConfig[\"json\"]->com.ethlo.r7.tailer.app.JsonOutputConfig[\"max_file_age\"])"
+  "error" : "<case>/tailer.yaml:3:3: json.max_file_age: 'five minutes' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\n<case>/tailer.yaml: 1 error"
 }

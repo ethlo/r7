@@ -118,10 +118,11 @@ regenerated too).
 
 ## Known Java-isms
 
-The corpus records Java as it is, including messages a second implementation should not have
-to imitate: Jackson exception names and Java type names in binding errors
-(`MismatchedInputException: Cannot deserialize value of type 'java.lang.String'...`),
-`line -1, column -1` locations, Java `toString()` forms in the management view (`destination`,
+Configuration errors are one line each, `file:line:column: path: message`, then a line counting
+them; the messages name YAML shapes and r7's own terms, never a Java type.
+
+The corpus still records Java as it is in a few places a second implementation should not have
+to imitate: Java `toString()` forms in the management view (`destination`,
 the upstream node's `summary`) and ISO-8601 durations such as `PT30S`. Among the vectors, Java's
 address parser accepts `10.0.0/8` as `10.0.0.0/8` and reads `::ffff:10.0.0.1/128` as IPv4, and
 a path with invalid UTF-8 (`/a%FF`) is decoded to U+FFFD and forwarded as `/a%EF%BF%BD`. In the

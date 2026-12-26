@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [unrouted.journal.on_request[0].match[0].UnroutedReason] Unrecognized property 'no_such_property'. Known properties are: [include]\n"
+  "stderr" : "<case>/routes.yaml:7:11: unrouted.journal.on_request[0].match[0].UnroutedReason.no_such_property: unknown option 'no_such_property'; the options here are include\n<case>/routes.yaml: 1 error\n"
 }

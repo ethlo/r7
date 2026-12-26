@@ -33,7 +33,7 @@ public final class HumanUnits
         final Matcher matcher = DURATION_PATTERN.matcher(trimmed);
         if (!matcher.matches())
         {
-            throw new ConfigurationException("Invalid duration format: '" + text + "'. Supported formats: 10ms, 5s, 2m, 1h, 3d");
+            throw new ConfigurationException("'" + text + "' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d");
         }
 
         final long amount = Long.parseLong(matcher.group(1));
@@ -58,7 +58,7 @@ public final class HumanUnits
         final Matcher matcher = DATA_SIZE_PATTERN.matcher(trimmed);
         if (!matcher.matches())
         {
-            throw new ConfigurationException("Invalid data size format: '" + text + "'. Supported formats: 1024, 8kb, 200mb, 1gb");
+            throw new ConfigurationException("'" + text + "' is not a size; write it as 1024, 8kb, 200mb or 1gb");
         }
 
         final String unit = matcher.group(2) != null ? matcher.group(2).toLowerCase() : "b";
@@ -76,7 +76,65 @@ public final class HumanUnits
         }
         catch (final ArithmeticException | NumberFormatException e)
         {
-            throw new ConfigurationException("Data size too large: '" + text + "'");
+            throw new ConfigurationException("'" + text + "' is too large a size");
         }
+    }
+
+    /**
+     * @return {@code duration} as a config file writes it, in the largest unit that holds it
+     * exactly: {@code 30s}, {@code 1500ms}, {@code 2m}
+     */
+    public static String format(final Duration duration)
+    {
+        if (duration.isNegative() || duration.getNano() % 1_000_000 != 0)
+        {
+            return duration.toNanos() + "ns";
+        }
+        final long millis = duration.toMillis();
+        if (millis != 0)
+        {
+            if (millis % 86_400_000L == 0)
+            {
+                return millis / 86_400_000L + "d";
+            }
+            if (millis % 3_600_000L == 0)
+            {
+                return millis / 3_600_000L + "h";
+            }
+            if (millis % 60_000L == 0)
+            {
+                return millis / 60_000L + "m";
+            }
+            if (millis % 1000L == 0)
+            {
+                return millis / 1000L + "s";
+            }
+        }
+        return millis + "ms";
+    }
+
+    /**
+     * @return {@code size} as a config file writes it, in the largest unit that holds it exactly:
+     * {@code 8kb}, {@code 2mb}, {@code 1500b}
+     */
+    public static String format(final DataSize size)
+    {
+        final long bytes = size.bytes();
+        if (bytes != 0)
+        {
+            if (bytes % (1L << 30) == 0)
+            {
+                return bytes / (1L << 30) + "gb";
+            }
+            if (bytes % (1L << 20) == 0)
+            {
+                return bytes / (1L << 20) + "mb";
+            }
+            if (bytes % 1024 == 0)
+            {
+                return bytes / 1024 + "kb";
+            }
+        }
+        return bytes + "b";
     }
 }

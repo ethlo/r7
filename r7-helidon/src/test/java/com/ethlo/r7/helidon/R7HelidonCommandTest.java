@@ -69,7 +69,7 @@ class R7HelidonCommandTest
         final Path server = Files.writeString(this.dir.resolve("server.yaml"), "storage:\n  work_dir: %s\n".formatted(this.dir.resolve("journals")));
 
         assertThat(run(env(routes, server), "--validate-only")).isEqualTo(1);
-        assertThat(this.err.toString(StandardCharsets.UTF_8)).contains("[routes.echo] id is not unique");
+        assertThat(this.err.toString(StandardCharsets.UTF_8)).contains("routes.echo: id is not unique");
     }
 
     @Test

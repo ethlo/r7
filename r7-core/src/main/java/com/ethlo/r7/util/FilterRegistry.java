@@ -31,6 +31,11 @@ public final class FilterRegistry
                 ));
     }
 
+    public boolean has(final String filterName)
+    {
+        return this.factories.containsKey(filterName);
+    }
+
     public GatewayFilterFactory get(String filterName)
     {
         GatewayFilterFactory factory = factories.get(filterName);

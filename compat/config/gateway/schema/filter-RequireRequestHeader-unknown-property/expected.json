@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: Invalid configuration file: null\n\nUnknown configuration option: 'no_such_property' at [no_such_property]\nLocation: line -1, column -1\n\nKnown properties are: [name, reject_status_code]\n\nRemove the option or check for spelling mistakes.\n"
+  "stderr" : "<case>/routes.yaml:12:7: routes.docs-example.filters[0].RequireRequestHeader.no_such_property: unknown option 'no_such_property'; the options here are name, reject_status_code\n<case>/routes.yaml: 1 error\n"
 }

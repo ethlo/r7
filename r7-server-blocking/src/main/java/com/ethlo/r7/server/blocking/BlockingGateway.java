@@ -379,7 +379,14 @@ public final class BlockingGateway implements AutoCloseable
         // must be the error naming it, before any journal directory is touched.
         final ValidationResult result = new ValidationResult();
         serverConfig.validate(result);
-        result.throwIfInvalid();
+        try
+        {
+            result.throwIfInvalid();
+        }
+        catch (final ConfigurationException e)
+        {
+            throw Files.exists(serverFile) ? ConfigurationManager.inFile(e, serverFile) : e;
+        }
         return serverConfig;
     }
 

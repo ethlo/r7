@@ -14,7 +14,6 @@ import com.ethlo.r7.journal.api.ExchangeCompletionListener;
 import com.ethlo.r7.journal.api.ReassemblyOptions;
 import com.ethlo.r7.r7f.R7Tailer;
 import com.ethlo.r7.validation.ValidatableConfig;
-import com.ethlo.r7.validation.ValidationResult;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -58,9 +57,7 @@ public final class TailerRunner
             logger.warn("No settings found in {}, using only defaults", configFile);
             config = defaults.get();
         }
-        final ValidationResult result = new ValidationResult();
-        config.validate(result);
-        result.throwIfInvalid();
+        YamlConfigSupport.validate(mapper, configFile, config);
         return config;
     }
 

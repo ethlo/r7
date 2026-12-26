@@ -8,19 +8,20 @@ import java.time.Duration;
 import java.util.List;
 
 import com.ethlo.r7.config.model.DataSize;
+import com.ethlo.r7.validation.ValidatableConfig;
+import com.ethlo.r7.validation.ValidationResult;
+import org.snakeyaml.engine.v2.exceptions.MarkedYamlEngineException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonPointer;
 import tools.jackson.core.TokenStreamLocation;
 import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.deser.std.StdDeserializer;
-import tools.jackson.databind.exc.InvalidFormatException;
-import tools.jackson.databind.exc.MismatchedInputException;
-import tools.jackson.databind.exc.UnrecognizedPropertyException;
-import tools.jackson.databind.exc.ValueInstantiationException;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -125,51 +126,122 @@ public final class YamlConfigSupport
      */
     public static <T> T load(final ObjectMapper mapper, final Path yamlFile, final String contents, final Class<T> type, final TreeInspector beforeBinding, final TreeInspector inspector)
     {
+        final JsonNode root = readTree(mapper, yamlFile, contents);
+        final YamlSourcePositions positions = new YamlSourcePositions(mapper, contents);
+        final ConfigSource source = new ConfigSource(root, positions);
         try
         {
-            final JsonNode root = mapper.readTree(contents);
-            interpolateTree(root);
-            beforeBinding.inspect(root, new YamlSourcePositions(mapper, contents));
+            interpolateTree(root, JsonPointer.empty(), source);
+            beforeBinding.inspect(root, positions);
             final T value = mapper.treeToValue(root, type);
-            inspector.inspect(root, new YamlSourcePositions(mapper, contents));
+            inspector.inspect(root, positions);
             return value;
         }
-        catch (JacksonYAMLParseException e)
+        catch (final ConfigurationException e)
         {
-            throw new ConfigurationException(formatYamlSyntaxError(yamlFile, e));
+            throw e.in(yamlFile, source);
         }
-        catch (UnrecognizedPropertyException e)
+        catch (final DatabindException e)
         {
-            throw new ConfigurationException(formatUnknownProperty(yamlFile, e));
+            throw new ConfigurationException(List.of(ConfigMessages.problemOf(e, root, JsonPointer.empty(), source, null))).in(yamlFile, source);
         }
-        catch (InvalidFormatException e)
+    }
+
+    /**
+     * Validates {@code config}, loaded from {@code file} with {@code mapper}, and refuses it with
+     * every problem shown at its line in the file.
+     */
+    public static void validate(final ObjectMapper mapper, final Path file, final ValidatableConfig config)
+    {
+        final ValidationResult result = new ValidationResult();
+        config.validate(result);
+        try
         {
-            throw new ConfigurationException(formatMappingError(yamlFile, e));
+            result.throwIfInvalid();
         }
-        catch (ValueInstantiationException e)
+        catch (final ConfigurationException e)
         {
-            // A ConfigurationException thrown by a @JsonCreator (e.g. rejecting a malformed
-            // shorthand) arrives wrapped; unwrap it so callers see the readable message, not
-            // Jackson's construction-failure noise around it.
-            if (e.getCause() instanceof ConfigurationException configurationException)
+            throw inFile(mapper, e, file);
+        }
+    }
+
+    /**
+     * @return {@code e} as problems in {@code file}, each shown at its line in it, for a check
+     * that runs on a file's bound value after loading succeeded. The file is read again only
+     * then: a file that is valid is parsed once.
+     */
+    public static ConfigurationException inFile(final ObjectMapper mapper, final ConfigurationException e, final Path file)
+    {
+        if (e.file().isPresent())
+        {
+            return e;
+        }
+        try
+        {
+            final String contents = Files.readString(file);
+            return e.in(file, new ConfigSource(mapper.readTree(contents), new YamlSourcePositions(mapper, contents)));
+        }
+        catch (final IOException | RuntimeException readFailure)
+        {
+            return e.in(file, null);
+        }
+    }
+
+    /**
+     * @return the tree of {@code contents}, refused with the YAML parser's own explanation and
+     * the position it stopped at when the text is not YAML
+     */
+    public static JsonNode readTree(final ObjectMapper mapper, final Path yamlFile, final String contents)
+    {
+        try
+        {
+            return mapper.readTree(contents);
+        }
+        catch (final JacksonYAMLParseException e)
+        {
+            throw new ConfigurationException(List.of(syntaxProblem(e))).in(yamlFile, null);
+        }
+    }
+
+    /**
+     * @return the YAML parser's explanation of {@code e}, at the position where it found the
+     * problem, and with where the construct it was reading began
+     */
+    public static ConfigProblem syntaxProblem(final JacksonYAMLParseException e)
+    {
+        if (e.getCause() instanceof MarkedYamlEngineException marked)
+        {
+            final StringBuilder message = new StringBuilder("invalid YAML: ");
+            if (marked.getContext() != null)
             {
-                throw configurationException;
+                message.append(marked.getContext());
+                marked.getContextMark().ifPresent(mark -> message.append(" started at line ").append(mark.getLine() + 1)
+                        .append(", column ").append(mark.getColumn() + 1));
+                message.append(", ");
             }
-            throw e;
+            message.append(marked.getProblem());
+            final YamlSourcePositions.Position position = marked.getProblemMark()
+                    .map(mark -> new YamlSourcePositions.Position(mark.getLine() + 1, mark.getColumn() + 1))
+                    .orElse(null);
+            return new ConfigProblem(null, position, message.toString());
         }
+        final TokenStreamLocation location = e.getLocation();
+        return new ConfigProblem(null, location == null ? null : new YamlSourcePositions.Position(location.getLineNr(), location.getColumnNr()),
+                "invalid YAML: " + e.getOriginalMessage());
     }
 
     /**
      * Interpolates every textual scalar in the tree in place. Object keys are left untouched -
      * only values carry operator-supplied content that env interpolation is for.
      */
-    private static void interpolateTree(final JsonNode node)
+    private static void interpolateTree(final JsonNode node, final JsonPointer pointer, final ConfigSource source)
     {
         if (node instanceof ObjectNode objectNode)
         {
             for (final var entry : objectNode.properties())
             {
-                interpolateChild(objectNode::set, entry.getKey(), entry.getValue());
+                final JsonPointer child = pointer.appendProperty(entry.getKey());
+                interpolateChild(objectNode::set, entry.getKey(), entry.getValue(), child, source);
             }
         }
         else if (node instanceof ArrayNode arrayNode)
@@ -177,7 +249,7 @@ public final class YamlConfigSupport
             for (int i = 0; i < arrayNode.size(); i++)
             {
                 final int index = i;
-                interpolateChild((key, value) -> arrayNode.set(index, value), null, arrayNode.get(i));
+                interpolateChild((key, value) -> arrayNode.set(index, value), null, arrayNode.get(i), pointer.appendIndex(i), source);
             }
         }
     }
@@ -187,137 +259,25 @@ public final class YamlConfigSupport
         void set(String key, JsonNode value);
     }
 
-    private static void interpolateChild(final NodeSetter setter, final String key, final JsonNode value)
+    private static void interpolateChild(final NodeSetter setter, final String key, final JsonNode value, final JsonPointer pointer, final ConfigSource source)
     {
-        if (value.isTextual())
+        if (value.isString())
         {
-            setter.set(key, StringNode.valueOf(EnvInterpolator.interpolate(value.asString())));
+            final String interpolated;
+            try
+            {
+                interpolated = EnvInterpolator.interpolate(value.asString());
+            }
+            catch (final ConfigurationException e)
+            {
+                throw e.under(source.pathOf(pointer));
+            }
+            setter.set(key, StringNode.valueOf(interpolated));
         }
         else
         {
-            interpolateTree(value);
+            interpolateTree(value, pointer, source);
         }
-    }
-
-    /**
-     * @param file the source file, for the error message; may be {@code null} when the input
-     *             being bound did not come directly from a file (e.g. inline filter arguments)
-     */
-    public static String formatYamlSyntaxError(
-            final Path file,
-            final JacksonYAMLParseException e)
-    {
-        final TokenStreamLocation loc = e.getLocation();
-
-        // Extract the highly readable SnakeYAML explanation, cutting off Jackson's internal trace info
-        String cleanMessage = e.getMessage();
-        final int sourceTraceIndex = cleanMessage.indexOf("\n at [Source");
-        if (sourceTraceIndex != -1)
-        {
-            cleanMessage = cleanMessage.substring(0, sourceTraceIndex);
-        }
-
-        final StringBuilder sb = new StringBuilder();
-
-        sb.append("Invalid YAML syntax in configuration file: ")
-                .append(file)
-                .append(System.lineSeparator())
-                .append(System.lineSeparator());
-
-        sb.append(cleanMessage)
-                .append(System.lineSeparator())
-                .append(System.lineSeparator());
-
-        if (loc != null)
-        {
-            sb.append("Fix the structural error around line ")
-                    .append(loc.getLineNr())
-                    .append(", column ")
-                    .append(loc.getColumnNr())
-                    .append(".");
-        }
-
-        return sb.toString();
-    }
-
-    public static String formatMappingError(
-            final Path file,
-            final MismatchedInputException e)
-    {
-        final TokenStreamLocation loc = e.getLocation();
-
-        final StringBuilder sb = new StringBuilder();
-
-        sb.append("Configuration mapping error in ")
-                .append(file);
-
-        if (loc != null)
-        {
-            sb.append(" at line ")
-                    .append(loc.getLineNr())
-                    .append(", column ")
-                    .append(loc.getColumnNr());
-        }
-
-        sb.append(System.lineSeparator());
-
-        if (!e.getPath().isEmpty())
-        {
-            sb.append("Property path: ")
-                    .append(formatPath(e.getPath()))
-                    .append(System.lineSeparator());
-        }
-
-        sb.append(e.getOriginalMessage());
-
-        return sb.toString();
-    }
-
-    public static String formatUnknownProperty(
-            final Path file,
-            final UnrecognizedPropertyException e)
-    {
-        final TokenStreamLocation loc = e.getLocation();
-        final StringBuilder sb = new StringBuilder();
-
-        sb.append("Invalid configuration file: ")
-                .append(file)
-                .append(System.lineSeparator())
-                .append(System.lineSeparator());
-
-        sb.append("Unknown configuration option: '")
-                .append(e.getPropertyName())
-                .append("'");
-
-        if (!e.getPath().isEmpty())
-        {
-            sb.append(" at [").append(formatPath(e.getPath())).append("]");
-        }
-
-        sb.append(System.lineSeparator());
-
-        if (loc != null)
-        {
-            sb.append("Location: line ")
-                    .append(loc.getLineNr())
-                    .append(", column ")
-                    .append(loc.getColumnNr())
-                    .append(System.lineSeparator());
-        }
-
-        sb.append(System.lineSeparator());
-
-        if (e.getKnownPropertyIds() != null && !e.getKnownPropertyIds().isEmpty())
-        {
-            sb.append("Known properties are: ")
-                    .append(e.getKnownPropertyIds())
-                    .append(System.lineSeparator())
-                    .append(System.lineSeparator());
-        }
-
-        sb.append("Remove the option or check for spelling mistakes.");
-
-        return sb.toString();
     }
 
     /**
@@ -356,6 +316,10 @@ public final class YamlConfigSupport
         @Override
         public Duration deserialize(final JsonParser p, final DeserializationContext ctxt)
         {
+            if (!p.currentToken().isScalarValue())
+            {
+                return (Duration) ctxt.handleUnexpectedToken(Duration.class, p);
+            }
             return HumanUnits.parseDuration(p.getString());
         }
     }
@@ -370,6 +334,10 @@ public final class YamlConfigSupport
         @Override
         public DataSize deserialize(final JsonParser p, final DeserializationContext ctxt)
         {
+            if (!p.currentToken().isScalarValue())
+            {
+                return (DataSize) ctxt.handleUnexpectedToken(DataSize.class, p);
+            }
             return HumanUnits.parseDataSize(p.getString());
         }
     }

@@ -45,13 +45,11 @@ import com.ethlo.r7.validation.ValidationResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.deser.std.StdDeserializer;
-import tools.jackson.databind.exc.InvalidFormatException;
-import tools.jackson.databind.exc.UnrecognizedPropertyException;
 import tools.jackson.databind.module.SimpleModule;
-import tools.jackson.dataformat.yaml.JacksonYAMLParseException;
 
 public final class ConfigurationManager
 {
@@ -152,7 +150,45 @@ public final class ConfigurationManager
      */
     public RouteRegistry.Snapshot buildFrom(final Path routesFile, final byte[] bytes)
     {
-        RoutesDefinition routesConfig = this.loadRoutes(routesFile, decode(routesFile, bytes));
+        final String contents = decode(routesFile, bytes);
+        try
+        {
+            return this.buildFrom(routesFile, contents, bytes);
+        }
+        catch (final ConfigurationException e)
+        {
+            throw e.file().isPresent() ? e : e.in(routesFile, sourceOf(contents));
+        }
+    }
+
+    /**
+     * @return {@code e} as problems in {@code file}, each shown at its line in it: for a check
+     * that runs on a file's bound value, after loading succeeded
+     */
+    public static ConfigurationException inFile(final ConfigurationException e, final Path file)
+    {
+        return YamlConfigSupport.inFile(mapper, e, file);
+    }
+
+    /**
+     * The tree and positions of a routes file that failed after binding, to show each problem
+     * at its line. Read again only then: a file that loads is parsed once.
+     */
+    private static ConfigSource sourceOf(final String contents)
+    {
+        try
+        {
+            return new ConfigSource(mapper.readTree(contents), new YamlSourcePositions(mapper, contents));
+        }
+        catch (final RuntimeException e)
+        {
+            return null;
+        }
+    }
+
+    private RouteRegistry.Snapshot buildFrom(final Path routesFile, final String contents, final byte[] bytes)
+    {
+        RoutesDefinition routesConfig = this.loadRoutes(routesFile, contents);
         if (routesConfig == null)
         {
             log.warn("No routes found");
@@ -163,7 +199,7 @@ public final class ConfigurationManager
         routesConfig.validate(validationResult);
         if (validationResult.hasErrors())
         {
-            throw new ConfigurationException("routes.yaml validation failed. Errors: " + String.join(", ", validationResult.getErrors()));
+            validationResult.throwIfInvalid();
         }
         return this.build(routesConfig, sourceDigest(bytes));
     }
@@ -213,7 +249,7 @@ public final class ConfigurationManager
         }
         catch (final CharacterCodingException e)
         {
-            throw new ConfigurationException("Invalid configuration file: " + file + " is not valid UTF-8");
+            throw new ConfigurationException("is not valid UTF-8").in(file, null);
         }
     }
 
@@ -262,9 +298,9 @@ public final class ConfigurationManager
         // RateLimiter declared there must see every request against one shared set of buckets,
         // not a fresh instance - and its private cache - per route it is wired onto.
         final List<GatewayFilter> rootFilters = new ArrayList<>();
-        for (final FilterDefinition filterDef : config.filters())
+        for (int i = 0; i < config.filters().size(); i++)
         {
-            instantiateFilters(new FilterCreationContext(ROOT_FILTER_ROUTE_ID, engineContext), validationResult.nested("filters"), rootFilters, filterDef);
+            instantiateFilters(new FilterCreationContext(ROOT_FILTER_ROUTE_ID, engineContext), validationResult, rootFilters, config.filters().get(i), i);
         }
 
         // Journal rules, like filters, are built once where they are declared: a root or group rule
@@ -289,9 +325,10 @@ public final class ConfigurationManager
                 {
                     final ValidationResult groupResult = validationResult.nested("routes").nested(group.group());
                     final List<GatewayFilter> groupFilters = new ArrayList<>();
-                    for (final FilterDefinition filterDef : Optional.ofNullable(group.filters()).orElse(List.of()))
+                    final List<FilterDefinition> groupFilterDefinitions = Optional.ofNullable(group.filters()).orElse(List.of());
+                    for (int i = 0; i < groupFilterDefinitions.size(); i++)
                     {
-                        instantiateFilters(new FilterCreationContext(group.group(), engineContext), groupResult.nested("filters"), groupFilters, filterDef);
+                        instantiateFilters(new FilterCreationContext(group.group(), engineContext), groupResult, groupFilters, groupFilterDefinitions.get(i), i);
                     }
                     final CompiledJournal groupJournal = this.compileJournal(group.journal(), "routes." + group.group() + ".journal", validationResult);
                     final Condition groupMatch = group.match() == null
@@ -429,7 +466,16 @@ public final class ConfigurationManager
         for (int i = 0; i < filters.size(); i++)
         {
             final FilterDefinition filter = filters.get(i);
-            final GatewayFilterFactory<?> factory = filterRegistry.get(filter.name());
+            final GatewayFilterFactory<?> factory;
+            try
+            {
+                factory = filterRegistry.get(filter.name());
+            }
+            catch (final ConfigurationException e)
+            {
+                result.nested("filters[" + i + "]").addAll(e.under(filter.name()));
+                continue;
+            }
             final Set<DeclarationLevel> levels = factory.levels();
             if (!levels.contains(level))
             {
@@ -450,9 +496,9 @@ public final class ConfigurationManager
         filters.addAll(groupFilters);
         if (routeDefinition.filters() != null)
         {
-            for (final FilterDefinition filterDef : routeDefinition.filters())
+            for (int i = 0; i < routeDefinition.filters().size(); i++)
             {
-                instantiateFilters(filterCreationContext, routeResult.nested("filters"), filters, filterDef);
+                instantiateFilters(filterCreationContext, routeResult, filters, routeDefinition.filters().get(i), i);
             }
         }
 
@@ -510,7 +556,7 @@ public final class ConfigurationManager
         }
         catch (final ConfigurationException e)
         {
-            throw new ConfigurationException(String.format("[%s.match] %s", path, e.getMessage()));
+            throw e.under(path + ".match");
         }
     }
 
@@ -533,7 +579,7 @@ public final class ConfigurationManager
             {
                 if (!seen.add(id))
                 {
-                    throw new ConfigurationException(String.format("[routes.%s] id is not unique: group and route ids share one namespace", id));
+                    throw new ConfigurationException("routes." + id, "id is not unique: group and route ids share one namespace");
                 }
             }
         }
@@ -560,27 +606,36 @@ public final class ConfigurationManager
             {
                 if (ownFallback)
                 {
-                    throw new ConfigurationException("Configuration error: Route '" + r.id() + "' specifies itself as its fallback.route_id.");
+                    throw new ConfigurationException(p.path() + ".upstream.fallback.route_id", "names the route itself");
                 }
                 final String from = p.group() != null && p.group().upstream() != null && p.group().upstream().fallback() != null
                         ? "group '" + p.group().group() + "'"
                         : "the root";
-                throw new ConfigurationException("Configuration error: Route '" + r.id() + "' inherits fallback.route_id '" + fallbackRouteId + "' from " + from
+                throw new ConfigurationException(p.path(), "inherits fallback.route_id '" + fallbackRouteId + "' from " + from
                         + ", which names the route itself. Declare the fallback route outside the group, or the fallback on the routes that use it.");
             }
 
             if (groupIds.contains(fallbackRouteId))
             {
-                throw new ConfigurationException("Configuration error: Route '" + r.id() + "' references a fallback.route_id '" + fallbackRouteId + "' that is a group; a fallback names a route.");
+                throw new ConfigurationException(fallbackPath(p, ownFallback), "'" + fallbackRouteId + "' is a group; a fallback names a route");
             }
 
             // Ensure the fallback route actually exists in the registry
             if (!routeIds.contains(fallbackRouteId))
             {
-                throw new ConfigurationException("Configuration error: Route '" + r.id() + "' references a fallback.route_id '" + fallbackRouteId + "' that does not exist.");
+                throw new ConfigurationException(fallbackPath(p, ownFallback), "there is no route '" + fallbackRouteId + "'");
             }
         }
         validateAcyclicFallbacks(placed.stream().map(Placed::route).toList());
+    }
+
+    /**
+     * @return where a route's fallback is named: its own upstream, or the route as a whole when
+     * it inherits the fallback from its group or the root
+     */
+    private static String fallbackPath(final Placed placed, final boolean ownFallback)
+    {
+        return ownFallback ? placed.path() + ".upstream.fallback.route_id" : placed.path();
     }
 
     private static String fallbackOf(final RouteDefinition route)
@@ -619,7 +674,7 @@ public final class ConfigurationManager
                 if (chain.contains(current))
                 {
                     chain.add(current);
-                    throw new ConfigurationException("Configuration error: fallback.route_id references form a cycle: " + String.join(" -> ", chain.subList(chain.indexOf(current), chain.size())));
+                    throw new ConfigurationException("fallback.route_id references form a cycle: " + String.join(" -> ", chain.subList(chain.indexOf(current), chain.size())));
                 }
                 chain.add(current);
                 current = fallbackOf.get(current);
@@ -686,7 +741,7 @@ public final class ConfigurationManager
             }
             catch (final ConfigurationException e)
             {
-                throw new ConfigurationException(String.format("[%s.match] %s", path, e.getMessage()));
+                throw e.under(path + ".match");
             }
             compiled.add(new JournalRule(rule.id() != null ? rule.id() : path, path, scope == ConditionScope.UNROUTED ? gated(condition) : condition,
                     rule.request() != null ? rule.request().level() : null,
@@ -861,28 +916,41 @@ public final class ConfigurationManager
         }
     }
 
-    private void instantiateFilters(final FilterCreationContext filterCreationContext, final ValidationResult validationResult, final List<GatewayFilter> instantiatedFilters, final FilterDefinition filterDef)
+    /**
+     * @param owner the result of whatever declares the filter (the root, a group, a route); the
+     *              filter's own problems are reported under {@code filters[index].Name} in it
+     */
+    private void instantiateFilters(final FilterCreationContext filterCreationContext, final ValidationResult owner, final List<GatewayFilter> instantiatedFilters, final FilterDefinition filterDef, final int index)
     {
-        final GatewayFilterFactory<ValidatableConfig> typedFactory = filterRegistry.get(filterDef.name());
-
+        final ValidationResult entry = owner.nested("filters[" + index + "]");
+        final ValidationResult validationResult = entry.nested(filterDef.name());
         try
         {
+            final GatewayFilterFactory<ValidatableConfig> typedFactory = filterRegistry.get(filterDef.name());
             final ValidatableConfig c = typedFactory.configClass() != null ? mapper.convertValue(filterDef.args(), typedFactory.configClass()) : new GatewayFilterFactory.EmptyConfig();
             c.validate(validationResult);
             validationResult.throwIfInvalid();
             instantiatedFilters.add(typedFactory.create(c, filterCreationContext));
         }
-        catch (JacksonYAMLParseException e)
+        catch (final DatabindException e)
         {
-            throw new ConfigurationException(YamlConfigSupport.formatYamlSyntaxError(null, e));
+            throw new ConfigurationException(List.of(ConfigMessages.problemOf(e, mapper.valueToTree(filterDef.args()), validationResult.path())));
         }
-        catch (UnrecognizedPropertyException e)
+        catch (final ConfigurationException e)
         {
-            throw new ConfigurationException(YamlConfigSupport.formatUnknownProperty(null, e));
+            // Problems already reported through the result carry their whole path; one the
+            // registry or the factory threw names only what is wrong, so it is put under the entry.
+            if (validationResult.hasErrors())
+            {
+                throw e;
+            }
+            throw e.under(filterRegistry.has(filterDef.name()) ? validationResult.path() : entry.path() + "." + filterDef.name());
         }
-        catch (InvalidFormatException e)
+        catch (final IllegalArgumentException | IllegalStateException e)
         {
-            throw new ConfigurationException(YamlConfigSupport.formatMappingError(null, e));
+            // A factory refuses what validation could not see by throwing; reported under the
+            // filter, as the gateway would refuse to start on it.
+            throw new ConfigurationException(validationResult.path(), e.getMessage());
         }
     }
 
@@ -896,11 +964,15 @@ public final class ConfigurationManager
         @Override
         public HttpStatus deserialize(final JsonParser p, final DeserializationContext ctxt)
         {
+            if (!p.currentToken().isScalarValue())
+            {
+                return (HttpStatus) ctxt.handleUnexpectedToken(HttpStatus.class, p);
+            }
             final String text = p.getString();
 
             if (text == null || text.isBlank())
             {
-                throw ctxt.weirdStringException(text, HttpStatus.class, "HTTP status code cannot be empty.");
+                throw new ConfigurationException("an HTTP status code cannot be empty");
             }
 
             final int code;
@@ -911,12 +983,12 @@ public final class ConfigurationManager
             }
             catch (final NumberFormatException e)
             {
-                throw ctxt.weirdStringException(text, HttpStatus.class, "HTTP status code must be a valid integer, received: '" + text + "'");
+                throw new ConfigurationException("expected an HTTP status code, got '" + text + "'");
             }
 
             if (code < 100 || code > 599)
             {
-                throw ctxt.weirdNumberException(code, HttpStatus.class, "Invalid HTTP status code: " + code + ". Must be between 100 and 599.");
+                throw new ConfigurationException("an HTTP status code is from 100 to 599, but this is " + code);
             }
 
             return new HttpStatus(code);

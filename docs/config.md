@@ -1238,10 +1238,14 @@ A valid configuration prints one line on stdout and exits `0`:
 routes.yaml OK, with the built-in server defaults (no server.yaml)
 ```
 
-An invalid one prints the errors startup would, prefixed with the file, on stderr and exits `1`:
+An invalid one prints the errors startup would on stderr, one per line, and exits `1`. Each line
+is `file:line:column: path: message`, the form editors and terminals jump to; the path names routes
+and groups by their id and every other list entry by its index. A last line counts the errors:
 
 ```text
-routes.yaml: [routes.api] id is not unique
+routes.yaml:11:7: routes.api.filters[0].AddRequestHeader.name: 'name' is required
+routes.yaml:11:7: routes.api.filters[0].AddRequestHeader.value: 'value' is required
+routes.yaml: 2 errors
 ```
 
 Any other argument exits `2`. Extension jars in the plugins directory (`plugins/` in the working directory, `R7_PLUGINS_DIR` to change it, `/app/plugins` in the image) are loaded as at startup, so mount them for the check too, or their filters are reported as unknown. The check reads the environment as startup does: every `${VAR}` without a default must be set, and so must `R7_FINGERPRINT_KEY` when there is no `server.yaml`. A CI job without production secrets sets placeholders; the check verifies their form, not their value.

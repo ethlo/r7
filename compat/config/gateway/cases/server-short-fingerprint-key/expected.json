@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/server.yaml: Configuration is invalid:\n - [storage.journal_security.fingerprint_key] must be at least 32 characters (it is the whole secret behind every redacted value); was 5. Generate one with, for example, `openssl rand -base64 32`.\n"
+  "stderr" : "<case>/server.yaml:3:5: storage.journal_security.fingerprint_key: must be at least 32 characters (it is the whole secret behind every redacted value); was 5. Generate one with, for example, `openssl rand -base64 32`.\n<case>/server.yaml: 1 error\n"
 }

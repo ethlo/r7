@@ -56,7 +56,7 @@ class EnvInterpolatorEscapeTest
     {
         assertThatThrownBy(() -> EnvInterpolator.interpolate("/new/${rest}"))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining("'rest'");
+                .hasMessageContaining("${rest} is not set");
     }
 
     @Test

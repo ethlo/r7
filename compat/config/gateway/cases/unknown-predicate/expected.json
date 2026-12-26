@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.api.match[0].PathPrefx] Unknown predicate: 'PathPrefx'. Did you mean 'PathPrefix'? Available predicates are: Cookie, HasCookie, HasQueryParameter, HasRequestHeader, HasResponseHeader, Host, MatchCookie, MatchPath, MatchQueryParameter, MatchRequestHeader, MatchResponseHeader, Method, Path, PathPrefix, QueryParameter, RemoteAddr, RequestHeader, ResponseHeader, Sample, Status, UnroutedReason\n"
+  "stderr" : "<case>/routes.yaml:4:9: routes.api.match[0].PathPrefx: unknown predicate: 'PathPrefx'. Did you mean 'PathPrefix'? Available predicates are: Cookie, HasCookie, HasQueryParameter, HasRequestHeader, HasResponseHeader, Host, MatchCookie, MatchPath, MatchQueryParameter, MatchRequestHeader, MatchResponseHeader, Method, Path, PathPrefix, QueryParameter, RemoteAddr, RequestHeader, ResponseHeader, Sample, Status, UnroutedReason\n<case>/routes.yaml: 1 error\n"
 }

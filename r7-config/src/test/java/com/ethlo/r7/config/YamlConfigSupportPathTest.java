@@ -39,6 +39,9 @@ class YamlConfigSupportPathTest
         assertUnknown("""
                 bogus: 1
                 """, "bogus");
+        assertThatThrownBy(() -> load("""
+                bogus: 1
+                """)).hasMessageContaining("config.yaml:1:1: bogus: unknown option 'bogus'; the options here are by_name, items");
     }
 
     @Test
@@ -86,7 +89,7 @@ class YamlConfigSupportPathTest
                       - weight: heavy
                 """))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining("Property path: items[0].children[0].weight" + System.lineSeparator());
+                .hasMessageContaining("config.yaml:4:9: items[0].children[0].weight: expected a whole number, got 'heavy'");
     }
 
     @Test
@@ -105,14 +108,16 @@ class YamlConfigSupportPathTest
         assertThat(positions.of(JsonPointer.compile("/items/0/name"))).contains(new YamlSourcePositions.Position(2, 11));
         assertThat(positions.of(JsonPointer.compile("/items/0/children/0/name"))).contains(new YamlSourcePositions.Position(4, 15));
         assertThat(positions.of(JsonPointer.compile("/by_name/alpha/weight"))).contains(new YamlSourcePositions.Position(7, 13));
-        assertThat(positions.of(JsonPointer.compile("/items/0"))).isEmpty();
+        assertThat(positions.of(JsonPointer.compile("/items/0"))).contains(new YamlSourcePositions.Position(2, 5));
+        assertThat(positions.keyOf(JsonPointer.compile("/by_name/alpha/weight"))).contains(new YamlSourcePositions.Position(7, 5));
+        assertThat(positions.of(JsonPointer.compile("/nowhere"))).isEmpty();
     }
 
     private void assertUnknown(final String yaml, final String path)
     {
         assertThatThrownBy(() -> load(yaml))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining("Unknown configuration option: 'bogus' at [" + path + "]");
+                .hasMessageContaining(": " + path + ": unknown option 'bogus'; the options here are ");
     }
 
     private Root load(final String yaml) throws Exception

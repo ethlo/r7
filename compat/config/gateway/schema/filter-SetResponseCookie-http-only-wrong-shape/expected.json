@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: MismatchedInputException: Cannot deserialize value of type `java.lang.Boolean` from Array value (token `JsonToken.START_ARRAY`)\n at [No location information] (through reference chain: com.ethlo.r7.filters.SetResponseCookieFactory$Config[\"http_only\"])\n"
+  "stderr" : "<case>/routes.yaml:12:7: routes.docs-example.filters[0].SetResponseCookie.http_only: expected true or false, got a list\n<case>/routes.yaml: 1 error\n"
 }
