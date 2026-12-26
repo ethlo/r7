@@ -36,7 +36,7 @@ Each case is a directory holding its input files and `expected.json`.
 | Kind | Inputs |
 | --- | --- |
 | `docs/` | Every YAML snippet of the docs (`docs/`, `README.md`) and the editor's example, as the docs tests load them: an untitled snippet completed into a whole `routes.yaml`, a `server.yaml` snippet beside a placeholder `routes.yaml`. Named after the page and the snippet's place on it |
-| `schema/` | Gateway only. For every filter and predicate in `docs/schemas/latest.yaml`: an empty config, one with an unknown property, and one per property with a value of the wrong shape (a list for a scalar or mapping, a mapping for a list). Response-only predicates are tested under `journal.on_response`, and once more in a route's `match`, where they are refused |
+| `schema/` | Gateway only. For every filter and predicate in `docs/schemas/latest.yaml`: an empty config, one with an unknown property, and one per property with a value of the wrong shape (a list for a scalar or mapping, a mapping for a list). Response-only predicates are tested under `journal.on_response`, and `UnroutedReason` under `unrouted.journal.on_request`; each once more in a route's `match`, where it is refused |
 | `cases/` | Hand-written. Add one for any behaviour the other two do not reach |
 
 ### Running a case

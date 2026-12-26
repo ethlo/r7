@@ -87,9 +87,21 @@ class GatewayConfigCompatTest
      */
     private static final List<String> RESPONSE_ONLY = List.of("Status", "ResponseHeader", "HasResponseHeader", "MatchResponseHeader");
 
+    /**
+     * Variables the gateway reads from the environment ahead of anything a case sets: the
+     * environment wins over the system properties the cases run with. Besides these, every
+     * variable the case files name.
+     */
+    private static final List<String> GATEWAY_VARIABLES = List.of("R7_FINGERPRINT_KEY", "R7_MANAGEMENT_HOST", "R7_PLUGINS_DIR", "R7_ROUTES_CONFIG",
+            "R7_SERVER_CONFIG", "R7_LOGBACK_CONFIG", CASE_DIR_VARIABLE, "COMPAT_UNSET_VARIABLE");
+
     @BeforeAll
     static void setVariables()
     {
+        final Set<String> names = new TreeSet<>(GATEWAY_VARIABLES);
+        names.addAll(DocSnippets.VARIABLES.keySet());
+        final List<String> set = names.stream().filter(name -> System.getenv(name) != null).toList();
+        assertThat(set).as("environment variables that would replace the corpus's values; unset them to run or regenerate the corpus").isEmpty();
         DocSnippets.setVariables();
     }
 
@@ -176,7 +188,29 @@ class GatewayConfigCompatTest
                 cases.put("predicate-" + mutation.getKey(), Map.of("routes.yaml", routesFile(route)));
             }
         }
-        for (final String name : RESPONSE_ONLY)
+        // Predicates only the unrouted section's rules take (UnroutedReason), tested there
+        final Map<String, JsonNode> requestPredicates = components(schema.path("$defs").path("responsePredicate"));
+        final Set<String> unroutedOnly = new TreeSet<>();
+        for (final var entry : components(schema.path("$defs").path("unroutedPredicate")).entrySet())
+        {
+            if (requestPredicates.containsKey(entry.getKey()))
+            {
+                continue;
+            }
+            unroutedOnly.add(entry.getKey());
+            for (final var mutation : mutations(entry.getKey(), entry.getValue()).entrySet())
+            {
+                final ObjectNode file = NODES.objectNode();
+                final ObjectNode rule = file.putObject("unrouted").putObject("journal").putArray("on_request").addObject();
+                rule.putArray("match").add(mutation.getValue());
+                rule.putObject("request").put("level", "HEADERS");
+                file.putArray("routes").add(placeholderRoute());
+                cases.put("predicate-" + mutation.getKey(), Map.of("routes.yaml", YAML.writeValueAsString(file)));
+            }
+        }
+        final Set<String> notInRouteMatch = new TreeSet<>(RESPONSE_ONLY);
+        notInRouteMatch.addAll(unroutedOnly);
+        for (final String name : notInRouteMatch)
         {
             final ObjectNode route = placeholderRoute();
             final ObjectNode predicate = NODES.objectNode();
@@ -213,15 +247,14 @@ class GatewayConfigCompatTest
     }
 
     /**
-     * The variables every case runs with, as a runner must set them: the docs' placeholders, and
-     * the fingerprint key the build sets for every test, which wins over a placeholder as the
-     * environment wins over a system property.
+     * The variables every case runs with, as a runner must set them: the docs' placeholders.
+     * Never what the process environment holds, which could be a real key.
      */
     @Test
     void environmentIsCurrent()
     {
         final ObjectNode environment = NODES.objectNode();
-        new TreeMap<>(DocSnippets.VARIABLES).forEach((name, value) -> environment.put(name, System.getenv(name) != null ? System.getenv(name) : value));
+        new TreeMap<>(DocSnippets.VARIABLES).forEach(environment::put);
         assertThat(GoldenFiles.check(GoldenFiles.root().resolve("config/environment.json"), PRETTY.writeValueAsString(environment) + "\n")).isNull();
     }
 
