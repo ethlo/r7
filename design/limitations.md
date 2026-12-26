@@ -76,6 +76,10 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
   registers with the JDK's `Cleaner` under one lock. At saturation the worst case measured was
   255 ms with per-carrier pollers (`jdk.pollerMode=3`) and 4 s with the JDK's
   default; platform-thread pollers, now the default, are not measured on it yet.
+- **Chunk extensions in a request body are refused.** Helidon's chunk decoder reads the size
+  line as a bare hex number, so `5;name=value` fails it, and r7 answers `400` as for any chunked
+  body it cannot decode. RFC 9112 asks a recipient to ignore extensions it does not know. Clients
+  rarely send them. The servlet host accepts them.
 
 ## Experimental: `r7-servlet`
 
