@@ -1,0 +1,12 @@
+---
+routes:
+- id: "api"
+  match:
+  - PathPrefix:
+      prefix: "/"
+  upstream:
+    targets:
+    - url: "http://127.0.0.1:9"
+  filters:
+  - SimpleMetrics:
+      interval: 5m
