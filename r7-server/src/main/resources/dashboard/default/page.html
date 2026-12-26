@@ -750,9 +750,9 @@
         return iso[1] ? -ms : ms;
     }
 
-    // A configured duration is shown as the file spells it.
+    // A configured duration is shown as the file spells it, escaped as any value put into HTML.
     function formatDuration(text) {
-        return text || '--';
+        return text ? esc(text) : '--';
     }
 
     // Latency percentiles arrive in microseconds as histogram bucket upper bounds - accurate to
