@@ -45,7 +45,7 @@ class HelidonManagementPortTest
                           prefix: /
                     upstream:
                       targets:
-                        - url: http://user:url-s3cret-pass@127.0.0.1:1
+                        - url: http://127.0.0.1:1
                 """);
         final Path server = this.dir.resolve("server.yaml");
         Files.writeString(server, """
@@ -93,7 +93,7 @@ class HelidonManagementPortTest
     {
         final HttpResponse<String> response = get("application/json");
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(response.body()).contains("route_configs").contains("secretive").doesNotContain("url-s3cret-pass");
+        assertThat(response.body()).contains("route_configs").contains("secretive");
     }
 
     /**

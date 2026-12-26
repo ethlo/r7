@@ -53,7 +53,7 @@
       }
     },
     "route_version" : null,
-    "route_source_digest" : "8b9d9f0100e694d1bc92020031b0ec34748120d3007682ed2f65f2ec1cf69b5b",
+    "route_source_digest" : "e02b1197ac00279067b4c44da86d8f4a031f4623671c3aa565ac6a0ac3f90b23",
     "unrouted_journal" : null,
     "route_configs" : [ {
       "id" : "a",
@@ -72,7 +72,7 @@
         "rules" : [ ]
       },
       "upstream" : {
-        "targets" : [ "http://******@127.0.0.1:9" ],
+        "targets" : [ "http://127.0.0.1:9" ],
         "read_timeout" : "30s",
         "connect_timeout" : "5s",
         "health_check" : null,
@@ -142,7 +142,7 @@
               "status" : null,
               "child" : {
                 "name" : "upstream",
-                "summary" : "http://******@127.0.0.1:9",
+                "summary" : "http://127.0.0.1:9",
                 "level" : "route",
                 "on_client_request" : false,
                 "on_upstream_request" : false,

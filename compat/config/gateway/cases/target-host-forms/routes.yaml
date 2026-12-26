@@ -15,7 +15,8 @@ routes:
         - url: http://[fe80::1%e-1]
         - url: http://[fe80::1%]
         - url: http://first@second@example.org
-        - url: http://user%40x@backend:8080
+        - url: http://user:pw@backend:8080
+        - url: "http://user:pa ss@word@backend/x"
         - url: http://backend.internal:8080
         - url: http://10.0.0.1:8080
         - url: http://[::1]:8080
