@@ -139,6 +139,18 @@ public final class GoldenFiles
         return problems;
     }
 
+    public static byte[] readBytes(final Path file)
+    {
+        try
+        {
+            return Files.readAllBytes(file);
+        }
+        catch (IOException e)
+        {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     public static String readString(final Path file)
     {
         try

@@ -139,6 +139,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "r7"
+version = "0.1.0"
+dependencies = [
+ "r7-core",
+]
+
+[[package]]
 name = "r7-config"
 version = "0.1.0"
 dependencies = [

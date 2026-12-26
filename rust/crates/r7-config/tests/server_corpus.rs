@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use r7_config::server;
+use r7_config::{server, yaml};
 use serde_json::Value;
 
 const CPU_DEFAULT: &str = "<default for the CPU count>";
@@ -50,10 +50,23 @@ fn server_yaml_as_java_reads_it() {
         let mut env = base.clone();
         env.insert("COMPAT_CASE_DIR".to_owned(), case_dir.clone());
         let lookup = |name: &str| env.get(name).cloned();
-        let text = std::fs::read_to_string(dir.join("server.yaml")).ok();
         let file = Path::new("<case>/server.yaml");
         let stderr = expected["stderr"].as_str().unwrap();
         let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+        let text = match std::fs::read(dir.join("server.yaml"))
+            .ok()
+            .map(|b| yaml::decode(file, b))
+        {
+            None => None,
+            Some(Ok(text)) => Some(text),
+            Some(Err(error)) => {
+                let got = error.lines().join("\n");
+                if got != stderr.trim_end() {
+                    failures.push(format!("{name}: refused with {got:?}, expected {stderr:?}"));
+                }
+                continue;
+            }
+        };
         match server::load(file, text.as_deref(), &lookup) {
             Err(error) => {
                 let got = error.lines().join("\n").replace(&case_dir, "<case>");
