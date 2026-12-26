@@ -65,6 +65,16 @@ impl Document {
 /// Reads `text` as one YAML document, or the problem that stops it, at its position.
 pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
     let chars: Vec<char> = text.chars().collect();
+    // The YAML parser's own limit in Java, refused there before parsing
+    if chars.len() > MAX_CHARACTERS {
+        return Err(ConfigProblem::new(
+            None,
+            format!(
+                "a config file holds at most {MAX_CHARACTERS} characters; this one has {}",
+                chars.len()
+            ),
+        ));
+    }
     let mut builder = Builder::default();
     // A second document, an alias or a key that is not text: Java finds these in a pass of its
     // own and tags in another, and reports whichever comes first, the tag where both are at
@@ -272,6 +282,8 @@ enum Frame {
     Map {
         pointer: String,
         entries: Vec<(String, Node)>,
+        /// Where each key is in `entries`, so a repeated key replaces its value in place.
+        index: HashMap<String, usize>,
         key: Option<String>,
     },
     Seq {
@@ -361,6 +373,7 @@ impl Builder {
                     Event::MappingStart(..) => Frame::Map {
                         pointer,
                         entries: Vec::new(),
+                        index: HashMap::new(),
                         key: None,
                     },
                     _ => Frame::Seq {
@@ -409,11 +422,16 @@ impl Builder {
 
     fn add(&mut self, node: Node) {
         match self.stack.last_mut() {
-            Some(Frame::Map { entries, key, .. }) => {
+            Some(Frame::Map {
+                entries, index, key, ..
+            }) => {
                 let key = key.take().unwrap_or_default();
-                match entries.iter_mut().find(|(k, _)| *k == key) {
-                    Some(entry) => entry.1 = node,
-                    None => entries.push((key, node)),
+                match index.get(&key) {
+                    Some(&at) => entries[at].1 = node,
+                    None => {
+                        index.insert(key.clone(), entries.len());
+                        entries.push((key, node));
+                    }
                 }
             }
             Some(Frame::Seq { items, .. }) => items.push(node),
@@ -648,6 +666,9 @@ fn is_json_float(value: &str) -> bool {
 /// Jackson's `StreamReadConstraints` default: a longer number is refused as it is read.
 const MAX_NUMBER_LENGTH: usize = 1000;
 
+/// How many characters a config file may hold, as Java allows: its YAML parser's limit.
+const MAX_CHARACTERS: usize = 3 * 1024 * 1024;
+
 /// How deep mappings and lists may nest, the root counted, as Java allows.
 const MAX_NESTING: usize = 100;
 
@@ -707,6 +728,21 @@ mod tests {
                 problem.message
             );
         }
+    }
+
+    #[test]
+    fn a_file_over_the_limit_is_refused_as_java_refuses_it() {
+        // YamlSizeLimitTest asserts the same line in Java
+        let yaml = format!("a: {}", "x".repeat(MAX_CHARACTERS - 2));
+        let problem = parse(&yaml).unwrap_err();
+        assert_eq!(problem.position, None);
+        assert_eq!(
+            problem.message,
+            "a config file holds at most 3145728 characters; this one has 3145729"
+        );
+        // Characters, not bytes: under the limit however many bytes each takes
+        let yaml = format!("a: {}", "\u{1F600}".repeat(MAX_CHARACTERS / 2));
+        assert!(parse(&yaml).is_ok());
     }
 
     #[test]
