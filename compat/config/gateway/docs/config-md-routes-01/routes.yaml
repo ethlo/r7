@@ -1,0 +1,38 @@
+---
+version: "2026-10-13"
+filters:
+- "SimpleMetrics"
+upstream:
+  timeouts:
+    read: "10s"
+  targets:
+  - url: "http://default-backend:8080"
+routes:
+- group: "api"
+  match:
+  - PathPrefix:
+      prefix: "/api/"
+  filters:
+  - RateLimiter:
+      capacity: 100
+      refill_tokens: 100
+      refill_period: "1s"
+  upstream:
+    targets:
+    - url: "http://api-backend:8080"
+  routes:
+  - id: "orders"
+    match:
+    - PathPrefix:
+        prefix: "/api/orders/"
+    upstream:
+      timeouts:
+        read: "2s"
+  - id: "users"
+    match:
+    - PathPrefix:
+        prefix: "/api/users/"
+- id: "site"
+  match:
+  - PathPrefix:
+      prefix: "/"

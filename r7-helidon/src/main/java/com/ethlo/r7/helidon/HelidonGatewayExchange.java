@@ -85,9 +85,11 @@ final class HelidonGatewayExchange extends BlockingServerExchange
     }
 
     /**
-     * Helidon fails a body read with its own unchecked {@link RequestException} - on a body past
-     * max_entity_size (maxPayloadSize), for one - where the relay expects an {@link IOException}
-     * from a failed client body; unmapped, it escaped as an unexpected error and a 500.
+     * Helidon fails a body read with unchecked exceptions where the relay expects an
+     * {@link IOException} from a failed client body: its own {@link RequestException} (a body
+     * past max_entity_size, maxPayloadSize), and whatever its chunk decoder throws on a chunked
+     * body it cannot parse (a size that is not hex, a bare LF). Unmapped, they escaped as an
+     * unexpected error and a 500.
      */
     private static final class BodyStream extends FilterInputStream
     {
@@ -103,7 +105,7 @@ final class HelidonGatewayExchange extends BlockingServerExchange
             {
                 return super.read();
             }
-            catch (final RequestException e)
+            catch (final RuntimeException e)
             {
                 throw translate(e);
             }
@@ -116,15 +118,19 @@ final class HelidonGatewayExchange extends BlockingServerExchange
             {
                 return super.read(buffer, offset, length);
             }
-            catch (final RequestException e)
+            catch (final RuntimeException e)
             {
                 throw translate(e);
             }
         }
 
-        private static IOException translate(final RequestException e)
+        private static IOException translate(final RuntimeException e)
         {
-            return e.status().code() == 413 ? new RequestBodyTooLargeException() : new IOException(e.getMessage(), e);
+            if (e instanceof RequestException request && request.status().code() == 413)
+            {
+                return new RequestBodyTooLargeException();
+            }
+            return new IOException(e.getMessage(), e);
         }
     }
 

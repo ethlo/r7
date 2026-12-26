@@ -1,0 +1,12 @@
+---
+routes:
+- id: "docs-example"
+  match:
+  - PathPrefix:
+      prefix: "/"
+  - Host:
+      hosts:
+        unexpected: "mapping"
+  upstream:
+    targets:
+    - url: "http://127.0.0.1:9"

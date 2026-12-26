@@ -1,0 +1,24 @@
+---
+routes:
+- id: "docs-example"
+  match:
+  - PathPrefix:
+      prefix: "/"
+  upstream:
+    targets:
+    - url: "http://127.0.0.1:9"
+  journal:
+    request:
+      level: "METADATA"
+      truncate_body_at: "64KB"
+    response:
+      level: "METADATA"
+      truncate_body_at: "64KB"
+    on_response:
+    - id: "failures"
+      match:
+      - Status:
+          include:
+          - "5xx"
+      response:
+        level: "FULL"

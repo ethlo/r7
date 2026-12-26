@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.docs-example.filters.allowed_origins] 'allowed_origins' is required\n - [routes.docs-example.filters.allowed_methods] 'allowed_methods' is required\n"
+}

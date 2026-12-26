@@ -1,0 +1,23 @@
+journal:
+  request:
+    level: METADATA
+  response:
+    level: METADATA
+routes:
+  - id: api
+    match:
+      - PathPrefix:
+          prefix: /api
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    journal:
+      request:
+        level: FULL
+        truncate_body_at: 64KB
+      on_response:
+        - id: errors
+          match:
+            - Status:
+                include: [5xx, 404]
+          response: { level: FULL }

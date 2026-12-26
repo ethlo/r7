@@ -1,0 +1,130 @@
+{
+  "trusted_proxies" : [ "10.0.0.0/8", "::1/128" ],
+  "cases" : [ {
+    "peer" : "203.0.113.7",
+    "x_forwarded_for" : [ ],
+    "x_real_ip" : null,
+    "address" : "203.0.113.7",
+    "source" : "SOCKET",
+    "trusted_peer" : false
+  }, {
+    "peer" : "203.0.113.7",
+    "x_forwarded_for" : [ "1.2.3.4" ],
+    "x_real_ip" : null,
+    "address" : "203.0.113.7",
+    "source" : "SOCKET",
+    "trusted_peer" : false
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ ],
+    "x_real_ip" : null,
+    "address" : "10.0.0.1",
+    "source" : "SOCKET",
+    "trusted_peer" : true
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ "198.51.100.1" ],
+    "x_real_ip" : null,
+    "address" : "198.51.100.1",
+    "source" : "X_FORWARDED_FOR",
+    "trusted_peer" : true
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ "6.6.6.6, 198.51.100.1" ],
+    "x_real_ip" : null,
+    "address" : "198.51.100.1",
+    "source" : "X_FORWARDED_FOR",
+    "trusted_peer" : true
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ "198.51.100.1, 10.0.0.2" ],
+    "x_real_ip" : null,
+    "address" : "198.51.100.1",
+    "source" : "X_FORWARDED_FOR",
+    "trusted_peer" : true
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ "10.0.0.3, 10.0.0.2" ],
+    "x_real_ip" : null,
+    "address" : "10.0.0.3",
+    "source" : "X_FORWARDED_FOR",
+    "trusted_peer" : true
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ "6.6.6.6", "198.51.100.1" ],
+    "x_real_ip" : null,
+    "address" : "198.51.100.1",
+    "source" : "X_FORWARDED_FOR",
+    "trusted_peer" : true
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ ],
+    "x_real_ip" : "198.51.100.9",
+    "address" : "198.51.100.9",
+    "source" : "X_REAL_IP",
+    "trusted_peer" : true
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ "198.51.100.1" ],
+    "x_real_ip" : "198.51.100.9",
+    "address" : "198.51.100.1",
+    "source" : "X_FORWARDED_FOR",
+    "trusted_peer" : true
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ "not-an-ip" ],
+    "x_real_ip" : null,
+    "address" : "10.0.0.1",
+    "source" : "SOCKET",
+    "trusted_peer" : true
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ "198.51.100.1, garbage" ],
+    "x_real_ip" : null,
+    "address" : "10.0.0.1",
+    "source" : "SOCKET",
+    "trusted_peer" : true
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ " , " ],
+    "x_real_ip" : null,
+    "address" : "10.0.0.1",
+    "source" : "SOCKET",
+    "trusted_peer" : true
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ "[2001:db8::1]" ],
+    "x_real_ip" : null,
+    "address" : "2001:db8:0:0:0:0:0:1",
+    "source" : "X_FORWARDED_FOR",
+    "trusted_peer" : true
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ "2001:db8::1" ],
+    "x_real_ip" : null,
+    "address" : "2001:db8:0:0:0:0:0:1",
+    "source" : "X_FORWARDED_FOR",
+    "trusted_peer" : true
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ "198.51.100.1:4711" ],
+    "x_real_ip" : null,
+    "address" : "10.0.0.1",
+    "source" : "SOCKET",
+    "trusted_peer" : true
+  }, {
+    "peer" : "::1",
+    "x_forwarded_for" : [ "198.51.100.1" ],
+    "x_real_ip" : null,
+    "address" : "198.51.100.1",
+    "source" : "X_FORWARDED_FOR",
+    "trusted_peer" : true
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ "unknown" ],
+    "x_real_ip" : null,
+    "address" : "10.0.0.1",
+    "source" : "SOCKET",
+    "trusted_peer" : true
+  } ]
+}

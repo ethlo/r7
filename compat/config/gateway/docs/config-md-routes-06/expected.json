@@ -1,0 +1,124 @@
+{
+  "exit" : 0,
+  "stdout" : "<case>/routes.yaml OK, with the built-in server defaults (no server.yaml)\n",
+  "stderr" : "",
+  "effective" : {
+    "configuration" : {
+      "server" : {
+        "host" : "0.0.0.0",
+        "port" : 8888,
+        "max_connections" : 20000,
+        "idle_timeout" : "PT30S",
+        "backlog" : 1000
+      },
+      "management" : {
+        "host" : "127.0.0.1",
+        "port" : 18888,
+        "request_parse_timeout" : "PT2S",
+        "idle_timeout" : "PT30S",
+        "max_connections" : 64,
+        "allowed_hosts" : [ ]
+      },
+      "http" : {
+        "enable_http2" : false,
+        "request_parse_timeout" : "PT2S"
+      },
+      "proxy" : {
+        "max_connections_per_target" : 4096,
+        "max_queue_size" : 1000,
+        "max_request_time" : "PT1M",
+        "ttl" : "PT30S"
+      },
+      "limits" : {
+        "max_header_size" : {
+          "bytes" : 8192
+        },
+        "max_header_count" : 50,
+        "max_entity_size" : {
+          "bytes" : 2097152
+        },
+        "trusted_proxies" : [ ]
+      },
+      "storage" : {
+        "work_dir" : "journals",
+        "shard_count" : "<default for the CPU count>",
+        "shard_size" : {
+          "bytes" : 209715200
+        },
+        "pre_fault" : false,
+        "journal_security" : {
+          "additional_safe_request_headers" : [ ],
+          "additional_safe_response_headers" : [ ],
+          "safe_request_headers" : [ ],
+          "safe_response_headers" : [ ],
+          "safe_query_parameters" : [ ],
+          "safe_query_parameters_case_sensitive" : false
+        },
+        "compression" : "zstd",
+        "compression_level" : 1
+      }
+    },
+    "route_version" : null,
+    "route_source_digest" : "ebaedcada159420b06b50b1b55ed729fb2d3f7ba6d6034f0d0ad055f7d2380f6",
+    "unrouted_journal" : null,
+    "route_configs" : [ {
+      "id" : "docs-example",
+      "group" : null,
+      "order" : 1,
+      "match" : {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "destination" : "[TargetConfig[url='http://127.0.0.1:9']]",
+      "upstream" : {
+        "targets" : [ "http://127.0.0.1:9" ],
+        "read_timeout" : "PT30S",
+        "connect_timeout" : "PT5S",
+        "health_check" : null,
+        "fallback_route_id" : null,
+        "preserve_host" : false
+      },
+      "filters" : [ {
+        "name" : "JwtAuth",
+        "args" : {
+          "jwks_url" : "https://auth.example.com/realms/tenant-a/protocol/openid-connect/certs",
+          "issuer" : "https://auth.example.com/realms/tenant-a",
+          "audience" : "billing",
+          "forward_claims_as_headers" : {
+            "sub" : "X-User-Id",
+            "preferred_username" : "X-User-Name"
+          }
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "JwtAuth",
+        "summary" : "JwtAuth: https://auth.example.com/realms/tenant-a/protocol/openid-connect/certs",
+        "level" : "route",
+        "on_client_request" : true,
+        "on_upstream_request" : true,
+        "on_client_response" : false,
+        "on_completed" : false,
+        "status" : null,
+        "child" : {
+          "name" : "upstream",
+          "summary" : "UpstreamConfig[strategy=null, healthCheck=null, timeouts=null, targets=[TargetConfig[url='http://127.0.0.1:9']], fallback=null, preserveHost=null]",
+          "level" : "route",
+          "on_client_request" : false,
+          "on_upstream_request" : false,
+          "on_client_response" : false,
+          "on_completed" : false,
+          "status" : null,
+          "child" : null
+        }
+      }
+    } ]
+  }
+}

@@ -1,0 +1,4 @@
+{
+  "valid" : false,
+  "error" : "Configuration is invalid:\n - [json.enabled] at least one of warc and json must be enabled, or the tailer writes nothing"
+}

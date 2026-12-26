@@ -1,0 +1,15 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix:
+          prefix: /api
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    filters:
+      - RewritePath:
+          regexp: ^/a
+          replacement: /b?x=1
+      - RewritePath:
+          regexp: ^/c
+          replacement: /d

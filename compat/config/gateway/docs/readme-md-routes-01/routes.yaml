@@ -1,0 +1,14 @@
+# routes.yaml
+routes:
+  - id: api
+    match:
+      - PathPrefix:
+          prefix: /api
+    upstream:
+      targets:
+        - url: http://host.docker.internal:3000
+    journal:
+      request:
+        level: HEADERS
+      response:
+        level: HEADERS

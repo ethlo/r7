@@ -1,0 +1,21 @@
+routes:
+  - id: a
+    match:
+      - PathPrefix:
+          prefix: /
+    upstream:
+      targets:
+        - url: http://user:secret@127.0.0.1:9
+    filters:
+      - InjectBasicAuth:
+          username: svc
+          password: hunter2
+      - SetRequestHeader:
+          name: Authorization
+          value: Bearer abc
+      - SetRequestHeader:
+          name: User-Agent
+          value: r7-test
+      - RequireMatchRequestHeader:
+          name: X-Key
+          regexp: '^k-[0-9]+$'

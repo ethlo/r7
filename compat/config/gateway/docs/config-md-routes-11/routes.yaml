@@ -1,0 +1,15 @@
+---
+unrouted:
+  journal:
+    request:
+      level: "HEADERS"
+    response:
+      level: "METADATA"
+routes:
+- id: "docs-example"
+  match:
+  - PathPrefix:
+      prefix: "/"
+  upstream:
+    targets:
+    - url: "http://127.0.0.1:9"

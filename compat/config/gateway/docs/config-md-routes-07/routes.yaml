@@ -1,0 +1,20 @@
+---
+routes:
+- id: "docs-example"
+  match:
+  - PathPrefix:
+      prefix: "/"
+  upstream:
+    targets:
+    - url: "http://127.0.0.1:9"
+  filters:
+  - JwtAuth:
+      issuers:
+      - issuer: "https://auth.example.com/realms/tenant-a"
+      - issuer: "https://auth.example.com/realms/tenant-b"
+      - issuer: "https://login.example.org/oauth2"
+        jwks_url: "https://login.example.org/oauth2/keys"
+      audience: "billing"
+      forward_claims_as_headers:
+        iss: "X-User-Issuer"
+        sub: "X-User-Id"

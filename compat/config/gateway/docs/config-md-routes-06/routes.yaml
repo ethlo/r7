@@ -1,0 +1,17 @@
+---
+routes:
+- id: "docs-example"
+  match:
+  - PathPrefix:
+      prefix: "/"
+  upstream:
+    targets:
+    - url: "http://127.0.0.1:9"
+  filters:
+  - JwtAuth:
+      jwks_url: "https://auth.example.com/realms/tenant-a/protocol/openid-connect/certs"
+      issuer: "https://auth.example.com/realms/tenant-a"
+      audience: "billing"
+      forward_claims_as_headers:
+        sub: "X-User-Id"
+        preferred_username: "X-User-Name"

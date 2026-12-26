@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/server.yaml: Configuration is invalid:\n - [limits.max_header_size] must be <= 62500 bytes, the longest input configured regular expressions are budgeted for\n"
+}

@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.docs-example.match[1].and] 'and' takes a list of conditions, e.g. 'and: [ {Method: ...}, {Path: ...} ]'\n"
+}

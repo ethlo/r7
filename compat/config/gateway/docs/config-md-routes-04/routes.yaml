@@ -1,0 +1,15 @@
+---
+routes:
+- id: "docs-example"
+  match:
+  - PathPrefix:
+      prefix: "/"
+  upstream:
+    targets:
+    - url: "http://127.0.0.1:9"
+  filters:
+  - BasicAuth:
+      realm: "Admin API"
+      users:
+      - "alice:$2y$12$agcM9nDVmZGTJPT.ldejs.zoYitvQGSKw4FIG2Bt9bpsYf89eaeLG"
+      - "bob:${BOB_HTPASSWD_ENTRY}"

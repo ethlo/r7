@@ -1,0 +1,3 @@
+warc:
+  exchanges: all
+  cdxj_index: true

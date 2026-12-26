@@ -1,0 +1,14 @@
+---
+routes:
+- id: "my-route"
+  match:
+  - PathPrefix:
+      prefix: "/api"
+  upstream:
+    targets:
+    - url: "http://backend:8080"
+  journal:
+    request:
+      level: "FULL"
+    response:
+      level: "FULL"

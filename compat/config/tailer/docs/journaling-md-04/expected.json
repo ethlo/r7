@@ -1,0 +1,43 @@
+{
+  "valid" : true,
+  "effective" : {
+    "journal_dir" : "/journals",
+    "checkpoint_dir" : "/checkpoints",
+    "poll_interval" : "PT1S",
+    "warc" : {
+      "enabled" : false,
+      "exchanges" : "with_body",
+      "output_dir" : "/warc",
+      "file_prefix" : "r7",
+      "max_file_size" : {
+        "bytes" : 1073741824
+      },
+      "max_file_age" : "PT15M",
+      "zstd_level" : 9,
+      "dedup_cache_entries" : 100000,
+      "cdxj_index" : false,
+      "bodies" : true
+    },
+    "json" : {
+      "enabled" : true,
+      "output" : "file",
+      "output_dir" : "/json",
+      "file_prefix" : "r7",
+      "max_file_size" : {
+        "bytes" : 268435456
+      },
+      "max_file_age" : "PT15M",
+      "bodies" : "files",
+      "body_files" : {
+        "output_dir" : "/bodies",
+        "file_prefix" : "r7",
+        "max_file_size" : {
+          "bytes" : 1073741824
+        },
+        "max_file_age" : "PT15M",
+        "zstd_level" : 3,
+        "dedup_cache_entries" : 100000
+      }
+    }
+  }
+}

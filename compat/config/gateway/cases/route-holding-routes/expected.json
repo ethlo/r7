@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.outer.routes] a route cannot hold routes; write 'group: outer' instead of 'id: outer' for a group of routes\n"
+}

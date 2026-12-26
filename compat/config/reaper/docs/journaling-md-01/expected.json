@@ -1,0 +1,10 @@
+{
+  "valid" : true,
+  "effective" : {
+    "journal_dir" : "/journals",
+    "ttl" : "PT168H",
+    "tailers" : [ "/checkpoints/tailer" ],
+    "min_age" : "PT1H",
+    "poll_interval" : "PT1M"
+  }
+}

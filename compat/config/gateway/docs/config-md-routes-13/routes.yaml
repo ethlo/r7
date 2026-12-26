@@ -1,0 +1,101 @@
+version: '{{git.rev.abbr}}'
+
+# Filters applied to all routes, one instance each for the gateway
+filters:
+  - SimpleMetrics
+  - AddCorrelationId
+
+# Journal requests refused before routing: route misses, ambiguous paths, TRACE
+unrouted:
+  journal:
+    request:
+      level: HEADERS
+    response:
+      level: METADATA
+
+routes:
+  # Internal health loopback (Short-circuiting proxy)
+  - id: internal-health-proxy
+    match:
+      - Path:
+          path: /_internal/health
+    filters:
+      - RewritePath:
+          regexp: "^/_internal/health$"
+          replacement: "/health"
+    upstream:
+      targets:
+        - url: "http://127.0.0.1:18888"
+
+  # Static content handoff (Short-circuits upstream phase)
+  - id: static-web-assets
+    match:
+      - PathPrefix:
+          prefix: /assets/
+    filters:
+      - StripPathPrefix:
+          parts: 1
+      - SetResponseHeader:
+          name: X-Content-Type-Options
+          value: nosniff
+      - StaticContent:
+          directories: ["${COMPAT_CASE_DIR}/host/var/www/html/"]
+
+  # Complex routing with nested logical predicates
+  - id: protected-admin-api
+    match:
+      - and:
+          - PathPrefix:
+              prefix: /api/admin
+          - or:
+              - RemoteAddr:
+                  source: 10.0.0.0/8
+              - HasRequestHeader:
+                  name: X-Internal-VPN
+          - not:
+              MatchQueryParameter:
+                name: debug
+                regexp: "true|1"
+    upstream:
+      strategy: ROUND_ROBIN
+      health_check:
+        interval: 5s
+        rise: 2
+        fall: 3
+        path: /system/health
+      timeouts:
+        read: 15s
+      fallback:
+        route_id: fallback-stub
+      targets:
+        - url: https://admin-1.internal
+        - url: https://admin-2.internal
+    filters:
+      - RateLimiter:
+          capacity: 100
+          refill_tokens: 10
+          refill_period: 1s
+      - CircuitBreaker:
+          failure_threshold: 5
+          cooldown_period: 30s
+    journal:
+      request:
+        level: METADATA
+      response:
+        level: METADATA
+      on_response:
+        - match:
+            - Status:
+                include: [5xx, 401, 403]
+          request: { level: HEADERS }
+
+  - id: fallback-stub
+    match: [] # Empty match blocks are never hit naturally; used only via fallback
+    filters:
+      - ReturnResponse:
+          status: 503
+          body: '{"error": "Admin services currently offline"}'
+      - SetResponseHeader:
+          name: Content-Type
+          value: application/json
+

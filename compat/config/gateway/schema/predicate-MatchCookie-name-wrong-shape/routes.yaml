@@ -1,0 +1,13 @@
+---
+routes:
+- id: "docs-example"
+  match:
+  - PathPrefix:
+      prefix: "/"
+  - MatchCookie:
+      name:
+      - "unexpected"
+      - "list"
+  upstream:
+    targets:
+    - url: "http://127.0.0.1:9"

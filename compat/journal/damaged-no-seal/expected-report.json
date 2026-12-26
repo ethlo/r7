@@ -1,0 +1,16 @@
+{
+  "incomplete" : [ ],
+  "integrity" : [ {
+    "event" : "corrupt_region",
+    "segment" : "shard-0-1798279655900-1-1798279655953-1798279656015.r7f",
+    "offset" : 258531,
+    "bytes_skipped" : 3613,
+    "reason" : "unwritten region in a sealed segment"
+  }, {
+    "event" : "corrupt_region",
+    "segment" : "shard-0-1798279655900-1-1798279655953-1798279656015.r7f",
+    "offset" : 0,
+    "bytes_skipped" : 0,
+    "reason" : "sealed segment carries no seal record"
+  } ]
+}
