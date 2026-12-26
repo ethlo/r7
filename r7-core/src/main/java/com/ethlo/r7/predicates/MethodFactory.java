@@ -48,6 +48,7 @@ public class MethodFactory implements GatewayPredicateFactory<MethodFactory.Conf
         {
             new ValidatorUtils(result)
                     .required("include", include)
+                    .noEmptyEntries("include", include, "a method")
                     .notEmpty("include", include);
         }
     }

@@ -47,6 +47,13 @@ public final class CidrRange
             throw new IllegalArgumentException("Invalid IP or CIDR notation: '" + cidr + "'");
         }
 
+        if (parts[0].indexOf('[') >= 0 || parts[0].indexOf(']') >= 0 || parts[0].indexOf('%') >= 0)
+        {
+            // InetAddress also reads [::1] and a zone such as fe80::1%eth0, which name an
+            // address, not a network: written plainly, the range is the same on every host.
+            throw new IllegalArgumentException("Invalid IP or CIDR notation: '" + cidr + "' (write an IPv6 address without brackets or a zone, such as fe80::1)");
+        }
+
         final boolean ipv6 = parts[0].indexOf(':') >= 0;
         if (!ipv6 && !parts[0].isEmpty() && parts[0].chars().allMatch(c -> c == '.' || (c >= '0' && c <= '9')) && !isDottedQuad(parts[0]))
         {
@@ -147,7 +154,8 @@ public final class CidrRange
     {
         for (int i = 0, len = value.length(); i < len; i++)
         {
-            if (!Character.isDigit(value.charAt(i)))
+            final char c = value.charAt(i);
+            if (c < '0' || c > '9')
             {
                 return false;
             }

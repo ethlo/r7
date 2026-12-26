@@ -1,0 +1,28 @@
+routes:
+  - id: origins
+    match:
+      - PathPrefix: {prefix: /a}
+    filters:
+      - Cors: {allowed_origins: ['https://app.example.com', null], allowed_methods: [GET]}
+    upstream:
+      targets:
+        - url: http://localhost:9000
+  - id: methods-and-headers
+    match:
+      - PathPrefix: {prefix: /b}
+    filters:
+      - Cors: {allowed_origins: ['*'], allowed_methods: [GET, null], allowed_headers: [null]}
+    upstream:
+      targets:
+        - url: http://localhost:9000
+  - id: method-predicate
+    match:
+      - Method: {include: [GET, null]}
+    upstream:
+      targets:
+        - url: http://localhost:9000
+  - id: static
+    match:
+      - PathPrefix: {prefix: /c}
+    filters:
+      - StaticContent: {directories: [null]}

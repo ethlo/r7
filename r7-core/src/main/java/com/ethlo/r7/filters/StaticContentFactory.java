@@ -141,12 +141,17 @@ public final class StaticContentFactory implements GatewayFilterFactory<StaticCo
                     validator.invalid("directories", "[]", "List at least one directory");
                     return;
                 }
+                validator.noEmptyEntries("directories", this.directories, "a directory");
                 final Set<Path> seen = new HashSet<>();
                 for (final Path directory : this.directories)
                 {
-                    if (directory == null || !Files.isDirectory(directory))
+                    if (directory == null)
                     {
-                        validator.invalid("directories", String.valueOf(directory), "Directory " + (directory == null ? null : directory.toAbsolutePath()) + " not found");
+                        continue;
+                    }
+                    if (!Files.isDirectory(directory))
+                    {
+                        validator.invalid("directories", directory.toString(), "Directory " + directory.toAbsolutePath() + " not found");
                     }
                     else if (!seen.add(realPath(directory)))
                     {

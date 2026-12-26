@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import com.ethlo.r7.api.GatewayFilter;
@@ -989,6 +990,8 @@ public final class ConfigurationManager
 
     public static final class HttpStatusDeserializer extends StdDeserializer<HttpStatus>
     {
+        private static final Pattern ASCII_INTEGER = Pattern.compile("[+-]?[0-9]+");
+
         public HttpStatusDeserializer()
         {
             super(HttpStatus.class);
@@ -1008,11 +1011,17 @@ public final class ConfigurationManager
                 throw new ConfigurationException("an HTTP status code cannot be empty");
             }
 
+            final String digits = text.trim();
             final int code;
             try
             {
-                // Strictly parse the string to prevent silent 0 defaults
-                code = Integer.parseInt(text.trim());
+                // Integer.parseInt also reads other scripts' digits, such as ２００: a status is
+                // written in ASCII digits, as on the wire
+                if (!ASCII_INTEGER.matcher(digits).matches())
+                {
+                    throw new NumberFormatException(digits);
+                }
+                code = Integer.parseInt(digits);
             }
             catch (final NumberFormatException e)
             {
