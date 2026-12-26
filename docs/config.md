@@ -142,7 +142,8 @@ Route predicates match the decoded request path, while the upstream receives the
 * a `.` or `..` segment, including with path parameters (`..;x`, which Tomcat and Spring treat as `..`);
 * a backslash (`\`), which some servers treat as `/`;
 * a control character (for example from `%00` or `%0a`);
-* percent-encoding of `.`, `/`, `\` or `%` that is still present after decoding — an encoded slash (`%2F`) or double-encoding such as `%252e`.
+* percent-encoding of `.`, `/`, `\` or `%` that is still present after decoding — an encoded slash (`%2F`) or double-encoding such as `%252e`;
+* percent-encoded bytes that are not UTF-8 (`%FF`), or a double-encoded byte from `%80` to `%FF`.
 
 The check always runs and is not configurable: no route is consulted and no filter runs for a rejected request. It is journaled only when [Unrouted Requests](#unrouted-requests-routesyaml-unrouted) is configured. This deliberately refuses some request targets that are valid URIs: a path such as `/a/../b` is legal on the wire, but it is also exactly the shape that lets a gateway and an upstream disagree. Browsers and most HTTP client libraries already resolve dot-segments before sending (RFC 3986 §5.2.4), so their requests are unaffected; a client that sends them literally must normalise its paths first.
 
@@ -411,7 +412,7 @@ Matches the client's IP address against a specific IP or a CIDR subnet block. It
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `source` | String | Yes | The IP address or CIDR notation (e.g., `192.168.1.5` or `10.0.0.0/24`). |
+| `source` | String | Yes | The IP address or CIDR notation (e.g., `192.168.1.5` or `10.0.0.0/24`). An IPv4 address is four numbers from 0 to 255 (`10.0.0/8` and `010.0.0.1` are refused); an IPv4-mapped IPv6 address (`::ffff:10.0.0.1`) is refused in favour of the IPv4 address it maps. The same holds for `trusted_proxies`. |
 
 ### Response Matching
 

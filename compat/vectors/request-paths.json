@@ -101,9 +101,9 @@
     "encoded" : "/a%00b"
   }, {
     "raw" : "/a%FF",
-    "decoded" : "/a�",
-    "violation" : null,
-    "encoded" : "/a%EF%BF%BD"
+    "decoded" : "/a%FF",
+    "violation" : "INVALID_UTF8",
+    "encoded" : "/a%25FF"
   }, {
     "raw" : "//double",
     "decoded" : "//double",

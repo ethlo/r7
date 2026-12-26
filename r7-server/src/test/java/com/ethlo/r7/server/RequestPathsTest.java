@@ -43,4 +43,15 @@ class RequestPathsTest
         assertThat(RequestPaths.decode("/a%zz/%4")).isEqualTo("/a%zz/%4");
         assertThat(RequestPaths.decode("/plain")).isEqualTo("/plain");
     }
+
+    @Test
+    void bytesThatAreNotUtf8StayEscapedAsTheGuardRefusesThem()
+    {
+        assertThat(RequestPaths.decode("/a%FF")).isEqualTo("/a%FF");
+        assertThat(RequestPaths.decode("/caf%C3%A9%ff/x")).isEqualTo("/café%FF/x");
+        // A sequence cut short is not UTF-8 either
+        assertThat(RequestPaths.decode("/a%C3")).isEqualTo("/a%C3");
+        assertThat(RequestPathGuard.check(RequestPaths.decode("/a%FF"))).isEqualTo(RequestPathGuard.Violation.INVALID_UTF8);
+        assertThat(RequestPathGuard.check(RequestPaths.decode("/caf%C3%A9"))).isNull();
+    }
 }
