@@ -570,22 +570,34 @@ public final class ConfigurationManager
      */
     private void validateUniqueIds(final List<RouteEntry> entries)
     {
+        // Paths by index, not by id: an id that is not unique names the first declaration too,
+        // and the line to fix is the later one's.
         final Set<String> seen = new HashSet<>();
-        for (final RouteEntry entry : entries)
+        final ValidationResult result = new ValidationResult();
+        for (int i = 0; i < entries.size(); i++)
         {
-            final List<String> ids = new ArrayList<>();
-            ids.add(entry.entryId());
+            final RouteEntry entry = entries.get(i);
             if (entry instanceof GroupDefinition group)
             {
-                group.routes().forEach(r -> ids.add(r.id()));
-            }
-            for (final String id : ids)
-            {
-                if (!seen.add(id))
+                checkUnique(seen, group.group(), "routes[" + i + "].group", result);
+                for (int j = 0; j < group.routes().size(); j++)
                 {
-                    throw new ConfigurationException("routes." + id, "id is not unique: group and route ids share one namespace");
+                    checkUnique(seen, group.routes().get(j).id(), "routes." + group.group() + ".routes[" + j + "].id", result);
                 }
             }
+            else
+            {
+                checkUnique(seen, entry.entryId(), "routes[" + i + "].id", result);
+            }
+        }
+        result.throwIfInvalid();
+    }
+
+    private static void checkUnique(final Set<String> seen, final String id, final String path, final ValidationResult result)
+    {
+        if (!seen.add(id))
+        {
+            result.addError(path, "'" + id + "' is not unique: group and route ids share one namespace");
         }
     }
 
@@ -630,7 +642,7 @@ public final class ConfigurationManager
                 throw new ConfigurationException(fallbackPath(p, ownFallback), "there is no route '" + fallbackRouteId + "'");
             }
         }
-        validateAcyclicFallbacks(placed.stream().map(Placed::route).toList());
+        validateAcyclicFallbacks(placed);
     }
 
     /**
@@ -657,33 +669,47 @@ public final class ConfigurationManager
      * a cycle such as a -> b -> a would recurse until the stack overflows the moment every
      * upstream in it is down.
      */
-    private void validateAcyclicFallbacks(final List<RouteDefinition> routes)
+    private void validateAcyclicFallbacks(final List<Placed> placed)
     {
         final Map<String, String> fallbackOf = new HashMap<>();
-        for (final RouteDefinition r : routes)
+        final Map<String, Placed> byId = new HashMap<>();
+        for (final Placed p : placed)
         {
-            final String target = fallbackOf(r);
+            final String target = fallbackOf(p.route());
             if (target != null)
             {
-                fallbackOf.put(r.id(), target);
+                fallbackOf.put(p.route().id(), target);
+                byId.put(p.route().id(), p);
             }
         }
 
-        for (final String start : fallbackOf.keySet())
+        // In the order written, each cycle once, reported at the fallback of its first route
+        final Set<String> inReportedCycle = new HashSet<>();
+        final ValidationResult result = new ValidationResult();
+        for (final Placed p : placed)
         {
+            final String start = p.route().id();
+            if (!fallbackOf.containsKey(start) || inReportedCycle.contains(start))
+            {
+                continue;
+            }
             final List<String> chain = new ArrayList<>();
             String current = start;
-            while (current != null)
+            while (current != null && !chain.contains(current))
             {
-                if (chain.contains(current))
-                {
-                    chain.add(current);
-                    throw new ConfigurationException("fallback.route_id references form a cycle: " + String.join(" -> ", chain.subList(chain.indexOf(current), chain.size())));
-                }
                 chain.add(current);
                 current = fallbackOf.get(current);
             }
+            if (current != null && !inReportedCycle.contains(current))
+            {
+                final List<String> cycle = new ArrayList<>(chain.subList(chain.indexOf(current), chain.size()));
+                inReportedCycle.addAll(cycle);
+                cycle.add(current);
+                final Placed first = byId.get(cycle.getFirst());
+                result.addError(first.path() + ".upstream.fallback.route_id", "fallback routes form a cycle: " + String.join(" -> ", cycle));
+            }
         }
+        result.throwIfInvalid();
     }
 
     /**
@@ -921,40 +947,41 @@ public final class ConfigurationManager
     }
 
     /**
-     * @param owner the result of whatever declares the filter (the root, a group, a route); the
-     *              filter's own problems are reported under {@code filters[index].Name} in it
+     * Reports what is wrong with a filter into {@code owner}, under {@code filters[index].Name},
+     * and leaves out a filter that has a problem: every filter is checked, and the problems of
+     * all of them are reported together when the pass ends.
+     *
+     * @param owner the result of whatever declares the filter (the root, a group, a route)
      */
     private void instantiateFilters(final FilterCreationContext filterCreationContext, final ValidationResult owner, final List<GatewayFilter> instantiatedFilters, final FilterDefinition filterDef, final int index)
     {
-        final ValidationResult entry = owner.nested("filters[" + index + "]");
-        final ValidationResult validationResult = entry.nested(filterDef.name());
+        final ValidationResult validationResult = owner.nested("filters[" + index + "]").nested(filterDef.name());
+        final int before = validationResult.count();
         try
         {
             final GatewayFilterFactory<ValidatableConfig> typedFactory = filterRegistry.get(filterDef.name());
             final ValidatableConfig c = typedFactory.configClass() != null ? mapper.convertValue(filterDef.args(), typedFactory.configClass()) : new GatewayFilterFactory.EmptyConfig();
             c.validate(validationResult);
-            validationResult.throwIfInvalid();
+            if (validationResult.count() > before)
+            {
+                return;
+            }
             instantiatedFilters.add(typedFactory.create(c, filterCreationContext));
         }
         catch (final DatabindException e)
         {
-            throw new ConfigurationException(List.of(ConfigMessages.problemOf(e, mapper.valueToTree(filterDef.args()), validationResult.path())));
+            validationResult.add(ConfigMessages.problemOf(e, mapper.valueToTree(filterDef.args()), validationResult.path()));
         }
         catch (final ConfigurationException e)
         {
-            // Problems already reported through the result carry their whole path; one the
-            // registry or the factory threw names only what is wrong, so it is put under the entry.
-            if (validationResult.hasErrors())
-            {
-                throw e;
-            }
-            throw e.under(filterRegistry.has(filterDef.name()) ? validationResult.path() : entry.path() + "." + filterDef.name());
+            // What the registry or the factory threw names only what is wrong
+            validationResult.addAll(e);
         }
         catch (final IllegalArgumentException | IllegalStateException e)
         {
             // A factory refuses what validation could not see by throwing; reported under the
             // filter, as the gateway would refuse to start on it.
-            throw new ConfigurationException(validationResult.path(), e.getMessage());
+            validationResult.addError(null, e.getMessage());
         }
     }
 

@@ -75,6 +75,23 @@ public final class ValidationResult
         }
     }
 
+    /**
+     * Reports {@code problem} as it is, its path already whole.
+     */
+    public void add(final ConfigProblem problem)
+    {
+        this.errors.add(problem);
+    }
+
+    /**
+     * @return how many problems have been reported so far, here or anywhere in the result this
+     * one is nested in: compared before and after a step, whether that step reported any
+     */
+    public int count()
+    {
+        return this.errors.size();
+    }
+
     public boolean hasErrors()
     {
         return !this.errors.isEmpty();

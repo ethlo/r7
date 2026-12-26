@@ -91,7 +91,7 @@ class ConfigCheckTest
         final Path routes = Files.writeString(this.dir.resolve("routes.yaml"), ROUTES + ROUTES.replace("routes:\n", ""));
 
         assertThat(check(routes, this.server)).isEqualTo(ConfigCheck.INVALID);
-        assertThat(err()).contains("routes.echo: id is not unique").doesNotContain("\tat ");
+        assertThat(err()).contains("routes[1].id: 'echo' is not unique").doesNotContain("\tat ");
     }
 
     @Test

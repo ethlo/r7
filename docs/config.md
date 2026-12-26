@@ -12,7 +12,7 @@ The r7 configuration engine is strictly validated at startup. The gateway will *
 * Invalid regular expressions or malformed CIDR blocks.
 * Cyclic/recursive `fallback` routing loops.
 * Unresolvable environment variables without default values.
-* Duplicate ids. Route ids and group ids share one namespace, so `gateway.route.group` and `fallback.route_id` always name one thing: `[routes.a] id is not unique: group and route ids share one namespace`.
+* Duplicate ids. Route ids and group ids share one namespace, so `gateway.route.group` and `fallback.route_id` always name one thing: `routes.yaml:12:5: routes[1].id: 'a' is not unique: group and route ids share one namespace`, at the later declaration.
 * An entry of `routes` that is neither a route nor a group: `needs 'id' for a route, or 'group' for a group of routes`; one with both, a group inside a group, or a route with `routes` is refused by name too.
 * A `null` that would remove an inherited value (`upstream: null`, `targets: null`, `filters: null`): `null cannot remove an inherited upstream; leave the key out to inherit it.`
 * A journal rule that cannot be honoured, such as one that changes a request level that can be `FULL` after its body has streamed (see [Journal Rules](#journal-rules-on_request-on_response)).

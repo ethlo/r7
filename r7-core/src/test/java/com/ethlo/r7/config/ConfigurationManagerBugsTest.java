@@ -199,4 +199,63 @@ class ConfigurationManagerBugsTest
         Files.writeString(file, yaml);
         return file;
     }
+
+    @Test
+    void everyInvalidFilterIsReportedAtOnce() throws Exception
+    {
+        final Path file = write("""
+                version: test
+                routes:
+                  - id: r
+                    match:
+                      - PathPrefix:
+                          prefix: /
+                    filters:
+                      - AddRequestHeader: {}
+                      - AddRequestHeader: {}
+                    upstream:
+                      targets:
+                        - url: http://localhost:1
+                """);
+
+        final RoutesDefinition config = ConfigurationManager.load(file, RoutesDefinition.class);
+        assertThatThrownBy(() -> manager.build(config))
+                .isInstanceOfSatisfying(ConfigurationException.class, e -> assertThat(e.problems())
+                        .extracting(ConfigProblem::path)
+                        .contains("routes.r.filters[0].AddRequestHeader.name", "routes.r.filters[1].AddRequestHeader.name"));
+    }
+
+    @Test
+    void aDuplicateIdIsReportedAtItsLaterDeclarationInItsGroup() throws Exception
+    {
+        final Path file = write("""
+                version: test
+                routes:
+                  - group: g
+                    match:
+                      - PathPrefix:
+                          prefix: /g
+                    routes:
+                      - id: r
+                        match:
+                          - Method:
+                              methods: [GET]
+                        upstream:
+                          targets:
+                            - url: http://localhost:1
+                      - id: r
+                        match:
+                          - Method:
+                              methods: [GET]
+                        upstream:
+                          targets:
+                            - url: http://localhost:1
+                """);
+
+        final RoutesDefinition config = ConfigurationManager.load(file, RoutesDefinition.class);
+        assertThatThrownBy(() -> manager.build(config))
+                .isInstanceOfSatisfying(ConfigurationException.class, e -> assertThat(e.problems())
+                        .extracting(ConfigProblem::path)
+                        .containsExactly("routes.g.routes[1].id"));
+    }
 }

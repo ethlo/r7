@@ -71,7 +71,7 @@ class FallbackValidationTest
     {
         assertThatThrownBy(() -> load(route("entry", "a"), route("a", "b"), route("b", "c"), route("c", "a")))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining("a -> b -> c -> a");
+                .hasMessageContaining("routes.a.upstream.fallback.route_id: fallback routes form a cycle: a -> b -> c -> a");
     }
 
     @Test

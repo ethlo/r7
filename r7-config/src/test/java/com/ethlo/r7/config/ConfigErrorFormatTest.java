@@ -138,4 +138,35 @@ class ConfigErrorFormatTest
         assertThat(ConfigMessages.unwrapped(MAPPER.readTree(yaml), JsonPointer.compile("/directories/0"))).isEqualTo(JsonPointer.compile("/directories"));
         assertThat(ConfigMessages.unwrapped(MAPPER.readTree("list: [a, b]"), JsonPointer.compile("/list/1"))).isEqualTo(JsonPointer.compile("/list/1"));
     }
+
+    @Test
+    void ofIdsThatSpellTheSamePathTheOneTheRestGoesDeepestFromIsMeant()
+    {
+        final String yaml = """
+                routes:
+                  - id: api.filters
+                  - id: api
+                    filters:
+                      - AddRequestHeader: {}
+                  - id: v[1]
+                    filters:
+                      - AddRequestHeader: {}
+                """;
+        final ConfigSource routes = new ConfigSource(MAPPER.readTree(yaml), new YamlSourcePositions(MAPPER, yaml));
+        assertThat(routes.position("routes.api.filters[0].AddRequestHeader.name")).contains(new YamlSourcePositions.Position(5, 9));
+        assertThat(routes.position("routes.v[1].filters[0].AddRequestHeader")).contains(new YamlSourcePositions.Position(8, 9));
+    }
+
+    @Test
+    void aKeyWithADotReadsInBracketsAndIsFoundAgain()
+    {
+        final String yaml = """
+                claims:
+                  tenant.role: []
+                """;
+        final ConfigSource claims = new ConfigSource(MAPPER.readTree(yaml), new YamlSourcePositions(MAPPER, yaml));
+        final String path = claims.pathOf(JsonPointer.compile("/claims/tenant.role"));
+        assertThat(path).isEqualTo("claims[tenant.role]");
+        assertThat(claims.position(path)).contains(new YamlSourcePositions.Position(2, 3));
+    }
 }

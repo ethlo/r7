@@ -45,16 +45,27 @@ public final class ConfigSource
      */
     JsonPointer pointerOf(final String path)
     {
-        final List<String> segments = segments(path);
-        JsonNode node = this.root;
-        JsonPointer pointer = JsonPointer.empty();
-        int i = 0;
+        return this.resolve(this.root, JsonPointer.empty(), segments(path), 0).pointer();
+    }
+
+    /**
+     * How far a path reached: the pointer of the deepest node, and how many segments that took.
+     */
+    private record Reach(JsonPointer pointer, int consumed)
+    {
+    }
+
+    private Reach resolve(final JsonNode start, final JsonPointer from, final List<Segment> segments, final int first)
+    {
+        JsonNode node = start;
+        JsonPointer pointer = from;
+        int i = first;
         while (i < segments.size() && node != null)
         {
-            final String segment = segments.get(i);
-            if (segment.startsWith("[") && node.isArray())
+            final Segment segment = segments.get(i);
+            if (segment.kind() == Segment.Kind.INDEX && node.isArray())
             {
-                final int index = Integer.parseInt(segment.substring(1, segment.length() - 1));
+                final int index = Integer.parseInt(segment.text());
                 if (index >= node.size())
                 {
                     break;
@@ -65,20 +76,28 @@ public final class ConfigSource
             }
             else if (node.isArray())
             {
-                final int consumed = this.matchEntry(node, segments, i);
-                if (consumed == 0)
+                // An entry by its id or group, which may hold dots or brackets of its own. Of the
+                // ids that spell the next segments (routes api and api.filters both start
+                // api.filters[0]...), the one the rest of the path goes deepest from is meant.
+                Reach best = null;
+                for (int count = segments.size() - i; count >= 1; count--)
                 {
-                    break;
+                    final int index = this.entryIndex(node, joined(segments, i, count));
+                    if (index >= 0)
+                    {
+                        final Reach reach = this.resolve(node.get(index), pointer.appendIndex(index), segments, i + count);
+                        if (best == null || reach.consumed() > best.consumed())
+                        {
+                            best = reach;
+                        }
+                    }
                 }
-                final int index = this.entryIndex(node, joined(segments, i, consumed));
-                node = node.get(index);
-                pointer = pointer.appendIndex(index);
-                i += consumed;
+                return best != null ? best : new Reach(pointer, i);
             }
-            else if (node.isObject() && node.has(segment))
+            else if (node.isObject() && node.has(segment.text()))
             {
-                node = node.get(segment);
-                pointer = pointer.appendProperty(segment);
+                node = node.get(segment.text());
+                pointer = pointer.appendProperty(segment.text());
                 i++;
             }
             else
@@ -86,23 +105,7 @@ public final class ConfigSource
                 break;
             }
         }
-        return pointer;
-    }
-
-    /**
-     * @return how many segments, from {@code from}, spell the id or group of an entry of
-     * {@code list}: the longest such run, or 0 when none does
-     */
-    private int matchEntry(final JsonNode list, final List<String> segments, final int from)
-    {
-        for (int count = segments.size() - from; count >= 1; count--)
-        {
-            if (this.entryIndex(list, joined(segments, from, count)) >= 0)
-            {
-                return count;
-            }
-        }
-        return 0;
+        return new Reach(pointer, i);
     }
 
     private int entryIndex(final JsonNode list, final String name)
@@ -124,46 +127,63 @@ public final class ConfigSource
         return value != null && value.isValueNode() ? value.asString() : null;
     }
 
-    private static String joined(final List<String> segments, final int from, final int count)
+    /**
+     * @return the segments from {@code from} as the path spelled them, to compare with an id
+     */
+    private static String joined(final List<Segment> segments, final int from, final int count)
     {
-        return String.join(".", segments.subList(from, from + count));
+        final StringBuilder sb = new StringBuilder();
+        for (int i = from; i < from + count; i++)
+        {
+            final Segment segment = segments.get(i);
+            if (i > from && segment.kind() == Segment.Kind.NAME)
+            {
+                sb.append('.');
+            }
+            sb.append(segment.raw());
+        }
+        return sb.toString();
     }
 
     /**
-     * Splits {@code a.b[0].c} into {@code a}, {@code b}, {@code [0]}, {@code c}, and
-     * {@code a[key]} into {@code a}, {@code key}.
+     * One step of a path: a name after a dot, a list index in brackets, or a mapping key in
+     * brackets (one that holds a dot, or as validators name one: {@code forward_claims_as_headers[sub]}).
      */
-    static List<String> segments(final String path)
+    record Segment(String text, Kind kind)
     {
-        final List<String> segments = new ArrayList<>();
+        enum Kind
+        {
+            NAME, INDEX, KEY
+        }
+
+        String raw()
+        {
+            return this.kind == Kind.NAME ? this.text : "[" + this.text + "]";
+        }
+    }
+
+    /**
+     * Splits {@code a.b[0].c[key]} into {@code a}, {@code b}, {@code [0]}, {@code c},
+     * {@code [key]}.
+     */
+    static List<Segment> segments(final String path)
+    {
+        final List<Segment> segments = new ArrayList<>();
         final StringBuilder current = new StringBuilder();
         for (int i = 0; i < path.length(); i++)
         {
             final char c = path.charAt(i);
+            final int end = c == '[' ? path.indexOf(']', i) : -1;
             if (c == '.')
             {
                 flush(segments, current);
             }
-            else if (c == '[')
+            else if (end > i + 1)
             {
-                final int end = path.indexOf(']', i);
-                if (end > i + 1 && path.substring(i + 1, end).chars().allMatch(Character::isDigit))
-                {
-                    flush(segments, current);
-                    segments.add(path.substring(i, end + 1));
-                    i = end;
-                }
-                else if (end > i + 1)
-                {
-                    // A key of a mapping, as validators name one: forward_claims_as_headers[sub]
-                    flush(segments, current);
-                    segments.add(path.substring(i + 1, end));
-                    i = end;
-                }
-                else
-                {
-                    current.append(c);
-                }
+                flush(segments, current);
+                final String inside = path.substring(i + 1, end);
+                segments.add(new Segment(inside, inside.chars().allMatch(Character::isDigit) ? Segment.Kind.INDEX : Segment.Kind.KEY));
+                i = end;
             }
             else
             {
@@ -174,11 +194,11 @@ public final class ConfigSource
         return segments;
     }
 
-    private static void flush(final List<String> segments, final StringBuilder current)
+    private static void flush(final List<Segment> segments, final StringBuilder current)
     {
         if (!current.isEmpty())
         {
-            segments.add(current.toString());
+            segments.add(new Segment(current.toString(), Segment.Kind.NAME));
             current.setLength(0);
         }
     }
@@ -216,11 +236,19 @@ public final class ConfigSource
             }
             else
             {
-                if (!sb.isEmpty())
+                if (property.indexOf('.') >= 0 || property.indexOf('[') >= 0)
                 {
-                    sb.append('.');
+                    // A key that a dot would split: tenant.role in forward_claims_as_headers
+                    sb.append('[').append(property).append(']');
                 }
-                sb.append(property);
+                else
+                {
+                    if (!sb.isEmpty())
+                    {
+                        sb.append('.');
+                    }
+                    sb.append(property);
+                }
                 node = node == null ? null : node.get(property);
                 parentKey = property;
             }

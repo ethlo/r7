@@ -289,7 +289,7 @@ class ConfigLevelsTest
                         - url: http://localhost:1
                 """))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining("id is not unique");
+                .hasMessageContaining("is not unique");
     }
 
     @Test
