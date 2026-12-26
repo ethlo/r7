@@ -1,0 +1,13 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix:
+          prefix: /api
+    upstream: &backend
+      targets:
+        - url: http://127.0.0.1:9
+  - id: web
+    match:
+      - PathPrefix:
+          prefix: /
+    upstream: *backend

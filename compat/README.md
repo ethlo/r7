@@ -25,7 +25,7 @@ the change: it is the user-visible part of it.
 | `config/tailer/` | `TailerConfigCompatTest` (r7-tailer) |
 | `config/reaper/` | `ReaperConfigCompatTest` (r7-reaper) |
 | `config/environment.json` | `GatewayConfigCompatTest` |
-| `vectors/` | `CompatVectorsTest` (r7-server-blocking) |
+| `vectors/` | `CompatVectorsTest` (r7-server-blocking); `yaml-trees.json`: `YamlTreeVectorsTest` (r7-config) |
 | `journal/` | `JournalCompatTest` (r7-tailer) |
 
 ## Configuration (`config/`)
@@ -84,6 +84,7 @@ a value that fails holds `error`, the message, instead of a result.
 | File | Function |
 | --- | --- |
 | `fingerprints.json` | The journal's `fp:` fingerprint of a value under a key |
+| `yaml-trees.json` | YAML text as the config loader reads it before binding: each node with its type (`int`, `long`, `bigint`, `double`, `bool`, `null`, `str`, `binary`, `map`, `seq`), where each value and key was written (`line:column` by JSON Pointer), or the error and its position. Scalars resolve by YAML 1.2's JSON schema (`True`, `yes`, `~` and `0x1F` are text unless tagged); aliases and second documents are refused. Where a syntax error is reported and how it is worded after `invalid YAML: ` are the Java parser's own: another implementation must refuse the same texts, and place an alias or a second document where Java does |
 | `human-units.json` | Durations (to milliseconds) and data sizes (to bytes) as config files write them |
 | `cidr-ranges.json` | Parsing a `trusted_proxies` or `RemoteAddr` range, and whether it contains an address |
 | `request-paths.json` | Percent-decoding a request path, the path guard's verdict (`DOT_SEGMENT`, `BACKSLASH`, ...), and re-encoding the path for the upstream; encoding a query value |

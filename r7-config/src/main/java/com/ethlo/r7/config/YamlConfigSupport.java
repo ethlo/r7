@@ -14,6 +14,7 @@ import org.snakeyaml.engine.v2.exceptions.MarkedYamlEngineException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonPointer;
+import tools.jackson.core.JsonToken;
 import tools.jackson.core.TokenStreamLocation;
 import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.DatabindException;
@@ -28,6 +29,7 @@ import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.node.StringNode;
 import tools.jackson.dataformat.yaml.JacksonYAMLParseException;
 import tools.jackson.dataformat.yaml.YAMLMapper;
+import tools.jackson.dataformat.yaml.YAMLParser;
 
 /**
  * The generic, engine-agnostic half of what used to be {@code ConfigurationManager}: the YAML
@@ -195,12 +197,68 @@ public final class YamlConfigSupport
     {
         try
         {
+            final ConfigProblem shape = shapeProblem(mapper, contents);
+            if (shape != null)
+            {
+                throw new ConfigurationException(List.of(shape)).in(yamlFile, null);
+            }
             return mapper.readTree(contents);
         }
         catch (final JacksonYAMLParseException e)
         {
             throw new ConfigurationException(List.of(syntaxProblem(e))).in(yamlFile, null);
         }
+    }
+
+    /**
+     * @return what valid YAML holds that a config file cannot, at its position, or null.
+     * <ul>
+     *     <li>An alias: Jackson reads {@code *name} as the text {@code "name"}, so
+     *     {@code use: *base} would bind the anchor's name where its value was meant, and
+     *     {@code <<: *base} would merge nothing, both without a word.</li>
+     *     <li>A second document: one file is one config, and Jackson would refuse it with its own
+     *     exception, naming its own types.</li>
+     * </ul>
+     */
+    private static ConfigProblem shapeProblem(final ObjectMapper mapper, final String contents)
+    {
+        try (JsonParser parser = mapper.createParser(contents))
+        {
+            int depth = 0;
+            boolean root = false;
+            JsonToken token;
+            while ((token = parser.nextToken()) != null)
+            {
+                if (depth == 0)
+                {
+                    if (root)
+                    {
+                        return new ConfigProblem(null, positionOf(parser), "a second YAML document starts here; a config file holds one");
+                    }
+                    root = true;
+                }
+                if (parser instanceof YAMLParser yaml && yaml.isCurrentAlias())
+                {
+                    return new ConfigProblem(null, positionOf(parser), "*" + parser.getString()
+                            + " is an alias, which r7 does not read; write the value out in full");
+                }
+                if (token.isStructStart())
+                {
+                    depth++;
+                }
+                else if (token.isStructEnd())
+                {
+                    depth--;
+                }
+            }
+            return null;
+        }
+    }
+
+    private static YamlSourcePositions.Position positionOf(final JsonParser parser)
+    {
+        final TokenStreamLocation location = parser.currentTokenLocation();
+        return new YamlSourcePositions.Position(location.getLineNr(), location.getColumnNr());
     }
 
     /**
