@@ -22,6 +22,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonPointer;
 import tools.jackson.core.JsonToken;
+import tools.jackson.core.exc.StreamConstraintsException;
 import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.core.TokenStreamLocation;
 import tools.jackson.databind.DeserializationContext;
@@ -352,7 +353,7 @@ public final class YamlConfigSupport
         {
             throw e;
         }
-        catch (final StreamReadException e)
+        catch (final StreamReadException | StreamConstraintsException e)
         {
             // A limit the parser enforces as it reads, such as nesting deeper than it allows
             final TokenStreamLocation location = e.getLocation();
