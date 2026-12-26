@@ -241,12 +241,12 @@ public final class HttpUpstream implements UpstreamHandle
         private Target(final URI uri)
         {
             this.uri = uri;
-            this.host = uri.getHost();
-            this.secure = "https".equalsIgnoreCase(uri.getScheme());
-            this.port = uri.getPort() != -1 ? uri.getPort() : (this.secure ? 443 : 80);
-            final String path = uri.getRawPath();
-            this.basePath = path == null || path.equals("/") ? "" : path;
-            this.hostHeader = uri.getPort() != -1 ? host + ":" + port : host;
+            final TargetAddress address = TargetAddress.of(uri);
+            this.host = address.host();
+            this.secure = address.secure();
+            this.port = address.port();
+            this.basePath = address.basePath();
+            this.hostHeader = address.hostHeader();
         }
 
         boolean preserveHost()

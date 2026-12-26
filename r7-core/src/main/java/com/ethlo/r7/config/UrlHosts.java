@@ -16,6 +16,8 @@ public final class UrlHosts
      * <li>A name whose only label starts with a digit, such as {@code 123} or {@code 0x7f}: the
      * system resolver reads those as an IPv4 address ({@code 0.0.0.123}). {@code URI} already refuses
      * a last label starting with a digit when there are several.</li>
+     * <li>Four numbers that are not each 0 to 255 written without a leading zero, such as
+     * {@code 010.0.0.1}: resolvers disagree on them (some read {@code 010} as octal 8).</li>
      * </ul>
      */
     public static String problem(final String host)
@@ -26,10 +28,11 @@ public final class UrlHosts
         }
         // A trailing dot is the DNS root, not a second label
         final String name = host.endsWith(".") ? host.substring(0, host.length() - 1) : host;
-        final boolean ipv4 = name.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}");
-        if (!ipv4 && name.indexOf('.') < 0 && !name.isEmpty() && name.charAt(0) >= '0' && name.charAt(0) <= '9')
+        final boolean ipv4 = name.matches("(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])");
+        final boolean numbers = name.matches("[0-9]+(\\.[0-9]+)*");
+        if (!ipv4 && (numbers || (name.indexOf('.') < 0 && !name.isEmpty() && name.charAt(0) >= '0' && name.charAt(0) <= '9')))
         {
-            return "must have a host that is a name starting with a letter, or an IPv4 address written as four numbers";
+            return "must have a host that is a name starting with a letter, or an IPv4 address written as four numbers from 0 to 255";
         }
         return null;
     }

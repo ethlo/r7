@@ -1,0 +1,212 @@
+{
+  "targets" : [ {
+    "url" : "http://127.0.0.1:9",
+    "host" : "127.0.0.1",
+    "port" : 9,
+    "secure" : false,
+    "base_path" : "",
+    "host_header" : "127.0.0.1:9"
+  }, {
+    "url" : "http://localhost",
+    "host" : "localhost",
+    "port" : 80,
+    "secure" : false,
+    "base_path" : "",
+    "host_header" : "localhost"
+  }, {
+    "url" : "https://api.example.com",
+    "host" : "api.example.com",
+    "port" : 443,
+    "secure" : true,
+    "base_path" : "",
+    "host_header" : "api.example.com"
+  }, {
+    "url" : "HTTPS://API.example.com:8443/",
+    "host" : "API.example.com",
+    "port" : 8443,
+    "secure" : true,
+    "base_path" : "",
+    "host_header" : "API.example.com:8443"
+  }, {
+    "url" : "http://api.example.com/base",
+    "host" : "api.example.com",
+    "port" : 80,
+    "secure" : false,
+    "base_path" : "/base",
+    "host_header" : "api.example.com"
+  }, {
+    "url" : "http://api.example.com/base/",
+    "host" : "api.example.com",
+    "port" : 80,
+    "secure" : false,
+    "base_path" : "/base/",
+    "host_header" : "api.example.com"
+  }, {
+    "url" : "http://api.example.com/a%20b/c%2Fd",
+    "host" : "api.example.com",
+    "port" : 80,
+    "secure" : false,
+    "base_path" : "/a%20b/c%2Fd",
+    "host_header" : "api.example.com"
+  }, {
+    "url" : "http://api.example.com:80",
+    "host" : "api.example.com",
+    "port" : 80,
+    "secure" : false,
+    "base_path" : "",
+    "host_header" : "api.example.com:80"
+  }, {
+    "url" : "https://api.example.com:443/",
+    "host" : "api.example.com",
+    "port" : 443,
+    "secure" : true,
+    "base_path" : "",
+    "host_header" : "api.example.com:443"
+  }, {
+    "url" : "http://api.example.com:0",
+    "errors" : [ "Target URL must have a port from 1 to 65535, got 'http://api.example.com:0'" ]
+  }, {
+    "url" : "http://api.example.com:65535",
+    "host" : "api.example.com",
+    "port" : 65535,
+    "secure" : false,
+    "base_path" : "",
+    "host_header" : "api.example.com:65535"
+  }, {
+    "url" : "http://api.example.com:65536",
+    "errors" : [ "Target URL must have a port from 1 to 65535, got 'http://api.example.com:65536'" ]
+  }, {
+    "url" : "http://api.example.com:99999999999",
+    "errors" : [ "Target URL must contain a valid host, got 'http://api.example.com:99999999999'" ]
+  }, {
+    "url" : "http://api.example.com:/x",
+    "host" : "api.example.com",
+    "port" : 80,
+    "secure" : false,
+    "base_path" : "/x",
+    "host_header" : "api.example.com"
+  }, {
+    "url" : "http://[::1]:8080/x",
+    "host" : "[::1]",
+    "port" : 8080,
+    "secure" : false,
+    "base_path" : "/x",
+    "host_header" : "[::1]:8080"
+  }, {
+    "url" : "http://[2001:db8::1]",
+    "host" : "[2001:db8::1]",
+    "port" : 80,
+    "secure" : false,
+    "base_path" : "",
+    "host_header" : "[2001:db8::1]"
+  }, {
+    "url" : "http://[fe80::1%25eth0]",
+    "errors" : [ "Target URL must not name an IPv6 zone (such as %eth0), got 'http://[fe80::1%25eth0]'" ]
+  }, {
+    "url" : "http://api.example.com.",
+    "host" : "api.example.com.",
+    "port" : 80,
+    "secure" : false,
+    "base_path" : "",
+    "host_header" : "api.example.com."
+  }, {
+    "url" : "http://api.example.com/x?q=1",
+    "errors" : [ "Target URL must not hold a query or fragment: r7 forwards the client's query, got 'http://api.example.com/x?q=1'" ]
+  }, {
+    "url" : "http://api.example.com/x#frag",
+    "errors" : [ "Target URL must not hold a query or fragment: r7 forwards the client's query, got 'http://api.example.com/x#frag'" ]
+  }, {
+    "url" : "http://api.example.com?q",
+    "errors" : [ "Target URL must not hold a query or fragment: r7 forwards the client's query, got 'http://api.example.com?q'" ]
+  }, {
+    "url" : "http://api_x.example.com",
+    "errors" : [ "Target URL must contain a valid host, got 'http://api_x.example.com'" ]
+  }, {
+    "url" : "http://-api.example.com",
+    "errors" : [ "Target URL must contain a valid host, got 'http://-api.example.com'" ]
+  }, {
+    "url" : "http://api.example.com/a b",
+    "errors" : [ "Invalid URL format, got 'http://api.example.com/a b'" ]
+  }, {
+    "url" : "http://123",
+    "errors" : [ "Target URL must have a host that is a name starting with a letter, or an IPv4 address written as four numbers from 0 to 255, got 'http://123'" ]
+  }, {
+    "url" : "http://10.0.0.1",
+    "host" : "10.0.0.1",
+    "port" : 80,
+    "secure" : false,
+    "base_path" : "",
+    "host_header" : "10.0.0.1"
+  }, {
+    "url" : "http://010.0.0.1",
+    "errors" : [ "Target URL must have a host that is a name starting with a letter, or an IPv4 address written as four numbers from 0 to 255, got 'http://010.0.0.1'" ]
+  }, {
+    "url" : "http://api.example.com/ü",
+    "errors" : [ "Target URL must be ASCII: percent-encode other characters, got 'http://api.example.com/ü'" ]
+  }, {
+    "url" : "ftp://api.example.com",
+    "errors" : [ "Target URL must begin with 'http://' or 'https://', got 'ftp://api.example.com'" ]
+  }, {
+    "url" : "api.example.com",
+    "errors" : [ "Target URL must begin with 'http://' or 'https://', got 'api.example.com'", "Target URL must contain a valid host, got 'api.example.com'" ]
+  }, {
+    "url" : "//api.example.com",
+    "errors" : [ "Target URL must begin with 'http://' or 'https://', got '//api.example.com'" ]
+  }, {
+    "url" : "http:/api.example.com",
+    "errors" : [ "Target URL must contain a valid host, got 'http:/api.example.com'" ]
+  }, {
+    "url" : "http://",
+    "errors" : [ "Invalid URL format, got 'http://'" ]
+  }, {
+    "url" : "http:///x",
+    "errors" : [ "Target URL must contain a valid host, got 'http:///x'" ]
+  }, {
+    "url" : "http://user:pw@api.example.com",
+    "errors" : [ "Target URL must not hold user info (user:password@): r7 never sends it; set credentials with InjectBasicAuth, got 'http://******@api.example.com'" ]
+  }, {
+    "url" : "",
+    "errors" : [ "'url' cannot be blank" ]
+  }, {
+    "url" : " http://api.example.com",
+    "errors" : [ "Invalid URL format, got ' http://api.example.com'" ]
+  }, {
+    "url" : "http://api.example.com/\\x",
+    "errors" : [ "Invalid URL format, got 'http://api.example.com/\\x'" ]
+  }, {
+    "url" : "http://300.1.1.1",
+    "errors" : [ "Target URL must contain a valid host, got 'http://300.1.1.1'" ]
+  }, {
+    "url" : "http://10.0.0.256",
+    "errors" : [ "Target URL must contain a valid host, got 'http://10.0.0.256'" ]
+  }, {
+    "url" : "http://1.2.3",
+    "errors" : [ "Target URL must contain a valid host, got 'http://1.2.3'" ]
+  }, {
+    "url" : "http://0.0.0.0",
+    "host" : "0.0.0.0",
+    "port" : 80,
+    "secure" : false,
+    "base_path" : "",
+    "host_header" : "0.0.0.0"
+  }, {
+    "url" : "http://api.example.com:065",
+    "host" : "api.example.com",
+    "port" : 65,
+    "secure" : false,
+    "base_path" : "",
+    "host_header" : "api.example.com:65"
+  }, {
+    "url" : "http://api.example.com:-1",
+    "errors" : [ "Target URL must contain a valid host, got 'http://api.example.com:-1'" ]
+  }, {
+    "url" : "http://ex%41mple.com",
+    "errors" : [ "Target URL must contain a valid host, got 'http://ex%41mple.com'" ]
+  }, {
+    "url" : "  ",
+    "errors" : [ "'url' cannot be blank" ]
+  }, {
+    "url" : "http://api.example.com/x?",
+    "errors" : [ "Target URL must not hold a query or fragment: r7 forwards the client's query, got 'http://api.example.com/x?'" ]
+  } ]
+}
