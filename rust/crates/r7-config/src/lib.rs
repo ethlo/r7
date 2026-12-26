@@ -5,5 +5,6 @@
 pub mod human_units;
 pub mod interpolate;
 pub mod problem;
+pub mod yaml;
 
 pub use problem::{ConfigError, ConfigProblem, Position};
