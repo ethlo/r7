@@ -2,9 +2,9 @@
   "valid" : true,
   "effective" : {
     "journal_dir" : "/journals",
-    "ttl" : "PT168H",
+    "ttl" : "7d",
     "tailers" : [ ],
-    "min_age" : "PT1H",
-    "poll_interval" : "PT1M"
+    "min_age" : "1h",
+    "poll_interval" : "1m"
   }
 }

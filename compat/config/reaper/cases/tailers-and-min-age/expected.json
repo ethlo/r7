@@ -2,9 +2,9 @@
   "valid" : true,
   "effective" : {
     "journal_dir" : "/journals",
-    "ttl" : "PT24H",
+    "ttl" : "1d",
     "tailers" : [ "/checkpoints/a", "/checkpoints/b" ],
-    "min_age" : "PT10M",
-    "poll_interval" : "PT1M"
+    "min_age" : "10m",
+    "poll_interval" : "1m"
   }
 }

@@ -117,11 +117,19 @@ The JSON lines compare byte for byte. The segments carry the time they were writ
 inputs: `-Dr7.compat.journal.generate=true` writes new ones (and then the expected files must be
 regenerated too).
 
-## Known Java-isms
+## Java-isms fixed before the port
 
-Configuration errors are one line each, `file:line:column: path: message`, then a line counting
-them; the messages name YAML shapes and r7's own terms, never a Java type.
+Java behaviour a second implementation should not have to imitate is fixed in Java first, so that
+the fixed form becomes the contract, and the files here are regenerated with the fix:
 
-The corpus still records Java as it is in a few places a second implementation should not have
-to imitate: Java `toString()` forms in the management view (`destination`,
-the upstream node's `summary`) and ISO-8601 durations such as `PT30S`. These are fixed in Java first, so that the message becomes the contract, and the files here are regenerated with the fix.
+- Configuration errors are one line each, `file:line:column: path: message`, then a line
+  counting them; the messages name YAML shapes and r7's own terms, never a Java type.
+- The effective configuration, like the management view it copies, writes durations and sizes as
+  a config file does, in the largest unit that holds the value exactly: `d`, `h`, `m`, `s`, `ms`,
+  else `ns` for a duration (`60s` is written `1m`); `gb`, `mb`, `kb`, else `b` for a size,
+  journal body caps included (`65536` is written `64kb`). Zero is `0ms` and `0b`, and a negative
+  duration is written in `ns`. Node summaries name values the same way (`RequestSizeLimit (10mb)`,
+  the upstream's target URLs). A filter's `args` are the exception: they are shown as the file
+  wrote them, sensitive values masked, so `refill_period: 60s` stays `60s` there.
+- Addresses must be written in full (`10.0.0.0/8`, never `10.0.0/8` or an IPv4-mapped IPv6
+  form), and a path whose escapes are not UTF-8 is refused with `400`.

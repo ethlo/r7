@@ -19,6 +19,7 @@ import com.ethlo.r7.config.DefaultGatewayRoute;
 import com.ethlo.r7.config.RouteDefinition;
 import com.ethlo.r7.config.TimeoutConfig;
 import com.ethlo.r7.config.UpstreamConfig;
+import com.ethlo.r7.config.model.DataSize;
 import com.ethlo.r7.journal.JournalPolicy;
 import com.ethlo.r7.journal.JournalRule;
 import com.ethlo.r7.status.PipelineVisualizer;
@@ -44,7 +45,6 @@ public class ModelMapper
                 order,
                 toMatchNode(route.match()),
                 journal,
-                def.upstream() != null ? SensitiveConfig.redactUrlCredentials(def.upstream().targets().toString()) : null,
                 toUpstream(def.upstream()),
                 filters,
                 PipelineVisualizer.buildNestedVisualization(route.routeDefinition().upstream(), upstreamStatus, route.filters().toArray(new GatewayFilter[0]), route::filterLevel)
@@ -119,9 +119,9 @@ public class ModelMapper
         }
     }
 
-    private static Long cap(final long truncateAt)
+    private static DataSize cap(final long truncateAt)
     {
-        return truncateAt == JournalPolicy.NO_CAP ? null : truncateAt;
+        return truncateAt == JournalPolicy.NO_CAP ? null : new DataSize(truncateAt);
     }
 
     private static UpstreamDto toUpstream(final UpstreamConfig upstream)

@@ -4,6 +4,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.nio.ByteBuffer;
 
+import com.ethlo.r7.config.HumanUnits;
 import com.ethlo.r7.api.ClientRequestGatewayExchange;
 import com.ethlo.r7.api.ClientRequestGatewayFilter;
 import com.ethlo.r7.api.ShortInfo;
@@ -132,7 +133,7 @@ public final class RequestSizeLimitFactory implements GatewayFilterFactory<Reque
         @Override
         public String summary()
         {
-            return FILTER_NAME + " (" + this.maxSize + " bytes)";
+            return FILTER_NAME + " (" + HumanUnits.format(this.maxSize) + ")";
         }
     }
 }
