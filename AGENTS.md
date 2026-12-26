@@ -85,6 +85,18 @@ kept current, `design/plans/` is unbuilt work, and `design/history/` is the reco
 got here: read it for the why, but never as a description of the current code.
 `design/limitations.md` lists known limitations; update it when you add or remove one.
 
+## Rust port
+
+`rust/` is a Cargo workspace (toolchain pinned in `rust/rust-toolchain.toml`) for the Rust port,
+which must read the same config and write the same data as the Java modules. The contract is the
+golden files in `compat/` (see `compat/README.md`): the Java tests write them with
+`-Dr7.compat.write=true`, and the Rust tests read them. Change Java behaviour first, regenerate
+`compat/`, then make the Rust side match. The Java modules stay.
+
+```bash
+cd rust && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
+```
+
 ## Module layout and dependency direction
 
 ```
