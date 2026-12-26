@@ -14,16 +14,23 @@ pub fn required_regexp(v: &mut Validation, field: &str, expression: Option<&str>
     if let Some(expression) = expression.filter(|e| !r7_config::validation::is_blank(e))
         && let Err(description) = compile(expression)
     {
-        let subject = if v.is_sensitive(field) {
-            "the pattern".to_owned()
+        // The engine's description can quote the pattern, so a sensitive one gets none of it
+        let message = if v.is_sensitive(field) {
+            format!("the pattern {}", INVALID.trim_end_matches(": "))
         } else {
-            format!("'{expression}'")
+            format!("'{expression}' {INVALID}{description}")
         };
-        v.field_error(field, format!("{subject} {INVALID}{description}"));
+        v.field_error(field, message);
     }
 }
 
 /// The compiled pattern, or the engine's description of why it is refused.
 pub fn compile(expression: &str) -> Result<fancy_regex::Regex, String> {
-    fancy_regex::Regex::new(expression).map_err(|e| e.to_string())
+    let regex = fancy_regex::Regex::new(expression).map_err(|e| e.to_string())?;
+    // Java refuses a group name used twice; the engine takes the last
+    let mut names = std::collections::HashSet::new();
+    if let Some(name) = regex.capture_names().flatten().find(|name| !names.insert(*name)) {
+        return Err(format!("Named capturing group <{name}> is already defined"));
+    }
+    Ok(regex)
 }
