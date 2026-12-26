@@ -6,11 +6,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 
 import com.ethlo.r7.config.model.DataSize;
 import com.ethlo.r7.validation.ValidatableConfig;
 import com.ethlo.r7.validation.ValidationResult;
+import org.snakeyaml.engine.v2.api.LoadSettings;
+import org.snakeyaml.engine.v2.api.lowlevel.Parse;
+import org.snakeyaml.engine.v2.events.CollectionStartEvent;
+import org.snakeyaml.engine.v2.events.Event;
+import org.snakeyaml.engine.v2.events.ScalarEvent;
 import org.snakeyaml.engine.v2.exceptions.MarkedYamlEngineException;
+import org.snakeyaml.engine.v2.exceptions.YamlEngineException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonPointer;
@@ -226,6 +233,87 @@ public final class YamlConfigSupport
      */
     private static ConfigProblem shapeProblem(final ObjectMapper mapper, final String contents)
     {
+        final ConfigProblem tag = tagProblem(contents);
+        final ConfigProblem token;
+        try
+        {
+            token = tokenProblem(mapper, contents);
+        }
+        catch (final JacksonYAMLParseException e)
+        {
+            // The tag came before the text stopped being YAML: the events that found it were read
+            if (tag != null)
+            {
+                return tag;
+            }
+            throw e;
+        }
+        return earlier(tag, token);
+    }
+
+    private static ConfigProblem earlier(final ConfigProblem a, final ConfigProblem b)
+    {
+        if (a == null || b == null)
+        {
+            return a == null ? b : a;
+        }
+        final YamlSourcePositions.Position pa = a.position();
+        final YamlSourcePositions.Position pb = b.position();
+        if (pa == null || pb == null)
+        {
+            return pa == null ? b : a;
+        }
+        final boolean bFirst = pb.line() < pa.line() || (pb.line() == pa.line() && pb.column() < pa.column());
+        return bFirst ? b : a;
+    }
+
+    /**
+     * @return the first tag other than {@code !!str} on a scalar or {@code !} anywhere, read
+     * from the YAML events themselves: Jackson's tokens give a mapping's first key the mapping's
+     * tag and none of its own, so {@code !custom a: 1} would pass where {@code !custom b} on a
+     * later key is refused, and a key's legal {@code !!str} looked like a tag on a collection
+     */
+    private static ConfigProblem tagProblem(final String contents)
+    {
+        try
+        {
+            for (final Event event : new Parse(LoadSettings.builder().build()).parseString(contents))
+            {
+                final Optional<String> tag;
+                final boolean scalar;
+                if (event instanceof ScalarEvent scalarEvent)
+                {
+                    tag = scalarEvent.getTag();
+                    scalar = true;
+                }
+                else if (event instanceof CollectionStartEvent collection)
+                {
+                    tag = collection.getTag();
+                    scalar = false;
+                }
+                else
+                {
+                    continue;
+                }
+                if (tag.isPresent() && !tag.get().equals("!") && !(scalar && tag.get().equals(STR_TAG)))
+                {
+                    final YamlSourcePositions.Position position = event.getStartMark()
+                            .map(mark -> new YamlSourcePositions.Position(mark.getLine() + 1, mark.getColumn() + 1))
+                            .orElse(null);
+                    return new ConfigProblem(null, position, shorthand(tag.get()) + " is a YAML tag, which r7 does not read; write the value without it");
+                }
+            }
+            return null;
+        }
+        catch (final YamlEngineException e)
+        {
+            // Not YAML from here on: the token pass reports it in the parser's words
+            return null;
+        }
+    }
+
+    private static ConfigProblem tokenProblem(final ObjectMapper mapper, final String contents)
+    {
         try (JsonParser parser = mapper.createParser(contents))
         {
             int depth = 0;
@@ -248,12 +336,6 @@ public final class YamlConfigSupport
                         return new ConfigProblem(null, positionOf(parser), "*" + parser.getString()
                                 + " is an alias, which r7 does not read; write the value out in full");
                     }
-                    final String tag = yaml.getRawTag();
-                    if (tag != null && !tag.equals("!") && !(tag.equals(STR_TAG) && token.isScalarValue()))
-                    {
-                        return new ConfigProblem(null, positionOf(parser), shorthand(tag)
-                                + " is a YAML tag, which r7 does not read; write the value without it");
-                    }
                 }
                 if (token.isStructStart())
                 {
@@ -272,7 +354,7 @@ public final class YamlConfigSupport
         }
         catch (final StreamReadException e)
         {
-            // A scalar the parser decodes as it reads, such as a !!binary that is not base64
+            // A limit the parser enforces as it reads, such as nesting deeper than it allows
             final TokenStreamLocation location = e.getLocation();
             return new ConfigProblem(null, location == null ? null : new YamlSourcePositions.Position(location.getLineNr(), location.getColumnNr()),
                     "invalid YAML: " + e.getOriginalMessage());
