@@ -12,8 +12,7 @@ fn vectors() -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-/// A node in the vectors' typed form, with doubles written as Java's `Double.toString` would be
-/// compared: by value.
+/// A node in the vectors' typed form.
 fn typed(node: &Node) -> Value {
     match node {
         Node::Null => json!({ "null": null }),
@@ -21,7 +20,6 @@ fn typed(node: &Node) -> Value {
         Node::Int(v) => json!({ "int": v.to_string() }),
         Node::Long(v) => json!({ "long": v.to_string() }),
         Node::BigInt(v) => json!({ "bigint": v }),
-        Node::Double(v) => json!({ "double": v }),
         Node::Str(s) => json!({ "str": s }),
         Node::Map(entries) => {
             let mut map = Map::new();
@@ -31,66 +29,6 @@ fn typed(node: &Node) -> Value {
             json!({ "map": map })
         }
         Node::Seq(items) => json!({ "seq": items.iter().map(typed).collect::<Vec<_>>() }),
-    }
-}
-
-/// The expected tree with Java's double strings turned into numbers, so it
-/// compares with [`typed`].
-fn normalised(expected: &Value) -> Value {
-    let (kind, value) = expected.as_object().unwrap().iter().next().unwrap();
-    match kind.as_str() {
-        "double" => json!({ "double": java_double(value.as_str().unwrap()) }),
-        "map" => {
-            let mut map = Map::new();
-            for (k, v) in value.as_object().unwrap() {
-                map.insert(k.clone(), normalised(v));
-            }
-            json!({ "map": map })
-        }
-        "seq" => json!({ "seq": value.as_array().unwrap().iter().map(normalised).collect::<Vec<_>>() }),
-        _ => expected.clone(),
-    }
-}
-
-/// serde_json has no NaN or infinity, so those compare as their names.
-fn java_double(text: &str) -> Value {
-    match text {
-        "NaN" | "Infinity" | "-Infinity" => json!(text),
-        _ => json!(text.parse::<f64>().unwrap()),
-    }
-}
-
-fn doubles_by_name(value: Value) -> Value {
-    match value {
-        Value::Object(map) => Value::Object(
-            map.into_iter()
-                .map(|(k, v)| {
-                    let v = match (k.as_str(), &v) {
-                        ("double", Value::Null) => v,
-                        _ => doubles_by_name(v),
-                    };
-                    (k, v)
-                })
-                .collect(),
-        ),
-        Value::Array(items) => Value::Array(items.into_iter().map(doubles_by_name).collect()),
-        other => other,
-    }
-}
-
-fn typed_with_names(node: &Node) -> Value {
-    match node {
-        Node::Double(v) if v.is_nan() => json!({ "double": "NaN" }),
-        Node::Double(v) if v.is_infinite() => json!({ "double": if *v > 0.0 { "Infinity" } else { "-Infinity" } }),
-        Node::Map(entries) => {
-            let mut map = Map::new();
-            for (k, v) in entries {
-                map.insert(k.clone(), typed_with_names(v));
-            }
-            json!({ "map": map })
-        }
-        Node::Seq(items) => json!({ "seq": items.iter().map(typed_with_names).collect::<Vec<_>>() }),
-        other => typed(other),
     }
 }
 
@@ -139,12 +77,8 @@ fn yaml_trees() {
             (None, Err(problem)) => failures.push(format!("{yaml:?}: refused with {problem:?}")),
             (None, Ok(doc)) => {
                 let expected_tree = &case["tree"];
-                let got_tree = doc
-                    .root
-                    .as_ref()
-                    .map_or_else(|| json!({ "other": "MISSING: " }), typed_with_names);
-                let expected_tree = doubles_by_name(normalised(expected_tree));
-                if got_tree != expected_tree {
+                let got_tree = doc.root.as_ref().map_or_else(|| json!({ "other": "MISSING: " }), typed);
+                if got_tree != *expected_tree {
                     failures.push(format!("{yaml:?}: tree {got_tree}, expected {expected_tree}"));
                 }
                 let (values, keys) = (positions(&doc.positions), positions(&doc.key_positions));
