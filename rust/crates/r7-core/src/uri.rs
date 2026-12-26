@@ -199,18 +199,34 @@ pub fn host_problem(host: &str) -> Option<&'static str> {
         .then_some("must have a host that is a name starting with a letter, or an IPv4 address written as four numbers")
 }
 
-/// Java's `UrlHosts.redacted`: the URL with any user info in its authority shown as `******`,
-/// read as text so a URL that does not parse is covered too. The last `@` before the path ends it.
+/// Java's `UrlHosts.hasUserInfo`: whether the URL's authority holds an `@`, read as text so a
+/// URL that does not parse is covered too.
+pub fn has_user_info(url: &str) -> bool {
+    user_info_end(url).is_some()
+}
+
+/// Java's `UrlHosts.redacted`: the URL with any user info in its authority shown as `******`.
+/// The last `@` before the path ends it, so no part of a password containing `@` shows.
 pub fn redacted(url: &str) -> std::borrow::Cow<'_, str> {
-    let Some(scheme) = url.find("://") else {
-        return url.into();
-    };
-    let start = scheme + 3;
-    let end = url[start..].find(['/', '?', '#']).map_or(url.len(), |e| start + e);
-    match url[start..end].rfind('@') {
-        Some(at) => format!("{}******{}", &url[..start], &url[start + at..]).into(),
-        None => url.into(),
+    match (authority_start(url), user_info_end(url)) {
+        (Some(start), Some(at)) => format!("{}******{}", &url[..start], &url[at..]).into(),
+        _ => url.into(),
     }
+}
+
+/// Where the authority starts: after `://`, or after a leading `//` (a scheme-relative URL).
+fn authority_start(url: &str) -> Option<usize> {
+    match url.find("://") {
+        Some(scheme) => Some(scheme + 3),
+        None => url.starts_with("//").then_some(2),
+    }
+}
+
+/// The last `@` in the authority.
+fn user_info_end(url: &str) -> Option<usize> {
+    let start = authority_start(url)?;
+    let end = url[start..].find(['/', '?', '#']).map_or(url.len(), |e| start + e);
+    url[start..end].rfind('@').map(|at| start + at)
 }
 
 /// Java's `[0-9]{1,3}(\.[0-9]{1,3}){3}`: four runs of one to three digits, any value.
@@ -303,6 +319,8 @@ mod tests {
         );
         assert_eq!(redacted("http://backend/x@y"), "http://backend/x@y");
         assert_eq!(redacted("backend@x"), "backend@x");
+        assert_eq!(redacted("//svc:pw@backend/x"), "//******@backend/x");
+        assert!(has_user_info("http://******@backend") && !has_user_info("http://backend/x@y"));
     }
 
     #[test]

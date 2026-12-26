@@ -543,7 +543,7 @@ impl TargetConfig {
         v.required("url", self.url.as_ref());
         // Never sent upstream, and journaled as gateway.target: refused, and not repeated
         if let Some(url) = self.url.as_deref()
-            && uri::redacted(url) != url
+            && uri::has_user_info(url)
         {
             v.invalid_text(
                 "url",

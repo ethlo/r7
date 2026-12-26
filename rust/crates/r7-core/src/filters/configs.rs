@@ -917,7 +917,7 @@ fn is_loopback_v4(host: &str) -> bool {
 
 fn is_derivable_issuer(issuer: &str) -> bool {
     // User info would be carried into the derived jwks_url
-    uri::redacted(issuer) == issuer
+    !uri::has_user_info(issuer)
         && uri::parse(issuer).is_ok_and(|u| {
             u.host.as_deref().is_some_and(|h| {
                 uri::host_problem(h).is_none() && u.scheme.as_deref().is_some_and(|s| is_secure_scheme(s, h))
@@ -927,7 +927,7 @@ fn is_derivable_issuer(issuer: &str) -> bool {
 }
 
 fn validate_http_url(v: &mut Validation, property: &str, value: &str) {
-    if uri::redacted(value) != value {
+    if uri::has_user_info(value) {
         v.invalid_text(
             property,
             Some(&uri::redacted(value)),
