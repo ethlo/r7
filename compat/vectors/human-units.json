@@ -40,28 +40,37 @@
     "value" : 5000
   }, {
     "text" : "5 s",
-    "error" : "Invalid duration format: '5 s'. Supported formats: 10ms, 5s, 2m, 1h, 3d"
+    "error" : "'5 s' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d"
   }, {
     "text" : "5",
-    "error" : "Invalid duration format: '5'. Supported formats: 10ms, 5s, 2m, 1h, 3d"
+    "error" : "'5' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d"
   }, {
     "text" : "-5s",
-    "error" : "Invalid duration format: '-5s'. Supported formats: 10ms, 5s, 2m, 1h, 3d"
+    "error" : "'-5s' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d"
   }, {
     "text" : "1.5s",
-    "error" : "Invalid duration format: '1.5s'. Supported formats: 10ms, 5s, 2m, 1h, 3d"
+    "error" : "'1.5s' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d"
   }, {
     "text" : "5sec",
-    "error" : "Invalid duration format: '5sec'. Supported formats: 10ms, 5s, 2m, 1h, 3d"
+    "error" : "'5sec' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d"
   }, {
     "text" : "",
-    "error" : "Invalid duration format: ''. Supported formats: 10ms, 5s, 2m, 1h, 3d"
+    "error" : "'' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d"
   }, {
     "text" : "PT5S",
-    "error" : "Invalid duration format: 'PT5S'. Supported formats: 10ms, 5s, 2m, 1h, 3d"
+    "error" : "'PT5S' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d"
   }, {
     "text" : "9223372036854775807ms",
     "value" : 9223372036854775807
+  }, {
+    "text" : "9223372036854775808ms",
+    "error" : "'9223372036854775808ms' is too long a duration"
+  }, {
+    "text" : "153722867280912931m",
+    "error" : "'153722867280912931m' is too long a duration"
+  }, {
+    "text" : "99999999999999999999d",
+    "error" : "'99999999999999999999d' is too long a duration"
   } ],
   "data_sizes" : [ {
     "text" : "1",
@@ -95,24 +104,30 @@
     "value" : 1024
   }, {
     "text" : "1KiB",
-    "error" : "Invalid data size format: '1KiB'. Supported formats: 1024, 8kb, 200mb, 1gb"
+    "error" : "'1KiB' is not a size; write it as 1024, 8kb, 200mb or 1gb"
   }, {
     "text" : "1K",
-    "error" : "Invalid data size format: '1K'. Supported formats: 1024, 8kb, 200mb, 1gb"
+    "error" : "'1K' is not a size; write it as 1024, 8kb, 200mb or 1gb"
   }, {
     "text" : "1.5MB",
-    "error" : "Invalid data size format: '1.5MB'. Supported formats: 1024, 8kb, 200mb, 1gb"
+    "error" : "'1.5MB' is not a size; write it as 1024, 8kb, 200mb or 1gb"
   }, {
     "text" : "-1KB",
-    "error" : "Invalid data size format: '-1KB'. Supported formats: 1024, 8kb, 200mb, 1gb"
+    "error" : "'-1KB' is not a size; write it as 1024, 8kb, 200mb or 1gb"
   }, {
     "text" : "",
-    "error" : "Invalid data size format: ''. Supported formats: 1024, 8kb, 200mb, 1gb"
+    "error" : "'' is not a size; write it as 1024, 8kb, 200mb or 1gb"
   }, {
     "text" : "64 KB",
-    "error" : "Invalid data size format: '64 KB'. Supported formats: 1024, 8kb, 200mb, 1gb"
+    "error" : "'64 KB' is not a size; write it as 1024, 8kb, 200mb or 1gb"
   }, {
     "text" : "2TB",
-    "error" : "Invalid data size format: '2TB'. Supported formats: 1024, 8kb, 200mb, 1gb"
+    "error" : "'2TB' is not a size; write it as 1024, 8kb, 200mb or 1gb"
+  }, {
+    "text" : "9223372036854775807kb",
+    "error" : "'9223372036854775807kb' is too large a size"
+  }, {
+    "text" : "99999999999999999999",
+    "error" : "'99999999999999999999' is too large a size"
   } ]
 }

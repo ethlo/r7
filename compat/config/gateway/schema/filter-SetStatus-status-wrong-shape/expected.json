@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: Configuration mapping error in null at line -1, column -1\nProperty path: status\nCannot deserialize value of type `com.ethlo.r7.config.model.HttpStatus` from String \"[\": HTTP status code must be a valid integer, received: '['\n"
+  "stderr" : "<case>/routes.yaml:12:7: routes.docs-example.filters[0].SetStatus.status: expected an HTTP status code, got a list\n<case>/routes.yaml: 1 error\n"
 }

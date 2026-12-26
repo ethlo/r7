@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/server.yaml: Configuration is invalid:\n - [storage.shard_size] must be a multiple of 32768 bytes (32KB), but was 102400. Journal segments are cut into blocks of that size.\n"
+  "stderr" : "<case>/server.yaml:2:3: storage.shard_size: must be a multiple of 32768 bytes (32KB), but was 102400. Journal segments are cut into blocks of that size.\n<case>/server.yaml: 1 error\n"
 }

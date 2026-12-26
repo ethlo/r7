@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: routes.yaml validation failed. Errors: [unrouted.journal.request.level] FULL is not allowed for unrouted requests; use NONE, METADATA or HEADERS\n"
+  "stderr" : "<case>/routes.yaml:4:7: unrouted.journal.request.level: FULL is not allowed for unrouted requests; use NONE, METADATA or HEADERS\n<case>/routes.yaml: 1 error\n"
 }

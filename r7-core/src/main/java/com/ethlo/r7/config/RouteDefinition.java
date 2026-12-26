@@ -46,7 +46,7 @@ public record RouteDefinition(String id,
 
         if (upstream != null)
         {
-            upstream.validate(result);
+            upstream.validate(result.nested("upstream"));
         }
 
         if (journal != null)

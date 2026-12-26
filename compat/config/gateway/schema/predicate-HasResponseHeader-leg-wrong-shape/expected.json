@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.docs-example.journal.on_response[0].match[0].HasResponseHeader.leg] Must be client or upstream, received '[unexpected, list]'\n"
+  "stderr" : "<case>/routes.yaml:14:11: routes.docs-example.journal.on_response[0].match[0].HasResponseHeader.leg: must be client or upstream, received '[unexpected, list]'\n<case>/routes.yaml: 1 error\n"
 }

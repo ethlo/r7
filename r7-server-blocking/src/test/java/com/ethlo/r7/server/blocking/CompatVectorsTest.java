@@ -61,9 +61,9 @@ class CompatVectorsTest
     void humanUnits()
     {
         final ObjectNode root = JSON.createObjectNode();
-        root.set("durations", outcomes(List.of("1ms", "10ms", "5s", "2m", "1h", "3d", "24d", "0s", "0ms", "1500ms", "90s", " 5s", "5S", "5 s", "5", "-5s", "1.5s", "5sec", "", "PT5S", "9223372036854775807ms"),
+        root.set("durations", outcomes(List.of("1ms", "10ms", "5s", "2m", "1h", "3d", "24d", "0s", "0ms", "1500ms", "90s", " 5s", "5S", "5 s", "5", "-5s", "1.5s", "5sec", "", "PT5S", "9223372036854775807ms", "9223372036854775808ms", "153722867280912931m", "99999999999999999999d"),
                 text -> HumanUnits.parseDuration(text).toMillis()));
-        root.set("data_sizes", outcomes(List.of("1", "1B", "1KB", "8KB", "1MB", "2MB", "200MB", "1GB", "1kb", "1Kb", "1KiB", "1K", "1.5MB", "-1KB", "", "64 KB", "2TB"),
+        root.set("data_sizes", outcomes(List.of("1", "1B", "1KB", "8KB", "1MB", "2MB", "200MB", "1GB", "1kb", "1Kb", "1KiB", "1K", "1.5MB", "-1KB", "", "64 KB", "2TB", "9223372036854775807kb", "99999999999999999999"),
                 text -> HumanUnits.parseDataSize(text).bytes()));
         write("human-units.json", root);
     }

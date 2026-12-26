@@ -118,8 +118,9 @@ regenerated too).
 
 ## Known Java-isms
 
-The corpus records Java as it is, including messages a second implementation should not have
-to imitate: Jackson exception names and Java type names in binding errors
-(`MismatchedInputException: Cannot deserialize value of type 'java.lang.String'...`),
-`line -1, column -1` locations, Java `toString()` forms in the management view (`destination`,
+Configuration errors are one line each, `file:line:column: path: message`, then a line counting
+them; the messages name YAML shapes and r7's own terms, never a Java type.
+
+The corpus still records Java as it is in a few places a second implementation should not have
+to imitate: Java `toString()` forms in the management view (`destination`,
 the upstream node's `summary`) and ISO-8601 durations such as `PT30S`. These are fixed in Java first, so that the message becomes the contract, and the files here are regenerated with the fix.

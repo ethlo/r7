@@ -437,6 +437,10 @@ public final class UpstreamRelay
         catch (final IOException | RuntimeException e)
         {
             // Not out.close(): that would complete the client's message around a partial body.
+            // A flush, though: the head and what was relayed must be on the wire before the
+            // server drops the connection, so that the client sees the head it was promised
+            // and then the truncation. Left in the server's buffer, they are lost with it.
+            flushQuietly(out);
             exchange.abortResponse();
             // Only an IOException from the upstream side: a RuntimeException here is r7's own
             // (the tee, the journal, the output stream) and says nothing about the upstream.
@@ -511,6 +515,18 @@ public final class UpstreamRelay
             {
                 tunnel.close();
             }
+        }
+    }
+
+    private static void flushQuietly(final OutputStream out)
+    {
+        try
+        {
+            out.flush();
+        }
+        catch (final IOException | RuntimeException e)
+        {
+            // The client connection is being dropped anyway.
         }
     }
 

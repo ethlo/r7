@@ -3,6 +3,7 @@ package com.ethlo.r7.tailer.app;
 import java.time.Duration;
 import java.util.Optional;
 
+import com.ethlo.r7.config.ConfigMessages;
 import com.ethlo.r7.tailer.TailerConfig;
 import com.ethlo.r7.validation.ValidatableConfig;
 import com.ethlo.r7.validation.ValidationResult;
@@ -68,7 +69,7 @@ public record TailerAppConfig(
     {
         if (this.pollInterval().isNegative() || this.pollInterval().isZero())
         {
-            result.addError("poll_interval", "must be positive, but was " + this.pollInterval());
+            result.addError("poll_interval", "must be positive, but was " + ConfigMessages.quote(this.pollInterval()));
         }
         this.warc().validate(result.nested("warc"));
         this.json().validate(result.nested("json"));

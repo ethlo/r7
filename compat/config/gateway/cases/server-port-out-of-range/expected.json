@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/server.yaml: Configuration is invalid:\n - [server.port] must be between 1 and 65535\n"
+  "stderr" : "<case>/server.yaml:2:3: server.port: must be between 1 and 65535\n<case>/server.yaml: 1 error\n"
 }

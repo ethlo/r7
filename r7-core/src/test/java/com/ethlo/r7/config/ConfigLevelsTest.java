@@ -289,7 +289,7 @@ class ConfigLevelsTest
                         - url: http://localhost:1
                 """))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining("id is not unique");
+                .hasMessageContaining("is not unique");
     }
 
     @Test
@@ -307,7 +307,7 @@ class ConfigLevelsTest
                       targets:
                         - url: http://localhost:1
                 """))
-                .hasMessageContaining("Unknown configuration option: 'global_filters'");
+                .hasMessageContaining("unknown option 'global_filters'");
     }
 
     @Test
@@ -393,7 +393,7 @@ class ConfigLevelsTest
                               prefix: /spare
                 """))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining("Route 'spare' inherits fallback.route_id 'spare' from group 'g', which names the route itself");
+                .hasMessageContaining("routes.g.routes.spare: inherits fallback.route_id 'spare' from group 'g', which names the route itself");
     }
 
     @Test
@@ -416,7 +416,7 @@ class ConfigLevelsTest
                           prefix: /spare
                 """))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining("Route 'spare' inherits fallback.route_id 'spare' from the root");
+                .hasMessageContaining("routes.spare: inherits fallback.route_id 'spare' from the root");
     }
 
     @Test
@@ -444,7 +444,7 @@ class ConfigLevelsTest
                               prefix: /b
                 """))
                 .isInstanceOf(ConfigurationException.class)
-                .hasMessageContaining("'g' that is a group");
+                .hasMessageContaining("routes.a.upstream.fallback.route_id: 'g' is a group; a fallback names a route");
     }
 
     /**
@@ -561,7 +561,7 @@ class ConfigLevelsTest
                             - url: http://localhost:1
                 """))
                 .hasMessageContaining("routes.g.routes.r.filters")
-                .hasMessageContaining("A RewritePath that sets the query (a ? in its replacement) must be the only RewritePath on the route");
+                .hasMessageContaining("a RewritePath that sets the query (a ? in its replacement) must be the only RewritePath on the route");
 
         assertThat(build("""
                 routes:
@@ -607,7 +607,7 @@ class ConfigLevelsTest
                       targets:
                         - url: http://localhost:1
                 """.formatted(BREAKER.indent(2))))
-                .hasMessageContaining("[filters[0]] CircuitBreaker can be declared on a route only, not on the root.");
+                .hasMessageContaining("filters[0]: CircuitBreaker can be declared on a route only, not on the root.");
 
         assertThatThrownBy(() -> build("""
                 routes:
@@ -623,7 +623,7 @@ class ConfigLevelsTest
                           - PathPrefix:
                               prefix: /a
                 """.formatted(BREAKER.indent(6).stripLeading())))
-                .hasMessageContaining("[routes.g.filters[0]] CircuitBreaker can be declared on a route only, not on a group.");
+                .hasMessageContaining("routes.g.filters[0]: CircuitBreaker can be declared on a route only, not on a group.");
 
         assertThat(build("""
                 routes:

@@ -2,6 +2,7 @@ package com.ethlo.r7.tailer.files;
 
 import java.time.Duration;
 
+import com.ethlo.r7.config.ConfigMessages;
 import com.ethlo.r7.config.model.DataSize;
 import com.ethlo.r7.validation.ValidationResult;
 
@@ -38,7 +39,7 @@ public interface RollingFilesConfig
         }
         if (this.maxFileAge().isNegative() || this.maxFileAge().isZero())
         {
-            result.addError("max_file_age", "must be positive, but was " + this.maxFileAge());
+            result.addError("max_file_age", "must be positive, but was " + ConfigMessages.quote(this.maxFileAge()));
         }
     }
 }
