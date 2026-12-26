@@ -29,6 +29,8 @@ import com.ethlo.r7.status.ManagementEndpoint;
 import com.ethlo.r7.status.VersionProvider;
 import com.ethlo.r7.util.SystemUtil;
 import io.helidon.http.HeaderNames;
+import io.helidon.http.http2.Http2ErrorCode;
+import io.helidon.http.http2.Http2Exception;
 import io.helidon.webserver.CloseConnectionException;
 import io.helidon.webserver.ProtocolConfigs;
 import io.helidon.webserver.WebServer;
@@ -136,12 +138,12 @@ public final class R7Helidon
     }
 
     /**
-     * One data-plane request. A response abandoned part-way must end in a dropped connection, and
-     * on HTTP/1 Níma drops it without a word only for its own CloseConnectionException: any other
-     * exception from a handler whose response has not reached the wire yet gets Níma's own 500,
-     * which reads as a complete answer of the gateway's. That was the case for an upstream body
-     * that failed before r7 had relayed a byte of it. HTTP/2 resets the stream instead, and a
-     * closed connection there would take every other stream on it along.
+     * One data-plane request. A response abandoned part-way must end without looking complete,
+     * and Níma does that quietly only for its own CloseConnectionException: on HTTP/1 it drops
+     * the connection, on HTTP/2 it resets the stream, with the code of an Http2Exception cause.
+     * Any other exception from a handler whose response has not reached the wire yet gets Níma's
+     * own 500, which reads as a complete answer of the gateway's: that was the case for an
+     * upstream body that failed before r7 had relayed a byte of it.
      */
     private static void serve(final BlockingGateway gateway, final ServerRequest req, final ServerResponse res)
     {
@@ -151,11 +153,9 @@ public final class R7Helidon
         }
         catch (final BlockingGateway.ResponseAbortedException e)
         {
-            if (req.prologue().protocolVersion().startsWith("1"))
-            {
-                throw new CloseConnectionException(e.getMessage(), e);
-            }
-            throw e;
+            throw new CloseConnectionException(e.getMessage(), req.prologue().protocolVersion().startsWith("2")
+                    ? new Http2Exception(Http2ErrorCode.INTERNAL, e.getMessage(), e)
+                    : e);
         }
     }
 
