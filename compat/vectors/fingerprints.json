@@ -1,0 +1,34 @@
+{
+  "key" : "compat-fingerprint-key-of-at-least-32-characters",
+  "cases" : [ {
+    "value" : "",
+    "fingerprint" : "fp:2wMTmWo2k5g"
+  }, {
+    "value" : "a",
+    "fingerprint" : "fp:ZyGmuT5d050"
+  }, {
+    "value" : "Bearer abc.def.ghi",
+    "fingerprint" : "fp:EjIkvkEBrtc"
+  }, {
+    "value" : "Basic YWxpY2U6c2VjcmV0",
+    "fingerprint" : "fp:RGh_VbDFOkw"
+  }, {
+    "value" : "s3cret",
+    "fingerprint" : "fp:JKmOxm4FP5k"
+  }, {
+    "value" : "role=admin",
+    "fingerprint" : "fp:eKOUFMcGNhE"
+  }, {
+    "value" : "æøå",
+    "fingerprint" : "fp:GwI1fh4dSLQ"
+  }, {
+    "value" : "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "fingerprint" : "fp:uFaAhnI5n9Y"
+  }, {
+    "value" : "line\ttab",
+    "fingerprint" : "fp:yiZY1fY21Jc"
+  }, {
+    "value" : "ÿ",
+    "fingerprint" : "fp:ddFWsqlpcVs"
+  } ]
+}

@@ -1,0 +1,153 @@
+{
+  "cases" : [ {
+    "raw" : "/",
+    "decoded" : "/",
+    "violation" : null,
+    "encoded" : "/"
+  }, {
+    "raw" : "/api/orders",
+    "decoded" : "/api/orders",
+    "violation" : null,
+    "encoded" : "/api/orders"
+  }, {
+    "raw" : "/a%20b",
+    "decoded" : "/a b",
+    "violation" : null,
+    "encoded" : "/a%20b"
+  }, {
+    "raw" : "/a%2Fb",
+    "decoded" : "/a%2Fb",
+    "violation" : "RESIDUAL_ENCODING",
+    "encoded" : "/a%252Fb"
+  }, {
+    "raw" : "/a%3Fb",
+    "decoded" : "/a?b",
+    "violation" : null,
+    "encoded" : "/a%3Fb"
+  }, {
+    "raw" : "/%41",
+    "decoded" : "/A",
+    "violation" : null,
+    "encoded" : "/A"
+  }, {
+    "raw" : "/caf%C3%A9",
+    "decoded" : "/café",
+    "violation" : null,
+    "encoded" : "/caf%C3%A9"
+  }, {
+    "raw" : "/%E2%82%AC",
+    "decoded" : "/€",
+    "violation" : null,
+    "encoded" : "/%E2%82%AC"
+  }, {
+    "raw" : "/a/../b",
+    "decoded" : "/a/../b",
+    "violation" : "DOT_SEGMENT",
+    "encoded" : "/a/../b"
+  }, {
+    "raw" : "/a/./b",
+    "decoded" : "/a/./b",
+    "violation" : "DOT_SEGMENT",
+    "encoded" : "/a/./b"
+  }, {
+    "raw" : "/..",
+    "decoded" : "/..",
+    "violation" : "DOT_SEGMENT",
+    "encoded" : "/.."
+  }, {
+    "raw" : "/a/..;x/b",
+    "decoded" : "/a/..;x/b",
+    "violation" : "DOT_SEGMENT",
+    "encoded" : "/a/..;x/b"
+  }, {
+    "raw" : "/a%2e%2e/b",
+    "decoded" : "/a../b",
+    "violation" : null,
+    "encoded" : "/a../b"
+  }, {
+    "raw" : "/%2e%2e/admin",
+    "decoded" : "/../admin",
+    "violation" : "DOT_SEGMENT",
+    "encoded" : "/../admin"
+  }, {
+    "raw" : "/a\\b",
+    "decoded" : "/a\\b",
+    "violation" : "BACKSLASH",
+    "encoded" : "/a%5Cb"
+  }, {
+    "raw" : "/a%5Cb",
+    "decoded" : "/a\\b",
+    "violation" : "BACKSLASH",
+    "encoded" : "/a%5Cb"
+  }, {
+    "raw" : "/a%",
+    "decoded" : "/a%",
+    "violation" : null,
+    "encoded" : "/a%25"
+  }, {
+    "raw" : "/a%2",
+    "decoded" : "/a%2",
+    "violation" : null,
+    "encoded" : "/a%252"
+  }, {
+    "raw" : "/a%zz",
+    "decoded" : "/a%zz",
+    "violation" : null,
+    "encoded" : "/a%25zz"
+  }, {
+    "raw" : "/a%00b",
+    "decoded" : "/a\u0000b",
+    "violation" : "CONTROL_CHARACTER",
+    "encoded" : "/a%00b"
+  }, {
+    "raw" : "/a%FF",
+    "decoded" : "/a�",
+    "violation" : null,
+    "encoded" : "/a%EF%BF%BD"
+  }, {
+    "raw" : "//double",
+    "decoded" : "//double",
+    "violation" : null,
+    "encoded" : "//double"
+  }, {
+    "raw" : "/a;b=c",
+    "decoded" : "/a;b=c",
+    "violation" : null,
+    "encoded" : "/a;b=c"
+  }, {
+    "raw" : "/files/~user",
+    "decoded" : "/files/~user",
+    "violation" : null,
+    "encoded" : "/files/~user"
+  }, {
+    "raw" : "/q?x=1",
+    "decoded" : "/q?x=1",
+    "violation" : null,
+    "encoded" : "/q%3Fx=1"
+  } ],
+  "query_values" : [ {
+    "decoded" : "a b",
+    "encoded" : "a%20b"
+  }, {
+    "decoded" : "a+b",
+    "encoded" : "a%2Bb"
+  }, {
+    "decoded" : "a&b=c",
+    "encoded" : "a%26b%3Dc"
+  }, {
+    "decoded" : "æ",
+    "encoded" : "%C3%A6"
+  }, {
+    "decoded" : "/path?x",
+    "encoded" : "/path%3Fx"
+  }, {
+    "decoded" : "100%",
+    "encoded" : "100%25"
+  }, {
+    "decoded" : "~-._",
+    "encoded" : "~-._"
+  }, {
+    "decoded" : "#frag",
+    "encoded" : "%23frag"
+  } ]
+}

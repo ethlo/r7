@@ -25,6 +25,7 @@ the change: it is the user-visible part of it.
 | `config/tailer/` | `TailerConfigCompatTest` (r7-tailer) |
 | `config/reaper/` | `ReaperConfigCompatTest` (r7-reaper) |
 | `config/environment.json` | `GatewayConfigCompatTest` |
+| `vectors/` | `CompatVectorsTest` (r7-server-blocking) |
 
 ## Configuration (`config/`)
 
@@ -74,11 +75,28 @@ members with the same values, in any order. A `shard_count` that the files leave
 count reads `<default for the CPU count>`: one per CPU, rounded down to a power of two, from 2
 to 16.
 
-### Known Java-isms
+## Vectors (`vectors/`)
+
+Input and output pairs of the pure functions behind r7's behaviour. Each file says what it holds;
+a value that fails holds `error`, the message, instead of a result.
+
+| File | Function |
+| --- | --- |
+| `fingerprints.json` | The journal's `fp:` fingerprint of a value under a key |
+| `human-units.json` | Durations (to milliseconds) and data sizes (to bytes) as config files write them |
+| `cidr-ranges.json` | Parsing a `trusted_proxies` or `RemoteAddr` range, and whether it contains an address |
+| `request-paths.json` | Percent-decoding a request path, the path guard's verdict (`DOT_SEGMENT`, `BACKSLASH`, ...), and re-encoding the path for the upstream; encoding a query value |
+| `safe-headers.json` | The built-in safe lists: headers whose values the journal keeps in plain text |
+| `redacted-queries.json` | A query string as the journal records it, with `page` and `q` safe, case-insensitive and case-sensitive |
+| `remote-addresses.json` | The client address r7 resolves from the peer, `X-Forwarded-For` and `X-Real-IP`, with `10.0.0.0/8` and `::1/128` trusted |
+
+## Known Java-isms
 
 The corpus records Java as it is, including messages a second implementation should not have
 to imitate: Jackson exception names and Java type names in binding errors
 (`MismatchedInputException: Cannot deserialize value of type 'java.lang.String'...`),
 `line -1, column -1` locations, Java `toString()` forms in the management view (`destination`,
-the upstream node's `summary`) and ISO-8601 durations such as `PT30S`. These are fixed in Java
+the upstream node's `summary`) and ISO-8601 durations such as `PT30S`. Among the vectors, Java's
+address parser accepts `10.0.0/8` as `10.0.0.0/8` and reads `::ffff:10.0.0.1/128` as IPv4, and
+a path with invalid UTF-8 (`/a%FF`) is decoded to U+FFFD and forwarded as `/a%EF%BF%BD`. These are fixed in Java
 first, so that the message becomes the contract, and the files here are regenerated with the fix.

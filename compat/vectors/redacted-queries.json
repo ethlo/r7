@@ -1,0 +1,164 @@
+{
+  "key" : "compat-fingerprint-key-of-at-least-32-characters",
+  "cases" : [ {
+    "query" : "page=2&api_key=s3cret&q=shoes",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "page=2&api_key=fp:JKmOxm4FP5k&q=shoes"
+  }, {
+    "query" : "q=a+b",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "q=a+b"
+  }, {
+    "query" : "q=a%20b",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "q=a%20b"
+  }, {
+    "query" : "p%61ge=3",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "p%61ge=3"
+  }, {
+    "query" : "Page=3",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "Page=3"
+  }, {
+    "query" : "PAGE=3&page=4",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "PAGE=3&page=4"
+  }, {
+    "query" : "s3cret-token",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "fp:vQCjN820mVU"
+  }, {
+    "query" : "q=",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "q="
+  }, {
+    "query" : "=v",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "=fp:M_2rlXwuWog"
+  }, {
+    "query" : "&&",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "&&"
+  }, {
+    "query" : "page",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "page"
+  }, {
+    "query" : "a=1&a=2&a=3",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "a=fp:_4iIT7cVkls&a=fp:xYlc-DAxFSE&a=fp:S2ubIJJmXps"
+  }, {
+    "query" : "q=%ZZ",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "q=%ZZ"
+  }, {
+    "query" : "q=%E2%82%AC",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "q=%E2%82%AC"
+  }, {
+    "query" : "q=a=b",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "q=a=b"
+  }, {
+    "query" : "",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : ""
+  }, {
+    "query" : "page=2&api_key=s3cret&q=shoes",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "page=2&api_key=fp:JKmOxm4FP5k&q=shoes"
+  }, {
+    "query" : "q=a+b",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "q=a+b"
+  }, {
+    "query" : "q=a%20b",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "q=a%20b"
+  }, {
+    "query" : "p%61ge=3",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "p%61ge=3"
+  }, {
+    "query" : "Page=3",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "Page=fp:S2ubIJJmXps"
+  }, {
+    "query" : "PAGE=3&page=4",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "PAGE=fp:S2ubIJJmXps&page=4"
+  }, {
+    "query" : "s3cret-token",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "fp:vQCjN820mVU"
+  }, {
+    "query" : "q=",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "q="
+  }, {
+    "query" : "=v",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "=fp:M_2rlXwuWog"
+  }, {
+    "query" : "&&",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "&&"
+  }, {
+    "query" : "page",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "page"
+  }, {
+    "query" : "a=1&a=2&a=3",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "a=fp:_4iIT7cVkls&a=fp:xYlc-DAxFSE&a=fp:S2ubIJJmXps"
+  }, {
+    "query" : "q=%ZZ",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "q=%ZZ"
+  }, {
+    "query" : "q=%E2%82%AC",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "q=%E2%82%AC"
+  }, {
+    "query" : "q=a=b",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "q=a=b"
+  }, {
+    "query" : "",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : ""
+  } ]
+}
