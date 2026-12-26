@@ -208,5 +208,28 @@
   }, {
     "url" : "http://api.example.com/x?",
     "errors" : [ "Target URL must not hold a query or fragment: r7 forwards the client's query, got 'http://api.example.com/x?'" ]
+  }, {
+    "url" : "http://[::ffff:192.168.001.1]/x",
+    "errors" : [ "Target URL must write the IPv4 part of an IPv6 address as four numbers from 0 to 255, without leading zeros, got 'http://[::ffff:192.168.001.1]/x'" ]
+  }, {
+    "url" : "http://[::ffff:192.168.1.1]/x",
+    "host" : "[::ffff:192.168.1.1]",
+    "port" : 80,
+    "secure" : false,
+    "base_path" : "/x",
+    "host_header" : "[::ffff:192.168.1.1]"
+  }, {
+    "url" : "http://[::ffff:192.168.1.256]/x",
+    "errors" : [ "Invalid URL format, got 'http://[::ffff:192.168.1.256]/x'" ]
+  }, {
+    "url" : "http://[::1.2.3.0004]/x",
+    "errors" : [ "Target URL must write the IPv4 part of an IPv6 address as four numbers from 0 to 255, without leading zeros, got 'http://[::1.2.3.0004]/x'" ]
+  }, {
+    "url" : "http://[64:ff9b::192.0.2.33]:8080",
+    "host" : "[64:ff9b::192.0.2.33]",
+    "port" : 8080,
+    "secure" : false,
+    "base_path" : "",
+    "host_header" : "[64:ff9b::192.0.2.33]:8080"
   } ]
 }
