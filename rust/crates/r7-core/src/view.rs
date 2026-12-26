@@ -164,8 +164,19 @@ fn targets(upstream: &UpstreamConfig) -> Vec<String> {
         .targets
         .iter()
         .flat_map(|targets| targets.iter())
-        .map(|t| crate::uri::redacted(t.url.as_deref().unwrap_or("")).into_owned())
+        .map(|t| redact_url_credentials(t.url.as_deref().unwrap_or("")))
         .collect()
+}
+
+/// Java's `SensitiveConfig.redactUrlCredentials`: the user info of every URL in `text`, not only
+/// the outer one's (`http://a/x/http://user:pw@b`), shown as the mask.
+fn redact_url_credentials(text: &str) -> String {
+    static USER_INFO: std::sync::LazyLock<fancy_regex::Regex> = std::sync::LazyLock::new(|| {
+        fancy_regex::Regex::new(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/@\s\]\[]+@").expect("a valid pattern")
+    });
+    USER_INFO
+        .replace_all(text, format!("${{1}}{MASK}@").as_str())
+        .into_owned()
 }
 
 /// Java's `ModelMapper.toMatchNode`.

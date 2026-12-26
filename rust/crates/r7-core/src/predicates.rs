@@ -278,7 +278,11 @@ impl Predicate {
             | Predicate::MatchQueryParameter { name: n, .. }
             | Predicate::MatchRequestHeader { name: n, .. }
             | Predicate::MatchResponseHeader { name: n, .. } => format!("{name}: {n} ~ {MASK}"),
-            Predicate::Host { hosts, .. } => format!("{name}: {}", java_join(hosts, ", ")),
+            // As Java's filter holds them: split, stripped, without brackets or a trailing dot
+            Predicate::Host { names, .. } => format!(
+                "{name}: {}",
+                names.iter().map(|n| normalise_host(n)).collect::<Vec<_>>().join(", ")
+            ),
             Predicate::MatchPath { regexp } => format!("{name}: {regexp}"),
             Predicate::Method { include } | Predicate::Status { include, .. } => {
                 format!("{name}: [{}]", java_join(include, ", "))
@@ -291,6 +295,20 @@ impl Predicate {
 
     pub fn is_response(&self) -> bool {
         RESPONSE_PREDICATES.contains(&self.name())
+    }
+}
+
+/// Java's `HostFactory.GP.normalise`: an IPv6 literal without its brackets, a name without its
+/// trailing dot.
+fn normalise_host(host: &str) -> &str {
+    let name = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .filter(|_| host.len() >= 2)
+        .unwrap_or(host);
+    match name.strip_suffix('.') {
+        Some(stripped) if name.len() > 1 => stripped,
+        _ => name,
     }
 }
 

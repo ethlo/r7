@@ -53,7 +53,7 @@
       }
     },
     "route_version" : "view-1",
-    "route_source_digest" : "08c352d982084a847e4fdfe1dd987f5ea65bd7974a25135463a695282b98ec65",
+    "route_source_digest" : "8f3cfe86eb6621a304f2aa8141d34c5449a8912f6ec3d0a6d6500a999466cda7",
     "unrouted_journal" : {
       "request_level" : "METADATA",
       "response_level" : "NONE",
@@ -90,7 +90,7 @@
         "summary" : "and",
         "children" : [ {
           "name" : "Host",
-          "summary" : "Host: api.example.com, *.example.org",
+          "summary" : "Host: api.example.com, *.example.org, www.example.com, ::1, 2001:db8::1",
           "children" : [ ]
         }, {
           "name" : "Method",
@@ -350,7 +350,7 @@
         } ]
       },
       "upstream" : {
-        "targets" : [ "http://127.0.0.1:9" ],
+        "targets" : [ "http://127.0.0.1:9/via/http://******@other.example/" ],
         "read_timeout" : "45s",
         "connect_timeout" : "2s",
         "health_check" : null,
@@ -360,7 +360,7 @@
       "filters" : [ ],
       "filter_nodes" : {
         "name" : "upstream",
-        "summary" : "http://127.0.0.1:9",
+        "summary" : "http://127.0.0.1:9/via/http://******@other.example/",
         "level" : "route",
         "on_client_request" : false,
         "on_upstream_request" : false,

@@ -20,7 +20,7 @@ journal:
 routes:
   - id: requests
     match:
-      - Host: {hosts: [api.example.com, '*.example.org']}
+      - Host: {hosts: [api.example.com, '*.example.org', ' www.example.com., [::1] ,[2001:db8::1]']}
       - Method: {include: [GET, POST]}
       - or:
           - Path: {path: /a/b}
@@ -68,6 +68,9 @@ routes:
   - id: plain
     match:
       - PathPrefix: {prefix: /}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9/via/http://svc:pw@other.example/
 unrouted:
   journal:
     request: {level: METADATA}
