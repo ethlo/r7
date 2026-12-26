@@ -67,7 +67,7 @@ public final class SetResponseCookieFactory implements GatewayFilterFactory<SetR
         @Override
         public void validate(final ValidationResult result)
         {
-            final ValidatorUtils validator = new ValidatorUtils(result)
+            final ValidatorUtils validator = new ValidatorUtils(result).sensitive("value")
                     .required("name", this.name())
                     .required("value", this.value());
 

@@ -52,7 +52,7 @@ public final class SetQueryParameterFactory implements GatewayFilterFactory<SetQ
             // Unlike headers/cookies, name and value are not restricted to ISO-8859-1/HTTP-token
             // characters: the server's query parameters percent-encode both as UTF-8 before they
             // reach the wire (or the journal), so arbitrary Unicode is safe here by construction.
-            new ValidatorUtils(result)
+            new ValidatorUtils(result).sensitive("value")
                     .notBlank("name", this.name())
                     .required("value", this.value());
         }

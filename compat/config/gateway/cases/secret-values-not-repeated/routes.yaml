@@ -1,0 +1,23 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix: {prefix: /api}
+      - MatchRequestHeader:
+          name: X-Key
+          regexp: "(hunter2"
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    filters:
+      - SetRequestHeader:
+          name: Authorization
+          value: "Bearer hunter2\u0001"
+      - SetResponseCookie:
+          name: session
+          value: "hunter2;Domain=evil.example.com"
+      - RequireMatchCookie:
+          name: key
+          regexp: "[hunter2"
+      - InjectBasicAuth:
+          username: svc
+          password: [hunter2]
