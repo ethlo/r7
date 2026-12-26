@@ -217,6 +217,11 @@ public final class YamlConfigSupport
         {
             throw new ConfigurationException(List.of(syntaxProblem(e))).in(yamlFile, null);
         }
+        catch (final StreamReadException | StreamConstraintsException e)
+        {
+            // A limit checked only as a value is read, such as a number with too many digits
+            throw new ConfigurationException(List.of(limitProblem(e))).in(yamlFile, null);
+        }
     }
 
     /**
@@ -356,10 +361,15 @@ public final class YamlConfigSupport
         catch (final StreamReadException | StreamConstraintsException e)
         {
             // A limit the parser enforces as it reads, such as nesting deeper than it allows
-            final TokenStreamLocation location = e.getLocation();
-            return new ConfigProblem(null, location == null ? null : new YamlSourcePositions.Position(location.getLineNr(), location.getColumnNr()),
-                    "invalid YAML: " + e.getOriginalMessage());
+            return limitProblem(e);
         }
+    }
+
+    private static ConfigProblem limitProblem(final JacksonException e)
+    {
+        final TokenStreamLocation location = e.getLocation();
+        return new ConfigProblem(null, location == null ? null : new YamlSourcePositions.Position(location.getLineNr(), location.getColumnNr()),
+                "invalid YAML: " + e.getOriginalMessage());
     }
 
     private static final String CORE_TAGS = "tag:yaml.org,2002:";
