@@ -174,5 +174,5 @@ with a space (Jackson's root value separator), and IPv6 addresses are written un
 (`2001:db8:0:0:0:0:0:1`). These are fixed in Java first, so that the message becomes the contract, and the files here are regenerated with the fix.
 
 The HTTP scripts record one more as the Java gateway answers today, to be fixed in Java first
-too: an upstream body shorter than its `Content-Length` gets `500` rather than `502`
-(`upstream-short-body`).
+too: an upstream body shorter than its `Content-Length` gets Helidon's own `500` rather than the
+upstream's head followed by the truncation (`upstream-short-body`).

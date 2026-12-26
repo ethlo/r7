@@ -587,7 +587,7 @@ class HttpCompatTest
                     while (trailer != null && !trailer.isEmpty());
                     return trailer != null;
                 }
-                for (long i = 0; i < size + 2; i++)
+                for (long i = 0; i < size; i++)
                 {
                     final int b = in.read();
                     if (b == -1)
@@ -595,6 +595,21 @@ class HttpCompatTest
                         return false;
                     }
                     bytes.write(b);
+                }
+                // The chunk's data ends with CRLF; anything else is framing the upstream must
+                // not answer, so the request is recorded as incomplete.
+                for (final int expected : new int[]{'\r', '\n'})
+                {
+                    final int b = in.read();
+                    if (b == -1)
+                    {
+                        return false;
+                    }
+                    bytes.write(b);
+                    if (b != expected)
+                    {
+                        return false;
+                    }
                 }
             }
         }
