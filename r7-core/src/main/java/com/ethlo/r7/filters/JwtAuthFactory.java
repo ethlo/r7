@@ -357,8 +357,8 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
                 }
                 else if (!isDerivableIssuer(entry.issuer))
                 {
-                    validator.invalid(property + ".issuer", entry.issuer,
-                            "Must be an https URL (http only for a loopback host) with a host and no query or fragment for jwks_url to be derived from it; otherwise set jwks_url");
+                    validator.invalid(property + ".issuer", UrlHosts.redacted(entry.issuer),
+                            "Must be an https URL (http only for a loopback host) with a host and no user info, query or fragment for jwks_url to be derived from it; otherwise set jwks_url");
                 }
             }
         }
@@ -389,7 +389,7 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
             try
             {
                 final URI uri = URI.create(issuer);
-                return uri.getHost() != null && UrlHosts.problem(uri.getHost()) == null && isSecureScheme(uri.getScheme(), uri.getHost())
+                return uri.getHost() != null && uri.getRawUserInfo() == null && UrlHosts.problem(uri.getHost()) == null && isSecureScheme(uri.getScheme(), uri.getHost())
                         && uri.getRawQuery() == null && uri.getRawFragment() == null;
             }
             catch (final IllegalArgumentException e)
