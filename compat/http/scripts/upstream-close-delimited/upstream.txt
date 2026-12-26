@@ -1,0 +1,5 @@
+HTTP/1.1 200 OK\r\n
+Content-Type: text/plain\r\n
+Connection: close\r\n
+\r\n
+until close

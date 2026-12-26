@@ -51,7 +51,7 @@ class SetResponseCookieFactoryTest
         final ValidationResult result = new ValidationResult();
         config(false, null, "None").validate(result);
 
-        assertThat(result.getErrors()).singleElement().asString().contains("sameSite").contains("secure");
+        assertThat(result.getErrors()).singleElement().asString().contains("same_site").contains("secure");
     }
 
     @Test

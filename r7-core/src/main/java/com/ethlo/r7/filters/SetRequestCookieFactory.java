@@ -50,7 +50,7 @@ public final class SetRequestCookieFactory implements GatewayFilterFactory<SetRe
         @Override
         public void validate(final ValidationResult result)
         {
-            new ValidatorUtils(result)
+            new ValidatorUtils(result).sensitive("value")
                     .notBlank("name", this.name())
                     .required("value", this.value());
         }

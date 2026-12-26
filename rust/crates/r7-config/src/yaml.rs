@@ -20,7 +20,8 @@ pub enum Node {
     Long(i64),
     /// The decimal digits, with a leading `-` when negative.
     BigInt(String),
-    Double(f64),
+    /// Text, and a float of the JSON schema as it was written (`1.10`, `1e3`, `.inf`): Java keeps
+    /// a float as text, since no setting is a float that text would not serve.
     Str(String),
     /// In the order the keys were first written. A key written twice keeps its first place and
     /// takes its last value.
@@ -64,6 +65,16 @@ impl Document {
 /// Reads `text` as one YAML document, or the problem that stops it, at its position.
 pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
     let chars: Vec<char> = text.chars().collect();
+    // The YAML parser's own limit in Java, refused there before parsing
+    if chars.len() > MAX_CHARACTERS {
+        return Err(ConfigProblem::new(
+            None,
+            format!(
+                "a config file holds at most {MAX_CHARACTERS} characters; this one has {}",
+                chars.len()
+            ),
+        ));
+    }
     let mut builder = Builder::default();
     // A second document, an alias or a key that is not text: Java finds these in a pass of its
     // own and tags in another, and reports whichever comes first, the tag where both are at
@@ -84,6 +95,21 @@ pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
                     .value_pointer(position)
                     .err()
                     .unwrap_or_else(|| alias_problem(&chars, mark.index(), position))
+            } else if let Some(tag) = e
+                .info()
+                .contains("invalid UTF-8 codepoint")
+                .then(|| escaped_tag_problem(&chars, mark.index(), position))
+                .flatten()
+            {
+                tag
+            } else if e.info() == "recursion limit exceeded" {
+                // saphyr counts flow levels to 255 and scans ahead of its events, so it stops
+                // before the level Java refuses is read: read the text up to here again, which
+                // holds that level
+                let prefix: String = chars[..mark.index().min(chars.len())].iter().collect();
+                parse(&prefix)
+                    .err()
+                    .unwrap_or_else(|| problem(position, format!("invalid YAML: {}", e.info())))
             } else {
                 problem(position, format!("invalid YAML: {}", e.info()))
             }
@@ -91,7 +117,7 @@ pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
         if let Some(found) = &pending {
             let position = position_of(&span);
             let found_at = found.position.unwrap_or(position);
-            if let Some(tag) = event_tag_problem(&event, position)
+            if let Some(tag) = event_tag_problem(&event, position, &chars, span.start.index())
                 && position <= found_at
             {
                 return Err(tag);
@@ -107,7 +133,7 @@ pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
             Err(Stop::Shape(problem)) => pending = Some(problem),
         }
     }
-    if let Some(found) = pending {
+    if let Some(found) = pending.or(builder.number_problem) {
         return Err(found);
     }
     Ok(Document {
@@ -127,10 +153,12 @@ enum Stop {
 }
 
 /// The refusal of the tag on `event`, if it has one Java does not read.
-fn event_tag_problem(event: &Event, position: Position) -> Option<ConfigProblem> {
+fn event_tag_problem(event: &Event, position: Position, chars: &[char], index: usize) -> Option<ConfigProblem> {
     match event {
-        Event::Scalar(_, _, _, tag) => tag_problem(tag.as_deref(), true, position),
-        Event::MappingStart(_, tag) | Event::SequenceStart(_, tag) => tag_problem(tag.as_deref(), false, position),
+        Event::Scalar(_, _, _, tag) => tag_problem(tag.as_deref(), true, position, chars, index),
+        Event::MappingStart(_, tag) | Event::SequenceStart(_, tag) => {
+            tag_problem(tag.as_deref(), false, position, chars, index)
+        }
         _ => None,
     }
 }
@@ -184,6 +212,65 @@ fn empty_value_position(chars: &[char], span: &Span) -> Option<Position> {
     }
 }
 
+/// The first `%YAML` directive in `chars[from..to]` naming a major version other than 1, at the
+/// directive, as Java refuses it. saphyr has checked the directives' syntax already.
+fn version_problem(chars: &[char], from: usize, to: usize) -> Option<ConfigProblem> {
+    let mut line_start = true;
+    for index in from..to.min(chars.len()) {
+        let c = chars[index];
+        if line_start && c == '%' {
+            let rest: String = chars[index + 1..to]
+                .iter()
+                .take_while(|c| !matches!(c, '\n' | '\r'))
+                .collect();
+            if let Some(version) = rest.strip_prefix("YAML")
+                && version.starts_with([' ', '\t'])
+            {
+                let version = version.trim_start_matches([' ', '\t']);
+                let (major, minor) = version.split_once('.')?;
+                let minor: String = minor.chars().take_while(char::is_ascii_digit).collect();
+                let (major, minor) = (major.parse::<u32>().ok()?, minor.parse::<u32>().ok()?);
+                if major != 1 {
+                    return Some(problem(
+                        line_and_column(chars, index),
+                        format!(
+                            "invalid YAML: %YAML {major}.{minor} is a version r7 does not read; write a 1.x version or leave the directive out"
+                        ),
+                    ));
+                }
+            }
+        }
+        // A byte order mark leaves the first line where it starts
+        if c != '\u{FEFF}' {
+            line_start = c == '\n' || (c == '\r' && chars.get(index + 1) != Some(&'\n'));
+        }
+    }
+    None
+}
+
+/// The line and column of `chars[index]`, counting a line break as YAML does.
+fn line_and_column(chars: &[char], index: usize) -> Position {
+    let mut line = 1;
+    let mut column = 1;
+    let mut i = 0;
+    while i < index {
+        match chars[i] {
+            '\r' if chars.get(i + 1) == Some(&'\n') => {
+                i += 1;
+                line += 1;
+                column = 1;
+            }
+            '\n' | '\r' => {
+                line += 1;
+                column = 1;
+            }
+            _ => column += 1,
+        }
+        i += 1;
+    }
+    Position { line, column }
+}
+
 fn position_of(span: &Span) -> Position {
     Position {
         line: span.start.line() as u32,
@@ -195,6 +282,8 @@ enum Frame {
     Map {
         pointer: String,
         entries: Vec<(String, Node)>,
+        /// Where each key is in `entries`, so a repeated key replaces its value in place.
+        index: HashMap<String, usize>,
         key: Option<String>,
     },
     Seq {
@@ -210,6 +299,10 @@ struct Builder {
     documents: usize,
     positions: HashMap<String, Position>,
     key_positions: HashMap<String, Position>,
+    /// The first number too long to read, refused only if nothing else is wrong.
+    number_problem: Option<ConfigProblem>,
+    /// Where the next document's directives may start: after the previous document's end.
+    prologue_from: usize,
 }
 
 impl Builder {
@@ -223,7 +316,7 @@ impl Builder {
                     ..
                 }) = self.stack.last_mut()
                 {
-                    if let Some(problem) = tag_problem(tag.as_deref(), true, position) {
+                    if let Some(problem) = tag_problem(tag.as_deref(), true, position, chars, span.start.index()) {
                         return Err(Stop::Now(problem));
                     }
                     let child = format!("{pointer}/{}", escape(&value));
@@ -237,24 +330,28 @@ impl Builder {
                 } else {
                     position
                 };
-                if let Some(problem) = tag_problem(tag.as_deref(), true, position) {
+                if let Some(problem) = tag_problem(tag.as_deref(), true, position, chars, span.start.index()) {
                     return Err(Stop::Now(problem));
                 }
                 let pointer = self.value_pointer(at).map_err(Stop::Shape)?;
                 self.positions.entry(pointer).or_insert(at);
                 let node = scalar(&value, style, tag.as_deref());
-                if matches!(node, Node::Int(_) | Node::Long(_) | Node::BigInt(_) | Node::Double(_))
-                    && value.trim_start_matches('-').len() > MAX_NUMBER_LENGTH
+                // Java counts the sign too, and refuses the number only when nothing else is
+                // wrong: its limits are checked as values are read, after the passes that find
+                // syntax errors, tags, aliases and second documents
+                if matches!(node, Node::Int(_) | Node::Long(_) | Node::BigInt(_))
+                    && value.chars().count() > MAX_NUMBER_LENGTH
+                    && self.number_problem.is_none()
                 {
-                    return Err(Stop::Now(problem(
+                    self.number_problem = Some(problem(
                         position,
                         format!("invalid YAML: a number longer than {MAX_NUMBER_LENGTH} characters"),
-                    )));
+                    ));
                 }
                 self.add(node);
             }
             Event::MappingStart(_, ref tag) | Event::SequenceStart(_, ref tag) => {
-                if let Some(problem) = tag_problem(tag.as_deref(), false, position) {
+                if let Some(problem) = tag_problem(tag.as_deref(), false, position, chars, span.start.index()) {
                     return Err(Stop::Now(problem));
                 }
                 if let Some(Frame::Map { key: None, .. }) = self.stack.last() {
@@ -263,12 +360,20 @@ impl Builder {
                         "invalid YAML: a key must be text, not a mapping or a list",
                     )));
                 }
+                // Java counts the root as the first level and finds this in its token pass
+                if self.stack.len() >= MAX_NESTING {
+                    return Err(Stop::Shape(problem(
+                        position,
+                        format!("invalid YAML: nested more than {MAX_NESTING} levels deep"),
+                    )));
+                }
                 let pointer = self.value_pointer(position).map_err(Stop::Shape)?;
                 self.positions.entry(pointer.clone()).or_insert(position);
                 self.stack.push(match event {
                     Event::MappingStart(..) => Frame::Map {
                         pointer,
                         entries: Vec::new(),
+                        index: HashMap::new(),
                         key: None,
                     },
                     _ => Frame::Seq {
@@ -289,7 +394,14 @@ impl Builder {
                 self.value_pointer(position).map_err(Stop::Shape)?;
                 return Err(Stop::Shape(alias_problem(chars, span.start.index(), position)));
             }
-            Event::DocumentStart(_) => self.documents += 1,
+            Event::DocumentStart(explicit) => {
+                self.documents += 1;
+                // Directives stand only before an explicit start: saphyr reads every version
+                if explicit && let Some(problem) = version_problem(chars, self.prologue_from, span.start.index()) {
+                    return Err(Stop::Now(problem));
+                }
+            }
+            Event::DocumentEnd => self.prologue_from = span.end.index(),
             _ => {}
         }
         Ok(())
@@ -310,11 +422,16 @@ impl Builder {
 
     fn add(&mut self, node: Node) {
         match self.stack.last_mut() {
-            Some(Frame::Map { entries, key, .. }) => {
+            Some(Frame::Map {
+                entries, index, key, ..
+            }) => {
                 let key = key.take().unwrap_or_default();
-                match entries.iter_mut().find(|(k, _)| *k == key) {
-                    Some(entry) => entry.1 = node,
-                    None => entries.push((key, node)),
+                match index.get(&key) {
+                    Some(&at) => entries[at].1 = node,
+                    None => {
+                        index.insert(key.clone(), entries.len());
+                        entries.push((key, node));
+                    }
                 }
             }
             Some(Frame::Seq { items, .. }) => items.push(node),
@@ -339,10 +456,25 @@ fn scalar(value: &str, style: ScalarStyle, tag: Option<&Tag>) -> Node {
 }
 
 /// The refusal of a tag the Java loader does not read, or `None` for `!!str` on a scalar and the
-/// non-specific `!`.
-fn tag_problem(tag: Option<&Tag>, scalar: bool, position: Position) -> Option<ConfigProblem> {
+/// non-specific `!`. `index` is the parser's character index of the node, where its anchor or
+/// tag is written.
+fn tag_problem(
+    tag: Option<&Tag>,
+    scalar: bool,
+    position: Position,
+    chars: &[char],
+    index: usize,
+) -> Option<ConfigProblem> {
     let tag = tag?;
-    let full = format!("{}{}", tag.handle, tag.suffix);
+    // The parser decodes a %-escape in a tag as a character of its own rather than as a byte of
+    // UTF-8, so `!a%C3%A9` would read as `!a쎩` where Java names `!aé`
+    let full = match written_tag(chars, index) {
+        Some(WrittenTag::Verbatim(text)) if text.contains('%') => percent_decoded(&text),
+        Some(WrittenTag::Shorthand(suffix)) if suffix.contains('%') => {
+            format!("{}{}", tag.handle, percent_decoded(&suffix))
+        }
+        _ => format!("{}{}", tag.handle, tag.suffix),
+    };
     if full == "!" || (scalar && full == "tag:yaml.org,2002:str") {
         return None;
     }
@@ -355,6 +487,130 @@ fn tag_problem(tag: Option<&Tag>, scalar: bool, position: Position) -> Option<Co
     ))
 }
 
+/// The refusal of a tag whose %-escapes the parser could not decode (it reads three- and
+/// four-byte UTF-8 escapes as characters of their own), where Java decodes them: the tag the
+/// error at `index` is in, at its start.
+fn escaped_tag_problem(chars: &[char], index: usize, position: Position) -> Option<ConfigProblem> {
+    let index = index.min(chars.len());
+    let before = &chars[..index];
+    // A verbatim tag may hold flow indicators; a shorthand one starts after a blank or one of them
+    let verbatim = before
+        .windows(2)
+        .rposition(|w| w == ['!', '<'])
+        .filter(|at| !before[*at..].contains(&'>'));
+    let start = verbatim.unwrap_or_else(|| {
+        before
+            .iter()
+            .rposition(|c| is_yaml_blank(*c) || matches!(c, '[' | '{' | ','))
+            .map_or(0, |b| b + 1)
+    });
+    let shorthand = match written_tag(chars, start)? {
+        WrittenTag::Verbatim(text) => {
+            let full = percent_decoded(&text);
+            full.strip_prefix("tag:yaml.org,2002:")
+                .map_or_else(|| full.clone(), |name| format!("!!{name}"))
+        }
+        WrittenTag::Shorthand(suffix) => {
+            let written: String = chars[start..]
+                .iter()
+                .take_while(|c| **c == '!' || !is_tag_end(**c))
+                .collect();
+            let handle_end = written.rfind('!')? + 1;
+            // A handle a %TAG directive declares is shown as written, not resolved
+            format!("{}{}", &written[..handle_end], percent_decoded(&suffix))
+        }
+    };
+    if shorthand.contains('\u{FFFD}') {
+        return None;
+    }
+    // Java places a node, and so its tag, where its anchor is written
+    let blanks = chars[..start]
+        .iter()
+        .rev()
+        .take_while(|c| matches!(c, ' ' | '\t'))
+        .count();
+    let anchor = chars[..start - blanks]
+        .iter()
+        .rposition(|c| is_tag_end(*c))
+        .map_or(0, |b| b + 1);
+    let node = if blanks > 0 && chars.get(anchor) == Some(&'&') {
+        anchor
+    } else {
+        start
+    };
+    let column = position.column.checked_sub(u32::try_from(index - node).ok()?)?;
+    Some(problem(
+        Position {
+            line: position.line,
+            column,
+        },
+        format!("{shorthand} is a YAML tag, which r7 does not read; write the value without it"),
+    ))
+}
+
+enum WrittenTag {
+    /// `!<tag:example.com,2026:x>`: the text between the brackets.
+    Verbatim(String),
+    /// `!x`, `!!x` or `!e!x`: the text after the handle.
+    Shorthand(String),
+}
+
+/// The tag as written at `index`, past the node's anchor if it has one.
+fn written_tag(chars: &[char], index: usize) -> Option<WrittenTag> {
+    let mut rest = chars.get(index..)?;
+    if rest.first() == Some(&'&') {
+        let name = rest.iter().position(|c| is_yaml_blank(*c)).unwrap_or(rest.len());
+        rest = &rest[name..];
+        let blanks = rest.iter().position(|c| !is_yaml_blank(*c)).unwrap_or(rest.len());
+        rest = &rest[blanks..];
+    }
+    if rest.first() != Some(&'!') {
+        return None;
+    }
+    if rest.get(1) == Some(&'<') {
+        let end = rest.iter().position(|c| *c == '>')?;
+        return Some(WrittenTag::Verbatim(rest[2..end].iter().collect()));
+    }
+    let end = rest.iter().position(|c| is_tag_end(*c)).unwrap_or(rest.len());
+    let token = &rest[..end];
+    let handle = token.iter().rposition(|c| *c == '!')?;
+    Some(WrittenTag::Shorthand(token[handle + 1..].iter().collect()))
+}
+
+/// Where a shorthand tag ends: a blank, or a flow indicator, which a tag character cannot be.
+fn is_tag_end(c: char) -> bool {
+    is_yaml_blank(c) || matches!(c, ',' | '[' | ']' | '{' | '}')
+}
+
+fn is_yaml_blank(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\r' | '\n' | '\u{FEFF}')
+}
+
+/// `text` with its %-escapes decoded as bytes of UTF-8, as snakeyaml-engine decodes a tag.
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let escaped = if bytes[i] == b'%' {
+            text.get(i + 1..i + 3).and_then(|hex| u8::from_str_radix(hex, 16).ok())
+        } else {
+            None
+        };
+        match escaped {
+            Some(byte) => {
+                out.push(byte);
+                i += 3;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// YAML 1.2's JSON schema, as snakeyaml-engine's `JsonScalarResolver` applies it to an untagged
 /// plain scalar.
 fn implicit(value: &str) -> Node {
@@ -363,7 +619,7 @@ fn implicit(value: &str) -> Node {
         "true" => Node::Bool(true),
         "false" => Node::Bool(false),
         _ if is_json_int(value) => integer(value),
-        _ if is_json_float(value) => float(value),
+        _ if is_json_float(value) => Node::Str(value.to_owned()),
         _ => Node::Str(value.to_owned()),
     }
 }
@@ -410,6 +666,12 @@ fn is_json_float(value: &str) -> bool {
 /// Jackson's `StreamReadConstraints` default: a longer number is refused as it is read.
 const MAX_NUMBER_LENGTH: usize = 1000;
 
+/// How many characters a config file may hold, as Java allows: its YAML parser's limit.
+const MAX_CHARACTERS: usize = 3 * 1024 * 1024;
+
+/// How deep mappings and lists may nest, the root counted, as Java allows.
+const MAX_NESTING: usize = 100;
+
 fn integer(digits: &str) -> Node {
     if let Ok(v) = digits.parse::<i32>() {
         Node::Int(v)
@@ -420,17 +682,6 @@ fn integer(digits: &str) -> Node {
         let magnitude = digits.trim_start_matches(['-', '+']).trim_start_matches('0');
         Node::BigInt(format!("{}{}", if negative { "-" } else { "" }, magnitude))
     }
-}
-
-/// A float of the JSON schema's form as Java's `Double.parseDouble` reads it ("1." is 1.0,
-/// "1e400" infinity, as in Rust).
-fn float(value: &str) -> Node {
-    Node::Double(match value {
-        ".inf" => f64::INFINITY,
-        "-.inf" => f64::NEG_INFINITY,
-        ".nan" => f64::NAN,
-        _ => value.parse().unwrap_or(f64::NAN),
-    })
 }
 
 #[cfg(test)]
@@ -477,6 +728,21 @@ mod tests {
                 problem.message
             );
         }
+    }
+
+    #[test]
+    fn a_file_over_the_limit_is_refused_as_java_refuses_it() {
+        // YamlSizeLimitTest asserts the same line in Java
+        let yaml = format!("a: {}", "x".repeat(MAX_CHARACTERS - 2));
+        let problem = parse(&yaml).unwrap_err();
+        assert_eq!(problem.position, None);
+        assert_eq!(
+            problem.message,
+            "a config file holds at most 3145728 characters; this one has 3145729"
+        );
+        // Characters, not bytes: under the limit however many bytes each takes
+        let yaml = format!("a: {}", "\u{1F600}".repeat(MAX_CHARACTERS / 2));
+        assert!(parse(&yaml).is_ok());
     }
 
     #[test]

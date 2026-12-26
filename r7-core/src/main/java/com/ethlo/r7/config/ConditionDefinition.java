@@ -1,7 +1,7 @@
 package com.ethlo.r7.config;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -16,7 +16,8 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 
 public final class ConditionDefinition
 {
-    private final Map<String, Object> predicates = new HashMap<>();
+    // In the order written: the order they are built, shown and reported in
+    private final Map<String, Object> predicates = new LinkedHashMap<>();
     public List<ConditionDefinition> and;
     public List<ConditionDefinition> or;
     public ConditionDefinition not;
@@ -27,7 +28,7 @@ public final class ConditionDefinition
 
     // Operator shape errors found while binding. They are reported by validateTree rather than
     // thrown from the creator, where Jackson's unwrapped message would lose the route and path.
-    private final Map<String, String> shapeErrors = new HashMap<>();
+    private final Map<String, String> shapeErrors = new LinkedHashMap<>();
 
     public ConditionDefinition()
     {

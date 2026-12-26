@@ -13,7 +13,7 @@ public interface GenericMatchConfig extends ValidatableConfig
     @Override
     default void validate(final ValidationResult result)
     {
-        new ValidatorUtils(result)
+        new ValidatorUtils(result).sensitive("regexp")
                 .notBlank("name", this.name())
                 .requiredRegexp("regexp", this.regexp());
     }

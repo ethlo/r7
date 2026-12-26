@@ -1,0 +1,11 @@
+GET /echo/items HTTP/1.1\r\n
+Host: api.example.com\r\n
+Connection: keep-alive, X-Secret\r\n
+X-Secret: s\r\n
+Keep-Alive: timeout=5\r\n
+TE: trailers\r\n
+Proxy-Connection: keep-alive\r\n
+Proxy-Authorization: Basic AAAA\r\n
+Upgrade: h2c\r\n
+Connection: close\r\n
+\r\n

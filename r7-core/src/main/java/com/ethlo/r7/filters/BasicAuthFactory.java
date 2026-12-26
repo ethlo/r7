@@ -157,14 +157,15 @@ public final class BasicAuthFactory implements GatewayFilterFactory<BasicAuthFac
         private void validateRealm(final ValidatorUtils validator)
         {
             final String effective = this.realm();
-            for (int i = 0; i < effective.length(); i++)
+            final int[] characters = effective.codePoints().toArray();
+            for (int i = 0; i < characters.length; i++)
             {
-                final char character = effective.charAt(i);
+                final int character = characters[i];
                 if (character > TextValues.MAX_STORABLE || character == 0x7F || (character < 0x20 && character != '\t'))
                 {
                     validator.invalid("realm", effective, String.format(
                             "character U+%04X at index %d cannot appear in an HTTP challenge; "
-                                    + "use printable ISO-8859-1 text", (int) character, i));
+                                    + "use printable ISO-8859-1 text", character, i));
                     return;
                 }
             }

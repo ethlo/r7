@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:3:5: routes.api.match: invalid match entry 'Path=/api': the 'Name=value' shorthand is not supported. Use the map form instead, e.g. '- Path: {path: /admin}' or '- PathPrefix: {prefix: /admin/}'.\n<case>/routes.yaml: 1 error\n"
+}

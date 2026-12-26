@@ -1,0 +1,7 @@
+HTTP/1.1 200 OK\r\n
+Date: <date>\r\n
+Connection: close\r\n
+Content-Length: 5\r\n
+Content-Type: text/plain\r\n
+\r\n
+abcde

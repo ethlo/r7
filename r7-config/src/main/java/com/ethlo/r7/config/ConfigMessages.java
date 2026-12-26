@@ -1,5 +1,7 @@
 package com.ethlo.r7.config;
 
+import java.math.BigDecimal;
+
 import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
@@ -8,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import com.ethlo.r7.config.model.DataSize;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonPointer;
 import tools.jackson.databind.DatabindException;
@@ -173,6 +176,23 @@ public final class ConfigMessages
     }
 
     /**
+     * @return {@code constant} as a file must write it: its {@code @JsonProperty} name, or its own
+     * name, case and all
+     */
+    private static String writtenName(final Enum<?> constant)
+    {
+        try
+        {
+            final JsonProperty property = constant.getDeclaringClass().getField(constant.name()).getAnnotation(JsonProperty.class);
+            return property != null && !property.value().isEmpty() ? property.value() : constant.name();
+        }
+        catch (final NoSuchFieldException e)
+        {
+            return constant.name();
+        }
+    }
+
+    /**
      * @return what a value of {@code type} is written as in YAML
      */
     static String expected(final Class<?> raw)
@@ -203,7 +223,7 @@ public final class ConfigMessages
         }
         if (raw.isEnum())
         {
-            return "one of " + String.join(", ", java.util.Arrays.stream(raw.getEnumConstants()).map(c -> String.valueOf(c).toLowerCase(Locale.ROOT)).toList());
+            return "one of " + String.join(", ", java.util.Arrays.stream(raw.getEnumConstants()).map(c -> writtenName((Enum<?>) c)).toList());
         }
         if (Collection.class.isAssignableFrom(raw) || raw.isArray())
         {
@@ -219,7 +239,7 @@ public final class ConfigMessages
     /**
      * @return what {@code value} is, in the words {@link #expected} uses
      */
-    static String describe(final JsonNode value)
+    public static String describe(final JsonNode value)
     {
         if (value == null || value.isMissingNode())
         {
@@ -246,6 +266,34 @@ public final class ConfigMessages
             return "the number " + value.asString();
         }
         return "'" + value.asString() + "'";
+    }
+
+    /**
+     * @return what {@code value}, a value of a mapping read from YAML, is, in the words
+     * {@link #describe(JsonNode)} uses: a list is "a list", never its {@code toString()}
+     */
+    public static String describe(final Object value)
+    {
+        return switch (value)
+        {
+            case null -> "null";
+            case JsonNode node -> describe(node);
+            case List<?> ignored -> "a list";
+            case Map<?, ?> ignored -> "a mapping";
+            case Boolean b -> b.toString();
+            case Number n -> "the number " + n;
+            default -> "'" + value + "'";
+        };
+    }
+
+    /**
+     * @return {@code value} as a config file writes it: {@code 1} and {@code 0.0000001}, never
+     * Java's {@code 1.0} and {@code 1.0E-7}
+     */
+    public static String plainNumber(final double value)
+    {
+        // NaN and the infinities have no decimal form; no config file writes them
+        return Double.isFinite(value) ? BigDecimal.valueOf(value).stripTrailingZeros().toPlainString() : Double.toString(value);
     }
 
     /**

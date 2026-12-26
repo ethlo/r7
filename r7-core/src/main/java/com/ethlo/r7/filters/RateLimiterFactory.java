@@ -13,6 +13,7 @@ import java.util.StringJoiner;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
 
+import com.ethlo.r7.config.HumanUnits;
 import com.ethlo.r7.api.ClientRequestGatewayExchange;
 import com.ethlo.r7.api.ClientRequestGatewayFilter;
 import com.ethlo.r7.api.ClientResponseGatewayExchange;
@@ -166,8 +167,8 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                         catch (final ArithmeticException e)
                         {
                             result.addError(
-                                    "refill_tokens/refill_period",
-                                    "Tokens * Period product is too large, causing overflow. Reduce one or both values."
+                                    "refill_period",
+                                    "must be at most 292 years, the longest period counted in nanoseconds"
                             );
                         }
                         catch (final IllegalArgumentException e)
@@ -177,8 +178,8 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                             if (e.getMessage() != null && e.getMessage().contains("highest supported rate"))
                             {
                                 result.addError(
-                                        "refill_tokens/refill_period",
-                                        "Rate exceeds the maximum supported limit of 1 token per nanosecond."
+                                        "refill_period",
+                                        "refill_tokens per refill_period must be at most 1 token per nanosecond"
                                 );
                             }
                             else
@@ -310,7 +311,7 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
             return new StringJoiner(", ", FILTER_NAME + "[", "]")
                     .add("capacity=" + this.config.capacity())
                     .add("refill_tokens=" + this.config.refillTokens())
-                    .add("refill_period=" + this.config.refillPeriod())
+                    .add("refill_period=" + HumanUnits.format(this.config.refillPeriod()))
                     .toString();
         }
 

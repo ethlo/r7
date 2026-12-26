@@ -1,0 +1,12 @@
+GET /echo/who HTTP/1.1\r\n
+Host: 127.0.0.1:<upstream-port>\r\n
+X-User-Name: mallory\r\n
+Remote-User: mallory\r\n
+X_User_Name: mallory\r\n
+X-Auth-Request-User: mallory\r\n
+X-Forwarded-For: 127.0.0.1\r\n
+X-Forwarded-Host: api.example.com\r\n
+X-Forwarded-Proto: http\r\n
+X-Forwarded-Server: api.example.com\r\n
+X-Forwarded-Port: 80\r\n
+\r\n

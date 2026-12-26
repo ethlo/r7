@@ -1,0 +1,8 @@
+HTTP/1.1 200 OK\r\n
+Content-Length: 100\r\n
+Transfer-Encoding: chunked\r\n
+\r\n
+2\r\n
+ok\r\n
+0\r\n
+\r\n

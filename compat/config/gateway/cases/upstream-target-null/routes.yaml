@@ -1,0 +1,7 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix: {prefix: /api}
+    upstream:
+      targets:
+        -

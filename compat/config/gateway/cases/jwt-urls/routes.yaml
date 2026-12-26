@@ -1,0 +1,27 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix: {prefix: /api}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    filters:
+      - JwtAuth:
+          audience: api
+          issuers:
+            - issuer: https://auth.example.com/realms/a
+              jwks_url: "https://auth example.com/certs"
+            - issuer: https://auth.example.com/realms/b
+              jwks_url: ftp://auth.example.com/certs
+            - issuer: https://auth.example.com/realms/c
+              jwks_url: foo://auth.example.com/certs
+            - issuer: https://auth.example.com/realms/d
+              jwks_url: /certs
+            - issuer: https://auth.example.com/realms/e
+              jwks_url: http://auth.example.com/certs
+            - issuer: https://auth.example.com/realms/f
+              jwks_url: http://127.0.0.1:8080/certs
+            - issuer: https://auth.example.com/realms/g
+              jwks_url: https:///certs
+            - issuer: http://auth.example.com/realms/h
+            - issuer: https://auth.example.com/realms/i?x=1

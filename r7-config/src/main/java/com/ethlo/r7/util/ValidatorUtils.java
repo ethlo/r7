@@ -1,7 +1,9 @@
 package com.ethlo.r7.util;
 
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -13,10 +15,22 @@ import com.ethlo.r7.validation.ValidationResult;
 public class ValidatorUtils
 {
     private final ValidationResult result;
+    private final Set<String> sensitive = new HashSet<>();
 
     public ValidatorUtils(final ValidationResult result)
     {
         this.result = result;
+    }
+
+    /**
+     * Marks settings whose value a message never repeats: a secret, or a pattern that matches
+     * one. Config errors reach stderr and the logs, and a value often comes from an environment
+     * variable that holds a credential.
+     */
+    public ValidatorUtils sensitive(final String... properties)
+    {
+        this.sensitive.addAll(List.of(properties));
+        return this;
     }
 
     public ValidatorUtils ifValid(final Runnable block)
@@ -72,7 +86,7 @@ public class ValidatorUtils
 
     public void invalid(String property, Object value, String message)
     {
-        result.addError(property, value == null || REDACTED.equals(value) ? message : message + ", got " + quoted(value));
+        result.addError(property, value == null || REDACTED.equals(value) || this.sensitive.contains(property) ? message : message + ", got " + quoted(value));
     }
 
     public ValidatorUtils requirePositive(String property, Integer value)
@@ -135,7 +149,7 @@ public class ValidatorUtils
         if (value != null && value.compareTo(MAX_INT_MILLIS) > 0)
         {
             result.addError(property, "'" + property + "' must not exceed " + MAX_INT_MILLIS.toMillis() + "ms (about "
-                    + MAX_INT_MILLIS.toDays() + " days), but was " + value
+                    + MAX_INT_MILLIS.toDays() + " days), but was " + ConfigMessages.quote(value)
                     + ". It is passed on as an int number of milliseconds; use " + MAX_INT_MILLIS.toDays() + "d or less.");
         }
         return this;
@@ -166,14 +180,15 @@ public class ValidatorUtils
         {
             return this;
         }
-        for (int i = 0, len = value.length(); i < len; i++)
+        final int[] characters = value.codePoints().toArray();
+        for (int i = 0; i < characters.length; i++)
         {
-            final char character = value.charAt(i);
+            final int character = characters[i];
             if (character > TextValues.MAX_STORABLE || character == 0x7F || (character < 0x20 && character != '\t'))
             {
                 invalid(property, value, String.format(
                         "character U+%04X at index %d cannot appear in an HTTP header, cookie, or query "
-                                + "parameter value; use printable ISO-8859-1 text", (int) character, i));
+                                + "parameter value; use printable ISO-8859-1 text", character, i));
                 return this;
             }
         }
@@ -192,13 +207,21 @@ public class ValidatorUtils
      */
     public ValidatorUtils journalText(final String property, final String value)
     {
-        final int index = TextValues.firstUnstorableIndex(value);
-        if (index >= 0)
+        if (value == null)
         {
-            invalid(property, value, String.format(
-                    "character U+%04X at index %d is outside ISO-8859-1; this value is recorded in the journal, "
-                            + "which stores ISO-8859-1 text only (percent-encode it, or use an ASCII name)",
-                    (int) value.charAt(index), index));
+            return this;
+        }
+        final int[] characters = value.codePoints().toArray();
+        for (int i = 0; i < characters.length; i++)
+        {
+            if (characters[i] > TextValues.MAX_STORABLE)
+            {
+                invalid(property, value, String.format(
+                        "character U+%04X at index %d is outside ISO-8859-1; this value is recorded in the journal, "
+                                + "which stores ISO-8859-1 text only (percent-encode it, or use an ASCII name)",
+                        characters[i], i));
+                return this;
+            }
         }
         return this;
     }
@@ -225,9 +248,10 @@ public class ValidatorUtils
             invalid(property, value, "must not be empty; an HTTP token requires at least one character");
             return this;
         }
-        for (int i = 0, len = value.length(); i < len; i++)
+        final int[] characters = value.codePoints().toArray();
+        for (int i = 0; i < characters.length; i++)
         {
-            final char character = value.charAt(i);
+            final int character = characters[i];
             final boolean isTokenChar = (character >= 'a' && character <= 'z')
                     || (character >= 'A' && character <= 'Z')
                     || (character >= '0' && character <= '9')
@@ -237,7 +261,7 @@ public class ValidatorUtils
                 invalid(property, value, String.format(
                         "character '%s' at index %d is not a valid HTTP token character; "
                                 + "names may only contain letters, digits, and !#$%%&'*+-.^_`|~",
-                        character, i));
+                        Character.toString(character), i));
                 return this;
             }
         }
@@ -270,7 +294,11 @@ public class ValidatorUtils
             }
             catch (final PatternSyntaxException e)
             {
-                result.addError(property, "'" + expression + "' is not a valid regular expression: " + e.getDescription());
+                // The parser's description can quote the pattern (a property or group name), so a
+                // sensitive pattern gets none of it
+                result.addError(property, this.sensitive.contains(property)
+                        ? "the pattern is not a valid regular expression"
+                        : "'" + expression + "' is not a valid regular expression: " + e.getDescription());
             }
         }
         return this;

@@ -1,0 +1,10 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix: {prefix: /api}
+    filters:
+      - AddRequestHeader: {name: X-A, value: a}
+        RemoveRequestHeader: {name: X-B}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9

@@ -12,6 +12,7 @@ import java.util.function.Function;
 
 import com.ethlo.r7.docs.DocSnippet;
 import com.ethlo.r7.docs.DocSnippets;
+import com.ethlo.r7.config.HumanUnitsModule;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.SerializationFeature;
@@ -29,6 +30,7 @@ public final class SidecarConfigCases
     private static final ObjectMapper PRETTY = JsonMapper.builder()
             .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
             .enable(SerializationFeature.INDENT_OUTPUT)
+            .addModule(HumanUnitsModule.create())
             .build();
 
     private final String file;

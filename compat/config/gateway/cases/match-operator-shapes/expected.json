@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:4:7: routes.api.match.or: 'or' takes a list of conditions, e.g. 'or: [ {Method: ...}, {Path: ...} ]'\n<case>/routes.yaml:5:7: routes.api.match.not: 'not' takes one condition, not a list: write 'not: { Method: ... }', or 'not: { or: [...] }' for none of several, 'not: { and: [...] }' for not all of them\n<case>/routes.yaml:6:7: routes.api.match.and: 'and' takes a list of conditions, e.g. 'and: [ {Method: ...}, {Path: ...} ]'\n<case>/routes.yaml: 3 errors\n"
+}
