@@ -187,7 +187,9 @@ pub fn host_problem(host: &str) -> Option<&'static str> {
             .contains('%')
             .then_some("must not name an IPv6 zone (such as %eth0)");
     }
-    let bare_number = !is_ipv4_quad(host) && !host.contains('.') && host.starts_with(|c: char| c.is_ascii_digit());
+    // A trailing dot is the DNS root, not a second label
+    let name = host.strip_suffix('.').unwrap_or(host);
+    let bare_number = !is_ipv4_quad(name) && !name.contains('.') && name.starts_with(|c: char| c.is_ascii_digit());
     bare_number
         .then_some("must have a host that is a name starting with a letter, or an IPv4 address written as four numbers")
 }
