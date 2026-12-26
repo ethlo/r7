@@ -7,6 +7,9 @@ routes:
         - url: http://123:8080
         - url: http://0x7f
         - url: http://4ever
+        - url: http://123.:8080
+        - url: http://0x7f./x
+        - url: http://10.0.0.1.:8080
         - url: http://[fe80::1%25eth0]:80
         - url: http://[fe80::1%eth0]
         - url: http://[fe80::1%e-1]
