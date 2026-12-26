@@ -2,17 +2,20 @@ package com.ethlo.r7.util;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.ethlo.r7.config.model.DataSize;
 
 /**
- * The management view writes durations and sizes as a config file does, and reads back the
- * ISO-8601 form older telemetry files hold.
+ * The management view writes durations and sizes as a config file does; the files r7 keeps for
+ * itself keep Java's forms.
  */
 class JsonUtilTest
 {
@@ -32,11 +35,10 @@ class JsonUtilTest
     }
 
     @Test
-    void durationsAndSizesAreReadBackInEitherForm()
+    void filesKeepJavasFormsSoAnEarlierVersionStillReadsThem(@TempDir final Path dir)
     {
-        assertThat(JsonUtil.MAPPER.readValue("\"30s\"", Duration.class)).isEqualTo(Duration.ofSeconds(30));
-        assertThat(JsonUtil.MAPPER.readValue("\"1234567ns\"", Duration.class)).isEqualTo(Duration.ofNanos(1_234_567));
-        assertThat(JsonUtil.MAPPER.readValue("\"PT0.001234567S\"", Duration.class)).isEqualTo(Duration.ofNanos(1_234_567));
-        assertThat(JsonUtil.MAPPER.readValue("\"16kb\"", DataSize.class)).isEqualTo(new DataSize(16384));
+        final Path file = dir.resolve("telemetry.json");
+        JsonUtil.writeValue(file, List.of(Map.of("latency", Duration.ofNanos(1_234_567))));
+        assertThat(file).content().isEqualTo("[{\"latency\":\"PT0.001234567S\"}]");
     }
 }
