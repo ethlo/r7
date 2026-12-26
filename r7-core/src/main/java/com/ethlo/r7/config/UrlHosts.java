@@ -35,24 +35,55 @@ public final class UrlHosts
     }
 
     /**
+     * Whether the URL's authority holds user info: an {@code @} in it. Read as text, so a URL
+     * {@link java.net.URI} refuses is covered too.
+     */
+    public static boolean hasUserInfo(final String url)
+    {
+        return userInfoEnd(url) >= 0;
+    }
+
+    /**
      * The URL with any user info in its authority shown as {@code ******}, read as text so that a
      * URL {@link java.net.URI} refuses is covered too. The last {@code @} before the path ends
      * it, so no part of a password containing {@code @} shows.
      */
     public static String redacted(final String url)
     {
+        final int at = userInfoEnd(url);
+        return at < 0 ? url : url.substring(0, authorityStart(url)) + "******" + url.substring(at);
+    }
+
+    /**
+     * Where the authority starts: after {@code ://}, or after a leading {@code //} (a
+     * scheme-relative URL); -1 with none.
+     */
+    private static int authorityStart(final String url)
+    {
         final int scheme = url.indexOf("://");
-        if (scheme < 0)
+        if (scheme >= 0)
         {
-            return url;
+            return scheme + 3;
         }
-        final int start = scheme + 3;
+        return url.startsWith("//") ? 2 : -1;
+    }
+
+    /**
+     * The last {@code @} in the authority, or -1.
+     */
+    private static int userInfoEnd(final String url)
+    {
+        final int start = authorityStart(url);
+        if (start < 0)
+        {
+            return -1;
+        }
         int end = start;
         while (end < url.length() && "/?#".indexOf(url.charAt(end)) < 0)
         {
             end++;
         }
         final int at = url.lastIndexOf('@', end - 1);
-        return at < start ? url : url.substring(0, start) + "******" + url.substring(at);
+        return at < start ? -1 : at;
     }
 }

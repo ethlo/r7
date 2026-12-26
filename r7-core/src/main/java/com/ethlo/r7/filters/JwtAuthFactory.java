@@ -404,7 +404,7 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
          */
         private static boolean validateHttpUrl(final ValidatorUtils validator, final String property, final String value)
         {
-            if (!UrlHosts.redacted(value).equals(value))
+            if (UrlHosts.hasUserInfo(value))
             {
                 validator.invalid(property, UrlHosts.redacted(value), "Must not hold user info (user:password@)");
                 return false;
