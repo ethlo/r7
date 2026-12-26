@@ -73,6 +73,10 @@ routes:
 
 Every load logs the file's `version` and the SHA-256 of the file as read, before interpolation: `Configuration routes.yaml successfully loaded 3 routes from version 2026-10-13, source digest sha256:…`. The management API shows them as `route_version` and `route_source_digest`, so a running gateway names the exact file it loaded.
 
+### YAML
+
+Each config file is one YAML document; a second (`---` followed by more) is refused at startup. Anchors (`&name`) are allowed but do nothing, and an alias (`*name`) is refused with its line, `routes.yaml:13:15: *backend is an alias, which r7 does not read; write the value out in full`, rather than read as the text `backend`. Share settings by declaring them on a group or the root.
+
 ### Environment Variable Interpolation
 
 Configuration values support environment variable injection using the `${VAR_NAME:default_value}` syntax.
