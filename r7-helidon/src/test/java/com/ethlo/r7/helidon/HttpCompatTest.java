@@ -191,18 +191,40 @@ class HttpCompatTest
 
     private static final Pattern DATE = Pattern.compile("(?im)^(Date: )[^\\r\\n]*");
     private static final Pattern REQUEST_ID = Pattern.compile("(?im)^(X-Request-Id: )[^\\r\\n]*");
+    private static final Pattern START_LINE = Pattern.compile("HTTP/\\d\\.\\d \\d{3}[ \\r\\n]|[A-Za-z]+ \\S+ HTTP/\\d\\.\\d\\r?\\n");
+    private static final Pattern HEAD_END = Pattern.compile("\\r?\\n\\r?\\n");
 
     /**
-     * The values that differ between runs: the date, the request id r7 makes up, and the ports.
+     * The values that differ between runs: the date and the request id r7 makes up, in a message's
+     * head only, and the ports. A head starts the stream or starts at the next status or request
+     * line, which may follow a body without a line break, and ends at its empty line. A body's
+     * bytes are compared as they are, so a body that holds a line like {@code Date: ...} still
+     * has to match.
      */
     private static byte[] normalise(final byte[] bytes)
     {
-        String text = new String(bytes, StandardCharsets.ISO_8859_1);
-        text = replaceAll(DATE, text, "<date>");
-        text = replaceAll(REQUEST_ID, text, "<request-id>");
-        text = text.replaceAll("(?<![0-9])" + gatewayPort + "(?![0-9])", "<gateway-port>");
-        text = text.replaceAll("(?<![0-9])" + upstream.port() + "(?![0-9])", "<upstream-port>");
-        return text.getBytes(StandardCharsets.ISO_8859_1);
+        final String text = new String(bytes, StandardCharsets.ISO_8859_1);
+        final StringBuilder out = new StringBuilder(text.length());
+        final Matcher start = START_LINE.matcher(text);
+        final Matcher headEnd = HEAD_END.matcher(text);
+        int from = 0;
+        int headStart = 0;
+        while (headStart >= 0)
+        {
+            out.append(text, from, headStart);
+            final int end = headEnd.find(headStart) ? headEnd.end() : text.length();
+            String head = text.substring(headStart, end);
+            head = replaceAll(DATE, head, "<date>");
+            head = replaceAll(REQUEST_ID, head, "<request-id>");
+            out.append(head);
+            from = end;
+            headStart = from < text.length() && start.find(from) ? start.start() : -1;
+        }
+        out.append(text, from, text.length());
+        String result = out.toString();
+        result = result.replaceAll("(?<![0-9])" + gatewayPort + "(?![0-9])", "<gateway-port>");
+        result = result.replaceAll("(?<![0-9])" + upstream.port() + "(?![0-9])", "<upstream-port>");
+        return result.getBytes(StandardCharsets.ISO_8859_1);
     }
 
     private static String replaceAll(final Pattern pattern, final String text, final String token)
@@ -565,6 +587,8 @@ class HttpCompatTest
             return bytes.toString(StandardCharsets.ISO_8859_1);
         }
 
+        private static final Pattern CHUNK_SIZE = Pattern.compile("[0-9A-Fa-f]{1,15}");
+
         private static boolean readChunked(final InputStream in, final ByteArrayOutputStream bytes) throws IOException
         {
             while (true)
@@ -575,6 +599,11 @@ class HttpCompatTest
                     return false;
                 }
                 final String hex = sizeLine.split(";", 2)[0].trim();
+                if (!CHUNK_SIZE.matcher(hex).matches())
+                {
+                    // A sign, a space inside or nothing at all: not a chunk size (RFC 9112 §7.1)
+                    return false;
+                }
                 final long size = Long.parseLong(hex, 16);
                 if (size == 0)
                 {
