@@ -12,6 +12,7 @@ use crate::cidr::CidrRange;
 use crate::human_units::{format_duration, format_size};
 use crate::problem::{ConfigError, ConfigProblem};
 use crate::source::{Source, interpolate_document};
+use crate::validation::{MAX_INT_MILLIS, Validation, is_blank};
 use crate::yaml::parse;
 
 /// Variables the process reads, as a function so a caller can hold them fixed.
@@ -31,8 +32,6 @@ pub const SEGMENT_SIZE_MULTIPLE: u64 = 32 * 1024;
 pub const MAX_SEGMENT_SIZE: u64 = (i32::MAX as u64) / SEGMENT_SIZE_MULTIPLE * SEGMENT_SIZE_MULTIPLE;
 pub const MIN_COMPRESSION_LEVEL: i32 = 1;
 pub const MAX_COMPRESSION_LEVEL: i32 = 19;
-/// A duration that is handed on as an `int` of milliseconds can be no longer.
-pub const MAX_INT_MILLIS: Duration = Duration::from_millis(i32::MAX as u64);
 
 pub const COMPRESSION_ZSTD: &str = "zstd";
 pub const COMPRESSION_NONE: &str = "none";
@@ -118,11 +117,6 @@ fn duration(value: Option<ConfigDuration>, default: Duration) -> Duration {
     value.map_or(default, |d| d.0)
 }
 
-/// Java's `String.isBlank`: nothing but whitespace.
-fn is_blank(text: &str) -> bool {
-    text.chars().all(char::is_whitespace)
-}
-
 fn from_environment(env: Environment, name: &str) -> Option<String> {
     env(name).filter(|v| !is_blank(v))
 }
@@ -154,14 +148,15 @@ impl ServerConfig {
 
     /// Every problem with the settings, in the order Java's `validate` finds them.
     pub fn validate(&self, env: Environment) -> Vec<ConfigProblem> {
-        let mut v = Validation::default();
+        let mut problems = Vec::new();
+        let mut v = Validation::new(&mut problems);
         self.server().validate(&mut v.nested("server"));
         self.management().validate(&mut v.nested("management"));
         self.http().validate(&mut v.nested("http"));
         self.proxy().validate(&mut v.nested("proxy"));
         self.limits().validate(&mut v.nested("limits"));
         self.storage().validate(&mut v.nested("storage"), env);
-        v.problems
+        problems
     }
 
     /// The settings with every default filled in, as the management view's JSON shows them.
@@ -247,13 +242,13 @@ impl ServerCore {
         self.backlog.unwrap_or(1000)
     }
 
-    fn validate(&self, v: &mut Nested<'_>) {
+    fn validate(&self, v: &mut Validation<'_>) {
         if !(1..=65535).contains(&self.port()) {
-            v.error("port", "must be between 1 and 65535");
+            v.field_error("port", "must be between 1 and 65535");
         }
-        v.require_positive("max_connections", self.max_connections());
-        v.require_positive_duration("idle_timeout", self.idle_timeout(), MAX_INT_MILLIS);
-        v.require_positive("backlog", self.backlog());
+        v.require_positive_int("max_connections", Some(i64::from(self.max_connections())));
+        v.require_positive_duration("idle_timeout", Some(self.idle_timeout()), MAX_INT_MILLIS);
+        v.require_positive_int("backlog", Some(i64::from(self.backlog())));
     }
 }
 
@@ -282,13 +277,17 @@ impl Management {
         self.max_connections.unwrap_or(64)
     }
 
-    fn validate(&self, v: &mut Nested<'_>) {
+    fn validate(&self, v: &mut Validation<'_>) {
         if !(1..=65535).contains(&self.port()) {
-            v.error("port", "must be between 1 and 65535");
+            v.field_error("port", "must be between 1 and 65535");
         }
-        v.require_positive_duration("request_parse_timeout", self.request_parse_timeout(), MAX_INT_MILLIS);
-        v.require_positive_duration("idle_timeout", self.idle_timeout(), MAX_INT_MILLIS);
-        v.require_positive("max_connections", self.max_connections());
+        v.require_positive_duration(
+            "request_parse_timeout",
+            Some(self.request_parse_timeout()),
+            MAX_INT_MILLIS,
+        );
+        v.require_positive_duration("idle_timeout", Some(self.idle_timeout()), MAX_INT_MILLIS);
+        v.require_positive_int("max_connections", Some(i64::from(self.max_connections())));
         for host in list(&self.allowed_hosts) {
             v.not_blank("allowed_hosts", host.as_deref());
         }
@@ -304,8 +303,8 @@ impl Http {
         duration(self.request_parse_timeout, Duration::from_secs(2))
     }
 
-    fn validate(&self, v: &mut Nested<'_>) {
-        v.fits_int_millis("request_parse_timeout", self.request_parse_timeout());
+    fn validate(&self, v: &mut Validation<'_>) {
+        v.fits_int_millis("request_parse_timeout", Some(self.request_parse_timeout()));
     }
 }
 
@@ -326,12 +325,12 @@ impl Proxy {
         duration(self.ttl, Duration::from_secs(30))
     }
 
-    fn validate(&self, v: &mut Nested<'_>) {
+    fn validate(&self, v: &mut Validation<'_>) {
         if self.max_connections_per_target() < 1 {
-            v.error("max_connections_per_target", "must be >= 1");
+            v.field_error("max_connections_per_target", "must be >= 1");
         }
-        v.fits_int_millis("max_request_time", self.max_request_time());
-        v.fits_int_millis("ttl", self.ttl());
+        v.fits_int_millis("max_request_time", Some(self.max_request_time()));
+        v.fits_int_millis("ttl", Some(self.ttl()));
     }
 }
 
@@ -348,12 +347,12 @@ impl Limits {
         self.max_entity_size.map_or(2 * 1024 * 1024, |s| s.0)
     }
 
-    fn validate(&self, v: &mut Nested<'_>) {
+    fn validate(&self, v: &mut Validation<'_>) {
         if self.max_header_size() < 1024 {
-            v.error("max_header_size", "must be >= 1024 bytes");
+            v.field_error("max_header_size", "must be >= 1024 bytes");
         }
         if self.max_header_size() > MAX_REGEX_INPUT_LENGTH {
-            v.error(
+            v.field_error(
                 "max_header_size",
                 format!(
                     "must be <= {MAX_REGEX_INPUT_LENGTH} bytes, the longest input configured regular expressions are budgeted for"
@@ -361,14 +360,14 @@ impl Limits {
             );
         }
         if self.max_entity_size() < 1024 {
-            v.error("max_entity_size", "must be >= 1KB");
+            v.field_error("max_entity_size", "must be >= 1KB");
         }
         if self.max_header_count() < 1 {
-            v.error("max_header_count", "must be >= 1");
+            v.field_error("max_header_count", "must be >= 1");
         }
         for cidr in list(&self.trusted_proxies) {
             if let Err(message) = CidrRange::parse(cidr.as_deref().unwrap_or_default()) {
-                v.error("trusted_proxies", message);
+                v.field_error("trusted_proxies", message);
             }
         }
     }
@@ -423,19 +422,19 @@ impl Storage {
         }
     }
 
-    fn validate(&self, v: &mut Nested<'_>, env: Environment) {
+    fn validate(&self, v: &mut Validation<'_>, env: Environment) {
         self.journal_security().validate(&mut v.nested("journal_security"), env);
         let compression = self.compression();
         if compression != COMPRESSION_ZSTD && compression != COMPRESSION_NONE {
             let written = self.compression.as_deref().unwrap_or("null");
-            v.error(
+            v.field_error(
                 "compression",
                 format!("must be '{COMPRESSION_ZSTD}' or '{COMPRESSION_NONE}', but was '{written}'"),
             );
         }
         let level = self.compression_level();
         if !(MIN_COMPRESSION_LEVEL..=MAX_COMPRESSION_LEVEL).contains(&level) {
-            v.error(
+            v.field_error(
                 "compression_level",
                 format!(
                     "must be from {MIN_COMPRESSION_LEVEL} to {MAX_COMPRESSION_LEVEL}, but was {level}. Level 1 is the default and the measured sweet spot; higher levels cost throughput for little gain."
@@ -445,11 +444,11 @@ impl Storage {
         // Only an explicit count can be wrong: the default is a power of two from 2 to 16
         let shard_count = self.shard_count(2);
         if shard_count < 1 {
-            v.error("shard_count", "must be >= 1");
+            v.field_error("shard_count", "must be >= 1");
         } else if shard_count & (shard_count - 1) != 0 {
             let highest = highest_one_bit(shard_count);
             let next = if highest >= 1 << 30 { highest } else { highest << 1 };
-            v.error(
+            v.field_error(
                 "shard_count",
                 format!(
                     "must be a power of two, but was {shard_count}. The nearest valid values are {highest} and {next}."
@@ -458,19 +457,19 @@ impl Storage {
         }
         let size = self.shard_size();
         if size < MIN_SEGMENT_SIZE {
-            v.error(
+            v.field_error(
                 "shard_size",
                 format!(
                     "must be at least {MIN_SEGMENT_SIZE} bytes, but was {size}. A segment has to hold the preamble plus at least one entry."
                 ),
             );
         } else if size > MAX_SEGMENT_SIZE {
-            v.error(
+            v.field_error(
                 "shard_size",
                 format!("must not exceed {MAX_SEGMENT_SIZE} bytes, but was {size}. Readers address segment offsets with ints."),
             );
         } else if !size.is_multiple_of(SEGMENT_SIZE_MULTIPLE) {
-            v.error(
+            v.field_error(
                 "shard_size",
                 format!(
                     "must be a multiple of {SEGMENT_SIZE_MULTIPLE} bytes ({}KB), but was {size}. Journal segments are cut into blocks of that size.",
@@ -495,15 +494,15 @@ impl JournalSecurity {
         self.safe_query_parameters_case_sensitive.unwrap_or(false)
     }
 
-    fn validate(&self, v: &mut Nested<'_>, env: Environment) {
+    fn validate(&self, v: &mut Validation<'_>, env: Environment) {
         match self.fingerprint_key(env) {
-            None => v.error(
+            None => v.field_error(
                 "fingerprint_key",
                 format!(
                     "is required: it keys the fingerprint r7 writes in place of every redacted header and query parameter value. Set it, or the {FINGERPRINT_KEY_VARIABLE} environment variable, to at least {MIN_FINGERPRINT_KEY_LENGTH} random characters, for example the output of `openssl rand -base64 32`."
                 ),
             ),
-            Some(key) if key.encode_utf16().count() < MIN_FINGERPRINT_KEY_LENGTH => v.error(
+            Some(key) if key.encode_utf16().count() < MIN_FINGERPRINT_KEY_LENGTH => v.field_error(
                 "fingerprint_key",
                 format!(
                     "must be at least {MIN_FINGERPRINT_KEY_LENGTH} characters (it is the whole secret behind every redacted value); was {}. Generate one with, for example, `openssl rand -base64 32`.",
@@ -523,16 +522,18 @@ impl JournalSecurity {
         ] {
             for name in list(names) {
                 match name {
-                    None => v.error(field, "header names must not be null"),
-                    Some(name) => v.http_token(field, name),
+                    None => v.field_error(field, "header names must not be null"),
+                    Some(name) => {
+                        v.http_token(field, Some(name));
+                    }
                 }
             }
         }
         for name in list(&self.safe_query_parameters) {
             match name.as_deref() {
-                None => v.error("safe_query_parameters", "query parameter names must not be null"),
-                Some("") => v.error("safe_query_parameters", "query parameter names must not be empty"),
-                Some(name) if has_percent_escape(name) => v.error(
+                None => v.field_error("safe_query_parameters", "query parameter names must not be null"),
+                Some("") => v.field_error("safe_query_parameters", "query parameter names must not be empty"),
+                Some(name) if has_percent_escape(name) => v.field_error(
                     "safe_query_parameters",
                     format!(
                         "'{name}' contains a percent-escape, but names are matched after decoding; write '{}' instead",
@@ -543,13 +544,13 @@ impl JournalSecurity {
             }
         }
         if !list(&self.safe_request_headers).is_empty() && !list(&self.additional_safe_request_headers).is_empty() {
-            v.error(
+            v.field_error(
                 "safe_request_headers",
                 "must not be set together with additional_safe_request_headers: safe_request_headers replaces the whitelist entirely, so adding to it is ambiguous",
             );
         }
         if !list(&self.safe_response_headers).is_empty() && !list(&self.additional_safe_response_headers).is_empty() {
-            v.error(
+            v.field_error(
                 "safe_response_headers",
                 "must not be set together with additional_safe_response_headers: safe_response_headers replaces the whitelist entirely, so adding to it is ambiguous",
             );
@@ -610,120 +611,6 @@ fn decode_for_advice(name: &str) -> String {
         out.push_str(&String::from_utf8_lossy(&run));
     }
     out
-}
-
-/// Problems found while validating, each under the path of the section that found it.
-#[derive(Default)]
-pub struct Validation {
-    prefix: String,
-    problems: Vec<ConfigProblem>,
-}
-
-/// A section of a [`Validation`], adding to the same problems under a longer path.
-pub struct Nested<'v> {
-    prefix: String,
-    problems: &'v mut Vec<ConfigProblem>,
-}
-
-impl Validation {
-    fn nested(&mut self, segment: &str) -> Nested<'_> {
-        Nested {
-            prefix: if self.prefix.is_empty() {
-                segment.to_owned()
-            } else {
-                format!("{}.{segment}", self.prefix)
-            },
-            problems: &mut self.problems,
-        }
-    }
-}
-
-impl Nested<'_> {
-    fn nested(&mut self, segment: &str) -> Nested<'_> {
-        Nested {
-            prefix: format!("{}.{segment}", self.prefix),
-            problems: self.problems,
-        }
-    }
-
-    fn error(&mut self, field: &str, message: impl Into<String>) {
-        self.problems
-            .push(ConfigProblem::new(Some(format!("{}.{field}", self.prefix)), message));
-    }
-
-    fn require_positive(&mut self, field: &str, value: i32) {
-        if value <= 0 {
-            self.error(
-                field,
-                format!("'{field}' must be a positive integer value, got: {value}"),
-            );
-        }
-    }
-
-    fn require_positive_duration(&mut self, field: &str, value: Duration, max: Duration) {
-        if value.is_zero() {
-            self.error(
-                field,
-                format!("'{field}' must be a positive duration, got: {}", format_duration(value)),
-            );
-        } else if value > max {
-            self.error(
-                field,
-                format!(
-                    "'{field}' exceeds maximum allowed duration of {}, got: {}",
-                    format_duration(max),
-                    format_duration(value)
-                ),
-            );
-        }
-    }
-
-    fn fits_int_millis(&mut self, field: &str, value: Duration) {
-        if value > MAX_INT_MILLIS {
-            let days = MAX_INT_MILLIS.as_secs() / 86_400;
-            self.error(
-                field,
-                format!(
-                    "'{field}' must not exceed {}ms (about {days} days), but was {}. It is passed on as an int number of milliseconds; use {days}d or less.",
-                    MAX_INT_MILLIS.as_millis(),
-                    format_duration(value)
-                ),
-            );
-        }
-    }
-
-    fn not_blank(&mut self, field: &str, value: Option<&str>) {
-        match value {
-            None => self.error(field, format!("'{field}' is required")),
-            Some(value) if is_blank(value) => self.error(field, format!("'{field}' cannot be blank")),
-            Some(_) => {}
-        }
-    }
-
-    /// An HTTP token (RFC 9110 §5.6.2), as Java's `ValidatorUtils.httpToken` checks it.
-    fn http_token(&mut self, field: &str, value: &str) {
-        if value.is_empty() {
-            self.error(
-                field,
-                "must not be empty; an HTTP token requires at least one character, got ''",
-            );
-            return;
-        }
-        let mut index = 0;
-        for c in value.chars() {
-            let token = c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c);
-            if !token {
-                self.error(
-                    field,
-                    format!(
-                        "character '{c}' at index {index} is not a valid HTTP token character; names may only contain letters, digits, and !#$%&'*+-.^_`|~, got '{value}'"
-                    ),
-                );
-                return;
-            }
-            index += c.len_utf16();
-        }
-    }
 }
 
 /// Reads `server.yaml` at `file`, or the built-in defaults when `text` is `None` (no file), and

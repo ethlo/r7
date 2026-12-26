@@ -9,6 +9,7 @@ pub mod interpolate;
 pub mod problem;
 pub mod server;
 pub mod source;
+pub mod validation;
 pub mod yaml;
 
 pub use problem::{ConfigError, ConfigProblem, Position};
