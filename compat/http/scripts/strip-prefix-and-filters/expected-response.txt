@@ -1,0 +1,8 @@
+HTTP/1.1 200 OK\r\n
+Date: <date>\r\n
+Connection: close\r\n
+Content-Length: 2\r\n
+Content-Type: text/plain\r\n
+X-Gateway: r7\r\n
+\r\n
+ok

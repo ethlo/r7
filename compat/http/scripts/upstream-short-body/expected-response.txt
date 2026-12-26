@@ -1,0 +1,6 @@
+HTTP/1.1 200 OK\r\n
+Date: <date>\r\n
+Connection: close\r\n
+Content-Length: 10\r\n
+\r\n
+short

@@ -1,0 +1,3 @@
+GET /echo/old HTTP/1.0\r\n
+Host: api.example.com\r\n
+\r\n

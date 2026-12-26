@@ -11,6 +11,7 @@ import java.util.StringJoiner;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 
+import com.ethlo.r7.config.HumanUnits;
 import com.ethlo.r7.api.ClientRequestGatewayExchange;
 import com.ethlo.r7.api.ClientRequestGatewayFilter;
 import com.ethlo.r7.api.CompletedGatewayExchange;
@@ -355,8 +356,8 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
         {
             return new StringJoiner(", ", FILTER_NAME + "[", "]")
                     .add("failure_threshold=" + this.config.failureThreshold())
-                    .add("cool_down=" + this.config.cooldownPeriod())
-                    .add("slow_call=" + this.config.slowCall())
+                    .add("cooldown_period=" + HumanUnits.format(this.config.cooldownPeriod()))
+                    .add("slow_call=" + (this.config.slowCall() != null ? HumanUnits.format(this.config.slowCall()) : "off"))
                     .toString();
         }
 

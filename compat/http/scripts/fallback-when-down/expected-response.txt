@@ -1,0 +1,8 @@
+HTTP/1.1 503 Service Unavailable\r\n
+Date: <date>\r\n
+Connection: close\r\n
+Content-Length: 20\r\n
+Content-Type: text/plain; charset=utf-8\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+down for maintenance
