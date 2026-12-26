@@ -1,0 +1,9 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix:
+          prefix: /api
+    upstream:
+      preserve_host: 1
+      targets:
+        - url: http://127.0.0.1:9

@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:11:9: routes.api.journal.request.level: expected one of NONE, METADATA, HEADERS, FULL, got the number 1\n<case>/routes.yaml: 1 error\n"
+}
