@@ -189,4 +189,5 @@ the fixed form becomes the contract, and the files here are regenerated with the
 - Filter messages name settings and durations as the file writes them: `same_site` (not
   `sameSite`), `must be at least 1m` (not `PT1M`), a RateLimiter refill problem under
   `refill_period` (not a path `refill_tokens/refill_period` no line can be found for), and a
-  BasicAuth realm's characters by code point.
+  BasicAuth realm's characters by code point. A JwtAuth URL that is not a URL says so without
+  `java.net.URI`'s own text (`Illegal character in authority at index 12: ...`, `unknown protocol`).
