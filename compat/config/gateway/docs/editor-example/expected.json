@@ -89,7 +89,7 @@
           "path" : "routes.api.journal.on_request[0]",
           "request" : "FULL",
           "response" : null,
-          "request_truncate_body_at" : 65536,
+          "request_truncate_body_at" : "64kb",
           "response_truncate_body_at" : null,
           "rule_errors" : 0,
           "may_be_overridden_by" : { }
@@ -100,7 +100,7 @@
           "request" : null,
           "response" : "FULL",
           "request_truncate_body_at" : null,
-          "response_truncate_body_at" : 65536,
+          "response_truncate_body_at" : "64kb",
           "rule_errors" : 0,
           "may_be_overridden_by" : { }
         } ]
@@ -232,7 +232,7 @@
           "path" : "routes.api.journal.on_request[0]",
           "request" : "FULL",
           "response" : null,
-          "request_truncate_body_at" : 65536,
+          "request_truncate_body_at" : "64kb",
           "response_truncate_body_at" : null,
           "rule_errors" : 0,
           "may_be_overridden_by" : { }
@@ -243,7 +243,7 @@
           "request" : null,
           "response" : "FULL",
           "request_truncate_body_at" : null,
-          "response_truncate_body_at" : 65536,
+          "response_truncate_body_at" : "64kb",
           "rule_errors" : 0,
           "may_be_overridden_by" : { }
         } ]
@@ -352,7 +352,7 @@
           "request" : null,
           "response" : "FULL",
           "request_truncate_body_at" : null,
-          "response_truncate_body_at" : 65536,
+          "response_truncate_body_at" : "64kb",
           "rule_errors" : 0,
           "may_be_overridden_by" : { }
         } ]
@@ -438,7 +438,7 @@
           "request" : null,
           "response" : "FULL",
           "request_truncate_body_at" : null,
-          "response_truncate_body_at" : 65536,
+          "response_truncate_body_at" : "64kb",
           "rule_errors" : 0,
           "may_be_overridden_by" : { }
         } ]

@@ -67,7 +67,7 @@
       "journal" : {
         "request_level" : "FULL",
         "response_level" : "METADATA",
-        "request_truncate_body_at" : 65536,
+        "request_truncate_body_at" : "64kb",
         "response_truncate_body_at" : null,
         "rules" : [ {
           "stage" : "on_response",

@@ -124,7 +124,9 @@ the fixed form becomes the contract, and the files here are regenerated with the
 - Configuration errors are one line each, `file:line:column: path: message`, then a line
   counting them; the messages name YAML shapes and r7's own terms, never a Java type.
 - The effective configuration, like the management view it copies, writes durations and sizes as
-  a config file does (`30s`, `1500ms`, `16kb`), and node summaries name values the same way
+  a config file does, in the largest unit that holds the value exactly: `d`, `h`, `m`, `s`, `ms`,
+  else `ns` for a duration (`60s` is written `1m`); `gb`, `mb`, `kb`, else `b` for a size,
+  journal body caps included (`65536` is written `64kb`). Node summaries name values the same way
   (`RequestSizeLimit (10mb)`, the upstream's target URLs).
 - Addresses must be written in full (`10.0.0.0/8`, never `10.0.0/8` or an IPv4-mapped IPv6
   form), and a path whose escapes are not UTF-8 is refused with `400`.

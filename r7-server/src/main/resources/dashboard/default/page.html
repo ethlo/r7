@@ -739,8 +739,15 @@
     const DURATION_UNIT_MS = {ns: 1e-6, ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000};
 
     function parseDurationMs(text) {
-        const match = typeof text === 'string' ? text.match(/^(-?\d+)(ns|ms|s|m|h|d)$/) : null;
-        return match ? Number(match[1]) * DURATION_UNIT_MS[match[2]] : 0;
+        if (typeof text !== 'string') return 0;
+        const match = text.match(/^(-?\d+)(ns|ms|s|m|h|d)$/);
+        if (match) return Number(match[1]) * DURATION_UNIT_MS[match[2]];
+        // ISO-8601, as a gateway before this page's version writes it: a page left open across
+        // a rollback keeps working
+        const iso = text.match(/^(-)?PT(?:([\d.]+)H)?(?:([\d.]+)M)?(?:([\d.]+)S)?$/);
+        if (!iso) return 0;
+        const ms = (parseFloat(iso[2] || '0') * 3600 + parseFloat(iso[3] || '0') * 60 + parseFloat(iso[4] || '0')) * 1000;
+        return iso[1] ? -ms : ms;
     }
 
     // A configured duration is shown as the file spells it.
@@ -1580,8 +1587,8 @@
                 }).join('') + `</div>`;
         };
 
-        const buildCap = (bytes) => bytes == null ? ''
-            : `<div class="sub text-dim" style="margin-top: 4px;">body capped at ${esc(formatBytes(bytes))} at FULL</div>`;
+        const buildCap = (size) => size == null ? ''
+            : `<div class="sub text-dim" style="margin-top: 4px;">body capped at ${esc(size)} at FULL</div>`;
 
         // Rules that take precedence for a key when they match: earlier rules of the stage, and
         // on_response rules over on_request ones. Only "may": whether one condition
@@ -1600,9 +1607,9 @@
             rules.forEach(rule => {
                 const sets = [];
                 if (rule.request) sets.push(`request ${jBadge(rule.request)} ${esc(rule.request)}`);
-                if (rule.request_truncate_body_at != null) sets.push(`request body capped at ${esc(formatBytes(rule.request_truncate_body_at))}`);
+                if (rule.request_truncate_body_at != null) sets.push(`request body capped at ${esc(rule.request_truncate_body_at)}`);
                 if (rule.response) sets.push(`response ${jBadge(rule.response)} ${esc(rule.response)}`);
-                if (rule.response_truncate_body_at != null) sets.push(`response body capped at ${esc(formatBytes(rule.response_truncate_body_at))}`);
+                if (rule.response_truncate_body_at != null) sets.push(`response body capped at ${esc(rule.response_truncate_body_at)}`);
                 html += `<div class="sub text-dim" style="display: flex; align-items: center; gap: 6px; margin-top: 4px; flex-wrap: wrap;" title="${esc(rule.path)}">
                 <span style="font-size: 0.85em;">${esc(rule.stage)}</span>
                 <span style="font-size: 0.85em;">${esc(rule.label)}</span>
