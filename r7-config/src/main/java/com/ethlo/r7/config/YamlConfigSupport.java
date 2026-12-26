@@ -22,6 +22,10 @@ import org.snakeyaml.engine.v2.events.ScalarEvent;
 import org.snakeyaml.engine.v2.exceptions.MarkedYamlEngineException;
 import org.snakeyaml.engine.v2.exceptions.YamlEngineException;
 import org.snakeyaml.engine.v2.exceptions.YamlVersionException;
+import org.snakeyaml.engine.v2.scanner.ScannerImpl;
+import org.snakeyaml.engine.v2.scanner.StreamReader;
+import org.snakeyaml.engine.v2.tokens.DirectiveToken;
+import org.snakeyaml.engine.v2.tokens.Token;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonPointer;
@@ -484,12 +488,56 @@ public final class YamlConfigSupport
         }
         catch (final JacksonYAMLParseException e)
         {
+            if (e.getCause() instanceof YamlVersionException)
+            {
+                // The parser names the version as its toString(), Version{major=2, minor=0},
+                // at whatever it read last
+                final ConfigProblem version = versionProblem(contents);
+                if (version != null)
+                {
+                    return version;
+                }
+            }
             throw e;
         }
         catch (final StreamReadException | StreamConstraintsException e)
         {
             // A limit the parser enforces as it reads, such as nesting deeper than it allows
             return limitProblem(e);
+        }
+    }
+
+    /**
+     * @return the first {@code %YAML} directive naming a major version other than 1, at the
+     * directive, or null
+     */
+    private static ConfigProblem versionProblem(final String contents)
+    {
+        final LoadSettings settings = LoadSettings.builder().build();
+        try
+        {
+            final ScannerImpl scanner = new ScannerImpl(settings, new StreamReader(settings, contents));
+            while (scanner.hasNext())
+            {
+                final Token token = scanner.next();
+                if (token instanceof DirectiveToken<?> directive && DirectiveToken.YAML_DIRECTIVE.equals(directive.getName()))
+                {
+                    final List<?> version = directive.getValue().orElse(List.of());
+                    if (version.size() == 2 && !Integer.valueOf(1).equals(version.get(0)))
+                    {
+                        final YamlSourcePositions.Position position = token.getStartMark()
+                                .map(mark -> new YamlSourcePositions.Position(mark.getLine() + 1, mark.getColumn() + 1))
+                                .orElse(null);
+                        return new ConfigProblem(null, position, "invalid YAML: %YAML " + version.get(0) + "." + version.get(1)
+                                + " is a version r7 does not read; write a 1.x version or leave the directive out");
+                    }
+                }
+            }
+            return null;
+        }
+        catch (final YamlEngineException | IllegalArgumentException e)
+        {
+            return null;
         }
     }
 
@@ -540,14 +588,8 @@ public final class YamlConfigSupport
             return new ConfigProblem(null, position, message.toString());
         }
         final TokenStreamLocation location = e.getLocation();
-        final YamlSourcePositions.Position position = location == null ? null : new YamlSourcePositions.Position(location.getLineNr(), location.getColumnNr());
-        if (e.getCause() instanceof YamlVersionException version)
-        {
-            // The parser's own text is the version's toString(): Version{major=2, minor=0}
-            return new ConfigProblem(null, position, "invalid YAML: %YAML " + version.getSpecVersion().getRepresentation()
-                    + " is a version r7 does not read; write a 1.x version or leave the directive out");
-        }
-        return new ConfigProblem(null, position, "invalid YAML: " + e.getOriginalMessage());
+        return new ConfigProblem(null, location == null ? null : new YamlSourcePositions.Position(location.getLineNr(), location.getColumnNr()),
+                "invalid YAML: " + e.getOriginalMessage());
     }
 
     /**
