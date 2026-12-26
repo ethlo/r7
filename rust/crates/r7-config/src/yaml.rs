@@ -1,0 +1,433 @@
+//! YAML text to a tree, as the Java loader reads it before binding: Jackson's YAML parser over
+//! snakeyaml-engine, with YAML 1.2's JSON schema for untagged plain scalars.
+//!
+//! `compat/vectors/yaml-trees.json` is the contract: for each text, the tree with every node's
+//! type, where each value and key was written, or the position at which the text is refused.
+
+use std::collections::HashMap;
+
+use saphyr_parser::{Event, Parser, ScalarStyle, Span, Tag};
+
+use crate::problem::{ConfigProblem, Position};
+
+/// A node as Jackson's tree model holds it. The number variants follow Jackson's choice of node:
+/// an integer that fits an `int` is `Int`, one that fits a `long` is `Long`, any other `BigInt`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Node {
+    Null,
+    Bool(bool),
+    Int(i32),
+    Long(i64),
+    /// The decimal digits, with a leading `-` when negative.
+    BigInt(String),
+    Double(f64),
+    Str(String),
+    /// In the order the keys were first written. A key written twice keeps its first place and
+    /// takes its last value.
+    Map(Vec<(String, Node)>),
+    Seq(Vec<Node>),
+}
+
+impl Node {
+    /// The value at `key` of a map.
+    pub fn get(&self, key: &str) -> Option<&Node> {
+        match self {
+            Node::Map(entries) => entries.iter().find(|(k, _)| k == key).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+}
+
+/// A parsed config file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Document {
+    /// `None` for a file with no content (empty, or only comments).
+    pub root: Option<Node>,
+    /// Where each value was written, by JSON Pointer; for a node written more than once (a
+    /// duplicate key), the first place.
+    pub positions: HashMap<String, Position>,
+    /// Where the key holding each member of a mapping was written, by the member's JSON Pointer.
+    pub key_positions: HashMap<String, Position>,
+}
+
+impl Document {
+    /// Where the node at `pointer` was written as an operator looks for it: its key, for a member
+    /// of a mapping; the node itself, for an entry of a list or the root.
+    pub fn key_position_of(&self, pointer: &str) -> Option<Position> {
+        self.key_positions
+            .get(pointer)
+            .or_else(|| self.positions.get(pointer))
+            .copied()
+    }
+}
+
+/// Reads `text` as one YAML document, or the problem that stops it, at its position.
+pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut builder = Builder::default();
+    for event in Parser::new_from_str(text) {
+        let (event, span) = event.map_err(|e| {
+            let mark = e.marker();
+            let position = Position {
+                line: mark.line() as u32,
+                column: mark.col() as u32 + 1,
+            };
+            if e.info().contains("unknown anchor") {
+                builder
+                    .value_pointer(position)
+                    .err()
+                    .unwrap_or_else(|| alias_problem(&chars, mark.index(), position))
+            } else {
+                problem(position, format!("invalid YAML: {}", e.info()))
+            }
+        })?;
+        builder.event(event, span, &chars)?;
+    }
+    Ok(Document {
+        root: builder.root,
+        positions: builder.positions,
+        key_positions: builder.key_positions,
+    })
+}
+
+fn problem(position: Position, message: impl Into<String>) -> ConfigProblem {
+    let mut problem = ConfigProblem::new(None, message);
+    problem.position = Some(position);
+    problem
+}
+
+/// The Java loader's refusal of an alias, which Jackson would read as the anchor's name. `index`
+/// is the parser's own character index of the `*`, which a line and column cannot give back
+/// after a byte order mark or a bare CR line break.
+fn alias_problem(chars: &[char], index: usize, position: Position) -> ConfigProblem {
+    let name: String = chars
+        .get(index..)
+        .unwrap_or_default()
+        .iter()
+        .skip_while(|c| **c != '*')
+        .skip(1)
+        .take_while(|c| !c.is_whitespace() && !matches!(c, ',' | '[' | ']' | '{' | '}'))
+        .collect();
+    problem(
+        position,
+        format!("*{name} is an alias, which r7 does not read; write the value out in full"),
+    )
+}
+
+/// Where snakeyaml-engine places an empty value: just after the indicator before it (`a:`,
+/// `- `). saphyr-parser places it on the indicator, or after the blanks that follow it.
+fn empty_value_position(chars: &[char], span: &Span) -> Option<Position> {
+    let mut index = span.start.index().min(chars.len());
+    let mut column = span.start.col();
+    loop {
+        match chars.get(index) {
+            Some(':' | '-') => {
+                return Some(Position {
+                    line: span.start.line() as u32,
+                    column: column as u32 + 2,
+                });
+            }
+            _ if index == 0 || column == 0 => return None,
+            _ if matches!(chars[index - 1], ' ' | '\t' | ':' | '-') => {
+                index -= 1;
+                column -= 1;
+            }
+            _ => return None,
+        }
+    }
+}
+
+fn position_of(span: &Span) -> Position {
+    Position {
+        line: span.start.line() as u32,
+        column: span.start.col() as u32 + 1,
+    }
+}
+
+enum Frame {
+    Map {
+        pointer: String,
+        entries: Vec<(String, Node)>,
+        key: Option<String>,
+    },
+    Seq {
+        pointer: String,
+        items: Vec<Node>,
+    },
+}
+
+#[derive(Default)]
+struct Builder {
+    stack: Vec<Frame>,
+    root: Option<Node>,
+    documents: usize,
+    positions: HashMap<String, Position>,
+    key_positions: HashMap<String, Position>,
+}
+
+impl Builder {
+    fn event(&mut self, event: Event, span: Span, chars: &[char]) -> Result<(), ConfigProblem> {
+        let position = position_of(&span);
+        match event {
+            Event::Scalar(value, style, _, tag) => {
+                if let Some(Frame::Map {
+                    pointer,
+                    key: key @ None,
+                    ..
+                }) = self.stack.last_mut()
+                {
+                    if let Some(problem) = tag_problem(tag.as_deref(), true, position) {
+                        return Err(problem);
+                    }
+                    let child = format!("{pointer}/{}", escape(&value));
+                    self.key_positions.entry(child).or_insert(position);
+                    *key = Some(value.into_owned());
+                    return Ok(());
+                }
+                let at = if value.is_empty() && style == ScalarStyle::Plain && tag.is_none() {
+                    empty_value_position(chars, &span).unwrap_or(position)
+                } else {
+                    position
+                };
+                // A tag where a second document starts is refused as the tag, as in the Java loader
+                if let Some(problem) = tag_problem(tag.as_deref(), true, position) {
+                    return Err(problem);
+                }
+                let pointer = self.value_pointer(at)?;
+                self.positions.entry(pointer).or_insert(at);
+                let node = scalar(&value, style, tag.as_deref());
+                self.add(node);
+            }
+            Event::MappingStart(_, ref tag) | Event::SequenceStart(_, ref tag) => {
+                if let Some(Frame::Map { key: None, .. }) = self.stack.last() {
+                    return Err(problem(
+                        position,
+                        "invalid YAML: a key must be text, not a mapping or a list",
+                    ));
+                }
+                if let Some(problem) = tag_problem(tag.as_deref(), false, position) {
+                    return Err(problem);
+                }
+                let pointer = self.value_pointer(position)?;
+                self.positions.entry(pointer.clone()).or_insert(position);
+                self.stack.push(match event {
+                    Event::MappingStart(..) => Frame::Map {
+                        pointer,
+                        entries: Vec::new(),
+                        key: None,
+                    },
+                    _ => Frame::Seq {
+                        pointer,
+                        items: Vec::new(),
+                    },
+                });
+            }
+            Event::MappingEnd | Event::SequenceEnd => {
+                let node = match self.stack.pop() {
+                    Some(Frame::Map { entries, .. }) => Node::Map(entries),
+                    Some(Frame::Seq { items, .. }) => Node::Seq(items),
+                    None => return Ok(()),
+                };
+                self.add(node);
+            }
+            Event::Alias(_) => {
+                self.value_pointer(position)?;
+                return Err(alias_problem(chars, span.start.index(), position));
+            }
+            Event::DocumentStart(_) => self.documents += 1,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The pointer of the value about to be added, or the refusal of a second document.
+    fn value_pointer(&self, position: Position) -> Result<String, ConfigProblem> {
+        match self.stack.last() {
+            Some(Frame::Map { pointer, key, .. }) => Ok(format!("{pointer}/{}", escape(key.as_deref().unwrap_or("")))),
+            Some(Frame::Seq { pointer, items }) => Ok(format!("{pointer}/{}", items.len())),
+            None if self.root.is_some() || self.documents > 1 => Err(problem(
+                position,
+                "a second YAML document starts here; a config file holds one",
+            )),
+            None => Ok(String::new()),
+        }
+    }
+
+    fn add(&mut self, node: Node) {
+        match self.stack.last_mut() {
+            Some(Frame::Map { entries, key, .. }) => {
+                let key = key.take().unwrap_or_default();
+                match entries.iter_mut().find(|(k, _)| *k == key) {
+                    Some(entry) => entry.1 = node,
+                    None => entries.push((key, node)),
+                }
+            }
+            Some(Frame::Seq { items, .. }) => items.push(node),
+            None => self.root = Some(node),
+        }
+    }
+}
+
+/// A JSON Pointer reference token: `~` as `~0`, `/` as `~1`.
+fn escape(key: &str) -> String {
+    key.replace('~', "~0").replace('/', "~1")
+}
+
+/// A scalar as Jackson's YAML parser types it. The caller has refused every tag but `!!str`
+/// and the non-specific `!`, both of which make the value text.
+fn scalar(value: &str, style: ScalarStyle, tag: Option<&Tag>) -> Node {
+    if tag.is_none() && style == ScalarStyle::Plain {
+        implicit(value)
+    } else {
+        Node::Str(value.to_owned())
+    }
+}
+
+/// The refusal of a tag the Java loader does not read, or `None` for `!!str` on a scalar and the
+/// non-specific `!`.
+fn tag_problem(tag: Option<&Tag>, scalar: bool, position: Position) -> Option<ConfigProblem> {
+    let tag = tag?;
+    let full = format!("{}{}", tag.handle, tag.suffix);
+    if full == "!" || (scalar && full == "tag:yaml.org,2002:str") {
+        return None;
+    }
+    let shorthand = full
+        .strip_prefix("tag:yaml.org,2002:")
+        .map_or_else(|| full.clone(), |name| format!("!!{name}"));
+    Some(problem(
+        position,
+        format!("{shorthand} is a YAML tag, which r7 does not read; write the value without it"),
+    ))
+}
+
+/// YAML 1.2's JSON schema, as snakeyaml-engine's `JsonScalarResolver` applies it to an untagged
+/// plain scalar.
+fn implicit(value: &str) -> Node {
+    match value {
+        "" | "null" => Node::Null,
+        "true" => Node::Bool(true),
+        "false" => Node::Bool(false),
+        _ if is_json_int(value) => integer(value),
+        _ if is_json_float(value) => float(value),
+        _ => Node::Str(value.to_owned()),
+    }
+}
+
+/// `-?(0|[1-9][0-9]*)`
+fn is_json_int(value: &str) -> bool {
+    let digits = value.strip_prefix('-').unwrap_or(value);
+    match digits.as_bytes() {
+        [b'0'] => true,
+        [b'1'..=b'9', rest @ ..] => rest.iter().all(u8::is_ascii_digit),
+        _ => false,
+    }
+}
+
+/// `-?(0|[1-9][0-9]*)(\.[0-9]*)?([eE][-+]?[0-9]+)?`, `-?\.inf` or `\.nan`
+fn is_json_float(value: &str) -> bool {
+    if matches!(value, ".inf" | "-.inf" | ".nan") {
+        return true;
+    }
+    let bytes = value.strip_prefix('-').unwrap_or(value).as_bytes();
+    let mut i = match bytes {
+        [b'0', ..] => 1,
+        [b'1'..=b'9', ..] => 1 + bytes[1..].iter().take_while(|b| b.is_ascii_digit()).count(),
+        _ => return false,
+    };
+    if bytes.get(i) == Some(&b'.') {
+        i += 1 + bytes[i + 1..].iter().take_while(|b| b.is_ascii_digit()).count();
+    }
+    if matches!(bytes.get(i), Some(b'e' | b'E')) {
+        i += 1;
+        if matches!(bytes.get(i), Some(b'-' | b'+')) {
+            i += 1;
+        }
+        let digits = bytes[i..].iter().take_while(|b| b.is_ascii_digit()).count();
+        if digits == 0 {
+            return false;
+        }
+        i += digits;
+    }
+    i == bytes.len()
+}
+
+/// A decimal integer in Jackson's node for its size.
+fn integer(digits: &str) -> Node {
+    if let Ok(v) = digits.parse::<i32>() {
+        Node::Int(v)
+    } else if let Ok(v) = digits.parse::<i64>() {
+        Node::Long(v)
+    } else {
+        let negative = digits.starts_with('-');
+        let magnitude = digits.trim_start_matches(['-', '+']).trim_start_matches('0');
+        Node::BigInt(format!("{}{}", if negative { "-" } else { "" }, magnitude))
+    }
+}
+
+/// A float of the JSON schema's form as Java's `Double.parseDouble` reads it ("1." is 1.0,
+/// "1e400" infinity, as in Rust).
+fn float(value: &str) -> Node {
+    Node::Double(match value {
+        ".inf" => f64::INFINITY,
+        "-.inf" => f64::NEG_INFINITY,
+        ".nan" => f64::NAN,
+        _ => value.parse().unwrap_or(f64::NAN),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_schema_numbers() {
+        assert!(is_json_int("0") && is_json_int("-0") && is_json_int("10"));
+        assert!(!is_json_int("007") && !is_json_int("+1") && !is_json_int("1_000"));
+        assert!(is_json_float("1.") && is_json_float("1e3") && is_json_float("-1.5E-3") && is_json_float("-.inf"));
+        assert!(!is_json_float(".5") && !is_json_float("1.5e") && !is_json_float("01.5") && !is_json_float(".Inf"));
+    }
+
+    #[test]
+    fn a_second_document_is_refused_before_what_it_holds() {
+        for yaml in ["a: 1\n---\n*missing\n", "a: &x 1\n---\n*x\n"] {
+            let problem = parse(yaml).unwrap_err();
+            assert_eq!(problem.position, Some(Position { line: 3, column: 1 }), "{yaml:?}");
+            assert_eq!(
+                problem.message,
+                "a second YAML document starts here; a config file holds one"
+            );
+        }
+        // Java reads tags in a pass of their own, and a tag at the same place wins
+        let problem = parse("a: 1\n---\n!!int 5\n").unwrap_err();
+        assert_eq!(problem.position, Some(Position { line: 3, column: 1 }));
+        assert!(
+            problem.message.starts_with("!!int is a YAML tag"),
+            "{}",
+            problem.message
+        );
+    }
+
+    #[test]
+    fn an_alias_is_named_after_a_byte_order_mark_or_a_bare_cr() {
+        for yaml in ["\u{FEFF}a: *missing", "a: 1\rb: *missing", "a: &x 1\rb: *x"] {
+            let problem = parse(yaml).unwrap_err();
+            assert!(problem.message.starts_with("*"), "{yaml:?}: {}", problem.message);
+            assert!(!problem.message.starts_with("**"), "{yaml:?}: {}", problem.message);
+            assert!(
+                problem.message.starts_with("*missing ") || problem.message.starts_with("*x "),
+                "{yaml:?}: {}",
+                problem.message
+            );
+        }
+    }
+
+    #[test]
+    fn duplicate_keys_keep_the_first_place_and_the_last_value() {
+        let doc = parse("a: 1\nb: 2\na: 3\n").unwrap();
+        assert_eq!(
+            doc.root,
+            Some(Node::Map(vec![("a".into(), Node::Int(3)), ("b".into(), Node::Int(2))]))
+        );
+        assert_eq!(doc.positions["/a"], Position { line: 1, column: 4 });
+    }
+}
