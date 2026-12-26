@@ -1,0 +1,119 @@
+{
+  "exit" : 0,
+  "stdout" : "<case>/routes.yaml OK, with the built-in server defaults (no server.yaml)\n",
+  "stderr" : "",
+  "effective" : {
+    "configuration" : {
+      "server" : {
+        "host" : "0.0.0.0",
+        "port" : 8888,
+        "max_connections" : 20000,
+        "idle_timeout" : "PT30S",
+        "backlog" : 1000
+      },
+      "management" : {
+        "host" : "127.0.0.1",
+        "port" : 18888,
+        "request_parse_timeout" : "PT2S",
+        "idle_timeout" : "PT30S",
+        "max_connections" : 64,
+        "allowed_hosts" : [ ]
+      },
+      "http" : {
+        "enable_http2" : false,
+        "request_parse_timeout" : "PT2S"
+      },
+      "proxy" : {
+        "max_connections_per_target" : 4096,
+        "max_queue_size" : 1000,
+        "max_request_time" : "PT1M",
+        "ttl" : "PT30S"
+      },
+      "limits" : {
+        "max_header_size" : {
+          "bytes" : 8192
+        },
+        "max_header_count" : 50,
+        "max_entity_size" : {
+          "bytes" : 2097152
+        },
+        "trusted_proxies" : [ ]
+      },
+      "storage" : {
+        "work_dir" : "journals",
+        "shard_count" : "<default for the CPU count>",
+        "shard_size" : {
+          "bytes" : 209715200
+        },
+        "pre_fault" : false,
+        "journal_security" : {
+          "additional_safe_request_headers" : [ ],
+          "additional_safe_response_headers" : [ ],
+          "safe_request_headers" : [ ],
+          "safe_response_headers" : [ ],
+          "safe_query_parameters" : [ ],
+          "safe_query_parameters_case_sensitive" : false
+        },
+        "compression" : "zstd",
+        "compression_level" : 1
+      }
+    },
+    "route_version" : null,
+    "route_source_digest" : "d3ac16503b58f763e1115d2f460b8b15507eab111ef86ccdada0efb68e5f21d6",
+    "unrouted_journal" : null,
+    "route_configs" : [ {
+      "id" : "legacy-items",
+      "group" : null,
+      "order" : 1,
+      "match" : {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /legacy",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "destination" : "[TargetConfig[url='http://127.0.0.1:8081']]",
+      "upstream" : {
+        "targets" : [ "http://127.0.0.1:8081" ],
+        "read_timeout" : "PT30S",
+        "connect_timeout" : "PT5S",
+        "health_check" : null,
+        "fallback_route_id" : null,
+        "preserve_host" : false
+      },
+      "filters" : [ {
+        "name" : "RewritePath",
+        "args" : {
+          "regexp" : "^/legacy/(?<id>[0-9]+)$",
+          "replacement" : "/items?uid={id}&ref={query.refid}"
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "RewritePath",
+        "summary" : "RewritePath: ^/legacy/(?<id>[0-9]+)$ -> /items?uid={id}&ref={query.refid}",
+        "level" : "route",
+        "on_client_request" : false,
+        "on_upstream_request" : true,
+        "on_client_response" : false,
+        "on_completed" : false,
+        "status" : null,
+        "child" : {
+          "name" : "upstream",
+          "summary" : "UpstreamConfig[strategy=null, healthCheck=null, timeouts=null, targets=[TargetConfig[url='http://127.0.0.1:8081']], fallback=null, preserveHost=null]",
+          "level" : "route",
+          "on_client_request" : false,
+          "on_upstream_request" : false,
+          "on_client_response" : false,
+          "on_completed" : false,
+          "status" : null,
+          "child" : null
+        }
+      }
+    } ]
+  }
+}

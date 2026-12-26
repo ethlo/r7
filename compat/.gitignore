@@ -1,0 +1,2 @@
+# The root .gitignore leaves out every "site" directory; host directories here are inputs
+!site/

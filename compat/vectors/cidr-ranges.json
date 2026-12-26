@@ -1,0 +1,97 @@
+{
+  "parse" : [ {
+    "cidr" : "10.0.0.0/8",
+    "range" : "10.0.0.0/8"
+  }, {
+    "cidr" : "10.1.2.3/8",
+    "range" : "10.1.2.3/8"
+  }, {
+    "cidr" : "192.168.1.1",
+    "range" : "192.168.1.1"
+  }, {
+    "cidr" : "192.168.1.1/32",
+    "range" : "192.168.1.1/32"
+  }, {
+    "cidr" : "0.0.0.0/0",
+    "range" : "0.0.0.0/0"
+  }, {
+    "cidr" : "::1",
+    "range" : "::1"
+  }, {
+    "cidr" : "::1/128",
+    "range" : "::1/128"
+  }, {
+    "cidr" : "2001:db8::/32",
+    "range" : "2001:db8::/32"
+  }, {
+    "cidr" : "10.0.0.0/33",
+    "error" : "Subnet mask must be between 0 and 32 for '10.0.0.0/33'"
+  }, {
+    "cidr" : "2001:db8::/129",
+    "error" : "Subnet mask must be between 0 and 128 for '2001:db8::/129'"
+  }, {
+    "cidr" : "10.0.0/8",
+    "range" : "10.0.0/8"
+  }, {
+    "cidr" : "localhost",
+    "error" : "Invalid IP or CIDR notation: 'localhost'"
+  }, {
+    "cidr" : "",
+    "error" : "CIDR must not be null or blank"
+  }, {
+    "cidr" : "10.0.0.0/-1",
+    "error" : "Invalid IP or CIDR notation: '10.0.0.0/-1' (prefix length must be a non-negative integer)"
+  }, {
+    "cidr" : "::ffff:10.0.0.1/128",
+    "error" : "Subnet mask must be between 0 and 32 for '::ffff:10.0.0.1/128'"
+  } ],
+  "contains" : [ {
+    "cidr" : "10.0.0.0/8",
+    "address" : "10.255.255.255",
+    "contains" : true
+  }, {
+    "cidr" : "10.0.0.0/8",
+    "address" : "11.0.0.0",
+    "contains" : false
+  }, {
+    "cidr" : "192.168.1.1",
+    "address" : "192.168.1.1",
+    "contains" : true
+  }, {
+    "cidr" : "192.168.1.1",
+    "address" : "192.168.1.2",
+    "contains" : false
+  }, {
+    "cidr" : "0.0.0.0/0",
+    "address" : "8.8.8.8",
+    "contains" : true
+  }, {
+    "cidr" : "0.0.0.0/0",
+    "address" : "::1",
+    "contains" : false
+  }, {
+    "cidr" : "::1/128",
+    "address" : "::1",
+    "contains" : true
+  }, {
+    "cidr" : "2001:db8::/32",
+    "address" : "2001:db8:ffff::1",
+    "contains" : true
+  }, {
+    "cidr" : "2001:db8::/32",
+    "address" : "2001:db9::1",
+    "contains" : false
+  }, {
+    "cidr" : "10.0.0.0/8",
+    "address" : "::ffff:10.0.0.1",
+    "contains" : true
+  }, {
+    "cidr" : "172.16.0.0/12",
+    "address" : "172.31.255.255",
+    "contains" : true
+  }, {
+    "cidr" : "172.16.0.0/12",
+    "address" : "172.32.0.0",
+    "contains" : false
+  } ]
+}

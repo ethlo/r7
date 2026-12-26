@@ -1,0 +1,6 @@
+routes:
+  - id: a
+    match: []
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9

@@ -1,0 +1,4 @@
+json:
+  output: file
+  output_dir: /json
+  max_file_age: 5m

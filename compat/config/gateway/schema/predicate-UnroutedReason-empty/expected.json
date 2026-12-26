@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [unrouted.journal.on_request[0].match[0].UnroutedReason.include] Must name at least one reason: no_route, trace, ambiguous_path, transfer_encoding, regex_budget\n"
+}

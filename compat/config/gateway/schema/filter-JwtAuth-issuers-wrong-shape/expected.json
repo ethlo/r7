@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml: Invalid configuration file: null\n\nUnknown configuration option: 'unexpected' at [issuers[0].unexpected]\nLocation: line -1, column -1\n\nKnown properties are: [issuer, jwks_url]\n\nRemove the option or check for spelling mistakes.\n"
+}

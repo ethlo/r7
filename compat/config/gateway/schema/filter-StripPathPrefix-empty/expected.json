@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.docs-example.filters.parts] 'parts' is required\n"
+}

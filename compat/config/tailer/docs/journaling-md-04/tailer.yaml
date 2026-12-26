@@ -1,0 +1,7 @@
+warc:
+  enabled: false
+json:
+  output: file
+  bodies: files
+  body_files:
+    output_dir: /bodies

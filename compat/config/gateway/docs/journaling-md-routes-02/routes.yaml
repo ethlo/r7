@@ -1,0 +1,22 @@
+---
+routes:
+- id: "my-route"
+  match:
+  - PathPrefix:
+      prefix: "/api"
+  upstream:
+    targets:
+    - url: "http://backend:8080"
+  journal:
+    request:
+      level: "METADATA"
+    response:
+      level: "METADATA"
+    on_response:
+    - id: "failures"
+      match:
+      - Status:
+          include:
+          - "5xx"
+      response:
+        level: "HEADERS"

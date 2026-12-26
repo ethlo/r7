@@ -1,0 +1,4 @@
+warc:
+  enabled: false
+json:
+  bodies: inline

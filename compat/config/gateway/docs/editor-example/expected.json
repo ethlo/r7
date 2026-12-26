@@ -1,0 +1,531 @@
+{
+  "exit" : 0,
+  "stdout" : "<case>/routes.yaml OK, with the built-in server defaults (no server.yaml)\n",
+  "stderr" : "",
+  "effective" : {
+    "configuration" : {
+      "server" : {
+        "host" : "0.0.0.0",
+        "port" : 8888,
+        "max_connections" : 20000,
+        "idle_timeout" : "PT30S",
+        "backlog" : 1000
+      },
+      "management" : {
+        "host" : "127.0.0.1",
+        "port" : 18888,
+        "request_parse_timeout" : "PT2S",
+        "idle_timeout" : "PT30S",
+        "max_connections" : 64,
+        "allowed_hosts" : [ ]
+      },
+      "http" : {
+        "enable_http2" : false,
+        "request_parse_timeout" : "PT2S"
+      },
+      "proxy" : {
+        "max_connections_per_target" : 4096,
+        "max_queue_size" : 1000,
+        "max_request_time" : "PT1M",
+        "ttl" : "PT30S"
+      },
+      "limits" : {
+        "max_header_size" : {
+          "bytes" : 8192
+        },
+        "max_header_count" : 50,
+        "max_entity_size" : {
+          "bytes" : 2097152
+        },
+        "trusted_proxies" : [ ]
+      },
+      "storage" : {
+        "work_dir" : "journals",
+        "shard_count" : "<default for the CPU count>",
+        "shard_size" : {
+          "bytes" : 209715200
+        },
+        "pre_fault" : false,
+        "journal_security" : {
+          "additional_safe_request_headers" : [ ],
+          "additional_safe_response_headers" : [ ],
+          "safe_request_headers" : [ ],
+          "safe_response_headers" : [ ],
+          "safe_query_parameters" : [ ],
+          "safe_query_parameters_case_sensitive" : false
+        },
+        "compression" : "zstd",
+        "compression_level" : 1
+      }
+    },
+    "route_version" : "my-version-42",
+    "route_source_digest" : "1788d995daf235ab2ca632335bec4799ae4bc170d13c797a12e5d6316446610b",
+    "unrouted_journal" : {
+      "request_level" : "HEADERS",
+      "response_level" : "METADATA",
+      "request_truncate_body_at" : null,
+      "response_truncate_body_at" : null,
+      "rules" : [ ]
+    },
+    "route_configs" : [ {
+      "id" : "orders",
+      "group" : "api",
+      "order" : 1,
+      "match" : {
+        "name" : "and",
+        "summary" : "and",
+        "children" : [ {
+          "name" : "PathPrefix",
+          "summary" : "PathPrefix: /api/v1/",
+          "children" : [ ]
+        }, {
+          "name" : "PathPrefix",
+          "summary" : "PathPrefix: /api/v1/orders/",
+          "children" : [ ]
+        } ]
+      },
+      "journal" : {
+        "request_level" : "METADATA",
+        "response_level" : "METADATA",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ {
+          "stage" : "on_request",
+          "label" : "api-writes",
+          "path" : "routes.api.journal.on_request[0]",
+          "request" : "FULL",
+          "response" : null,
+          "request_truncate_body_at" : 65536,
+          "response_truncate_body_at" : null,
+          "rule_errors" : 0,
+          "may_be_overridden_by" : { }
+        }, {
+          "stage" : "on_response",
+          "label" : "server-errors",
+          "path" : "journal.on_response[0]",
+          "request" : null,
+          "response" : "FULL",
+          "request_truncate_body_at" : null,
+          "response_truncate_body_at" : 65536,
+          "rule_errors" : 0,
+          "may_be_overridden_by" : { }
+        } ]
+      },
+      "destination" : "[TargetConfig[url='http://api-node-01:8090'], TargetConfig[url='http://api-node-02:8090']]",
+      "upstream" : {
+        "targets" : [ "http://api-node-01:8090", "http://api-node-02:8090" ],
+        "read_timeout" : "PT30S",
+        "connect_timeout" : "PT2S",
+        "health_check" : {
+          "path" : "/health",
+          "interval" : "PT5S",
+          "fall" : 2,
+          "rise" : 2,
+          "override" : "NONE"
+        },
+        "fallback_route_id" : "maintenance-mode",
+        "preserve_host" : false
+      },
+      "filters" : [ {
+        "name" : "AddRequestHeader",
+        "args" : {
+          "name" : "X-Gateway-Routed",
+          "value" : "******"
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "RequestSizeLimit",
+          "summary" : "RequestSizeLimit (DataSize[bytes=10485760] bytes)",
+          "level" : "root",
+          "on_client_request" : true,
+          "on_upstream_request" : false,
+          "on_client_response" : false,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "Cors",
+            "summary" : "Cors (Origins: https://app.ethlo.com)",
+            "level" : "root",
+            "on_client_request" : true,
+            "on_upstream_request" : false,
+            "on_client_response" : true,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "RateLimiter",
+              "summary" : "RateLimiter[capacity=100, refill_tokens=10, refill_period=PT1S]",
+              "level" : "group",
+              "on_client_request" : true,
+              "on_upstream_request" : false,
+              "on_client_response" : true,
+              "on_completed" : false,
+              "status" : {
+                "health" : "OK",
+                "detail" : null,
+                "values" : {
+                  "rejected_requests" : 0,
+                  "tracked_clients" : 0
+                }
+              },
+              "child" : {
+                "name" : "StripPathPrefix",
+                "summary" : "StripPathPrefix: 2 parts",
+                "level" : "group",
+                "on_client_request" : false,
+                "on_upstream_request" : true,
+                "on_client_response" : false,
+                "on_completed" : false,
+                "status" : null,
+                "child" : {
+                  "name" : "AddRequestHeader",
+                  "summary" : "AddRequestHeader: X-Gateway-Routed: ******",
+                  "level" : "route",
+                  "on_client_request" : false,
+                  "on_upstream_request" : true,
+                  "on_client_response" : false,
+                  "on_completed" : false,
+                  "status" : null,
+                  "child" : {
+                    "name" : "upstream",
+                    "summary" : "UpstreamConfig[strategy=null, healthCheck=HealthCheckConfig[path=/health, interval=PT5S, fall=null, rise=null, override=null], timeouts=TimeoutConfig[read=PT30S, connect=PT2S], targets=[TargetConfig[url='http://api-node-01:8090'], TargetConfig[url='http://api-node-02:8090']], fallback=FallbackConfig[routeId=maintenance-mode], preserveHost=null]",
+                    "level" : "route",
+                    "on_client_request" : false,
+                    "on_upstream_request" : false,
+                    "on_client_response" : false,
+                    "on_completed" : false,
+                    "status" : null,
+                    "child" : null
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }, {
+      "id" : "reports",
+      "group" : "api",
+      "order" : 2,
+      "match" : {
+        "name" : "and",
+        "summary" : "and",
+        "children" : [ {
+          "name" : "PathPrefix",
+          "summary" : "PathPrefix: /api/v1/",
+          "children" : [ ]
+        }, {
+          "name" : "PathPrefix",
+          "summary" : "PathPrefix: /api/v1/reports/",
+          "children" : [ ]
+        } ]
+      },
+      "journal" : {
+        "request_level" : "METADATA",
+        "response_level" : "METADATA",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ {
+          "stage" : "on_request",
+          "label" : "api-writes",
+          "path" : "routes.api.journal.on_request[0]",
+          "request" : "FULL",
+          "response" : null,
+          "request_truncate_body_at" : 65536,
+          "response_truncate_body_at" : null,
+          "rule_errors" : 0,
+          "may_be_overridden_by" : { }
+        }, {
+          "stage" : "on_response",
+          "label" : "server-errors",
+          "path" : "journal.on_response[0]",
+          "request" : null,
+          "response" : "FULL",
+          "request_truncate_body_at" : null,
+          "response_truncate_body_at" : 65536,
+          "rule_errors" : 0,
+          "may_be_overridden_by" : { }
+        } ]
+      },
+      "destination" : "[TargetConfig[url='http://api-node-01:8090'], TargetConfig[url='http://api-node-02:8090']]",
+      "upstream" : {
+        "targets" : [ "http://api-node-01:8090", "http://api-node-02:8090" ],
+        "read_timeout" : "PT2M",
+        "connect_timeout" : "PT2S",
+        "health_check" : {
+          "path" : "/health",
+          "interval" : "PT5S",
+          "fall" : 2,
+          "rise" : 2,
+          "override" : "NONE"
+        },
+        "fallback_route_id" : "maintenance-mode",
+        "preserve_host" : false
+      },
+      "filters" : [ ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "RequestSizeLimit",
+          "summary" : "RequestSizeLimit (DataSize[bytes=10485760] bytes)",
+          "level" : "root",
+          "on_client_request" : true,
+          "on_upstream_request" : false,
+          "on_client_response" : false,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "Cors",
+            "summary" : "Cors (Origins: https://app.ethlo.com)",
+            "level" : "root",
+            "on_client_request" : true,
+            "on_upstream_request" : false,
+            "on_client_response" : true,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "RateLimiter",
+              "summary" : "RateLimiter[capacity=100, refill_tokens=10, refill_period=PT1S]",
+              "level" : "group",
+              "on_client_request" : true,
+              "on_upstream_request" : false,
+              "on_client_response" : true,
+              "on_completed" : false,
+              "status" : {
+                "health" : "OK",
+                "detail" : null,
+                "values" : {
+                  "rejected_requests" : 0,
+                  "tracked_clients" : 0
+                }
+              },
+              "child" : {
+                "name" : "StripPathPrefix",
+                "summary" : "StripPathPrefix: 2 parts",
+                "level" : "group",
+                "on_client_request" : false,
+                "on_upstream_request" : true,
+                "on_client_response" : false,
+                "on_completed" : false,
+                "status" : null,
+                "child" : {
+                  "name" : "upstream",
+                  "summary" : "UpstreamConfig[strategy=null, healthCheck=HealthCheckConfig[path=/health, interval=PT5S, fall=null, rise=null, override=null], timeouts=TimeoutConfig[read=PT2M, connect=PT2S], targets=[TargetConfig[url='http://api-node-01:8090'], TargetConfig[url='http://api-node-02:8090']], fallback=FallbackConfig[routeId=maintenance-mode], preserveHost=null]",
+                  "level" : "route",
+                  "on_client_request" : false,
+                  "on_upstream_request" : false,
+                  "on_client_response" : false,
+                  "on_completed" : false,
+                  "status" : null,
+                  "child" : null
+                }
+              }
+            }
+          }
+        }
+      }
+    }, {
+      "id" : "maintenance-mode",
+      "group" : null,
+      "order" : 3,
+      "match" : {
+        "name" : "false",
+        "summary" : "false",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "METADATA",
+        "response_level" : "METADATA",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ {
+          "stage" : "on_response",
+          "label" : "server-errors",
+          "path" : "journal.on_response[0]",
+          "request" : null,
+          "response" : "FULL",
+          "request_truncate_body_at" : null,
+          "response_truncate_body_at" : 65536,
+          "rule_errors" : 0,
+          "may_be_overridden_by" : { }
+        } ]
+      },
+      "destination" : null,
+      "upstream" : null,
+      "filters" : [ {
+        "name" : "ReturnResponse",
+        "args" : {
+          "status" : 503,
+          "content_type" : "application/json",
+          "body" : "{\"error\": \"Service temporarily degraded. We are on it!\"}"
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "RequestSizeLimit",
+          "summary" : "RequestSizeLimit (DataSize[bytes=10485760] bytes)",
+          "level" : "root",
+          "on_client_request" : true,
+          "on_upstream_request" : false,
+          "on_client_response" : false,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "Cors",
+            "summary" : "Cors (Origins: https://app.ethlo.com)",
+            "level" : "root",
+            "on_client_request" : true,
+            "on_upstream_request" : false,
+            "on_client_response" : true,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "ReturnResponse",
+              "summary" : "ReturnResponse: 503 [application/json]",
+              "level" : "route",
+              "on_client_request" : true,
+              "on_upstream_request" : false,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : {
+                "name" : "upstream",
+                "summary" : "None",
+                "level" : "route",
+                "on_client_request" : false,
+                "on_upstream_request" : false,
+                "on_client_response" : false,
+                "on_completed" : false,
+                "status" : null,
+                "child" : null
+              }
+            }
+          }
+        }
+      }
+    }, {
+      "id" : "static-frontend",
+      "group" : null,
+      "order" : 4,
+      "match" : {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /app/",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ {
+          "stage" : "on_response",
+          "label" : "server-errors",
+          "path" : "journal.on_response[0]",
+          "request" : null,
+          "response" : "FULL",
+          "request_truncate_body_at" : null,
+          "response_truncate_body_at" : 65536,
+          "rule_errors" : 0,
+          "may_be_overridden_by" : { }
+        } ]
+      },
+      "destination" : null,
+      "upstream" : null,
+      "filters" : [ {
+        "name" : "StripPathPrefix",
+        "args" : {
+          "parts" : 1
+        }
+      }, {
+        "name" : "StaticContent",
+        "args" : {
+          "directories" : [ "<case>/frontend/" ]
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "RequestSizeLimit",
+          "summary" : "RequestSizeLimit (DataSize[bytes=10485760] bytes)",
+          "level" : "root",
+          "on_client_request" : true,
+          "on_upstream_request" : false,
+          "on_client_response" : false,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "Cors",
+            "summary" : "Cors (Origins: https://app.ethlo.com)",
+            "level" : "root",
+            "on_client_request" : true,
+            "on_upstream_request" : false,
+            "on_client_response" : true,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "StripPathPrefix",
+              "summary" : "StripPathPrefix: 1 part",
+              "level" : "route",
+              "on_client_request" : false,
+              "on_upstream_request" : true,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : {
+                "name" : "StaticContent",
+                "summary" : "StaticContent",
+                "level" : "route",
+                "on_client_request" : false,
+                "on_upstream_request" : true,
+                "on_client_response" : false,
+                "on_completed" : false,
+                "status" : null,
+                "child" : {
+                  "name" : "upstream",
+                  "summary" : "None",
+                  "level" : "route",
+                  "on_client_request" : false,
+                  "on_upstream_request" : false,
+                  "on_client_response" : false,
+                  "on_completed" : false,
+                  "status" : null,
+                  "child" : null
+                }
+              }
+            }
+          }
+        }
+      }
+    } ]
+  }
+}

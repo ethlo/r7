@@ -1,0 +1,247 @@
+package com.ethlo.r7.server.blocking;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.UnknownHostException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.TreeSet;
+import java.util.function.Function;
+
+import org.junit.jupiter.api.Test;
+
+import com.ethlo.r7.compat.GoldenFiles;
+import com.ethlo.r7.config.HumanUnits;
+import com.ethlo.r7.journal.JournalSecurity;
+import com.ethlo.r7.journal.QueryParameterNameSet;
+import com.ethlo.r7.journal.RedactingQuery;
+import com.ethlo.r7.server.RemoteAddressResolver;
+import com.ethlo.r7.server.RequestPathGuard;
+import com.ethlo.r7.server.RequestPaths;
+import com.ethlo.r7.util.CidrRange;
+import com.ethlo.r7.util.Fingerprint;
+import com.ethlo.r7.util.MutableFastGatewayHeaders;
+import com.ethlo.r7.util.PathEncoder;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * Input and output pairs of the pure functions r7's behaviour rests on, in
+ * {@code compat/vectors} (see {@code compat/README.md}). The inputs are chosen here, the outputs
+ * are whatever the Java implementation returns for them, and another implementation must return
+ * the same.
+ */
+class CompatVectorsTest
+{
+    private static final Path DIR = GoldenFiles.root().resolve("vectors");
+    private static final ObjectMapper JSON = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build();
+
+    static final String KEY = "compat-fingerprint-key-of-at-least-32-characters";
+
+    @Test
+    void fingerprints()
+    {
+        final Fingerprint fingerprint = Fingerprint.of(KEY);
+        final ObjectNode root = JSON.createObjectNode();
+        root.put("key", KEY);
+        final ArrayNode cases = root.putArray("cases");
+        for (final String value : List.of("", "a", "Bearer abc.def.ghi", "Basic YWxpY2U6c2VjcmV0", "s3cret", "role=admin", "æøå", "x".repeat(1000), "line\ttab", "ÿ"))
+        {
+            cases.addObject().put("value", value).put("fingerprint", fingerprint.fingerprint(value));
+        }
+        write("fingerprints.json", root);
+    }
+
+    @Test
+    void humanUnits()
+    {
+        final ObjectNode root = JSON.createObjectNode();
+        root.set("durations", outcomes(List.of("1ms", "10ms", "5s", "2m", "1h", "3d", "24d", "0s", "0ms", "1500ms", "90s", " 5s", "5S", "5 s", "5", "-5s", "1.5s", "5sec", "", "PT5S", "9223372036854775807ms"),
+                text -> HumanUnits.parseDuration(text).toMillis()));
+        root.set("data_sizes", outcomes(List.of("1", "1B", "1KB", "8KB", "1MB", "2MB", "200MB", "1GB", "1kb", "1Kb", "1KiB", "1K", "1.5MB", "-1KB", "", "64 KB", "2TB"),
+                text -> HumanUnits.parseDataSize(text).bytes()));
+        write("human-units.json", root);
+    }
+
+    @Test
+    void cidrRanges()
+    {
+        final ObjectNode root = JSON.createObjectNode();
+        final ArrayNode parse = root.putArray("parse");
+        for (final String cidr : List.of("10.0.0.0/8", "10.1.2.3/8", "192.168.1.1", "192.168.1.1/32", "0.0.0.0/0", "::1", "::1/128", "2001:db8::/32", "10.0.0.0/33", "2001:db8::/129", "10.0.0/8", "localhost", "", "10.0.0.0/-1", "::ffff:10.0.0.1/128"))
+        {
+            final ObjectNode c = parse.addObject().put("cidr", cidr);
+            try
+            {
+                c.put("range", CidrRange.parse(cidr).toString());
+            }
+            catch (final RuntimeException e)
+            {
+                c.put("error", e.getMessage());
+            }
+        }
+        final ArrayNode contains = root.putArray("contains");
+        final String[][] pairs = {
+                {"10.0.0.0/8", "10.255.255.255"}, {"10.0.0.0/8", "11.0.0.0"}, {"192.168.1.1", "192.168.1.1"}, {"192.168.1.1", "192.168.1.2"},
+                {"0.0.0.0/0", "8.8.8.8"}, {"0.0.0.0/0", "::1"}, {"::1/128", "::1"}, {"2001:db8::/32", "2001:db8:ffff::1"}, {"2001:db8::/32", "2001:db9::1"},
+                {"10.0.0.0/8", "::ffff:10.0.0.1"}, {"172.16.0.0/12", "172.31.255.255"}, {"172.16.0.0/12", "172.32.0.0"}};
+        for (final String[] pair : pairs)
+        {
+            contains.addObject().put("cidr", pair[0]).put("address", pair[1]).put("contains", CidrRange.parse(pair[0]).contains(address(pair[1])));
+        }
+        write("cidr-ranges.json", root);
+    }
+
+    @Test
+    void requestPaths()
+    {
+        final ObjectNode root = JSON.createObjectNode();
+        final ArrayNode cases = root.putArray("cases");
+        for (final String raw : List.of("/", "/api/orders", "/a%20b", "/a%2Fb", "/a%3Fb", "/%41", "/caf%C3%A9", "/%E2%82%AC", "/a/../b", "/a/./b", "/..", "/a/..;x/b", "/a%2e%2e/b",
+                "/%2e%2e/admin", "/a\\b", "/a%5Cb", "/a%", "/a%2", "/a%zz", "/a%00b", "/a%FF", "//double", "/a;b=c", "/files/~user", "/q?x=1"))
+        {
+            final ObjectNode c = cases.addObject().put("raw", raw);
+            try
+            {
+                final String decoded = RequestPaths.decode(raw);
+                c.put("decoded", decoded);
+                final RequestPathGuard.Violation violation = RequestPathGuard.check(decoded);
+                c.put("violation", violation != null ? violation.name() : null);
+                c.put("encoded", PathEncoder.encode(decoded));
+            }
+            catch (final RuntimeException e)
+            {
+                c.put("error", e.getMessage());
+            }
+        }
+        final ArrayNode values = root.putArray("query_values");
+        for (final String value : List.of("a b", "a+b", "a&b=c", "æ", "/path?x", "100%", "~-._", "#frag"))
+        {
+            values.addObject().put("decoded", value).put("encoded", PathEncoder.encodeQueryValue(value));
+        }
+        write("request-paths.json", root);
+    }
+
+    @Test
+    void safeHeaders()
+    {
+        final ObjectNode root = JSON.createObjectNode();
+        root.putPOJO("request", new TreeSet<>(JournalSecurity.SAFE_REQUEST_HEADERS.names()));
+        root.putPOJO("response", new TreeSet<>(JournalSecurity.SAFE_RESPONSE_HEADERS.names()));
+        write("safe-headers.json", root);
+    }
+
+    @Test
+    void redactedQueries()
+    {
+        final Fingerprint fingerprint = Fingerprint.of(KEY);
+        final ObjectNode root = JSON.createObjectNode();
+        root.put("key", KEY);
+        final ArrayNode cases = root.putArray("cases");
+        final List<String> queries = List.of("page=2&api_key=s3cret&q=shoes", "q=a+b", "q=a%20b", "p%61ge=3", "Page=3", "PAGE=3&page=4", "s3cret-token", "q=", "=v", "&&", "page", "a=1&a=2&a=3",
+                "q=%ZZ", "q=%E2%82%AC", "q=a=b", "");
+        for (final boolean caseSensitive : List.of(false, true))
+        {
+            final QueryParameterNameSet safe = QueryParameterNameSet.of(List.of("page", "q"), !caseSensitive);
+            for (final String query : queries)
+            {
+                cases.addObject().put("query", query).putPOJO("safe", List.of("page", "q")).put("case_sensitive", caseSensitive)
+                        .put("redacted", RedactingQuery.redact(query, safe, fingerprint));
+            }
+        }
+        write("redacted-queries.json", root);
+    }
+
+    @Test
+    void remoteAddresses()
+    {
+        final ObjectNode root = JSON.createObjectNode();
+        final List<String> trusted = List.of("10.0.0.0/8", "::1/128");
+        root.putPOJO("trusted_proxies", trusted);
+        final RemoteAddressResolver resolver = new RemoteAddressResolver(trusted.stream().map(CidrRange::parse).toList());
+        final ArrayNode cases = root.putArray("cases");
+        final String[][] inputs = {
+                // peer, X-Forwarded-For lines (| separated), X-Real-IP
+                {"203.0.113.7", "", ""},
+                {"203.0.113.7", "1.2.3.4", ""},
+                {"10.0.0.1", "", ""},
+                {"10.0.0.1", "198.51.100.1", ""},
+                {"10.0.0.1", "6.6.6.6, 198.51.100.1", ""},
+                {"10.0.0.1", "198.51.100.1, 10.0.0.2", ""},
+                {"10.0.0.1", "10.0.0.3, 10.0.0.2", ""},
+                {"10.0.0.1", "6.6.6.6|198.51.100.1", ""},
+                {"10.0.0.1", "", "198.51.100.9"},
+                {"10.0.0.1", "198.51.100.1", "198.51.100.9"},
+                {"10.0.0.1", "not-an-ip", ""},
+                {"10.0.0.1", "198.51.100.1, garbage", ""},
+                {"10.0.0.1", " , ", ""},
+                {"10.0.0.1", "[2001:db8::1]", ""},
+                {"10.0.0.1", "2001:db8::1", ""},
+                {"10.0.0.1", "198.51.100.1:4711", ""},
+                {"::1", "198.51.100.1", ""},
+                {"10.0.0.1", "unknown", ""}};
+        for (final String[] input : inputs)
+        {
+            final MutableFastGatewayHeaders headers = new MutableFastGatewayHeaders();
+            if (!input[1].isEmpty())
+            {
+                for (final String line : input[1].split("\\|"))
+                {
+                    headers.add("X-Forwarded-For", line);
+                }
+            }
+            if (!input[2].isEmpty())
+            {
+                headers.add("X-Real-IP", input[2]);
+            }
+            final RemoteAddressResolver.RemoteInfo info = resolver.resolve(new InetSocketAddress(address(input[0]), 40000), headers);
+            final ObjectNode c = cases.addObject().put("peer", input[0]);
+            c.putPOJO("x_forwarded_for", input[1].isEmpty() ? List.of() : List.of(input[1].split("\\|")));
+            c.put("x_real_ip", input[2].isEmpty() ? null : input[2]);
+            c.put("address", info.address() != null ? info.address().getHostAddress() : null);
+            c.put("source", info.source().name());
+            c.put("trusted_peer", info.trustedPeer());
+        }
+        write("remote-addresses.json", root);
+    }
+
+    private static ArrayNode outcomes(final List<String> inputs, final Function<String, Long> parse)
+    {
+        final ArrayNode result = JSON.createArrayNode();
+        for (final String input : inputs)
+        {
+            final ObjectNode c = result.addObject().put("text", input);
+            try
+            {
+                c.put("value", parse.apply(input));
+            }
+            catch (final RuntimeException e)
+            {
+                c.put("error", e.getMessage());
+            }
+        }
+        return result;
+    }
+
+    private static InetAddress address(final String literal)
+    {
+        try
+        {
+            return InetAddress.getByName(literal);
+        }
+        catch (UnknownHostException e)
+        {
+            throw new IllegalArgumentException(e);
+        }
+    }
+
+    private static void write(final String name, final ObjectNode root)
+    {
+        assertThat(GoldenFiles.check(DIR.resolve(name), JSON.writeValueAsString(root) + "\n")).isNull();
+    }
+}

@@ -14,6 +14,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.dataformat.yaml.YAMLMapper;
+
 /**
  * The YAML snippets in the user docs ({@code docs/} and {@code README.md}), so that the modules
  * owning each config file can load every snippet with the same loader and validation r7 runs at
@@ -115,6 +119,93 @@ public final class DocSnippets
     {
         PREVIOUS.forEach((name, previous) -> previous.ifPresentOrElse(value -> System.setProperty(name, value), () -> System.clearProperty(name)));
         PREVIOUS.clear();
+    }
+
+    private static final YAMLMapper YAML = new YAMLMapper();
+
+    private static final Set<String> ROUTES_KEYS = Set.of("version", "filters", "upstream", "routes", "unrouted");
+    private static final Set<String> ROUTE_KEYS = Set.of("id", "match", "upstream", "filters", "journal");
+
+    /**
+     * Directories the snippets name that a filter requires to exist on the host, as a real
+     * deployment has them. A test swaps each for a directory it creates.
+     */
+    public static final Set<String> HOST_DIRECTORIES = Set.of("/var/www/html/", "/srv/site/assets/", "/srv/common/assets/");
+
+    /**
+     * The route an untitled snippet's route keys go into, and the one route of a file that a
+     * snippet of another file (server.yaml) needs beside it.
+     */
+    public static final String PLACEHOLDER_ROUTE = """
+            id: docs-example
+            match:
+              - PathPrefix:
+                  prefix: /
+            upstream:
+              targets:
+                - url: http://127.0.0.1:9
+            """;
+
+    /**
+     * A routes.yaml holding only {@link #PLACEHOLDER_ROUTE}.
+     */
+    public static String placeholderRoutesFile()
+    {
+        return "routes:\n  - " + PLACEHOLDER_ROUTE.indent(4).strip() + "\n";
+    }
+
+    /**
+     * The whole routes.yaml a routes snippet stands for: a titled one as written, an untitled
+     * one completed. Its top-level keys stay top-level, and the keys of one route go into
+     * {@link #PLACEHOLDER_ROUTE}; a file with no routes gets that placeholder route.
+     *
+     * @throws IllegalArgumentException when the snippet is not a routes.yaml or part of one
+     */
+    public static String routesFile(final DocSnippet snippet)
+    {
+        if (snippet.title() != null)
+        {
+            return snippet.yaml();
+        }
+        final JsonNode parsed = YAML.readTree(snippet.yaml());
+        if (!parsed.isObject())
+        {
+            throw new IllegalArgumentException(snippet + " is not a YAML mapping");
+        }
+
+        final ObjectNode file = YAML.createObjectNode();
+        final ObjectNode route = (ObjectNode) YAML.readTree(PLACEHOLDER_ROUTE);
+        boolean routeKeys = false;
+        // filters and upstream are keys of both: they are the root's in a snippet with a list of
+        // routes, and the placeholder route's in a fragment of one route
+        final boolean wholeFile = parsed.has("routes");
+        for (final var entry : parsed.properties())
+        {
+            final boolean both = ROUTES_KEYS.contains(entry.getKey()) && ROUTE_KEYS.contains(entry.getKey());
+            if (ROUTES_KEYS.contains(entry.getKey()) && (!both || wholeFile))
+            {
+                file.set(entry.getKey(), entry.getValue());
+            }
+            else if (ROUTE_KEYS.contains(entry.getKey()))
+            {
+                route.set(entry.getKey(), entry.getValue());
+                routeKeys = true;
+            }
+            else
+            {
+                throw new IllegalArgumentException(snippet + ": '" + entry.getKey() + "' is neither a routes.yaml key nor a route's. If the snippet is another file, "
+                        + "say which with title=\"...\" on its fence (one of " + FILES + ")");
+            }
+        }
+        if (routeKeys && file.has("routes"))
+        {
+            throw new IllegalArgumentException(snippet + " mixes the keys of one route with a list of routes");
+        }
+        if (!file.has("routes"))
+        {
+            file.putArray("routes").add(route);
+        }
+        return YAML.writeValueAsString(file);
     }
 
     private static final Map<String, Optional<String>> PREVIOUS = new HashMap<>();

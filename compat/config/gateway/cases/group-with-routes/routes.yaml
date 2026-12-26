@@ -1,0 +1,26 @@
+upstream:
+  targets:
+    - url: http://127.0.0.1:9
+filters:
+  - AddCorrelationId: {}
+routes:
+  - group: api
+    match:
+      - PathPrefix:
+          prefix: /api
+    filters:
+      - AddResponseHeader:
+          name: X-Group
+          value: api
+    routes:
+      - id: orders
+        match:
+          - PathPrefix:
+              prefix: /api/orders
+        filters:
+          - StripPathPrefix:
+              parts: 1
+      - id: users
+        match:
+          - Path:
+              path: /api/users

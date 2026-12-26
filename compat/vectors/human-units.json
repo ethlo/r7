@@ -1,0 +1,118 @@
+{
+  "durations" : [ {
+    "text" : "1ms",
+    "value" : 1
+  }, {
+    "text" : "10ms",
+    "value" : 10
+  }, {
+    "text" : "5s",
+    "value" : 5000
+  }, {
+    "text" : "2m",
+    "value" : 120000
+  }, {
+    "text" : "1h",
+    "value" : 3600000
+  }, {
+    "text" : "3d",
+    "value" : 259200000
+  }, {
+    "text" : "24d",
+    "value" : 2073600000
+  }, {
+    "text" : "0s",
+    "value" : 0
+  }, {
+    "text" : "0ms",
+    "value" : 0
+  }, {
+    "text" : "1500ms",
+    "value" : 1500
+  }, {
+    "text" : "90s",
+    "value" : 90000
+  }, {
+    "text" : " 5s",
+    "value" : 5000
+  }, {
+    "text" : "5S",
+    "value" : 5000
+  }, {
+    "text" : "5 s",
+    "error" : "Invalid duration format: '5 s'. Supported formats: 10ms, 5s, 2m, 1h, 3d"
+  }, {
+    "text" : "5",
+    "error" : "Invalid duration format: '5'. Supported formats: 10ms, 5s, 2m, 1h, 3d"
+  }, {
+    "text" : "-5s",
+    "error" : "Invalid duration format: '-5s'. Supported formats: 10ms, 5s, 2m, 1h, 3d"
+  }, {
+    "text" : "1.5s",
+    "error" : "Invalid duration format: '1.5s'. Supported formats: 10ms, 5s, 2m, 1h, 3d"
+  }, {
+    "text" : "5sec",
+    "error" : "Invalid duration format: '5sec'. Supported formats: 10ms, 5s, 2m, 1h, 3d"
+  }, {
+    "text" : "",
+    "error" : "Invalid duration format: ''. Supported formats: 10ms, 5s, 2m, 1h, 3d"
+  }, {
+    "text" : "PT5S",
+    "error" : "Invalid duration format: 'PT5S'. Supported formats: 10ms, 5s, 2m, 1h, 3d"
+  }, {
+    "text" : "9223372036854775807ms",
+    "value" : 9223372036854775807
+  } ],
+  "data_sizes" : [ {
+    "text" : "1",
+    "value" : 1
+  }, {
+    "text" : "1B",
+    "value" : 1
+  }, {
+    "text" : "1KB",
+    "value" : 1024
+  }, {
+    "text" : "8KB",
+    "value" : 8192
+  }, {
+    "text" : "1MB",
+    "value" : 1048576
+  }, {
+    "text" : "2MB",
+    "value" : 2097152
+  }, {
+    "text" : "200MB",
+    "value" : 209715200
+  }, {
+    "text" : "1GB",
+    "value" : 1073741824
+  }, {
+    "text" : "1kb",
+    "value" : 1024
+  }, {
+    "text" : "1Kb",
+    "value" : 1024
+  }, {
+    "text" : "1KiB",
+    "error" : "Invalid data size format: '1KiB'. Supported formats: 1024, 8kb, 200mb, 1gb"
+  }, {
+    "text" : "1K",
+    "error" : "Invalid data size format: '1K'. Supported formats: 1024, 8kb, 200mb, 1gb"
+  }, {
+    "text" : "1.5MB",
+    "error" : "Invalid data size format: '1.5MB'. Supported formats: 1024, 8kb, 200mb, 1gb"
+  }, {
+    "text" : "-1KB",
+    "error" : "Invalid data size format: '-1KB'. Supported formats: 1024, 8kb, 200mb, 1gb"
+  }, {
+    "text" : "",
+    "error" : "Invalid data size format: ''. Supported formats: 1024, 8kb, 200mb, 1gb"
+  }, {
+    "text" : "64 KB",
+    "error" : "Invalid data size format: '64 KB'. Supported formats: 1024, 8kb, 200mb, 1gb"
+  }, {
+    "text" : "2TB",
+    "error" : "Invalid data size format: '2TB'. Supported formats: 1024, 8kb, 200mb, 1gb"
+  } ]
+}

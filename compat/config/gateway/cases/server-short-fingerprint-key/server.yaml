@@ -1,0 +1,3 @@
+storage:
+  journal_security:
+    fingerprint_key: short

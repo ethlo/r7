@@ -1,0 +1,17 @@
+---
+unrouted:
+  journal:
+    on_request:
+    - match:
+      - UnroutedReason:
+          no_such_property: "x"
+      request:
+        level: "HEADERS"
+routes:
+- id: "docs-example"
+  match:
+  - PathPrefix:
+      prefix: "/"
+  upstream:
+    targets:
+    - url: "http://127.0.0.1:9"

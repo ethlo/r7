@@ -1,0 +1,13 @@
+---
+routes:
+- id: "assets"
+  match:
+  - PathPrefix:
+      prefix: "/assets/"
+  filters:
+  - StripPathPrefix:
+      parts: 1
+  - StaticContent:
+      directories:
+      - "${COMPAT_CASE_DIR}/host/srv/site/assets/"
+      - "${COMPAT_CASE_DIR}/host/srv/common/assets/"

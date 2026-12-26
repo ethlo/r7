@@ -1,0 +1,13 @@
+---
+routes:
+- id: "legacy-items"
+  match:
+  - PathPrefix:
+      prefix: "/legacy"
+  filters:
+  - RewritePath:
+      regexp: "^/legacy/(?<id>[0-9]+)$"
+      replacement: "/items?uid={id}&ref={query.refid}"
+  upstream:
+    targets:
+    - url: "http://127.0.0.1:8081"

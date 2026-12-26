@@ -1,0 +1,21 @@
+filters:
+  - AddCorrelationId
+  - SimpleMetrics
+routes:
+  - id: quickstart-echo-route
+    upstream:
+      targets:
+        - url: http://echo-server:8080
+    match:
+      - PathPrefix:
+          prefix: /
+    filters:
+      - AddResponseHeader:
+          name: X-Proxied-By
+          value: Ethlo R7
+    journal:
+      request:
+        level: FULL
+      response:
+        level: FULL
+

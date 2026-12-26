@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/server.yaml: Configuration is invalid:\n - [storage.compression] must be 'zstd' or 'none', but was 'lz4'\n"
+}

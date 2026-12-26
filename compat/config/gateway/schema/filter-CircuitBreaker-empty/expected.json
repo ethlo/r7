@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.docs-example.filters.failure_threshold] 'failure_threshold' is required\n - [routes.docs-example.filters.cooldown_period] 'cooldown_period' is required\n"
+}
