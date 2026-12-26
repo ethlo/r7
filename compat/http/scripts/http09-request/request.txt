@@ -1,0 +1,2 @@
+GET /echo/items\r\n
+\r\n

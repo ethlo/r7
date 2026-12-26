@@ -1,0 +1,12 @@
+POST /echo/items HTTP/1.1\r\n
+Host: api.example.com\r\n
+Content-Type: text/plain\r\n
+Transfer-Encoding: chunked\r\n
+Connection: close\r\n
+\r\n
+5\r\n
+hello\r\n
+6\r\n
+ world\r\n
+0\r\n
+\r\n

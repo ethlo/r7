@@ -1,0 +1,6 @@
+GET /echo/who HTTP/1.1\r\n
+Host: api.example.com\r\n
+X-Forwarded-For: 203.0.113.7\r\n
+X-Forwarded-For: 10.1.2.3\r\n
+Connection: close\r\n
+\r\n

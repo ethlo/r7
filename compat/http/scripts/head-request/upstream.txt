@@ -1,0 +1,4 @@
+HTTP/1.1 200 OK\r\n
+Content-Type: text/plain\r\n
+Content-Length: 42\r\n
+\r\n

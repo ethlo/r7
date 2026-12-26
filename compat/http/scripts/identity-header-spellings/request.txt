@@ -1,0 +1,9 @@
+GET /echo/who HTTP/1.1\r\n
+Host: api.example.com\r\n
+X-User-Name: mallory\r\n
+X_User_Name: mallory\r\n
+X-Forwarded-User: mallory\r\n
+Remote-User: mallory\r\n
+X-Auth-Request-User: mallory\r\n
+Connection: close\r\n
+\r\n
