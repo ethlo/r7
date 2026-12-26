@@ -186,3 +186,7 @@ the fixed form becomes the contract, and the files here are regenerated with the
 - YAML limits are refused in r7's words at their place: mappings and lists nested more than 100
   levels deep (Jackson's own limit was 500, named its constraint class and had no position), and a
   `%YAML` directive other than `1.x` (`invalid YAML: %YAML 2.0 is a version r7 does not read`).
+- A config file over 3,145,728 characters (the YAML parser's own limit) is refused before it is
+  parsed: `a config file holds at most 3145728 characters; this one has N`, not the parser's
+  `The incoming YAML document exceeds the limit` at wherever it had read to. Not a vector: the
+  input would be 3 MiB; `YamlSizeLimitTest` and the Rust loader's test assert the same line.

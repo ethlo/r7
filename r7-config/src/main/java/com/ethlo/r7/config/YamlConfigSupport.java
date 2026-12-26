@@ -241,6 +241,13 @@ public final class YamlConfigSupport
      */
     public static JsonNode readTree(final ObjectMapper mapper, final Path yamlFile, final String contents)
     {
+        final long length = contents.codePoints().count();
+        if (length > MAX_CHARACTERS)
+        {
+            // The YAML parser's own limit, refused in r7's words before the parser names it
+            throw new ConfigurationException(List.of(new ConfigProblem(null, null, "a config file holds at most " + MAX_CHARACTERS
+                    + " characters; this one has " + length))).in(yamlFile, null);
+        }
         try
         {
             final ConfigProblem shape = shapeProblem(mapper, contents);
@@ -445,6 +452,13 @@ public final class YamlConfigSupport
      * (500) is refused in its own words with no position.
      */
     static final int MAX_NESTING = 100;
+
+    /**
+     * How many characters (code points) a config file may hold: the YAML parser's default
+     * document limit, 3 MiB, which it reports as "The incoming YAML document exceeds the limit"
+     * at wherever it had read to.
+     */
+    static final int MAX_CHARACTERS = 3 * 1024 * 1024;
 
     private static ConfigProblem tokenProblem(final ObjectMapper mapper, final String contents)
     {
