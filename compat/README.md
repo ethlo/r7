@@ -126,7 +126,9 @@ the fixed form becomes the contract, and the files here are regenerated with the
 - The effective configuration, like the management view it copies, writes durations and sizes as
   a config file does, in the largest unit that holds the value exactly: `d`, `h`, `m`, `s`, `ms`,
   else `ns` for a duration (`60s` is written `1m`); `gb`, `mb`, `kb`, else `b` for a size,
-  journal body caps included (`65536` is written `64kb`). Node summaries name values the same way
-  (`RequestSizeLimit (10mb)`, the upstream's target URLs).
+  journal body caps included (`65536` is written `64kb`). Zero is `0ms` and `0b`, and a negative
+  duration is written in `ns`. Node summaries name values the same way (`RequestSizeLimit (10mb)`,
+  the upstream's target URLs). A filter's `args` are the exception: they are shown as the file
+  wrote them, sensitive values masked, so `refill_period: 60s` stays `60s` there.
 - Addresses must be written in full (`10.0.0.0/8`, never `10.0.0/8` or an IPv4-mapped IPv6
   form), and a path whose escapes are not UTF-8 is refused with `400`.
