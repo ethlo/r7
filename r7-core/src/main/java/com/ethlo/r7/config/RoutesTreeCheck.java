@@ -13,6 +13,9 @@ import tools.jackson.databind.JsonNode;
  *   <li>an explicit {@code null} for {@code upstream}, any of its keys, {@code filters} or
  *   {@code journal}. Written under a group it reads as "none here", but nothing can remove what an
  *   outer level declared, and a record cannot tell {@code null} from a key left out;</li>
+ *   <li>an empty entry ({@code -} alone) in {@code routes}, {@code filters} or
+ *   {@code upstream.targets}, which binds to {@code null} and would fail later on it, naming no
+ *   field.</li>
  * </ul>
  * Paths name entries by their id, as validation does: {@code routes.tenant-a.routes.orders}.
  */
@@ -49,6 +52,11 @@ public final class RoutesTreeCheck
 
     private static void checkEntry(final JsonNode entry, final ValidationResult parent, final String listPath, final int index, final boolean inGroup)
     {
+        if (entry != null && entry.isNull())
+        {
+            parent.addError(listPath + "[" + index + "]", "is empty: write a route with 'id' or a group of routes with 'group', or remove the entry");
+            return;
+        }
         if (entry == null || !entry.isObject())
         {
             return;
@@ -100,6 +108,7 @@ public final class RoutesTreeCheck
         }
         else if (upstream != null && upstream.isObject())
         {
+            checkEntries(upstream.get("targets"), result.nested("upstream"), "targets", "is empty: give the target's url, or remove the entry");
             for (final String key : UPSTREAM_KEYS)
             {
                 final JsonNode value = upstream.get(key);
@@ -109,12 +118,28 @@ public final class RoutesTreeCheck
                 }
             }
         }
+        checkEntries(level.get("filters"), result, "filters", "is empty: name a filter, or remove the entry");
         for (final String key : List.of("filters", "journal"))
         {
             final JsonNode value = level.get(key);
             if (value != null && value.isNull())
             {
                 result.addError(key, "null cannot remove inherited " + key + "; leave the key out.");
+            }
+        }
+    }
+
+    private static void checkEntries(final JsonNode list, final ValidationResult result, final String key, final String message)
+    {
+        if (list == null || !list.isArray())
+        {
+            return;
+        }
+        for (int i = 0; i < list.size(); i++)
+        {
+            if (list.get(i).isNull())
+            {
+                result.addError(key + "[" + i + "]", message);
             }
         }
     }

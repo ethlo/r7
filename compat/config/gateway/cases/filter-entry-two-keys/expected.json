@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:6:9: routes.api.filters[0]: names 2 filters in one entry (AddRequestHeader, RemoveRequestHeader); write each filter as a list entry of its own\n<case>/routes.yaml: 1 error\n"
+}
