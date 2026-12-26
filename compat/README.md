@@ -195,3 +195,8 @@ the fixed form becomes the contract, and the files here are regenerated with the
   `refill_period` (not a path `refill_tokens/refill_period` no line can be found for), and a
   BasicAuth realm's characters by code point. A JwtAuth URL that is not a URL says so without
   `java.net.URI`'s own text (`Illegal character in authority at index 12: ...`, `unknown protocol`).
+- A config file over 3,145,728 characters (the YAML parser's per-document limit, counted here
+  over the whole file, so a few characters stricter than the parser past a leading `---`) is
+  refused before it is parsed: `a config file holds at most 3145728 characters; this one has N`,
+  not the parser's `The incoming YAML document exceeds the limit` at wherever it had read to. Not a vector: the
+  input would be 3 MiB; `YamlSizeLimitTest` and the Rust loader's test assert the same line.
