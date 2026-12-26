@@ -26,6 +26,7 @@ the change: it is the user-visible part of it.
 | `config/reaper/` | `ReaperConfigCompatTest` (r7-reaper) |
 | `config/environment.json` | `GatewayConfigCompatTest` |
 | `vectors/` | `CompatVectorsTest` (r7-server-blocking) |
+| `journal/` | `JournalCompatTest` (r7-tailer) |
 
 ## Configuration (`config/`)
 
@@ -90,6 +91,31 @@ a value that fails holds `error`, the message, instead of a result.
 | `redacted-queries.json` | A query string as the journal records it, with `page` and `q` safe, case-insensitive and case-sensitive |
 | `remote-addresses.json` | The client address r7 resolves from the peer, `X-Forwarded-For` and `X-Real-IP`, with `10.0.0.0/8` and `::1/128` trusted |
 
+## Journals (`journal/`)
+
+Each case is a journal directory in `segments/`, as the Java writer left it (`.r7f` segments only;
+the writer's own `.seq` and `.ctl` files are not part of the format), and what a tailer that has
+never seen the directory makes of it in one pass.
+
+| Case | Segments |
+| --- | --- |
+| `codec0` | 48 exchanges uncompressed (Codec 0), METADATA, HEADERS and FULL in turn, bodies in one chunk and in three, bodies larger than a block (split entries), a refused upstream head, attributes, a truncation flag, and one exchange that never ends. Two sealed segments |
+| `codec2` | The same exchanges as zstd batches (Codec 2), in one sealed segment |
+| `damaged-crc` | `codec0` with one byte flipped in the first fragment's payload |
+| `damaged-zeroed-block` | `codec0` with the second block of the first segment zeroed |
+| `damaged-no-seal` | `codec0` with the first segment's seal magic zeroed: renamed without being sealed |
+| `damaged-truncated` | `codec0` with the first segment cut to 40 KB: its seal record declares data past the end |
+
+| File | Holds |
+| --- | --- |
+| `expected.jsonl` | The JSON lines the tailer writes without bodies (`json.bodies: none`), in order |
+| `expected-with-bodies.jsonl` | The same with bodies inline (`json.bodies: inline`) |
+| `expected-report.json` | Exchanges the tailer gave up on (`incomplete`, with the reason) and the damage it reported (`integrity`: kind, segment, offset, sizes, reason), in order |
+
+The JSON lines compare byte for byte. The segments carry the time they were written, so they are
+inputs: `-Dr7.compat.journal.generate=true` writes new ones (and then the expected files must be
+regenerated too).
+
 ## Known Java-isms
 
 The corpus records Java as it is, including messages a second implementation should not have
@@ -98,5 +124,7 @@ to imitate: Jackson exception names and Java type names in binding errors
 `line -1, column -1` locations, Java `toString()` forms in the management view (`destination`,
 the upstream node's `summary`) and ISO-8601 durations such as `PT30S`. Among the vectors, Java's
 address parser accepts `10.0.0/8` as `10.0.0.0/8` and reads `::ffff:10.0.0.1/128` as IPv4, and
-a path with invalid UTF-8 (`/a%FF`) is decoded to U+FFFD and forwarded as `/a%EF%BF%BD`. These are fixed in Java
-first, so that the message becomes the contract, and the files here are regenerated with the fix.
+a path with invalid UTF-8 (`/a%FF`) is decoded to U+FFFD and forwarded as `/a%EF%BF%BD`. In the
+JSON lines, headers come in `HashMap` order rather than as sent, every line after the first starts
+with a space (Jackson's root value separator), and IPv6 addresses are written uncompressed
+(`2001:db8:0:0:0:0:0:1`). These are fixed in Java first, so that the message becomes the contract, and the files here are regenerated with the fix.

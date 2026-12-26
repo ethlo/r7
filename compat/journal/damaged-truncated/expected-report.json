@@ -1,0 +1,23 @@
+{
+  "incomplete" : [ ],
+  "integrity" : [ {
+    "event" : "corrupt_region",
+    "segment" : "shard-0-1798279655900-1-1798279655953-1798279656015.r7f",
+    "offset" : 40960,
+    "bytes_skipped" : 217571,
+    "reason" : "declared data end lies outside the file"
+  }, {
+    "event" : "corrupt_region",
+    "segment" : "shard-0-1798279655900-1-1798279655953-1798279656015.r7f",
+    "offset" : 36544,
+    "bytes_skipped" : 4416,
+    "reason" : "fragment runs past the end of the data"
+  }, {
+    "event" : "entries_missing",
+    "segment" : "shard-0-1798279655900-1-1798279655953-1798279656015.r7f",
+    "offset" : 0,
+    "expected_sequence" : 35,
+    "found_sequence" : 213,
+    "missing" : 178
+  } ]
+}

@@ -1,0 +1,17 @@
+{
+  "incomplete" : [ ],
+  "integrity" : [ {
+    "event" : "corrupt_region",
+    "segment" : "shard-0-1798279655900-1-1798279655953-1798279656015.r7f",
+    "offset" : 1024,
+    "bytes_skipped" : 35520,
+    "reason" : "checksum mismatch"
+  }, {
+    "event" : "entries_missing",
+    "segment" : "shard-0-1798279655900-1-1798279655953-1798279656015.r7f",
+    "offset" : 36544,
+    "expected_sequence" : 1,
+    "found_sequence" : 35,
+    "missing" : 34
+  } ]
+}
