@@ -1,0 +1,10 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix:
+          prefix: !!str /api
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+      timeouts:
+        read: !!int 5
