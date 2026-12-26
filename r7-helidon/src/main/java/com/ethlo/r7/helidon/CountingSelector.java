@@ -21,17 +21,37 @@ import io.helidon.webserver.spi.ServerConnectionSelector;
  */
 final class CountingSelector implements ServerConnectionSelector
 {
-    private static final byte[] HTTP2_PREFACE_START = "PRI * HTTP/2.0".getBytes(StandardCharsets.US_ASCII);
+    /**
+     * The HTTP/2 connection preface (RFC 9113, section 3.4), which Helidon's HTTP/2 selector
+     * claims a connection by.
+     */
+    private static final byte[] HTTP2_PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
 
     private final ServerConnectionSelector delegate;
     private final ListenerStatistics statistics;
-    private final boolean fallback;
+    private final Fallback fallback;
 
     /**
-     * @param fallback whether this selector takes every connection the others would refuse, as
-     *                 the HTTP/1 selector must (see {@link #supports(BufferData)})
+     * Whether a selector takes the connections the others would refuse, as the HTTP/1 selector
+     * must (see {@link #supports(BufferData)}).
      */
-    CountingSelector(final ServerConnectionSelector delegate, final ListenerStatistics statistics, final boolean fallback)
+    enum Fallback
+    {
+        /**
+         * Claims only what its delegate claims.
+         */
+        NONE,
+        /**
+         * Claims everything.
+         */
+        ALL,
+        /**
+         * Claims everything but an HTTP/2 preface, which the listener's HTTP/2 selector takes.
+         */
+        ALL_BUT_HTTP2
+    }
+
+    CountingSelector(final ServerConnectionSelector delegate, final ListenerStatistics statistics, final Fallback fallback)
     {
         this.delegate = delegate;
         this.statistics = statistics;
@@ -50,35 +70,33 @@ final class CountingSelector implements ServerConnectionSelector
      * its own derived ones too - a connection no selector claims is closed without a word: an
      * HTTP/1.0 request, an unknown version, a request line ended by a bare LF. As the fallback,
      * the HTTP/1 selector takes those as well, so that its parser answers them (505 for HTTP/1.0,
-     * 400 for the rest), as it does on a listener with one selector. An HTTP/2 preface stays
-     * HTTP/2's.
+     * 400 for the rest), as it does on a listener with one selector. With HTTP/2 configured, the
+     * whole HTTP/2 preface stays HTTP/2's, and the start of one waits for the rest; anything
+     * else that only begins like it is HTTP/1's to refuse.
      */
     @Override
     public Support supports(final BufferData data)
     {
         final Support support = this.delegate.supports(data);
-        if (support != Support.UNSUPPORTED || !this.fallback)
+        if (support != Support.UNSUPPORTED || this.fallback == Fallback.NONE)
         {
             return support;
         }
-        data.rewind();
-        return startsWith(data, HTTP2_PREFACE_START) ? Support.UNSUPPORTED : Support.SUPPORTED;
-    }
-
-    private static boolean startsWith(final BufferData data, final byte[] prefix)
-    {
-        if (data.available() < prefix.length)
+        if (this.fallback == Fallback.ALL)
         {
-            return false;
+            return Support.SUPPORTED;
         }
-        for (final byte b : prefix)
+        data.rewind();
+        final int available = data.available();
+        final int length = Math.min(available, HTTP2_PREFACE.length);
+        for (int i = 0; i < length; i++)
         {
-            if (data.read() != (b & 0xff))
+            if (data.read() != (HTTP2_PREFACE[i] & 0xff))
             {
-                return false;
+                return Support.SUPPORTED;
             }
         }
-        return true;
+        return available >= HTTP2_PREFACE.length ? Support.UNSUPPORTED : Support.UNKNOWN;
     }
 
     @Override

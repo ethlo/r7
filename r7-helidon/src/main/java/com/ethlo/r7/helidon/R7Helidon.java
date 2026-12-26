@@ -151,9 +151,22 @@ public final class R7Helidon
                 case Http2Config http2 -> new Http2ConnectionProvider().create(DATA_SOCKET, http2, configs);
                 default -> throw new IllegalStateException("No selector for " + protocol.type());
             };
-            selectors.add(new CountingSelector(selector, gateway.statistics(), protocol instanceof Http1Config));
+            selectors.add(new CountingSelector(selector, gateway.statistics(), fallback(protocol, protocols)));
         }
         return selectors;
+    }
+
+    /**
+     * The HTTP/1 selector is the fallback for connections no selector claims, leaving an HTTP/2
+     * preface to HTTP/2 when it is configured (CountingSelector#supports).
+     */
+    private static CountingSelector.Fallback fallback(final ProtocolConfig protocol, final List<ProtocolConfig> protocols)
+    {
+        if (!(protocol instanceof Http1Config))
+        {
+            return CountingSelector.Fallback.NONE;
+        }
+        return protocols.stream().anyMatch(Http2Config.class::isInstance) ? CountingSelector.Fallback.ALL_BUT_HTTP2 : CountingSelector.Fallback.ALL;
     }
 
     /**

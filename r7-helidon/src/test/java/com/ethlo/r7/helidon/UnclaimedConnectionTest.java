@@ -64,10 +64,16 @@ class UnclaimedConnectionTest
             assertThat(statusLine(port, "GET / HTTP/1.2\r\nHost: x\r\n\r\n")).isEqualTo("HTTP/1.1 400 Bad Request");
             assertThat(statusLine(port, "GET /\r\n\r\n")).isEqualTo("HTTP/1.1 400 Bad Request");
             assertThat(statusLine(port, "GET / HTTP/1.1\nHost: x\n\n")).isEqualTo("HTTP/1.1 400 Bad Request");
+            // Begins like the HTTP/2 preface and is not one
+            assertThat(statusLine(port, "PRI * HTTP/2.0x\r\nHost: x\r\n\r\n")).isEqualTo("HTTP/1.1 400 Bad Request");
             assertThat(statusLine(port, "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")).isEqualTo("HTTP/1.1 200 OK");
             if (http2)
             {
                 assertThat(firstFrameType(port)).as("the server's first frame after an HTTP/2 preface is SETTINGS").isEqualTo(SETTINGS);
+            }
+            else
+            {
+                assertThat(statusLine(port, "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")).as("an HTTP/2 preface without HTTP/2").isEqualTo("HTTP/1.1 400 Bad Request");
             }
         }
         finally
