@@ -607,6 +607,15 @@ fn has_percent_escape(name: &str) -> bool {
 /// a `%` has no two ASCII hex digits after it. `None` where the escaped bytes are not UTF-8.
 fn decode_for_advice(name: &str) -> Option<String> {
     let bytes = name.as_bytes();
+    // Java's URLDecoder refuses the whole name for a malformed escape anywhere in it
+    let malformed = bytes.iter().enumerate().any(|(i, &b)| {
+        b == b'%'
+            && !(bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit)
+                && bytes.get(i + 2).is_some_and(u8::is_ascii_hexdigit))
+    });
+    if malformed {
+        return Some(name.to_owned());
+    }
     let mut out = String::new();
     let mut i = 0;
     while i < bytes.len() {
@@ -671,6 +680,7 @@ mod tests {
         assert_eq!(decode_for_advice("%C3%A6").as_deref(), Some("æ"));
         assert_eq!(decode_for_advice("%zz%20").as_deref(), Some("%zz%20"));
         assert_eq!(decode_for_advice("x%ED%A0%80"), None);
+        assert_eq!(decode_for_advice("t%ED%A0%80a%zz").as_deref(), Some("t%ED%A0%80a%zz"));
     }
 
     #[test]
