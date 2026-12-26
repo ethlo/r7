@@ -24,8 +24,10 @@ public final class UrlHosts
         {
             return host.indexOf('%') >= 0 ? "must not name an IPv6 zone (such as %eth0)" : null;
         }
-        final boolean ipv4 = host.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}");
-        if (!ipv4 && host.indexOf('.') < 0 && !host.isEmpty() && host.charAt(0) >= '0' && host.charAt(0) <= '9')
+        // A trailing dot is the DNS root, not a second label
+        final String name = host.endsWith(".") ? host.substring(0, host.length() - 1) : host;
+        final boolean ipv4 = name.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}");
+        if (!ipv4 && name.indexOf('.') < 0 && !name.isEmpty() && name.charAt(0) >= '0' && name.charAt(0) <= '9')
         {
             return "must have a host that is a name starting with a letter, or an IPv4 address written as four numbers";
         }
