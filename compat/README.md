@@ -155,8 +155,9 @@ arrived and closes the connection. It answers each complete request with the scr
 and closes the connection after an answer that is a `101` or says `Connection: close`. A request
 that began during an earlier script is neither recorded nor answered.
 
-Before comparing, both sides are normalised: in a message's head, the value of `Date` becomes
-`<date>` and of `X-Request-Id` becomes `<request-id>`, and the gateway's and upstream's port numbers become
+Before comparing, both sides are normalised: in each message's head, the value of `Date` becomes
+`<date>` and of `X-Request-Id` becomes `<request-id>` (bodies are framed as HTTP frames them, so
+their bytes are never touched), and the gateway's and upstream's port numbers become
 `<gateway-port>` and `<upstream-port>`. Everything else compares byte for byte, header order
 included.
 

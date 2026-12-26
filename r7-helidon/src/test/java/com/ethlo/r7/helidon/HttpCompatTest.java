@@ -130,11 +130,11 @@ class HttpCompatTest
         final StringBuilder upstreamText = new StringBuilder();
         for (final byte[] one : received)
         {
-            upstreamText.append(Escapes.encode(normalise(one)));
+            upstreamText.append(Escapes.encode(normalise(one, false)));
         }
         final List<String> problems = new ArrayList<>();
         addIfNotNull(problems, GoldenFiles.check(dir.resolve("expected-upstream.txt"), upstreamText.toString()));
-        addIfNotNull(problems, GoldenFiles.check(dir.resolve("expected-response.txt"), Escapes.encode(normalise(response))));
+        addIfNotNull(problems, GoldenFiles.check(dir.resolve("expected-response.txt"), Escapes.encode(normalise(response, headRequest(request)))));
         assertThat(problems).isEmpty();
     }
 
@@ -191,40 +191,132 @@ class HttpCompatTest
 
     private static final Pattern DATE = Pattern.compile("(?im)^(Date: )[^\\r\\n]*");
     private static final Pattern REQUEST_ID = Pattern.compile("(?im)^(X-Request-Id: )[^\\r\\n]*");
-    private static final Pattern START_LINE = Pattern.compile("HTTP/\\d\\.\\d \\d{3}[ \\r\\n]|[A-Za-z]+ \\S+ HTTP/\\d\\.\\d\\r?\\n");
-    private static final Pattern HEAD_END = Pattern.compile("\\r?\\n\\r?\\n");
+    private static final Pattern CONTENT_LENGTH = Pattern.compile("(?im)^Content-Length:[ \\t]*([0-9]+)[ \\t]*\\r?$");
+    private static final Pattern CHUNKED = Pattern.compile("(?im)^Transfer-Encoding:[^\\r\\n]*chunked");
 
     /**
-     * The values that differ between runs: the date and the request id r7 makes up, in a message's
-     * head only, and the ports. A head starts the stream or starts at the next status or request
-     * line, which may follow a body without a line break, and ends at its empty line. A body's
-     * bytes are compared as they are, so a body that holds a line like {@code Date: ...} still
-     * has to match.
+     * The values that differ between runs: the date and the request id r7 makes up, in each
+     * message's head only, and the ports. The stream is read message by message, each body
+     * framed as HTTP frames it (Content-Length, chunked, none for a 1xx, 204, 304 or an answer to
+     * HEAD, the rest of the stream for a response with neither, and after a 101), so a body's
+     * bytes compare as they are, even one that holds lines like {@code Date: ...}.
+     *
+     * @param headRequest whether the request was HEAD, whose answers have no body
      */
-    private static byte[] normalise(final byte[] bytes)
+    private static byte[] normalise(final byte[] bytes, final boolean headRequest)
     {
         final String text = new String(bytes, StandardCharsets.ISO_8859_1);
-        final StringBuilder out = new StringBuilder(text.length());
-        final Matcher start = START_LINE.matcher(text);
-        final Matcher headEnd = HEAD_END.matcher(text);
-        int from = 0;
-        int headStart = 0;
-        while (headStart >= 0)
+        final int len = text.length();
+        final StringBuilder out = new StringBuilder(len);
+        int pos = 0;
+        while (pos < len)
         {
-            out.append(text, from, headStart);
-            final int end = headEnd.find(headStart) ? headEnd.end() : text.length();
-            String head = text.substring(headStart, end);
-            head = replaceAll(DATE, head, "<date>");
-            head = replaceAll(REQUEST_ID, head, "<request-id>");
-            out.append(head);
-            from = end;
-            headStart = from < text.length() && start.find(from) ? start.start() : -1;
+            final int crlf = text.indexOf("\r\n\r\n", pos);
+            final int lf = text.indexOf("\n\n", pos);
+            final int headEnd = crlf >= 0 && (lf < 0 || crlf < lf) ? crlf + 4 : lf >= 0 ? lf + 2 : len;
+            final String head = text.substring(pos, headEnd);
+            out.append(replaceAll(REQUEST_ID, replaceAll(DATE, head, "<date>"), "<request-id>"));
+            pos = headEnd;
+
+            final boolean response = head.startsWith("HTTP/");
+            final int status = response && head.length() >= 12 ? parseStatus(head) : -1;
+            final int bodyEnd;
+            if (status == 101)
+            {
+                // What follows is another protocol's
+                bodyEnd = len;
+            }
+            else if (response && (status / 100 == 1 || status == 204 || status == 304 || headRequest))
+            {
+                bodyEnd = pos;
+            }
+            else if (CHUNKED.matcher(head).find())
+            {
+                bodyEnd = chunkedEnd(text, pos);
+            }
+            else
+            {
+                final Matcher length = CONTENT_LENGTH.matcher(head);
+                if (length.find() && length.group(1).length() < 10)
+                {
+                    bodyEnd = (int) Math.min(len, pos + Long.parseLong(length.group(1)));
+                }
+                else
+                {
+                    bodyEnd = response ? len : pos;
+                }
+            }
+            out.append(text, pos, bodyEnd);
+            pos = bodyEnd;
         }
-        out.append(text, from, text.length());
         String result = out.toString();
         result = result.replaceAll("(?<![0-9])" + gatewayPort + "(?![0-9])", "<gateway-port>");
         result = result.replaceAll("(?<![0-9])" + upstream.port() + "(?![0-9])", "<upstream-port>");
         return result.getBytes(StandardCharsets.ISO_8859_1);
+    }
+
+    private static boolean headRequest(final byte[] request)
+    {
+        return new String(request, 0, Math.min(5, request.length), StandardCharsets.ISO_8859_1).equalsIgnoreCase("HEAD ");
+    }
+
+    private static int parseStatus(final String head)
+    {
+        try
+        {
+            return Integer.parseInt(head.substring(9, 12));
+        }
+        catch (final NumberFormatException e)
+        {
+            return -1;
+        }
+    }
+
+    /**
+     * @return where a chunked body that starts at {@code from} ends, trailers included; the end
+     * of the stream when it is cut short or malformed
+     */
+    private static int chunkedEnd(final String text, final int from)
+    {
+        int pos = from;
+        while (true)
+        {
+            final int lineEnd = text.indexOf("\r\n", pos);
+            if (lineEnd < 0)
+            {
+                return text.length();
+            }
+            final String hex = text.substring(pos, lineEnd).split(";", 2)[0].trim();
+            if (!hex.matches("[0-9A-Fa-f]{1,7}"))
+            {
+                return text.length();
+            }
+            final int size = Integer.parseInt(hex, 16);
+            pos = lineEnd + 2;
+            if (size == 0)
+            {
+                // Trailers, up to the empty line
+                while (true)
+                {
+                    final int end = text.indexOf("\r\n", pos);
+                    if (end < 0)
+                    {
+                        return text.length();
+                    }
+                    final boolean empty = end == pos;
+                    pos = end + 2;
+                    if (empty)
+                    {
+                        return pos;
+                    }
+                }
+            }
+            pos += size + 2;
+            if (pos > text.length())
+            {
+                return text.length();
+            }
+        }
     }
 
     private static String replaceAll(final Pattern pattern, final String text, final String token)
