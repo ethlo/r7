@@ -65,7 +65,14 @@ impl Document {
 pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
     let chars: Vec<char> = text.chars().collect();
     let mut builder = Builder::default();
+    // A second document, an alias or a key that is not text: Java finds these in a pass of its
+    // own and tags in another, and reports whichever comes first, the tag where both are at
+    // one place. So after one of these only tags are looked for, up to where it was found.
+    let mut pending: Option<ConfigProblem> = None;
     for event in Parser::new_from_str(text) {
+        if let (Some(found), Err(_)) = (&pending, &event) {
+            return Err(found.clone());
+        }
         let (event, span) = event.map_err(|e| {
             let mark = e.marker();
             let position = Position {
@@ -81,13 +88,51 @@ pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
                 problem(position, format!("invalid YAML: {}", e.info()))
             }
         })?;
-        builder.event(event, span, &chars)?;
+        if let Some(found) = &pending {
+            let position = position_of(&span);
+            let found_at = found.position.unwrap_or(position);
+            if let Some(tag) = event_tag_problem(&event, position)
+                && position <= found_at
+            {
+                return Err(tag);
+            }
+            if position > found_at {
+                return Err(found.clone());
+            }
+            continue;
+        }
+        match builder.event(event, span, &chars) {
+            Ok(()) => {}
+            Err(Stop::Now(problem)) => return Err(problem),
+            Err(Stop::Shape(problem)) => pending = Some(problem),
+        }
+    }
+    if let Some(found) = pending {
+        return Err(found);
     }
     Ok(Document {
         root: builder.root,
         positions: builder.positions,
         key_positions: builder.key_positions,
     })
+}
+
+/// Why reading stopped at an event.
+enum Stop {
+    /// A problem nothing after it can come before.
+    Now(ConfigProblem),
+    /// A second document, an alias or a key that is not text, which a tag at the same place
+    /// comes before.
+    Shape(ConfigProblem),
+}
+
+/// The refusal of the tag on `event`, if it has one Java does not read.
+fn event_tag_problem(event: &Event, position: Position) -> Option<ConfigProblem> {
+    match event {
+        Event::Scalar(_, _, _, tag) => tag_problem(tag.as_deref(), true, position),
+        Event::MappingStart(_, tag) | Event::SequenceStart(_, tag) => tag_problem(tag.as_deref(), false, position),
+        _ => None,
+    }
 }
 
 fn problem(position: Position, message: impl Into<String>) -> ConfigProblem {
@@ -166,10 +211,10 @@ struct Builder {
 }
 
 impl Builder {
-    fn event(&mut self, event: Event, span: Span, chars: &[char]) -> Result<(), ConfigProblem> {
+    fn event(&mut self, event: Event, span: Span, chars: &[char]) -> Result<(), Stop> {
         let position = position_of(&span);
         match event {
-            Event::Scalar(value, style, _, tag) => {
+            Event::Scalar(value, style, anchor, tag) => {
                 if let Some(Frame::Map {
                     pointer,
                     key: key @ None,
@@ -177,38 +222,38 @@ impl Builder {
                 }) = self.stack.last_mut()
                 {
                     if let Some(problem) = tag_problem(tag.as_deref(), true, position) {
-                        return Err(problem);
+                        return Err(Stop::Now(problem));
                     }
                     let child = format!("{pointer}/{}", escape(&value));
                     self.key_positions.entry(child).or_insert(position);
                     *key = Some(value.into_owned());
                     return Ok(());
                 }
-                let at = if value.is_empty() && style == ScalarStyle::Plain && tag.is_none() {
+                // An anchor already starts the value where Java places it
+                let at = if value.is_empty() && style == ScalarStyle::Plain && tag.is_none() && anchor == 0 {
                     empty_value_position(chars, &span).unwrap_or(position)
                 } else {
                     position
                 };
-                // A tag where a second document starts is refused as the tag, as in the Java loader
                 if let Some(problem) = tag_problem(tag.as_deref(), true, position) {
-                    return Err(problem);
+                    return Err(Stop::Now(problem));
                 }
-                let pointer = self.value_pointer(at)?;
+                let pointer = self.value_pointer(at).map_err(Stop::Shape)?;
                 self.positions.entry(pointer).or_insert(at);
                 let node = scalar(&value, style, tag.as_deref());
                 self.add(node);
             }
             Event::MappingStart(_, ref tag) | Event::SequenceStart(_, ref tag) => {
+                if let Some(problem) = tag_problem(tag.as_deref(), false, position) {
+                    return Err(Stop::Now(problem));
+                }
                 if let Some(Frame::Map { key: None, .. }) = self.stack.last() {
-                    return Err(problem(
+                    return Err(Stop::Shape(problem(
                         position,
                         "invalid YAML: a key must be text, not a mapping or a list",
-                    ));
+                    )));
                 }
-                if let Some(problem) = tag_problem(tag.as_deref(), false, position) {
-                    return Err(problem);
-                }
-                let pointer = self.value_pointer(position)?;
+                let pointer = self.value_pointer(position).map_err(Stop::Shape)?;
                 self.positions.entry(pointer.clone()).or_insert(position);
                 self.stack.push(match event {
                     Event::MappingStart(..) => Frame::Map {
@@ -231,8 +276,8 @@ impl Builder {
                 self.add(node);
             }
             Event::Alias(_) => {
-                self.value_pointer(position)?;
-                return Err(alias_problem(chars, span.start.index(), position));
+                self.value_pointer(position).map_err(Stop::Shape)?;
+                return Err(Stop::Shape(alias_problem(chars, span.start.index(), position)));
             }
             Event::DocumentStart(_) => self.documents += 1,
             _ => {}
