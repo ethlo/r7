@@ -18,6 +18,7 @@ import com.ethlo.r7.api.GatewayHeaders;
 import com.ethlo.r7.journal.api.BodyChecksum;
 import com.ethlo.r7.journal.api.ExchangeCompletionListener;
 import com.ethlo.r7.journal.api.JournalExchange;
+import com.ethlo.r7.util.IpAddresses;
 
 /**
  * Turns each completed {@link JournalExchange} into WARC records, per {@code design/warc.md}.
@@ -440,7 +441,7 @@ public final class WarcExchangeWriter implements ExchangeCompletionListener
         // which for the client leg is r7 itself, not the caller. This is a plain extension field.
         if (clientAddress != null)
         {
-            fields.add(Map.entry("WARC-R7-Client-IP", clientAddress.getHostAddress()));
+            fields.add(Map.entry("WARC-R7-Client-IP", IpAddresses.format(clientAddress)));
         }
     }
 }
