@@ -128,6 +128,14 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <!-- jackson-dataformat-yaml brings snakeyaml-engine 3.0.1, whose StreamReader reads
+                 past its buffer when a character outside the BMP straddles a 1024-character
+                 boundary: a config file with an emoji crashed with IndexOutOfBoundsException. -->
+            <dependency>
+                <groupId>org.snakeyaml</groupId>
+                <artifactId>snakeyaml-engine</artifactId>
+                <version>3.2</version>
+            </dependency>
             <dependency>
                 <groupId>org.wildfly.common</groupId>
                 <artifactId>wildfly-common</artifactId>

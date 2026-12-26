@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:11:11: routes.api.filters[0].AddRequestHeader.name: character '😀' at index 2 is not a valid HTTP token character; names may only contain letters, digits, and !#$%&'*+-.^_`|~, got 'X-😀'\n<case>/routes.yaml:12:11: routes.api.filters[0].AddRequestHeader.value: character U+1F600 at index 1 cannot appear in an HTTP header, cookie, or query parameter value; use printable ISO-8859-1 text, got 'b😀'\n<case>/routes.yaml: 2 errors\n"
+}

@@ -183,11 +183,20 @@ the fixed form becomes the contract, and the files here are regenerated with the
   two filters is refused rather than keeping the first, an empty entry (`-` alone) in `routes`,
   `filters` or `upstream.targets` is refused at its line, and the predicates of one `match` entry
   are built, shown and reported in the order they are written.
+- Messages name values as a config file writes them: `received 2`, `Sample: 0.0000001` (not Java's
+  `2.0` and `1.0E-7`), and a `leg` written as a list is `received a list`, not its `toString()`. A
+  character outside ISO-8859-1 is named by its code point and counted in characters as written
+  (`U+1F600 at index 4`), not as UTF-16 halves.
 - YAML limits are refused in r7's words at their place: mappings and lists nested more than 100
   levels deep (Jackson's own limit was 500, named its constraint class and had no position), and a
   `%YAML` directive other than `1.x` (`invalid YAML: %YAML 2.0 is a version r7 does not read`).
+- Filter messages name settings and durations as the file writes them: `same_site` (not
+  `sameSite`), `must be at least 1m` (not `PT1M`), a RateLimiter refill problem under
+  `refill_period` (not a path `refill_tokens/refill_period` no line can be found for), and a
+  BasicAuth realm's characters by code point. A JwtAuth URL that is not a URL says so without
+  `java.net.URI`'s own text (`Illegal character in authority at index 12: ...`, `unknown protocol`).
 - A config file over 3,145,728 characters (the YAML parser's per-document limit, counted here
   over the whole file, so a few characters stricter than the parser past a leading `---`) is
-  refused before it is parsed: `a config file holds at most 3145728 characters; this one has N`, not the parser's
-  `The incoming YAML document exceeds the limit` at wherever it had read to. Not a vector: the
+  refused before it is parsed: `a config file holds at most 3145728 characters; this one has N`,
+  not the parser's `The incoming YAML document exceeds the limit` at wherever it had read to. Not a vector: the
   input would be 3 MiB; `YamlSizeLimitTest` and the Rust loader's test assert the same line.

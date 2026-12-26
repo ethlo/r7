@@ -1,5 +1,7 @@
 package com.ethlo.r7.condition;
 
+import com.ethlo.r7.config.ConfigMessages;
+
 /**
  * A share of exchanges: true when the exchange's {@code draw} is below {@code rate}. The draw
  * comes from a random source, never from a value a client chooses, and is made once per exchange
@@ -23,6 +25,6 @@ public record SampleCondition(double rate, Draw draw) implements Condition
     @Override
     public String summary()
     {
-        return "Sample: " + this.rate;
+        return "Sample: " + ConfigMessages.plainNumber(this.rate);
     }
 }

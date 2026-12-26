@@ -1,0 +1,15 @@
+routes:
+  - id: all
+    match:
+      - PathPrefix: {prefix: /all}
+      - Sample: {rate: 1}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+  - id: rare
+    match:
+      - PathPrefix: {prefix: /rare}
+      - Sample: {rate: 0.0000001}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9

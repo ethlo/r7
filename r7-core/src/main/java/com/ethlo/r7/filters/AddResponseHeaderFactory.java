@@ -49,7 +49,7 @@ public final class AddResponseHeaderFactory implements GatewayFilterFactory<AddR
         @Override
         public void validate(final ValidationResult result)
         {
-            new ValidatorUtils(result)
+            new ValidatorUtils(result).sensitive("value")
                     .required("name", this.name())
                     .required("value", this.value())
                     .httpToken("name", this.name())
