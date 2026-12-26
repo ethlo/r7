@@ -62,6 +62,15 @@ impl Document {
     }
 }
 
+/// Java's `ConfigurationManager.decode`: a config file's bytes as strict UTF-8, a malformed file
+/// refused as a problem in it (`<file>: is not valid UTF-8`) rather than read with replacement
+/// characters.
+pub fn decode(file: &std::path::Path, bytes: Vec<u8>) -> Result<String, crate::ConfigError> {
+    String::from_utf8(bytes).map_err(|_| {
+        crate::ConfigError::new(vec![ConfigProblem::new(None, "is not valid UTF-8")]).in_file(file, |_| None)
+    })
+}
+
 /// Reads `text` as one YAML document, or the problem that stops it, at its position.
 pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
     let chars: Vec<char> = text.chars().collect();

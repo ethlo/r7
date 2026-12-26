@@ -119,12 +119,9 @@ fn read(file: &Path) -> Result<String, Failure> {
     decode(file, bytes).map_err(Failure::Config)
 }
 
-/// Java's `ConfigurationManager.decode`: strict UTF-8, a malformed file refused as a problem in
-/// it rather than read with replacement characters.
+/// Java's `ConfigurationManager.decode`: see [`r7_config::yaml::decode`].
 pub fn decode(file: &Path, bytes: Vec<u8>) -> Result<String, ConfigError> {
-    String::from_utf8(bytes).map_err(|_| {
-        ConfigError::new(vec![r7_config::ConfigProblem::new(None, "is not valid UTF-8")]).in_file(file, |_| None)
-    })
+    r7_config::yaml::decode(file, bytes)
 }
 
 fn absolute(path: &Path) -> String {
