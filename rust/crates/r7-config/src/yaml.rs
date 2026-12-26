@@ -20,7 +20,8 @@ pub enum Node {
     Long(i64),
     /// The decimal digits, with a leading `-` when negative.
     BigInt(String),
-    Double(f64),
+    /// Text, and a float of the JSON schema as it was written (`1.10`, `1e3`, `.inf`): Java keeps
+    /// a float as text, since no setting is a float that text would not serve.
     Str(String),
     /// In the order the keys were first written. A key written twice keeps its first place and
     /// takes its last value.
@@ -241,7 +242,7 @@ impl Builder {
                 let pointer = self.value_pointer(at).map_err(Stop::Shape)?;
                 self.positions.entry(pointer).or_insert(at);
                 let node = scalar(&value, style, tag.as_deref());
-                if matches!(node, Node::Int(_) | Node::Long(_) | Node::BigInt(_) | Node::Double(_))
+                if matches!(node, Node::Int(_) | Node::Long(_) | Node::BigInt(_))
                     && value.trim_start_matches('-').len() > MAX_NUMBER_LENGTH
                 {
                     return Err(Stop::Now(problem(
@@ -361,7 +362,7 @@ fn implicit(value: &str) -> Node {
         "true" => Node::Bool(true),
         "false" => Node::Bool(false),
         _ if is_json_int(value) => integer(value),
-        _ if is_json_float(value) => float(value),
+        _ if is_json_float(value) => Node::Str(value.to_owned()),
         _ => Node::Str(value.to_owned()),
     }
 }
@@ -418,17 +419,6 @@ fn integer(digits: &str) -> Node {
         let magnitude = digits.trim_start_matches(['-', '+']).trim_start_matches('0');
         Node::BigInt(format!("{}{}", if negative { "-" } else { "" }, magnitude))
     }
-}
-
-/// A float of the JSON schema's form as Java's `Double.parseDouble` reads it ("1." is 1.0,
-/// "1e400" infinity, as in Rust).
-fn float(value: &str) -> Node {
-    Node::Double(match value {
-        ".inf" => f64::INFINITY,
-        "-.inf" => f64::NEG_INFINITY,
-        ".nan" => f64::NAN,
-        _ => value.parse().unwrap_or(f64::NAN),
-    })
 }
 
 #[cfg(test)]
