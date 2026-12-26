@@ -237,9 +237,9 @@ class HttpCompatTest
             else
             {
                 final Matcher length = CONTENT_LENGTH.matcher(head);
-                if (length.find() && length.group(1).length() < 10)
+                if (length.find())
                 {
-                    bodyEnd = (int) Math.min(len, pos + Long.parseLong(length.group(1)));
+                    bodyEnd = pos + saturatedLength(length.group(1), len - pos);
                 }
                 else
                 {
@@ -253,6 +253,23 @@ class HttpCompatTest
         result = result.replaceAll("(?<![0-9])" + gatewayPort + "(?![0-9])", "<gateway-port>");
         result = result.replaceAll("(?<![0-9])" + upstream.port() + "(?![0-9])", "<upstream-port>");
         return result.getBytes(StandardCharsets.ISO_8859_1);
+    }
+
+    /**
+     * The value of a run of digits, or {@code cap} if it is larger, whatever leading zeros it carries.
+     */
+    private static int saturatedLength(final String digits, final int cap)
+    {
+        long value = 0;
+        for (int i = 0; i < digits.length(); i++)
+        {
+            value = value * 10 + (digits.charAt(i) - '0');
+            if (value >= cap)
+            {
+                return cap;
+            }
+        }
+        return (int) value;
     }
 
     private static boolean headRequest(final byte[] request)
