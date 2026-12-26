@@ -9,7 +9,11 @@ use serde_json::{Map, Value, json};
 
 fn vectors() -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../compat/vectors/yaml-trees.json");
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    // The nesting vectors are deeper than serde_json reads by default
+    let text = std::fs::read_to_string(path).unwrap();
+    let mut deserializer = serde_json::Deserializer::from_str(&text);
+    deserializer.disable_recursion_limit();
+    deserializer.into_iter::<Value>().next().unwrap().unwrap()
 }
 
 /// A node in the vectors' typed form.

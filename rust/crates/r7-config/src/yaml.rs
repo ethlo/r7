@@ -194,6 +194,65 @@ fn empty_value_position(chars: &[char], span: &Span) -> Option<Position> {
     }
 }
 
+/// The first `%YAML` directive in `chars[from..to]` naming a major version other than 1, at the
+/// directive, as Java refuses it. saphyr has checked the directives' syntax already.
+fn version_problem(chars: &[char], from: usize, to: usize) -> Option<ConfigProblem> {
+    let mut line_start = true;
+    for index in from..to.min(chars.len()) {
+        let c = chars[index];
+        if line_start && c == '%' {
+            let rest: String = chars[index + 1..to]
+                .iter()
+                .take_while(|c| !matches!(c, '\n' | '\r'))
+                .collect();
+            if let Some(version) = rest.strip_prefix("YAML")
+                && version.starts_with([' ', '\t'])
+            {
+                let version = version.trim_start_matches([' ', '\t']);
+                let (major, minor) = version.split_once('.')?;
+                let minor: String = minor.chars().take_while(char::is_ascii_digit).collect();
+                let (major, minor) = (major.parse::<u32>().ok()?, minor.parse::<u32>().ok()?);
+                if major != 1 {
+                    return Some(problem(
+                        line_and_column(chars, index),
+                        format!(
+                            "invalid YAML: %YAML {major}.{minor} is a version r7 does not read; write a 1.x version or leave the directive out"
+                        ),
+                    ));
+                }
+            }
+        }
+        // A byte order mark leaves the first line where it starts
+        if c != '\u{FEFF}' {
+            line_start = c == '\n' || (c == '\r' && chars.get(index + 1) != Some(&'\n'));
+        }
+    }
+    None
+}
+
+/// The line and column of `chars[index]`, counting a line break as YAML does.
+fn line_and_column(chars: &[char], index: usize) -> Position {
+    let mut line = 1;
+    let mut column = 1;
+    let mut i = 0;
+    while i < index {
+        match chars[i] {
+            '\r' if chars.get(i + 1) == Some(&'\n') => {
+                i += 1;
+                line += 1;
+                column = 1;
+            }
+            '\n' | '\r' => {
+                line += 1;
+                column = 1;
+            }
+            _ => column += 1,
+        }
+        i += 1;
+    }
+    Position { line, column }
+}
+
 fn position_of(span: &Span) -> Position {
     Position {
         line: span.start.line() as u32,
@@ -222,6 +281,8 @@ struct Builder {
     key_positions: HashMap<String, Position>,
     /// The first number too long to read, refused only if nothing else is wrong.
     number_problem: Option<ConfigProblem>,
+    /// Where the next document's directives may start: after the previous document's end.
+    prologue_from: usize,
 }
 
 impl Builder {
@@ -279,6 +340,13 @@ impl Builder {
                         "invalid YAML: a key must be text, not a mapping or a list",
                     )));
                 }
+                // Java counts the root as the first level and finds this in its token pass
+                if self.stack.len() >= MAX_NESTING {
+                    return Err(Stop::Shape(problem(
+                        position,
+                        format!("invalid YAML: nested more than {MAX_NESTING} levels deep"),
+                    )));
+                }
                 let pointer = self.value_pointer(position).map_err(Stop::Shape)?;
                 self.positions.entry(pointer.clone()).or_insert(position);
                 self.stack.push(match event {
@@ -305,7 +373,14 @@ impl Builder {
                 self.value_pointer(position).map_err(Stop::Shape)?;
                 return Err(Stop::Shape(alias_problem(chars, span.start.index(), position)));
             }
-            Event::DocumentStart(_) => self.documents += 1,
+            Event::DocumentStart(explicit) => {
+                self.documents += 1;
+                // Directives stand only before an explicit start: saphyr reads every version
+                if explicit && let Some(problem) = version_problem(chars, self.prologue_from, span.start.index()) {
+                    return Err(Stop::Now(problem));
+                }
+            }
+            Event::DocumentEnd => self.prologue_from = span.end.index(),
             _ => {}
         }
         Ok(())
@@ -564,6 +639,9 @@ fn is_json_float(value: &str) -> bool {
 /// A decimal integer in Jackson's node for its size.
 /// Jackson's `StreamReadConstraints` default: a longer number is refused as it is read.
 const MAX_NUMBER_LENGTH: usize = 1000;
+
+/// How deep mappings and lists may nest, the root counted, as Java allows.
+const MAX_NESTING: usize = 100;
 
 fn integer(digits: &str) -> Node {
     if let Ok(v) = digits.parse::<i32>() {
