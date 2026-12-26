@@ -886,8 +886,8 @@ impl JwtAuth {
             } else if !is_derivable_issuer(issuer) {
                 v.invalid_text(
                     &issuer_property,
-                    Some(issuer),
-                    "Must be an https URL (http only for a loopback host) with a host and no query or fragment for jwks_url to be derived from it; otherwise set jwks_url",
+                    Some(&uri::redacted(issuer)),
+                    "Must be an https URL (http only for a loopback host) with a host and no user info, query or fragment for jwks_url to be derived from it; otherwise set jwks_url",
                 );
             }
         }
@@ -916,12 +916,14 @@ fn is_loopback_v4(host: &str) -> bool {
 }
 
 fn is_derivable_issuer(issuer: &str) -> bool {
-    uri::parse(issuer).is_ok_and(|u| {
-        u.host.as_deref().is_some_and(|h| {
-            uri::host_problem(h).is_none() && u.scheme.as_deref().is_some_and(|s| is_secure_scheme(s, h))
-        }) && u.query.is_none()
-            && u.fragment.is_none()
-    })
+    // User info would be carried into the derived jwks_url
+    uri::redacted(issuer) == issuer
+        && uri::parse(issuer).is_ok_and(|u| {
+            u.host.as_deref().is_some_and(|h| {
+                uri::host_problem(h).is_none() && u.scheme.as_deref().is_some_and(|s| is_secure_scheme(s, h))
+            }) && u.query.is_none()
+                && u.fragment.is_none()
+        })
 }
 
 fn validate_http_url(v: &mut Validation, property: &str, value: &str) {
