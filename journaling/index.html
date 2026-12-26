@@ -1515,9 +1515,13 @@ object per line, UTF-8. A proxied <code>GET</code> with headers journaled, archi
 <li>Timestamps are RFC 3339 in UTC with microseconds. Durations are seconds, as a number with six
   decimals.</li>
 <li>Header and attribute values are always arrays of strings, in the order they were sent or set,
-  so a header sent once and one sent twice have the same type. Values outside the
+  so a header sent once and one sent twice have the same type. The names come in the order they
+  were first sent or set. Values outside the
   <a href="#redacted-header-and-query-parameter-values">safe lists</a> are fingerprints.</li>
 <li>Enumerated values are upper case.</li>
+<li>IPv6 addresses are in their canonical form (<a href="https://www.rfc-editor.org/rfc/rfc5952">RFC 5952</a>):
+  <code>2001:db8::1</code>, never <code>2001:db8:0:0:0:0:0:1</code>. So are those r7 adds to <code>X-Forwarded-For</code> and
+  writes in WARC records.</li>
 </ul>
 <p>Fields of the exchange:</p>
 <table>
