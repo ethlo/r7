@@ -179,7 +179,7 @@ public final class ConfigurationManager
     {
         try
         {
-            final JsonNode root = mapper.readTree(contents);
+            final JsonNode root = YamlConfigSupport.treeAsWritten(mapper, contents);
             // Paths name routes by their ids as interpolated: id: ${ROUTE_ID} is found as api.
             YamlConfigSupport.interpolate(root);
             return new ConfigSource(root, new YamlSourcePositions(mapper, contents));

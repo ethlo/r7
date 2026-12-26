@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/server.yaml:2:3: server.port: expected a whole number, got '8080.5'\n<case>/server.yaml: 1 error\n"
+}

@@ -1,0 +1,7 @@
+routes:
+  - id: 1.10
+    match:
+      - PathPrefix:
+          prefix: /
+    upstream:
+      targets: []
