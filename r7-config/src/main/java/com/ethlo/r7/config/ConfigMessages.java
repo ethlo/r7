@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import com.ethlo.r7.config.model.DataSize;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonPointer;
 import tools.jackson.databind.DatabindException;
@@ -173,6 +174,23 @@ public final class ConfigMessages
     }
 
     /**
+     * @return {@code constant} as a file must write it: its {@code @JsonProperty} name, or its own
+     * name, case and all
+     */
+    private static String writtenName(final Enum<?> constant)
+    {
+        try
+        {
+            final JsonProperty property = constant.getDeclaringClass().getField(constant.name()).getAnnotation(JsonProperty.class);
+            return property != null && !property.value().isEmpty() ? property.value() : constant.name();
+        }
+        catch (final NoSuchFieldException e)
+        {
+            return constant.name();
+        }
+    }
+
+    /**
      * @return what a value of {@code type} is written as in YAML
      */
     static String expected(final Class<?> raw)
@@ -203,7 +221,7 @@ public final class ConfigMessages
         }
         if (raw.isEnum())
         {
-            return "one of " + String.join(", ", java.util.Arrays.stream(raw.getEnumConstants()).map(c -> String.valueOf(c).toLowerCase(Locale.ROOT)).toList());
+            return "one of " + String.join(", ", java.util.Arrays.stream(raw.getEnumConstants()).map(c -> writtenName((Enum<?>) c)).toList());
         }
         if (Collection.class.isAssignableFrom(raw) || raw.isArray())
         {

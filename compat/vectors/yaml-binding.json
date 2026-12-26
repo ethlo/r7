@@ -1,0 +1,2850 @@
+{
+  "Boolean" : [ {
+    "yaml" : "true",
+    "value" : true
+  }, {
+    "yaml" : "false",
+    "value" : false
+  }, {
+    "yaml" : "'true'",
+    "value" : true
+  }, {
+    "yaml" : "TRUE",
+    "value" : true
+  }, {
+    "yaml" : "yes",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'yes'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "on",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'on'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "0",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 0\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number -1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'1'",
+    "error" : "t.yaml:1:1: v: expected true or false, got '1'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' 1'",
+    "error" : "t.yaml:1:1: v: expected true or false, got ' 1'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.0",
+    "error" : "t.yaml:1:1: v: expected true or false, got '1.0'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.5",
+    "error" : "t.yaml:1:1: v: expected true or false, got '1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1.5",
+    "error" : "t.yaml:1:1: v: expected true or false, got '-1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1e3",
+    "error" : "t.yaml:1:1: v: expected true or false, got '1e3'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".inf",
+    "error" : "t.yaml:1:1: v: expected true or false, got '.inf'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".nan",
+    "error" : "t.yaml:1:1: v: expected true or false, got '.nan'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483647",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 2147483647\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483648",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 2147483648\nt.yaml: 1 error"
+  }, {
+    "yaml" : "9223372036854775808",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 9223372036854775808\nt.yaml: 1 error"
+  }, {
+    "yaml" : "''",
+    "error" : "t.yaml:1:1: v: expected true or false, got ''\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' '",
+    "error" : "t.yaml:1:1: v: expected true or false, got ' '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "null",
+    "value" : null
+  }, {
+    "yaml" : "~",
+    "error" : "t.yaml:1:1: v: expected true or false, got '~'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "",
+    "value" : null
+  }, {
+    "yaml" : "abc",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'abc'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'a b'",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'a b'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5s",
+    "error" : "t.yaml:1:1: v: expected true or false, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'5s'",
+    "error" : "t.yaml:1:1: v: expected true or false, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 5\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1500ms",
+    "error" : "t.yaml:1:1: v: expected true or false, got '1500ms'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8kb",
+    "error" : "t.yaml:1:1: v: expected true or false, got '8kb'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8KB",
+    "error" : "t.yaml:1:1: v: expected true or false, got '8KB'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8192",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 8192\nt.yaml: 1 error"
+  }, {
+    "yaml" : "none",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'none'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "NONE",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'NONE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "None",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'None'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "metadata",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'metadata'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "full",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'full'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "round_robin",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'round_robin'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'ROUND_ROBIN'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "random",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'random'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "200",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 200\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'404'",
+    "error" : "t.yaml:1:1: v: expected true or false, got '404'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "99",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 99\nt.yaml: 1 error"
+  }, {
+    "yaml" : "600",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 600\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[]",
+    "error" : "t.yaml:1:1: v: expected true or false, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[a, b]",
+    "error" : "t.yaml:1:1: v: expected true or false, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[1, '2', x]",
+    "error" : "t.yaml:1:1: v: expected true or false, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{}",
+    "error" : "t.yaml:1:1: v: expected true or false, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: b}",
+    "error" : "t.yaml:1:1: v: expected true or false, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:1: v: expected true or false, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "error" : "t.yaml:1:1: v: expected true or false, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "error" : "t.yaml:1:1: v: expected true or false, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "error" : "t.yaml:1:1: v: expected true or false, got a list\nt.yaml: 1 error"
+  } ],
+  "boolean" : [ {
+    "yaml" : "true",
+    "value" : true
+  }, {
+    "yaml" : "false",
+    "value" : false
+  }, {
+    "yaml" : "'true'",
+    "value" : true
+  }, {
+    "yaml" : "TRUE",
+    "value" : true
+  }, {
+    "yaml" : "yes",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'yes'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "on",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'on'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "0",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 0\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number -1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'1'",
+    "error" : "t.yaml:1:1: v: expected true or false, got '1'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' 1'",
+    "error" : "t.yaml:1:1: v: expected true or false, got ' 1'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.0",
+    "error" : "t.yaml:1:1: v: expected true or false, got '1.0'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.5",
+    "error" : "t.yaml:1:1: v: expected true or false, got '1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1.5",
+    "error" : "t.yaml:1:1: v: expected true or false, got '-1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1e3",
+    "error" : "t.yaml:1:1: v: expected true or false, got '1e3'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".inf",
+    "error" : "t.yaml:1:1: v: expected true or false, got '.inf'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".nan",
+    "error" : "t.yaml:1:1: v: expected true or false, got '.nan'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483647",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 2147483647\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483648",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 2147483648\nt.yaml: 1 error"
+  }, {
+    "yaml" : "9223372036854775808",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 9223372036854775808\nt.yaml: 1 error"
+  }, {
+    "yaml" : "''",
+    "error" : "t.yaml:1:1: v: expected true or false, got ''\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' '",
+    "error" : "t.yaml:1:1: v: expected true or false, got ' '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "null",
+    "error" : "t.yaml:1:1: v: expected true or false, got null\nt.yaml: 1 error"
+  }, {
+    "yaml" : "~",
+    "error" : "t.yaml:1:1: v: expected true or false, got '~'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "",
+    "error" : "t.yaml:1:1: v: expected true or false, got null\nt.yaml: 1 error"
+  }, {
+    "yaml" : "abc",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'abc'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'a b'",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'a b'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5s",
+    "error" : "t.yaml:1:1: v: expected true or false, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'5s'",
+    "error" : "t.yaml:1:1: v: expected true or false, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 5\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1500ms",
+    "error" : "t.yaml:1:1: v: expected true or false, got '1500ms'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8kb",
+    "error" : "t.yaml:1:1: v: expected true or false, got '8kb'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8KB",
+    "error" : "t.yaml:1:1: v: expected true or false, got '8KB'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8192",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 8192\nt.yaml: 1 error"
+  }, {
+    "yaml" : "none",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'none'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "NONE",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'NONE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "None",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'None'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "metadata",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'metadata'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "full",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'full'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "round_robin",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'round_robin'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'ROUND_ROBIN'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "random",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'random'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "200",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 200\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'404'",
+    "error" : "t.yaml:1:1: v: expected true or false, got '404'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "99",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 99\nt.yaml: 1 error"
+  }, {
+    "yaml" : "600",
+    "error" : "t.yaml:1:1: v: expected true or false, got the number 600\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[]",
+    "error" : "t.yaml:1:1: v: expected true or false, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[a, b]",
+    "error" : "t.yaml:1:1: v: expected true or false, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[1, '2', x]",
+    "error" : "t.yaml:1:1: v: expected true or false, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{}",
+    "error" : "t.yaml:1:1: v: expected true or false, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: b}",
+    "error" : "t.yaml:1:1: v: expected true or false, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:1: v: expected true or false, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "error" : "t.yaml:1:1: v: expected true or false, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "error" : "t.yaml:1:1: v: expected true or false, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "error" : "t.yaml:1:1: v: expected true or false, got a list\nt.yaml: 1 error"
+  } ],
+  "Integer" : [ {
+    "yaml" : "true",
+    "error" : "t.yaml:1:1: v: expected a whole number, got true\nt.yaml: 1 error"
+  }, {
+    "yaml" : "false",
+    "error" : "t.yaml:1:1: v: expected a whole number, got false\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'true'",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'true'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "TRUE",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'TRUE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "yes",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'yes'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "on",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'on'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1",
+    "value" : 1
+  }, {
+    "yaml" : "0",
+    "value" : 0
+  }, {
+    "yaml" : "-1",
+    "value" : -1
+  }, {
+    "yaml" : "'1'",
+    "value" : 1
+  }, {
+    "yaml" : "' 1'",
+    "value" : 1
+  }, {
+    "yaml" : "1.0",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '1.0'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.5",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1.5",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '-1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1e3",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '1e3'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".inf",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '.inf'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".nan",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '.nan'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483647",
+    "value" : 2147483647
+  }, {
+    "yaml" : "2147483648",
+    "error" : "t.yaml:1:1: v: 2147483648 is too large; the largest allowed is 2147483647\nt.yaml: 1 error"
+  }, {
+    "yaml" : "9223372036854775808",
+    "error" : "t.yaml:1:1: v: 9223372036854775808 is too large; the largest allowed is 2147483647\nt.yaml: 1 error"
+  }, {
+    "yaml" : "''",
+    "error" : "t.yaml:1:1: v: expected a whole number, got ''\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' '",
+    "error" : "t.yaml:1:1: v: expected a whole number, got ' '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "null",
+    "value" : null
+  }, {
+    "yaml" : "~",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '~'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "",
+    "value" : null
+  }, {
+    "yaml" : "abc",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'abc'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'a b'",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'a b'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5s",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'5s'",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5",
+    "value" : 5
+  }, {
+    "yaml" : "1500ms",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '1500ms'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8kb",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '8kb'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8KB",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '8KB'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8192",
+    "value" : 8192
+  }, {
+    "yaml" : "none",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'none'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "NONE",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'NONE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "None",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'None'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "metadata",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'metadata'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "full",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'full'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "round_robin",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'round_robin'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'ROUND_ROBIN'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "random",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'random'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "200",
+    "value" : 200
+  }, {
+    "yaml" : "'404'",
+    "value" : 404
+  }, {
+    "yaml" : "99",
+    "value" : 99
+  }, {
+    "yaml" : "600",
+    "value" : 600
+  }, {
+    "yaml" : "[]",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[a, b]",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[1, '2', x]",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: b}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a list\nt.yaml: 1 error"
+  } ],
+  "int" : [ {
+    "yaml" : "true",
+    "error" : "t.yaml:1:1: v: expected a whole number, got true\nt.yaml: 1 error"
+  }, {
+    "yaml" : "false",
+    "error" : "t.yaml:1:1: v: expected a whole number, got false\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'true'",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'true'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "TRUE",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'TRUE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "yes",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'yes'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "on",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'on'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1",
+    "value" : 1
+  }, {
+    "yaml" : "0",
+    "value" : 0
+  }, {
+    "yaml" : "-1",
+    "value" : -1
+  }, {
+    "yaml" : "'1'",
+    "value" : 1
+  }, {
+    "yaml" : "' 1'",
+    "value" : 1
+  }, {
+    "yaml" : "1.0",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '1.0'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.5",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1.5",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '-1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1e3",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '1e3'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".inf",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '.inf'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".nan",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '.nan'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483647",
+    "value" : 2147483647
+  }, {
+    "yaml" : "2147483648",
+    "error" : "t.yaml:1:1: v: 2147483648 is too large; the largest allowed is 2147483647\nt.yaml: 1 error"
+  }, {
+    "yaml" : "9223372036854775808",
+    "error" : "t.yaml:1:1: v: 9223372036854775808 is too large; the largest allowed is 2147483647\nt.yaml: 1 error"
+  }, {
+    "yaml" : "''",
+    "error" : "t.yaml:1:1: v: expected a whole number, got ''\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' '",
+    "error" : "t.yaml:1:1: v: expected a whole number, got ' '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "null",
+    "error" : "t.yaml:1:1: v: expected a whole number, got null\nt.yaml: 1 error"
+  }, {
+    "yaml" : "~",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '~'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "",
+    "error" : "t.yaml:1:1: v: expected a whole number, got null\nt.yaml: 1 error"
+  }, {
+    "yaml" : "abc",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'abc'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'a b'",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'a b'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5s",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'5s'",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5",
+    "value" : 5
+  }, {
+    "yaml" : "1500ms",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '1500ms'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8kb",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '8kb'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8KB",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '8KB'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8192",
+    "value" : 8192
+  }, {
+    "yaml" : "none",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'none'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "NONE",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'NONE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "None",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'None'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "metadata",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'metadata'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "full",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'full'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "round_robin",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'round_robin'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'ROUND_ROBIN'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "random",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'random'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "200",
+    "value" : 200
+  }, {
+    "yaml" : "'404'",
+    "value" : 404
+  }, {
+    "yaml" : "99",
+    "value" : 99
+  }, {
+    "yaml" : "600",
+    "value" : 600
+  }, {
+    "yaml" : "[]",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[a, b]",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[1, '2', x]",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: b}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a list\nt.yaml: 1 error"
+  } ],
+  "Long" : [ {
+    "yaml" : "true",
+    "error" : "t.yaml:1:1: v: expected a whole number, got true\nt.yaml: 1 error"
+  }, {
+    "yaml" : "false",
+    "error" : "t.yaml:1:1: v: expected a whole number, got false\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'true'",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'true'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "TRUE",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'TRUE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "yes",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'yes'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "on",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'on'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1",
+    "value" : 1
+  }, {
+    "yaml" : "0",
+    "value" : 0
+  }, {
+    "yaml" : "-1",
+    "value" : -1
+  }, {
+    "yaml" : "'1'",
+    "value" : 1
+  }, {
+    "yaml" : "' 1'",
+    "value" : 1
+  }, {
+    "yaml" : "1.0",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '1.0'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.5",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1.5",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '-1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1e3",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '1e3'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".inf",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '.inf'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".nan",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '.nan'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483647",
+    "value" : 2147483647
+  }, {
+    "yaml" : "2147483648",
+    "value" : 2147483648
+  }, {
+    "yaml" : "9223372036854775808",
+    "error" : "t.yaml:1:1: v: 9223372036854775808 is too large; the largest allowed is 9223372036854775807\nt.yaml: 1 error"
+  }, {
+    "yaml" : "''",
+    "error" : "t.yaml:1:1: v: expected a whole number, got ''\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' '",
+    "error" : "t.yaml:1:1: v: expected a whole number, got ' '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "null",
+    "value" : null
+  }, {
+    "yaml" : "~",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '~'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "",
+    "value" : null
+  }, {
+    "yaml" : "abc",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'abc'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'a b'",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'a b'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5s",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'5s'",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5",
+    "value" : 5
+  }, {
+    "yaml" : "1500ms",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '1500ms'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8kb",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '8kb'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8KB",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '8KB'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8192",
+    "value" : 8192
+  }, {
+    "yaml" : "none",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'none'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "NONE",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'NONE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "None",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'None'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "metadata",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'metadata'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "full",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'full'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "round_robin",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'round_robin'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'ROUND_ROBIN'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "random",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'random'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "200",
+    "value" : 200
+  }, {
+    "yaml" : "'404'",
+    "value" : 404
+  }, {
+    "yaml" : "99",
+    "value" : 99
+  }, {
+    "yaml" : "600",
+    "value" : 600
+  }, {
+    "yaml" : "[]",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[a, b]",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[1, '2', x]",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: b}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a list\nt.yaml: 1 error"
+  } ],
+  "Double" : [ {
+    "yaml" : "true",
+    "error" : "t.yaml:1:1: v: expected a number, got true\nt.yaml: 1 error"
+  }, {
+    "yaml" : "false",
+    "error" : "t.yaml:1:1: v: expected a number, got false\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'true'",
+    "error" : "t.yaml:1:1: v: expected a number, got 'true'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "TRUE",
+    "error" : "t.yaml:1:1: v: expected a number, got 'TRUE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "yes",
+    "error" : "t.yaml:1:1: v: expected a number, got 'yes'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "on",
+    "error" : "t.yaml:1:1: v: expected a number, got 'on'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1",
+    "value" : 1.0
+  }, {
+    "yaml" : "0",
+    "value" : 0.0
+  }, {
+    "yaml" : "-1",
+    "value" : -1.0
+  }, {
+    "yaml" : "'1'",
+    "value" : 1.0
+  }, {
+    "yaml" : "' 1'",
+    "value" : 1.0
+  }, {
+    "yaml" : "1.0",
+    "value" : 1.0
+  }, {
+    "yaml" : "1.5",
+    "value" : 1.5
+  }, {
+    "yaml" : "-1.5",
+    "value" : -1.5
+  }, {
+    "yaml" : "1e3",
+    "value" : 1000.0
+  }, {
+    "yaml" : ".inf",
+    "error" : "t.yaml:1:1: v: expected a number, got '.inf'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".nan",
+    "error" : "t.yaml:1:1: v: expected a number, got '.nan'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483647",
+    "value" : 2.147483647E9
+  }, {
+    "yaml" : "2147483648",
+    "value" : 2.147483648E9
+  }, {
+    "yaml" : "9223372036854775808",
+    "value" : 9.223372036854776E18
+  }, {
+    "yaml" : "''",
+    "error" : "t.yaml:1:1: v: expected a number, got ''\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' '",
+    "error" : "t.yaml:1:1: v: expected a number, got ' '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "null",
+    "value" : null
+  }, {
+    "yaml" : "~",
+    "error" : "t.yaml:1:1: v: expected a number, got '~'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "",
+    "value" : null
+  }, {
+    "yaml" : "abc",
+    "error" : "t.yaml:1:1: v: expected a number, got 'abc'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'a b'",
+    "error" : "t.yaml:1:1: v: expected a number, got 'a b'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5s",
+    "error" : "t.yaml:1:1: v: expected a number, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'5s'",
+    "error" : "t.yaml:1:1: v: expected a number, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5",
+    "value" : 5.0
+  }, {
+    "yaml" : "1500ms",
+    "error" : "t.yaml:1:1: v: expected a number, got '1500ms'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8kb",
+    "error" : "t.yaml:1:1: v: expected a number, got '8kb'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8KB",
+    "error" : "t.yaml:1:1: v: expected a number, got '8KB'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8192",
+    "value" : 8192.0
+  }, {
+    "yaml" : "none",
+    "error" : "t.yaml:1:1: v: expected a number, got 'none'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "NONE",
+    "error" : "t.yaml:1:1: v: expected a number, got 'NONE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "None",
+    "error" : "t.yaml:1:1: v: expected a number, got 'None'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "metadata",
+    "error" : "t.yaml:1:1: v: expected a number, got 'metadata'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "full",
+    "error" : "t.yaml:1:1: v: expected a number, got 'full'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "round_robin",
+    "error" : "t.yaml:1:1: v: expected a number, got 'round_robin'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "error" : "t.yaml:1:1: v: expected a number, got 'ROUND_ROBIN'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "random",
+    "error" : "t.yaml:1:1: v: expected a number, got 'random'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "200",
+    "value" : 200.0
+  }, {
+    "yaml" : "'404'",
+    "value" : 404.0
+  }, {
+    "yaml" : "99",
+    "value" : 99.0
+  }, {
+    "yaml" : "600",
+    "value" : 600.0
+  }, {
+    "yaml" : "[]",
+    "error" : "t.yaml:1:1: v: expected a number, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[a, b]",
+    "error" : "t.yaml:1:1: v: expected a number, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[1, '2', x]",
+    "error" : "t.yaml:1:1: v: expected a number, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{}",
+    "error" : "t.yaml:1:1: v: expected a number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: b}",
+    "error" : "t.yaml:1:1: v: expected a number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:1: v: expected a number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "error" : "t.yaml:1:1: v: expected a number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "error" : "t.yaml:1:1: v: expected a number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "error" : "t.yaml:1:1: v: expected a number, got a list\nt.yaml: 1 error"
+  } ],
+  "String" : [ {
+    "yaml" : "true",
+    "value" : "true"
+  }, {
+    "yaml" : "false",
+    "value" : "false"
+  }, {
+    "yaml" : "'true'",
+    "value" : "true"
+  }, {
+    "yaml" : "TRUE",
+    "value" : "TRUE"
+  }, {
+    "yaml" : "yes",
+    "value" : "yes"
+  }, {
+    "yaml" : "on",
+    "value" : "on"
+  }, {
+    "yaml" : "1",
+    "value" : "1"
+  }, {
+    "yaml" : "0",
+    "value" : "0"
+  }, {
+    "yaml" : "-1",
+    "value" : "-1"
+  }, {
+    "yaml" : "'1'",
+    "value" : "1"
+  }, {
+    "yaml" : "' 1'",
+    "value" : " 1"
+  }, {
+    "yaml" : "1.0",
+    "value" : "1.0"
+  }, {
+    "yaml" : "1.5",
+    "value" : "1.5"
+  }, {
+    "yaml" : "-1.5",
+    "value" : "-1.5"
+  }, {
+    "yaml" : "1e3",
+    "value" : "1e3"
+  }, {
+    "yaml" : ".inf",
+    "value" : ".inf"
+  }, {
+    "yaml" : ".nan",
+    "value" : ".nan"
+  }, {
+    "yaml" : "2147483647",
+    "value" : "2147483647"
+  }, {
+    "yaml" : "2147483648",
+    "value" : "2147483648"
+  }, {
+    "yaml" : "9223372036854775808",
+    "value" : "9223372036854775808"
+  }, {
+    "yaml" : "''",
+    "value" : ""
+  }, {
+    "yaml" : "' '",
+    "value" : " "
+  }, {
+    "yaml" : "null",
+    "value" : null
+  }, {
+    "yaml" : "~",
+    "value" : "~"
+  }, {
+    "yaml" : "",
+    "value" : null
+  }, {
+    "yaml" : "abc",
+    "value" : "abc"
+  }, {
+    "yaml" : "'a b'",
+    "value" : "a b"
+  }, {
+    "yaml" : "5s",
+    "value" : "5s"
+  }, {
+    "yaml" : "'5s'",
+    "value" : "5s"
+  }, {
+    "yaml" : "5",
+    "value" : "5"
+  }, {
+    "yaml" : "1500ms",
+    "value" : "1500ms"
+  }, {
+    "yaml" : "8kb",
+    "value" : "8kb"
+  }, {
+    "yaml" : "8KB",
+    "value" : "8KB"
+  }, {
+    "yaml" : "8192",
+    "value" : "8192"
+  }, {
+    "yaml" : "none",
+    "value" : "none"
+  }, {
+    "yaml" : "NONE",
+    "value" : "NONE"
+  }, {
+    "yaml" : "None",
+    "value" : "None"
+  }, {
+    "yaml" : "metadata",
+    "value" : "metadata"
+  }, {
+    "yaml" : "full",
+    "value" : "full"
+  }, {
+    "yaml" : "round_robin",
+    "value" : "round_robin"
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "value" : "ROUND_ROBIN"
+  }, {
+    "yaml" : "random",
+    "value" : "random"
+  }, {
+    "yaml" : "200",
+    "value" : "200"
+  }, {
+    "yaml" : "'404'",
+    "value" : "404"
+  }, {
+    "yaml" : "99",
+    "value" : "99"
+  }, {
+    "yaml" : "600",
+    "value" : "600"
+  }, {
+    "yaml" : "[]",
+    "error" : "t.yaml:1:1: v: expected text, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[a, b]",
+    "error" : "t.yaml:1:1: v: expected text, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[1, '2', x]",
+    "error" : "t.yaml:1:1: v: expected text, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{}",
+    "error" : "t.yaml:1:1: v: expected text, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: b}",
+    "error" : "t.yaml:1:1: v: expected text, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:1: v: expected text, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "error" : "t.yaml:1:1: v: expected text, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "error" : "t.yaml:1:1: v: expected text, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "error" : "t.yaml:1:1: v: expected text, got a list\nt.yaml: 1 error"
+  } ],
+  "Duration" : [ {
+    "yaml" : "true",
+    "error" : "t.yaml:1:1: v: 'true' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "false",
+    "error" : "t.yaml:1:1: v: 'false' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'true'",
+    "error" : "t.yaml:1:1: v: 'true' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "TRUE",
+    "error" : "t.yaml:1:1: v: 'TRUE' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "yes",
+    "error" : "t.yaml:1:1: v: 'yes' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "on",
+    "error" : "t.yaml:1:1: v: 'on' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1",
+    "error" : "t.yaml:1:1: v: '1' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "0",
+    "error" : "t.yaml:1:1: v: '0' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1",
+    "error" : "t.yaml:1:1: v: '-1' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'1'",
+    "error" : "t.yaml:1:1: v: '1' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' 1'",
+    "error" : "t.yaml:1:1: v: ' 1' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.0",
+    "error" : "t.yaml:1:1: v: '1.0' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.5",
+    "error" : "t.yaml:1:1: v: '1.5' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1.5",
+    "error" : "t.yaml:1:1: v: '-1.5' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1e3",
+    "error" : "t.yaml:1:1: v: '1e3' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".inf",
+    "error" : "t.yaml:1:1: v: '.inf' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".nan",
+    "error" : "t.yaml:1:1: v: '.nan' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483647",
+    "error" : "t.yaml:1:1: v: '2147483647' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483648",
+    "error" : "t.yaml:1:1: v: '2147483648' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "9223372036854775808",
+    "error" : "t.yaml:1:1: v: '9223372036854775808' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "''",
+    "error" : "t.yaml:1:1: v: '' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' '",
+    "error" : "t.yaml:1:1: v: ' ' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "null",
+    "value" : null
+  }, {
+    "yaml" : "~",
+    "error" : "t.yaml:1:1: v: '~' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "",
+    "value" : null
+  }, {
+    "yaml" : "abc",
+    "error" : "t.yaml:1:1: v: 'abc' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'a b'",
+    "error" : "t.yaml:1:1: v: 'a b' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5s",
+    "value" : "5s"
+  }, {
+    "yaml" : "'5s'",
+    "value" : "5s"
+  }, {
+    "yaml" : "5",
+    "error" : "t.yaml:1:1: v: '5' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1500ms",
+    "value" : "1500ms"
+  }, {
+    "yaml" : "8kb",
+    "error" : "t.yaml:1:1: v: '8kb' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8KB",
+    "error" : "t.yaml:1:1: v: '8KB' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8192",
+    "error" : "t.yaml:1:1: v: '8192' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "none",
+    "error" : "t.yaml:1:1: v: 'none' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "NONE",
+    "error" : "t.yaml:1:1: v: 'NONE' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "None",
+    "error" : "t.yaml:1:1: v: 'None' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "metadata",
+    "error" : "t.yaml:1:1: v: 'metadata' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "full",
+    "error" : "t.yaml:1:1: v: 'full' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "round_robin",
+    "error" : "t.yaml:1:1: v: 'round_robin' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "error" : "t.yaml:1:1: v: 'ROUND_ROBIN' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "random",
+    "error" : "t.yaml:1:1: v: 'random' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "200",
+    "error" : "t.yaml:1:1: v: '200' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'404'",
+    "error" : "t.yaml:1:1: v: '404' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "99",
+    "error" : "t.yaml:1:1: v: '99' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "600",
+    "error" : "t.yaml:1:1: v: '600' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[]",
+    "error" : "t.yaml:1:1: v: expected a duration such as 5s, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[a, b]",
+    "error" : "t.yaml:1:1: v: expected a duration such as 5s, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[1, '2', x]",
+    "error" : "t.yaml:1:1: v: expected a duration such as 5s, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{}",
+    "error" : "t.yaml:1:1: v: expected a duration such as 5s, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: b}",
+    "error" : "t.yaml:1:1: v: expected a duration such as 5s, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:1: v: expected a duration such as 5s, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "error" : "t.yaml:1:1: v: expected a duration such as 5s, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "error" : "t.yaml:1:1: v: expected a duration such as 5s, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "error" : "t.yaml:1:1: v: expected a duration such as 5s, got a list\nt.yaml: 1 error"
+  } ],
+  "DataSize" : [ {
+    "yaml" : "true",
+    "error" : "t.yaml:1:1: v: 'true' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "false",
+    "error" : "t.yaml:1:1: v: 'false' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'true'",
+    "error" : "t.yaml:1:1: v: 'true' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "TRUE",
+    "error" : "t.yaml:1:1: v: 'TRUE' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "yes",
+    "error" : "t.yaml:1:1: v: 'yes' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "on",
+    "error" : "t.yaml:1:1: v: 'on' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1",
+    "value" : "1b"
+  }, {
+    "yaml" : "0",
+    "value" : "0b"
+  }, {
+    "yaml" : "-1",
+    "error" : "t.yaml:1:1: v: '-1' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'1'",
+    "value" : "1b"
+  }, {
+    "yaml" : "' 1'",
+    "value" : "1b"
+  }, {
+    "yaml" : "1.0",
+    "error" : "t.yaml:1:1: v: '1.0' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.5",
+    "error" : "t.yaml:1:1: v: '1.5' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1.5",
+    "error" : "t.yaml:1:1: v: '-1.5' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1e3",
+    "error" : "t.yaml:1:1: v: '1e3' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".inf",
+    "error" : "t.yaml:1:1: v: '.inf' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".nan",
+    "error" : "t.yaml:1:1: v: '.nan' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483647",
+    "value" : "2147483647b"
+  }, {
+    "yaml" : "2147483648",
+    "value" : "2gb"
+  }, {
+    "yaml" : "9223372036854775808",
+    "error" : "t.yaml:1:1: v: '9223372036854775808' is too large a size\nt.yaml: 1 error"
+  }, {
+    "yaml" : "''",
+    "error" : "t.yaml:1:1: v: '' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' '",
+    "error" : "t.yaml:1:1: v: ' ' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "null",
+    "value" : null
+  }, {
+    "yaml" : "~",
+    "error" : "t.yaml:1:1: v: '~' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "",
+    "value" : null
+  }, {
+    "yaml" : "abc",
+    "error" : "t.yaml:1:1: v: 'abc' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'a b'",
+    "error" : "t.yaml:1:1: v: 'a b' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5s",
+    "error" : "t.yaml:1:1: v: '5s' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'5s'",
+    "error" : "t.yaml:1:1: v: '5s' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5",
+    "value" : "5b"
+  }, {
+    "yaml" : "1500ms",
+    "error" : "t.yaml:1:1: v: '1500ms' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8kb",
+    "value" : "8kb"
+  }, {
+    "yaml" : "8KB",
+    "value" : "8kb"
+  }, {
+    "yaml" : "8192",
+    "value" : "8kb"
+  }, {
+    "yaml" : "none",
+    "error" : "t.yaml:1:1: v: 'none' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "NONE",
+    "error" : "t.yaml:1:1: v: 'NONE' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "None",
+    "error" : "t.yaml:1:1: v: 'None' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "metadata",
+    "error" : "t.yaml:1:1: v: 'metadata' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "full",
+    "error" : "t.yaml:1:1: v: 'full' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "round_robin",
+    "error" : "t.yaml:1:1: v: 'round_robin' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "error" : "t.yaml:1:1: v: 'ROUND_ROBIN' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "random",
+    "error" : "t.yaml:1:1: v: 'random' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "200",
+    "value" : "200b"
+  }, {
+    "yaml" : "'404'",
+    "value" : "404b"
+  }, {
+    "yaml" : "99",
+    "value" : "99b"
+  }, {
+    "yaml" : "600",
+    "value" : "600b"
+  }, {
+    "yaml" : "[]",
+    "error" : "t.yaml:1:1: v: expected a size such as 8kb, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[a, b]",
+    "error" : "t.yaml:1:1: v: expected a size such as 8kb, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[1, '2', x]",
+    "error" : "t.yaml:1:1: v: expected a size such as 8kb, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{}",
+    "error" : "t.yaml:1:1: v: expected a size such as 8kb, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: b}",
+    "error" : "t.yaml:1:1: v: expected a size such as 8kb, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:1: v: expected a size such as 8kb, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "error" : "t.yaml:1:1: v: expected a size such as 8kb, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "error" : "t.yaml:1:1: v: expected a size such as 8kb, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "error" : "t.yaml:1:1: v: expected a size such as 8kb, got a list\nt.yaml: 1 error"
+  } ],
+  "JournalLevel" : [ {
+    "yaml" : "true",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got true\nt.yaml: 1 error"
+  }, {
+    "yaml" : "false",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got false\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'true'",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got 'true'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "TRUE",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got 'TRUE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "yes",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got 'yes'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "on",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got 'on'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got the number 1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "0",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got the number 0\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got the number -1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'1'",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got '1'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' 1'",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got ' 1'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.0",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got '1.0'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.5",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got '1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1.5",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got '-1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1e3",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got '1e3'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".inf",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got '.inf'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".nan",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got '.nan'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483647",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got the number 2147483647\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483648",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got the number 2147483648\nt.yaml: 1 error"
+  }, {
+    "yaml" : "9223372036854775808",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got the number 9223372036854775808\nt.yaml: 1 error"
+  }, {
+    "yaml" : "''",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got ''\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' '",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got ' '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "null",
+    "value" : null
+  }, {
+    "yaml" : "~",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got '~'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "",
+    "value" : null
+  }, {
+    "yaml" : "abc",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got 'abc'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'a b'",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got 'a b'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5s",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'5s'",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got the number 5\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1500ms",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got '1500ms'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8kb",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got '8kb'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8KB",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got '8KB'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8192",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got the number 8192\nt.yaml: 1 error"
+  }, {
+    "yaml" : "none",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got 'none'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "NONE",
+    "value" : "NONE"
+  }, {
+    "yaml" : "None",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got 'None'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "metadata",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got 'metadata'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "full",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got 'full'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "round_robin",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got 'round_robin'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got 'ROUND_ROBIN'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "random",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got 'random'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "200",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got the number 200\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'404'",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got '404'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "99",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got the number 99\nt.yaml: 1 error"
+  }, {
+    "yaml" : "600",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got the number 600\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[]",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[a, b]",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[1, '2', x]",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{}",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: b}",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got a list\nt.yaml: 1 error"
+  } ],
+  "Strategy" : [ {
+    "yaml" : "true",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got true\nt.yaml: 1 error"
+  }, {
+    "yaml" : "false",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got false\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'true'",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got 'true'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "TRUE",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got 'TRUE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "yes",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got 'yes'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "on",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got 'on'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got the number 1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "0",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got the number 0\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got the number -1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'1'",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got '1'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' 1'",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got ' 1'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.0",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got '1.0'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.5",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got '1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1.5",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got '-1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1e3",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got '1e3'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".inf",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got '.inf'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".nan",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got '.nan'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483647",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got the number 2147483647\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483648",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got the number 2147483648\nt.yaml: 1 error"
+  }, {
+    "yaml" : "9223372036854775808",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got the number 9223372036854775808\nt.yaml: 1 error"
+  }, {
+    "yaml" : "''",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got ''\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' '",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got ' '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "null",
+    "value" : null
+  }, {
+    "yaml" : "~",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got '~'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "",
+    "value" : null
+  }, {
+    "yaml" : "abc",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got 'abc'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'a b'",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got 'a b'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5s",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'5s'",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got the number 5\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1500ms",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got '1500ms'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8kb",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got '8kb'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8KB",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got '8KB'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8192",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got the number 8192\nt.yaml: 1 error"
+  }, {
+    "yaml" : "none",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got 'none'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "NONE",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got 'NONE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "None",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got 'None'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "metadata",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got 'metadata'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "full",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got 'full'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "round_robin",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got 'round_robin'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "value" : "ROUND_ROBIN"
+  }, {
+    "yaml" : "random",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got 'random'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "200",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got the number 200\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'404'",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got '404'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "99",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got the number 99\nt.yaml: 1 error"
+  }, {
+    "yaml" : "600",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got the number 600\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[]",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[a, b]",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[1, '2', x]",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{}",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: b}",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got a list\nt.yaml: 1 error"
+  } ],
+  "HttpStatus" : [ {
+    "yaml" : "true",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'true'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "false",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'false'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'true'",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'true'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "TRUE",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'TRUE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "yes",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'yes'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "on",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'on'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1",
+    "error" : "t.yaml:1:1: v: an HTTP status code is from 100 to 599, but this is 1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "0",
+    "error" : "t.yaml:1:1: v: an HTTP status code is from 100 to 599, but this is 0\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1",
+    "error" : "t.yaml:1:1: v: an HTTP status code is from 100 to 599, but this is -1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'1'",
+    "error" : "t.yaml:1:1: v: an HTTP status code is from 100 to 599, but this is 1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' 1'",
+    "error" : "t.yaml:1:1: v: an HTTP status code is from 100 to 599, but this is 1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.0",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got '1.0'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.5",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got '1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1.5",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got '-1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1e3",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got '1e3'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".inf",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got '.inf'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".nan",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got '.nan'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483647",
+    "error" : "t.yaml:1:1: v: an HTTP status code is from 100 to 599, but this is 2147483647\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483648",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got '2147483648'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "9223372036854775808",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got '9223372036854775808'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "''",
+    "error" : "t.yaml:1:1: v: an HTTP status code cannot be empty\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' '",
+    "error" : "t.yaml:1:1: v: an HTTP status code cannot be empty\nt.yaml: 1 error"
+  }, {
+    "yaml" : "null",
+    "value" : null
+  }, {
+    "yaml" : "~",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got '~'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "",
+    "value" : null
+  }, {
+    "yaml" : "abc",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'abc'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'a b'",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'a b'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5s",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'5s'",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5",
+    "error" : "t.yaml:1:1: v: an HTTP status code is from 100 to 599, but this is 5\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1500ms",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got '1500ms'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8kb",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got '8kb'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8KB",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got '8KB'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8192",
+    "error" : "t.yaml:1:1: v: an HTTP status code is from 100 to 599, but this is 8192\nt.yaml: 1 error"
+  }, {
+    "yaml" : "none",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'none'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "NONE",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'NONE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "None",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'None'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "metadata",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'metadata'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "full",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'full'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "round_robin",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'round_robin'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'ROUND_ROBIN'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "random",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'random'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "200",
+    "value" : 200
+  }, {
+    "yaml" : "'404'",
+    "value" : 404
+  }, {
+    "yaml" : "99",
+    "error" : "t.yaml:1:1: v: an HTTP status code is from 100 to 599, but this is 99\nt.yaml: 1 error"
+  }, {
+    "yaml" : "600",
+    "error" : "t.yaml:1:1: v: an HTTP status code is from 100 to 599, but this is 600\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[]",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[a, b]",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[1, '2', x]",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{}",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: b}",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got a list\nt.yaml: 1 error"
+  } ],
+  "List<String>" : [ {
+    "yaml" : "true",
+    "value" : [ "true" ]
+  }, {
+    "yaml" : "false",
+    "value" : [ "false" ]
+  }, {
+    "yaml" : "'true'",
+    "value" : [ "true" ]
+  }, {
+    "yaml" : "TRUE",
+    "value" : [ "TRUE" ]
+  }, {
+    "yaml" : "yes",
+    "value" : [ "yes" ]
+  }, {
+    "yaml" : "on",
+    "value" : [ "on" ]
+  }, {
+    "yaml" : "1",
+    "value" : [ "1" ]
+  }, {
+    "yaml" : "0",
+    "value" : [ "0" ]
+  }, {
+    "yaml" : "-1",
+    "value" : [ "-1" ]
+  }, {
+    "yaml" : "'1'",
+    "value" : [ "1" ]
+  }, {
+    "yaml" : "' 1'",
+    "value" : [ " 1" ]
+  }, {
+    "yaml" : "1.0",
+    "value" : [ "1.0" ]
+  }, {
+    "yaml" : "1.5",
+    "value" : [ "1.5" ]
+  }, {
+    "yaml" : "-1.5",
+    "value" : [ "-1.5" ]
+  }, {
+    "yaml" : "1e3",
+    "value" : [ "1e3" ]
+  }, {
+    "yaml" : ".inf",
+    "value" : [ ".inf" ]
+  }, {
+    "yaml" : ".nan",
+    "value" : [ ".nan" ]
+  }, {
+    "yaml" : "2147483647",
+    "value" : [ "2147483647" ]
+  }, {
+    "yaml" : "2147483648",
+    "value" : [ "2147483648" ]
+  }, {
+    "yaml" : "9223372036854775808",
+    "value" : [ "9223372036854775808" ]
+  }, {
+    "yaml" : "''",
+    "value" : [ "" ]
+  }, {
+    "yaml" : "' '",
+    "value" : [ " " ]
+  }, {
+    "yaml" : "null",
+    "value" : null
+  }, {
+    "yaml" : "~",
+    "value" : [ "~" ]
+  }, {
+    "yaml" : "",
+    "value" : null
+  }, {
+    "yaml" : "abc",
+    "value" : [ "abc" ]
+  }, {
+    "yaml" : "'a b'",
+    "value" : [ "a b" ]
+  }, {
+    "yaml" : "5s",
+    "value" : [ "5s" ]
+  }, {
+    "yaml" : "'5s'",
+    "value" : [ "5s" ]
+  }, {
+    "yaml" : "5",
+    "value" : [ "5" ]
+  }, {
+    "yaml" : "1500ms",
+    "value" : [ "1500ms" ]
+  }, {
+    "yaml" : "8kb",
+    "value" : [ "8kb" ]
+  }, {
+    "yaml" : "8KB",
+    "value" : [ "8KB" ]
+  }, {
+    "yaml" : "8192",
+    "value" : [ "8192" ]
+  }, {
+    "yaml" : "none",
+    "value" : [ "none" ]
+  }, {
+    "yaml" : "NONE",
+    "value" : [ "NONE" ]
+  }, {
+    "yaml" : "None",
+    "value" : [ "None" ]
+  }, {
+    "yaml" : "metadata",
+    "value" : [ "metadata" ]
+  }, {
+    "yaml" : "full",
+    "value" : [ "full" ]
+  }, {
+    "yaml" : "round_robin",
+    "value" : [ "round_robin" ]
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "value" : [ "ROUND_ROBIN" ]
+  }, {
+    "yaml" : "random",
+    "value" : [ "random" ]
+  }, {
+    "yaml" : "200",
+    "value" : [ "200" ]
+  }, {
+    "yaml" : "'404'",
+    "value" : [ "404" ]
+  }, {
+    "yaml" : "99",
+    "value" : [ "99" ]
+  }, {
+    "yaml" : "600",
+    "value" : [ "600" ]
+  }, {
+    "yaml" : "[]",
+    "value" : [ ]
+  }, {
+    "yaml" : "[a, b]",
+    "value" : [ "a", "b" ]
+  }, {
+    "yaml" : "[1, '2', x]",
+    "value" : [ "1", "2", "x" ]
+  }, {
+    "yaml" : "{}",
+    "error" : "t.yaml:1:1: v: expected text, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: b}",
+    "error" : "t.yaml:1:1: v: expected text, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:1: v: expected text, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "error" : "t.yaml:1:1: v: expected text, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "error" : "t.yaml:1:1: v: expected text, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "error" : "t.yaml:1:5: v[0]: expected text, got a mapping\nt.yaml: 1 error"
+  } ],
+  "List<Integer>" : [ {
+    "yaml" : "true",
+    "error" : "t.yaml:1:1: v: expected a whole number, got true\nt.yaml: 1 error"
+  }, {
+    "yaml" : "false",
+    "error" : "t.yaml:1:1: v: expected a whole number, got false\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'true'",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'true'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "TRUE",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'TRUE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "yes",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'yes'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "on",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'on'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1",
+    "value" : [ 1 ]
+  }, {
+    "yaml" : "0",
+    "value" : [ 0 ]
+  }, {
+    "yaml" : "-1",
+    "value" : [ -1 ]
+  }, {
+    "yaml" : "'1'",
+    "value" : [ 1 ]
+  }, {
+    "yaml" : "' 1'",
+    "value" : [ 1 ]
+  }, {
+    "yaml" : "1.0",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '1.0'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.5",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1.5",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '-1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1e3",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '1e3'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".inf",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '.inf'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".nan",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '.nan'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483647",
+    "value" : [ 2147483647 ]
+  }, {
+    "yaml" : "2147483648",
+    "error" : "t.yaml:1:1: v: 2147483648 is too large; the largest allowed is 2147483647\nt.yaml: 1 error"
+  }, {
+    "yaml" : "9223372036854775808",
+    "error" : "t.yaml:1:1: v: 9223372036854775808 is too large; the largest allowed is 2147483647\nt.yaml: 1 error"
+  }, {
+    "yaml" : "''",
+    "error" : "t.yaml:1:1: v: expected a whole number, got ''\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' '",
+    "error" : "t.yaml:1:1: v: expected a whole number, got ' '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "null",
+    "value" : null
+  }, {
+    "yaml" : "~",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '~'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "",
+    "value" : null
+  }, {
+    "yaml" : "abc",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'abc'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'a b'",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'a b'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5s",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'5s'",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5",
+    "value" : [ 5 ]
+  }, {
+    "yaml" : "1500ms",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '1500ms'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8kb",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '8kb'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8KB",
+    "error" : "t.yaml:1:1: v: expected a whole number, got '8KB'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8192",
+    "value" : [ 8192 ]
+  }, {
+    "yaml" : "none",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'none'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "NONE",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'NONE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "None",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'None'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "metadata",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'metadata'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "full",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'full'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "round_robin",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'round_robin'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'ROUND_ROBIN'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "random",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'random'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "200",
+    "value" : [ 200 ]
+  }, {
+    "yaml" : "'404'",
+    "value" : [ 404 ]
+  }, {
+    "yaml" : "99",
+    "value" : [ 99 ]
+  }, {
+    "yaml" : "600",
+    "value" : [ 600 ]
+  }, {
+    "yaml" : "[]",
+    "value" : [ ]
+  }, {
+    "yaml" : "[a, b]",
+    "error" : "t.yaml:1:5: v[0]: expected a whole number, got 'a'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[1, '2', x]",
+    "error" : "t.yaml:1:13: v[2]: expected a whole number, got 'x'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: b}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "error" : "t.yaml:1:1: v: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "error" : "t.yaml:1:5: v[0]: expected a whole number, got a mapping\nt.yaml: 1 error"
+  } ],
+  "Map<String,String>" : [ {
+    "yaml" : "true",
+    "error" : "t.yaml:1:1: v: expected a mapping, got true\nt.yaml: 1 error"
+  }, {
+    "yaml" : "false",
+    "error" : "t.yaml:1:1: v: expected a mapping, got false\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'true'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'true'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "TRUE",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'TRUE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "yes",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'yes'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "on",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'on'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "0",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 0\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number -1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'1'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '1'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' 1'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got ' 1'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.0",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '1.0'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.5",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1.5",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '-1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1e3",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '1e3'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".inf",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '.inf'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".nan",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '.nan'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483647",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 2147483647\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483648",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 2147483648\nt.yaml: 1 error"
+  }, {
+    "yaml" : "9223372036854775808",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 9223372036854775808\nt.yaml: 1 error"
+  }, {
+    "yaml" : "''",
+    "error" : "t.yaml:1:1: v: expected a mapping, got ''\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' '",
+    "error" : "t.yaml:1:1: v: expected a mapping, got ' '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "null",
+    "value" : null
+  }, {
+    "yaml" : "~",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '~'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "",
+    "value" : null
+  }, {
+    "yaml" : "abc",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'abc'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'a b'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'a b'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5s",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'5s'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 5\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1500ms",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '1500ms'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8kb",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '8kb'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8KB",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '8KB'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8192",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 8192\nt.yaml: 1 error"
+  }, {
+    "yaml" : "none",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'none'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "NONE",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'NONE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "None",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'None'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "metadata",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'metadata'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "full",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'full'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "round_robin",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'round_robin'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'ROUND_ROBIN'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "random",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'random'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "200",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 200\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'404'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '404'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "99",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 99\nt.yaml: 1 error"
+  }, {
+    "yaml" : "600",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 600\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[]",
+    "error" : "t.yaml:1:1: v: expected a mapping, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[a, b]",
+    "error" : "t.yaml:1:1: v: expected a mapping, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[1, '2', x]",
+    "error" : "t.yaml:1:1: v: expected a mapping, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{}",
+    "value" : { }
+  }, {
+    "yaml" : "{a: b}",
+    "value" : {
+      "a" : "b"
+    }
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:11: v.b: expected text, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "value" : {
+      "name" : "x",
+      "count" : "2"
+    }
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "value" : {
+      "name" : "x",
+      "size" : "2"
+    }
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "error" : "t.yaml:1:1: v: expected a mapping, got a list\nt.yaml: 1 error"
+  } ],
+  "Mapping" : [ {
+    "yaml" : "true",
+    "error" : "t.yaml:1:1: v: expected a mapping, got true\nt.yaml: 1 error"
+  }, {
+    "yaml" : "false",
+    "error" : "t.yaml:1:1: v: expected a mapping, got false\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'true'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'true'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "TRUE",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'TRUE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "yes",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'yes'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "on",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'on'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "0",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 0\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number -1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'1'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '1'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' 1'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got ' 1'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.0",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '1.0'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.5",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1.5",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '-1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1e3",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '1e3'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".inf",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '.inf'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".nan",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '.nan'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483647",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 2147483647\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483648",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 2147483648\nt.yaml: 1 error"
+  }, {
+    "yaml" : "9223372036854775808",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 9223372036854775808\nt.yaml: 1 error"
+  }, {
+    "yaml" : "''",
+    "error" : "t.yaml:1:1: v: expected a mapping, got ''\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' '",
+    "error" : "t.yaml:1:1: v: expected a mapping, got ' '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "null",
+    "value" : null
+  }, {
+    "yaml" : "~",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '~'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "",
+    "value" : null
+  }, {
+    "yaml" : "abc",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'abc'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'a b'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'a b'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5s",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'5s'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 5\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1500ms",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '1500ms'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8kb",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '8kb'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8KB",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '8KB'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8192",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 8192\nt.yaml: 1 error"
+  }, {
+    "yaml" : "none",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'none'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "NONE",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'NONE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "None",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'None'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "metadata",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'metadata'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "full",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'full'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "round_robin",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'round_robin'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'ROUND_ROBIN'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "random",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'random'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "200",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 200\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'404'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '404'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "99",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 99\nt.yaml: 1 error"
+  }, {
+    "yaml" : "600",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 600\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[]",
+    "error" : "t.yaml:1:1: v: expected a mapping, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[a, b]",
+    "error" : "t.yaml:1:1: v: expected a mapping, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[1, '2', x]",
+    "error" : "t.yaml:1:1: v: expected a mapping, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{}",
+    "value" : {
+      "name" : null,
+      "count" : null
+    }
+  }, {
+    "yaml" : "{a: b}",
+    "error" : "t.yaml:1:5: v.a: unknown option 'a'; the options here are count, name\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:5: v.a: unknown option 'a'; the options here are count, name\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "value" : {
+      "name" : "x",
+      "count" : 2
+    }
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "error" : "t.yaml:1:14: v.size: unknown option 'size'; the options here are count, name\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "error" : "t.yaml:1:1: v: expected a mapping, got a list\nt.yaml: 1 error"
+  } ],
+  "List<Mapping>" : [ {
+    "yaml" : "true",
+    "error" : "t.yaml:1:1: v: expected a mapping, got true\nt.yaml: 1 error"
+  }, {
+    "yaml" : "false",
+    "error" : "t.yaml:1:1: v: expected a mapping, got false\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'true'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'true'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "TRUE",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'TRUE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "yes",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'yes'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "on",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'on'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "0",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 0\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number -1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'1'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '1'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' 1'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got ' 1'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.0",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '1.0'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1.5",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "-1.5",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '-1.5'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1e3",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '1e3'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".inf",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '.inf'\nt.yaml: 1 error"
+  }, {
+    "yaml" : ".nan",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '.nan'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483647",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 2147483647\nt.yaml: 1 error"
+  }, {
+    "yaml" : "2147483648",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 2147483648\nt.yaml: 1 error"
+  }, {
+    "yaml" : "9223372036854775808",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 9223372036854775808\nt.yaml: 1 error"
+  }, {
+    "yaml" : "''",
+    "error" : "t.yaml:1:1: v: expected a mapping, got ''\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' '",
+    "error" : "t.yaml:1:1: v: expected a mapping, got ' '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "null",
+    "value" : null
+  }, {
+    "yaml" : "~",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '~'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "",
+    "value" : null
+  }, {
+    "yaml" : "abc",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'abc'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'a b'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'a b'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5s",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'5s'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '5s'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "5",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 5\nt.yaml: 1 error"
+  }, {
+    "yaml" : "1500ms",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '1500ms'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8kb",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '8kb'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8KB",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '8KB'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "8192",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 8192\nt.yaml: 1 error"
+  }, {
+    "yaml" : "none",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'none'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "NONE",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'NONE'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "None",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'None'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "metadata",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'metadata'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "full",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'full'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "round_robin",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'round_robin'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "ROUND_ROBIN",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'ROUND_ROBIN'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "random",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'random'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "200",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 200\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'404'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got '404'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "99",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 99\nt.yaml: 1 error"
+  }, {
+    "yaml" : "600",
+    "error" : "t.yaml:1:1: v: expected a mapping, got the number 600\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[]",
+    "value" : [ ]
+  }, {
+    "yaml" : "[a, b]",
+    "error" : "t.yaml:1:5: v[0]: expected a mapping, got 'a'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[1, '2', x]",
+    "error" : "t.yaml:1:5: v[0]: expected a mapping, got the number 1\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{}",
+    "value" : [ {
+      "name" : null,
+      "count" : null
+    } ]
+  }, {
+    "yaml" : "{a: b}",
+    "error" : "t.yaml:1:5: v.a: unknown option 'a'; the options here are count, name\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{a: 1, b: [c]}",
+    "error" : "t.yaml:1:5: v.a: unknown option 'a'; the options here are count, name\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{name: x, count: '2'}",
+    "value" : [ {
+      "name" : "x",
+      "count" : 2
+    } ]
+  }, {
+    "yaml" : "{name: x, size: 2}",
+    "error" : "t.yaml:1:14: v.size: unknown option 'size'; the options here are count, name\nt.yaml: 1 error"
+  }, {
+    "yaml" : "[{name: x}, {count: 3}]",
+    "value" : [ {
+      "name" : "x",
+      "count" : null
+    }, {
+      "name" : null,
+      "count" : 3
+    } ]
+  } ]
+}

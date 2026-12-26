@@ -75,7 +75,9 @@ Every load logs the file's `version` and the SHA-256 of the file as read, before
 
 ### YAML
 
-Each config file is one YAML document; a second (`---` followed by more) is refused at startup. Anchors (`&name`) are allowed but do nothing, and an alias (`*name`) is refused with its line, `routes.yaml:13:15: *backend is an alias, which r7 does not read; write the value out in full`, rather than read as the text `backend`. Share settings by declaring them on a group or the root. Of YAML's tags only `!!str` is read (`port: !!str 8080` is the text `8080`); any other, such as `!!int` or `!!binary`, is refused with its line.
+Each config file is one YAML document; a second (`---` followed by more) is refused at startup. Anchors (`&name`) are allowed but do nothing, and an alias (`*name`) is refused with its line, `routes.yaml:13:15: *backend is an alias, which r7 does not read; write the value out in full`, rather than read as the text `backend`. Share settings by declaring them on a group or the root. Of YAML's tags only `!!str` is read (`port: !!str 8080` is the text `8080`); any other, such as `!!int` or `!!binary`, is refused with its line. A float is read as the text it was written as, so `id: 1.10` is the route `1.10`, not `1.1`.
+
+A whole-number setting takes a number or text holding one (`port: 8080`, `port: '8080'`, `port: ${PORT:8080}`), and refuses `8080.5` and a number out of its range rather than truncating it. A true/false setting takes `true` or `false` (as text, in any case) and refuses a number. An enum such as a journal `level` takes its name as the reference writes it (`METADATA`), never a number. An empty value (`''`) is refused for any setting that is not text.
 
 ### Environment Variable Interpolation
 

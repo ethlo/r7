@@ -25,7 +25,7 @@ the change: it is the user-visible part of it.
 | `config/tailer/` | `TailerConfigCompatTest` (r7-tailer) |
 | `config/reaper/` | `ReaperConfigCompatTest` (r7-reaper) |
 | `config/environment.json` | `GatewayConfigCompatTest` |
-| `vectors/` | `CompatVectorsTest` (r7-server-blocking); `yaml-trees.json`: `YamlTreeVectorsTest` (r7-config) |
+| `vectors/` | `CompatVectorsTest` (r7-server-blocking); `yaml-trees.json`: `YamlTreeVectorsTest` (r7-config); `yaml-binding.json`: `YamlBindingVectorsTest` (r7-server-blocking) |
 | `journal/` | `JournalCompatTest` (r7-tailer) |
 
 ## Configuration (`config/`)
@@ -84,7 +84,8 @@ a value that fails holds `error`, the message, instead of a result.
 | File | Function |
 | --- | --- |
 | `fingerprints.json` | The journal's `fp:` fingerprint of a value under a key |
-| `yaml-trees.json` | YAML text as the config loader reads it before binding: each node with its type (`int`, `long`, `bigint`, `double`, `bool`, `null`, `str`, `binary`, `map`, `seq`), where each value and key was written (`line:column` by JSON Pointer), or the error and its position. Scalars resolve by YAML 1.2's JSON schema (`True`, `yes`, `~` and `0x1F` are text); aliases, second documents and tags other than `!!str` and `!` are refused. Where a syntax error is reported and how it is worded after `invalid YAML: ` are the Java parser's own: another implementation must refuse the same texts, and place an alias or a second document where Java does |
+| `yaml-trees.json` | YAML text as the config loader reads it before binding: each node with its type (`int`, `long`, `bigint`, `bool`, `null`, `str`, `map`, `seq`), where each value and key was written (`line:column` by JSON Pointer), or the error and its position. Scalars resolve by YAML 1.2's JSON schema (`True`, `yes`, `~` and `0x1F` are text), except that a float stays the text it was written as (`1.10`, `1e3`); aliases, second documents and tags other than `!!str` and `!` are refused. Where a syntax error is reported and how it is worded after `invalid YAML: ` are the Java parser's own: another implementation must refuse the same texts, and place an alias or a second document where Java does |
+| `yaml-binding.json` | Each of a set of YAML values (`v: <value>`) bound to each kind of setting r7 has: `Boolean`, `boolean`, `Integer`, `int`, `Long`, `Double`, `String`, `Duration`, `DataSize`, enums, `HttpStatus`, lists, maps and a record. Holds the bound value (durations and sizes as config files write them, enums by name) or the error. A whole number is a number or text holding one, in range; a boolean is `true` or `false`, or text saying one of them in any case; an enum is its name as written, never a number; an empty value is refused where it is not text |
 | `human-units.json` | Durations (to milliseconds) and data sizes (to bytes) as config files write them |
 | `cidr-ranges.json` | Parsing a `trusted_proxies` or `RemoteAddr` range, and whether it contains an address |
 | `request-paths.json` | Percent-decoding a request path, the path guard's verdict (`DOT_SEGMENT`, `BACKSLASH`, ...), and re-encoding the path for the upstream; encoding a query value |
