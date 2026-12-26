@@ -92,6 +92,14 @@ pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
                 .flatten()
             {
                 tag
+            } else if e.info() == "recursion limit exceeded" {
+                // saphyr counts flow levels to 255 and scans ahead of its events, so it stops
+                // before the level Java refuses is read: read the text up to here again, which
+                // holds that level
+                let prefix: String = chars[..mark.index().min(chars.len())].iter().collect();
+                parse(&prefix)
+                    .err()
+                    .unwrap_or_else(|| problem(position, format!("invalid YAML: {}", e.info())))
             } else {
                 problem(position, format!("invalid YAML: {}", e.info()))
             }
