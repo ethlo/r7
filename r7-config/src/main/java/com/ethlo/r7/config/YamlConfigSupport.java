@@ -245,6 +245,10 @@ public final class YamlConfigSupport
             }
             return treeAsWritten(mapper, contents);
         }
+        catch (final NumberTooLong e)
+        {
+            throw new ConfigurationException(List.of(e.problem)).in(yamlFile, null);
+        }
         catch (final JacksonYAMLParseException e)
         {
             throw new ConfigurationException(List.of(syntaxProblem(e))).in(yamlFile, null);
@@ -275,6 +279,21 @@ public final class YamlConfigSupport
         }
     }
 
+    /**
+     * A whole number longer than the parser reads, at its place: Jackson's own refusal names its
+     * constraint class and has no position.
+     */
+    private static final class NumberTooLong extends RuntimeException
+    {
+        private final transient ConfigProblem problem;
+
+        private NumberTooLong(final ConfigProblem problem)
+        {
+            super(problem.message(), null, false, false);
+            this.problem = problem;
+        }
+    }
+
     private static JsonNode node(final JsonParser parser, final JsonNodeFactory nodes)
     {
         return switch (parser.currentToken())
@@ -300,12 +319,20 @@ public final class YamlConfigSupport
                 yield array;
             }
             case VALUE_STRING, VALUE_NUMBER_FLOAT -> nodes.stringNode(parser.getString());
-            case VALUE_NUMBER_INT -> switch (parser.getNumberType())
+            case VALUE_NUMBER_INT ->
             {
-                case INT -> nodes.numberNode(parser.getIntValue());
-                case LONG -> nodes.numberNode(parser.getLongValue());
-                default -> nodes.numberNode(parser.getBigIntegerValue());
-            };
+                final int max = parser.streamReadConstraints().getMaxNumberLength();
+                if (parser.getString().length() > max)
+                {
+                    throw new NumberTooLong(new ConfigProblem(null, positionOf(parser), "invalid YAML: a number longer than " + max + " characters"));
+                }
+                yield switch (parser.getNumberType())
+                {
+                    case INT -> nodes.numberNode(parser.getIntValue());
+                    case LONG -> nodes.numberNode(parser.getLongValue());
+                    default -> nodes.numberNode(parser.getBigIntegerValue());
+                };
+            }
             case VALUE_TRUE -> nodes.booleanNode(true);
             case VALUE_FALSE -> nodes.booleanNode(false);
             case VALUE_NULL -> nodes.nullNode();
