@@ -11,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -344,6 +346,36 @@ public abstract class GatewaySecurityKit
         assertThat(received.has("Content-Length") && received.has("Transfer-Encoding")).isFalse();
     }
 
+    @Test
+    void aChunkedBodyWithTrailersArrives() throws Exception
+    {
+        final RecordingUpstream.Received received = forward("POST /kit/chunked HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n"
+                + "5\r\nhello\r\n0\r\nX-Trailer: t\r\n\r\n");
+        assertThat(received.bodyText()).isEqualTo("hello");
+    }
+
+    /**
+     * A chunked body the server cannot decode is the client's error: 400, and never a complete
+     * request upstream. Helidon fails these reads with unchecked exceptions of its own, which
+     * used to escape as an unexpected error and a 500 with a stack trace in the log.
+     */
+    @Test
+    void aMalformedChunkedBodyIsRefusedAsTheClientsError() throws Exception
+    {
+        final Map<String, String> bodies = new LinkedHashMap<>();
+        bodies.put("a size that is not hex", "zz\r\nhello\r\n0\r\n\r\n");
+        bodies.put("a size past any int", "ffffffffffffffffff\r\nhello\r\n0\r\n\r\n");
+        bodies.put("a bare LF after the size", "5\nhello\n0\n\n");
+        bodies.put("a chunk without its CRLF", "5\r\nhelloX0\r\n\r\n");
+        for (final Map.Entry<String, String> body : bodies.entrySet())
+        {
+            final int status = send("POST /kit/chunked HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n" + body.getValue());
+            assertThat(status).as("a chunked body with %s", body.getKey()).isEqualTo(400);
+            // RecordingUpstream records a chunked request only once its last chunk has arrived.
+            assertThat(this.upstream.next(SETTLE)).as("a chunked body with %s arrived complete", body.getKey()).isNull();
+        }
+    }
+
     // ============================================================================================
     // limits.*: the same bounds whichever server parses the request
     // ============================================================================================
@@ -379,6 +411,9 @@ public abstract class GatewaySecurityKit
     {
         final int status = send("GET /kit/limits HTTP/1.1\r\nHost: localhost\r\n" + headers(MAX_HEADER_COUNT + 5, 4) + "\r\n");
         assertRefused(status, "more headers than max_header_count");
+        // Refused as the client's doing, not answered 500: Helidon has no count limit, so r7's
+        // own check answers it, and that used to fail on a response no route had opened.
+        assertThat(status).as("more headers than max_header_count").isIn(400, 431);
     }
 
     @Test

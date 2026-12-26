@@ -173,13 +173,6 @@ JSON lines, headers come in `HashMap` order rather than as sent, every line afte
 with a space (Jackson's root value separator), and IPv6 addresses are written uncompressed
 (`2001:db8:0:0:0:0:0:1`). These are fixed in Java first, so that the message becomes the contract, and the files here are regenerated with the fix.
 
-The HTTP scripts record these as the Java gateway answers today, and they are to be fixed in Java
-first too:
-
-- A chunk extension (`5;ext=1`), which a recipient must ignore, gets `500` (`chunked-with-extension-and-trailer`).
-- A malformed chunked body (size not hex, too large, LF without CR) gets `500` and a logged stack
-  trace instead of `400`; a chunk without its CRLF gets no response at all.
-- More headers than `max_header_count` gets `500` (`too-many-headers`).
-- An upstream body shorter than its `Content-Length` gets `500` rather than `502`.
-- HTTP/1.0, HTTP/0.9, an unknown version and a request line ended by a bare LF get no response:
-  the connection is closed unanswered.
+The HTTP scripts record one more as the Java gateway answers today, to be fixed in Java first
+too: an upstream body shorter than its `Content-Length` gets `500` rather than `502`
+(`upstream-short-body`).
