@@ -8,7 +8,9 @@ pub struct Uri {
     /// The host of a server-based authority; `None` for an opaque URI, a missing authority, or one
     /// Java reads as registry-based (`my_host:80`, where `_` cannot be in a host name).
     pub host: Option<String>,
-    pub port: Option<u16>,
+    /// As Java keeps it: any number up to `i32::MAX`; whether a socket takes it is the connect's
+    /// business.
+    pub port: Option<u32>,
     pub path: String,
     pub query: Option<String>,
     pub fragment: Option<String>,
@@ -122,9 +124,12 @@ fn check_characters(text: &str) -> Result<(), String> {
 
 /// A server-based authority's host and port, or `None` where Java falls back to a registry-based
 /// one. A bracketed IPv6 literal that does not parse, or a port that is not a number, is refused.
-fn server(authority: &str) -> Result<Option<(String, Option<u16>)>, String> {
+fn server(authority: &str) -> Result<Option<(String, Option<u32>)>, String> {
     // User info ends at the first `@`; a second leaves no server-based authority
-    let host_port = authority.split_once('@').map_or(authority, |(_, h)| h);
+    let (user_info, host_port) = authority.split_once('@').map_or(("", authority), |(u, h)| (u, h));
+    if user_info.contains(['[', ']']) {
+        return Err("Illegal character in user info".to_owned());
+    }
     if host_port.contains('@') {
         return if host_port.contains('[') {
             Err("Illegal character in hostname".to_owned())
@@ -194,6 +199,20 @@ pub fn host_problem(host: &str) -> Option<&'static str> {
         .then_some("must have a host that is a name starting with a letter, or an IPv4 address written as four numbers")
 }
 
+/// Java's `UrlHosts.redacted`: the URL with any user info in its authority shown as `******`,
+/// read as text so a URL that does not parse is covered too. The last `@` before the path ends it.
+pub fn redacted(url: &str) -> std::borrow::Cow<'_, str> {
+    let Some(scheme) = url.find("://") else {
+        return url.into();
+    };
+    let start = scheme + 3;
+    let end = url[start..].find(['/', '?', '#']).map_or(url.len(), |e| start + e);
+    match url[start..end].rfind('@') {
+        Some(at) => format!("{}******{}", &url[..start], &url[start + at..]).into(),
+        None => url.into(),
+    }
+}
+
 /// Java's `[0-9]{1,3}(\.[0-9]{1,3}){3}`: four runs of one to three digits, any value.
 fn is_ipv4_quad(host: &str) -> bool {
     let parts: Vec<&str> = host.split('.').collect();
@@ -203,16 +222,18 @@ fn is_ipv4_quad(host: &str) -> bool {
             .all(|p| (1..=3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
-fn port_of(text: &str) -> Result<Option<u16>, String> {
+fn port_of(text: &str) -> Result<Option<u32>, String> {
     if text.is_empty() {
         return Ok(None);
     }
     if !text.bytes().all(|b| b.is_ascii_digit()) {
         return Err("Illegal character in port number".to_owned());
     }
-    // Java keeps any run of digits as the port; past a u16 it is no real port, and the target's
-    // connect fails, so it is kept as absent here
-    Ok(text.parse().ok())
+    // Java keeps any run of digits up to an int's range as the port
+    match text.parse::<i32>() {
+        Ok(port) => Ok(Some(port.unsigned_abs())),
+        Err(_) => Err("Malformed port number".to_owned()),
+    }
 }
 
 /// RFC 2396's hostname: labels of letters, digits and `-`, not starting or ending with `-`, the
@@ -271,6 +292,31 @@ mod tests {
         assert_eq!(host("http://first@second@example.org"), None);
         assert_eq!(host("http://a%40b@host:1/"), Some("host".to_owned()));
         assert!(parse("http://a@b@[::1]").is_err());
+    }
+
+    #[test]
+    fn user_info_is_never_shown() {
+        assert_eq!(redacted("http://user:pw@backend:8080"), "http://******@backend:8080");
+        assert_eq!(
+            redacted("http://user:pa ss@word@backend/x@y"),
+            "http://******@backend/x@y"
+        );
+        assert_eq!(redacted("http://backend/x@y"), "http://backend/x@y");
+        assert_eq!(redacted("backend@x"), "backend@x");
+    }
+
+    #[test]
+    fn ports_and_user_info_as_java_reads_them() {
+        let parsed = parse("http://h:70000").unwrap();
+        assert_eq!((parsed.host.as_deref(), parsed.port), (Some("h"), Some(70000)));
+        assert_eq!(parse("http://h:2147483647").unwrap().port, Some(2_147_483_647));
+        assert_eq!(parse("http://h:2147483648").unwrap().host, None);
+        assert!(parse("http://[::1]:2147483648").is_err());
+        assert!(parse("https://user[old]@backend/").is_err());
+        assert_eq!(
+            parse("https://user%5Bold%5D@backend/").unwrap().host.as_deref(),
+            Some("backend")
+        );
     }
 
     #[test]

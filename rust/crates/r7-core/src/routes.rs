@@ -541,6 +541,17 @@ impl UpstreamConfig {
 impl TargetConfig {
     fn validate(&self, v: &mut Validation) {
         v.required("url", self.url.as_ref());
+        // Never sent upstream, and journaled as gateway.target: refused, and not repeated
+        if let Some(url) = self.url.as_deref()
+            && uri::redacted(url) != url
+        {
+            v.invalid_text(
+                "url",
+                Some(&uri::redacted(url)),
+                "Target URL must not hold user info (user:password@): r7 never sends it; set credentials with InjectBasicAuth",
+            );
+            return;
+        }
         v.journal_text("url", self.url.as_deref());
         let Some(url) = self.url.as_deref().filter(|u| !is_blank(u)) else {
             return;

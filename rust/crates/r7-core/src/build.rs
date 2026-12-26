@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 
 use r7_config::bind::bind;
 use r7_config::problem::{ConfigError, ConfigProblem};
@@ -59,8 +60,9 @@ pub struct JournalPolicy {
     pub response: JournalLevel,
     pub request_truncate_at: Option<u64>,
     pub response_truncate_at: Option<u64>,
-    pub on_request: Vec<JournalRule>,
-    pub on_response: Vec<JournalRule>,
+    /// Shared with every route that inherits them, as Java shares the compiled rules.
+    pub on_request: Vec<Arc<JournalRule>>,
+    pub on_response: Vec<Arc<JournalRule>>,
 }
 
 /// A route, built.
@@ -72,10 +74,11 @@ pub struct BuiltRoute {
     pub filters: Vec<Filter>,
     pub root_filters: usize,
     pub group_filters: usize,
-    /// The group's match and the route's own, as the route is chosen.
-    pub condition: Condition,
+    /// The group's match, shared by every route in it: a route is chosen when this and its own
+    /// match both do. `None` outside a group.
+    pub group_match: Option<Arc<Condition>>,
     /// The route's own match.
-    pub own_match: Condition,
+    pub own_match: Arc<Condition>,
     pub journal: JournalPolicy,
     /// The effective upstream: the keys it inherits merged in. `None` for a route with no targets.
     pub upstream: Option<UpstreamConfig>,
@@ -225,13 +228,13 @@ pub fn build(config: &RoutesDefinition, source_digest: Option<String>) -> Result
                 }
                 let group_journal =
                     compile_journal(group.journal.as_ref(), &format!("routes.{group_id}.journal"), &mut v);
-                let group_match = match &group.r#match {
+                let group_match = Arc::new(match &group.r#match {
                     None => Condition::Constant(true),
                     Some(m) => {
                         let mut list_v = v.nested("routes");
                         build_match(m, &mut list_v.nested(group_id))
                     }
-                };
+                });
                 for _ in group.routes() {
                     let built = build_route(
                         &placed[index],
@@ -603,8 +606,8 @@ fn instantiate_filter(owner: &mut Validation, filters: &mut Vec<Filter>, definit
 struct CompiledJournal<'d> {
     definition: &'d JournalDefinition,
     path: String,
-    on_request: Vec<JournalRule>,
-    on_response: Vec<JournalRule>,
+    on_request: Vec<Arc<JournalRule>>,
+    on_response: Vec<Arc<JournalRule>>,
 }
 
 fn compile_journal<'d>(
@@ -636,7 +639,7 @@ fn compile_rules(
     list_path: &str,
     scope: Scope,
     v: &mut Validation,
-) -> Vec<JournalRule> {
+) -> Vec<Arc<JournalRule>> {
     let mut compiled = Vec::new();
     for (i, rule) in rules.iter().enumerate() {
         let Some(rule) = rule else { continue };
@@ -652,7 +655,7 @@ fn compile_rules(
         } else {
             condition
         };
-        compiled.push(JournalRule {
+        compiled.push(Arc::new(JournalRule {
             label: rule.id.clone().unwrap_or_else(|| path.clone()),
             path,
             stage: if scope == Scope::OnResponse {
@@ -665,7 +668,7 @@ fn compile_rules(
             response: rule.response.and_then(|d| d.level),
             request_truncate_at: truncate_at(rule.request.as_ref()),
             response_truncate_at: truncate_at(rule.response.as_ref()),
-        });
+        }));
     }
     compiled
 }
@@ -756,7 +759,7 @@ fn build_route(
     placed: &Placed,
     root_filters: &[Filter],
     group_filters: &[Filter],
-    group_match: Option<&Condition>,
+    group_match: Option<&Arc<Condition>>,
     root_journal: Option<&CompiledJournal>,
     group_journal: Option<&CompiledJournal>,
     reported: &mut HashSet<String>,
@@ -774,21 +777,17 @@ fn build_route(
     }
     let route_journal = compile_journal(route.journal.as_ref(), &format!("{}.journal", placed.path), v);
     let journal = policy([route_journal.as_ref(), group_journal, root_journal], reported, v);
-    let own_match = match &route.r#match {
+    let own_match = Arc::new(match &route.r#match {
         Some(m) if !m.is_fallback_only() => build_match(m, &mut v.nested(&placed.path)),
         _ => Condition::Constant(false),
-    };
-    let condition = match group_match {
-        Some(group_match) => Condition::And(vec![group_match.clone(), own_match.clone()]),
-        None => own_match.clone(),
-    };
+    });
     BuiltRoute {
         id: placed.id().to_owned(),
         group: placed.group.and_then(|g| g.group.clone()),
         filters,
         root_filters: root_filters.len(),
         group_filters: group_filters.len(),
-        condition,
+        group_match: group_match.cloned(),
         own_match,
         journal,
         upstream: placed.upstream.clone(),

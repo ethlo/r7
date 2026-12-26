@@ -93,12 +93,16 @@ fn for_the_engine(expression: &str) -> Result<String, String> {
                 }
                 None => {}
             },
-            '#' if comments && class_depth == 0 => {
-                let to = (i..chars.len())
+            // Java reads a comment inside a class too
+            // Left out: the engine keeps `#` and blanks inside a class as characters
+            '#' if comments => {
+                i = (i..chars.len())
                     .find(|&j| chars[j] == '\n')
                     .map_or(chars.len(), |j| j + 1);
-                out.extend(&chars[i..to]);
-                i = to;
+                continue;
+            }
+            ' ' | '\t' | '\n' | '\u{B}' | '\u{C}' | '\r' if comments && class_depth > 0 => {
+                i += 1;
                 continue;
             }
             '[' => class_depth += 1,
@@ -106,7 +110,8 @@ fn for_the_engine(expression: &str) -> Result<String, String> {
             '(' if class_depth == 0 => {
                 if chars.get(i + 1) == Some(&'?') {
                     match chars.get(i + 2) {
-                        Some('P') => return Err(format!("Unknown inline modifier near index {}", i + 2)),
+                        // Python's named groups, and conditionals, which the engine reads
+                        Some('P' | '(') => return Err(format!("Unknown inline modifier near index {}", i + 2)),
                         Some('<')
                             if !matches!(chars.get(i + 3), Some('=' | '!')) && !name_at(i + 3).is_some_and(name_ok) =>
                         {
@@ -184,6 +189,12 @@ mod tests {
         }
         // Outside the group its `x` was set in, `#` is a character again
         assert!(compile("(?x:a)# \\K").is_err());
+        // A comment inside a class
+        let regex = compile("^(?x)[a# \\K\n]$").unwrap();
+        assert!(regex.is_match("a").unwrap() && !regex.is_match("#").unwrap());
+        let regex = compile("^(?x)[a ]$").unwrap();
+        assert!(!regex.is_match(" ").unwrap());
+        assert!(compile("(a)?(?(1)b|c)").is_err());
     }
 
     #[test]

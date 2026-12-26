@@ -925,6 +925,14 @@ fn is_derivable_issuer(issuer: &str) -> bool {
 }
 
 fn validate_http_url(v: &mut Validation, property: &str, value: &str) {
+    if uri::redacted(value) != value {
+        v.invalid_text(
+            property,
+            Some(&uri::redacted(value)),
+            "Must not hold user info (user:password@)",
+        );
+        return;
+    }
     let Ok(uri) = uri::parse(value) else {
         v.invalid_text(property, Some(value), "Not a valid URL");
         return;
