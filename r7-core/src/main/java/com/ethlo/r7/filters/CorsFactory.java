@@ -96,6 +96,9 @@ public final class CorsFactory implements GatewayFilterFactory<CorsFactory.Confi
 
             validator.required("allowed_origins", this.allowedOrigins());
             validator.required("allowed_methods", this.allowedMethods());
+            validator.noEmptyEntries("allowed_origins", this.allowedOrigins(), "an origin");
+            validator.noEmptyEntries("allowed_methods", this.allowedMethods(), "a method");
+            validator.noEmptyEntries("allowed_headers", this.allowedHeaders(), "a header name");
             if (this.maxAge().isNegative())
             {
                 result.addError("max_age", "must not be negative");

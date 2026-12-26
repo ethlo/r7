@@ -44,6 +44,15 @@
   }, {
     "cidr" : "::ffff:10.0.0.1/128",
     "error" : "Invalid IP or CIDR notation: '::ffff:10.0.0.1/128' (an IPv4-mapped address; write the IPv4 address, 10.0.0.1)"
+  }, {
+    "cidr" : "[::1]",
+    "error" : "Invalid IP or CIDR notation: '[::1]' (write an IPv6 address without brackets or a zone, such as fe80::1)"
+  }, {
+    "cidr" : "fe80::1%3",
+    "error" : "Invalid IP or CIDR notation: 'fe80::1%3' (write an IPv6 address without brackets or a zone, such as fe80::1)"
+  }, {
+    "cidr" : "10.0.0.0/２４",
+    "error" : "Invalid IP or CIDR notation: '10.0.0.0/２４' (prefix length must be a non-negative integer)"
   } ],
   "contains" : [ {
     "cidr" : "10.0.0.0/8",

@@ -1,0 +1,25 @@
+routes:
+  - id: fullwidth
+    match:
+      - PathPrefix: {prefix: /a}
+    filters:
+      - SetStatus: {status: '２００'}
+    upstream:
+      targets:
+        - url: http://localhost:9000
+  - id: arabic-indic
+    match:
+      - PathPrefix: {prefix: /b}
+    filters:
+      - SetStatus: {status: '٤٠٤'}
+    upstream:
+      targets:
+        - url: http://localhost:9000
+  - id: ascii
+    match:
+      - PathPrefix: {prefix: /c}
+    filters:
+      - SetStatus: {status: ' +204 '}
+    upstream:
+      targets:
+        - url: http://localhost:9000
