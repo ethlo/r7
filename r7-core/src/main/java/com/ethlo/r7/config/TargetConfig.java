@@ -20,7 +20,7 @@ public record TargetConfig(
         final ValidatorUtils validator = new ValidatorUtils(result).required("url", this.url());
 
         // Never sent upstream, and recorded in the journal as gateway.target: refused, and not repeated
-        if (this.url() != null && !UrlHosts.redacted(this.url()).equals(this.url()))
+        if (this.url() != null && UrlHosts.hasUserInfo(this.url()))
         {
             validator.invalid("url", UrlHosts.redacted(this.url()), "Target URL must not hold user info (user:password@): r7 never sends it; set credentials with InjectBasicAuth");
             return;
