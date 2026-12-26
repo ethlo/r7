@@ -7,6 +7,7 @@ pub mod cidr;
 pub mod human_units;
 pub mod interpolate;
 pub mod problem;
+pub mod server;
 pub mod source;
 pub mod yaml;
 
