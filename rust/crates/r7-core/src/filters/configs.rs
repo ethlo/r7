@@ -301,6 +301,9 @@ impl FilterConfig for Cors {
     fn validate(&self, v: &mut Validation) {
         v.required("allowed_origins", self.allowed_origins.as_ref());
         v.required("allowed_methods", self.allowed_methods.as_ref());
+        v.no_empty_entries("allowed_origins", self.allowed_origins.as_deref(), "an origin");
+        v.no_empty_entries("allowed_methods", self.allowed_methods.as_deref(), "a method");
+        v.no_empty_entries("allowed_headers", self.allowed_headers.as_deref(), "a header name");
         // A duration is never negative here: the binder reads none
         let wildcard = self
             .allowed_origins
@@ -576,6 +579,7 @@ impl FilterConfig for StaticContent {
             v.invalid_text("directories", Some("[]"), "List at least one directory");
             return;
         }
+        v.no_empty_entries("directories", Some(directories), "a directory");
         let mut seen = HashSet::new();
         for directory in directories {
             match directory.as_deref() {
@@ -593,7 +597,7 @@ impl FilterConfig for StaticContent {
                     Some(d),
                     &format!("Directory {} not found", absolute(d).display()),
                 ),
-                None => v.invalid_text("directories", Some("null"), "Directory null not found"),
+                None => {}
             }
         }
         if let Some(fallback) = &self.fallback

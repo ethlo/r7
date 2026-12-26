@@ -398,7 +398,12 @@ fn build_at(definition: &ConditionDefinition, scope: Scope, v: &mut Validation, 
 /// the node holding it.
 pub fn condition(name: &str, value: &Node, scope: Scope, v: &mut Validation) -> Condition {
     let leg = match value {
-        Node::Map(entries) => entries.iter().find(|(k, _)| k == LEG).map(|(_, v)| v),
+        // `leg: null` is no leg, as Java's `map.get` reads it
+        Node::Map(entries) => entries
+            .iter()
+            .find(|(k, _)| k == LEG)
+            .map(|(_, v)| v)
+            .filter(|v| !matches!(v, Node::Null)),
         _ => None,
     };
     let leg_path = format!("{name}.{LEG}");
@@ -741,6 +746,7 @@ struct MethodConfig {
 impl Validate for MethodConfig {
     fn validate(&self, v: &mut Validation) {
         v.required("include", self.include.as_ref());
+        v.no_empty_entries("include", self.include.as_deref(), "a method");
         v.not_empty("include", self.include.as_deref());
     }
 }

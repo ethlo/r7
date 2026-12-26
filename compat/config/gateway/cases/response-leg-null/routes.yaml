@@ -1,0 +1,18 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix: {prefix: /}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    journal:
+      on_response:
+        - match:
+            - Status: {include: ['5xx'], leg: null}
+          response:
+            level: HEADERS
+        - match:
+            - Status: {include: ['4xx'], leg: upstream}
+            - Sample: {rate: 0.5, leg: null}
+          response:
+            level: HEADERS

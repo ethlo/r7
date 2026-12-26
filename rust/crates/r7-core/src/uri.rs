@@ -41,6 +41,9 @@ pub fn parse(text: &str) -> Result<Uri, String> {
     }
     let before_fragment = match rest.split_once('#') {
         Some((before, fragment)) => {
+            if fragment.contains('#') {
+                return Err("Illegal character in fragment".to_owned());
+            }
             uri.fragment = Some(fragment.to_owned());
             before
         }
@@ -51,10 +54,18 @@ pub fn parse(text: &str) -> Result<Uri, String> {
         None => (before_fragment, None),
     };
     uri.query = query;
+    // Brackets are reserved for an IPv6 host: Java allows them in a query or fragment, not a path
+    let path_of = |path: &str| {
+        if path.contains(['[', ']']) {
+            Err("Illegal character in path".to_owned())
+        } else {
+            Ok(path.to_owned())
+        }
+    };
     if let Some(after) = hierarchical.strip_prefix("//") {
         let end = after.find('/').unwrap_or(after.len());
         let authority = &after[..end];
-        uri.path = after[end..].to_owned();
+        uri.path = path_of(&after[end..])?;
         if authority.is_empty() {
             if uri.path.is_empty() && uri.query.is_none() {
                 return Err("Expected authority".to_owned());
@@ -66,7 +77,7 @@ pub fn parse(text: &str) -> Result<Uri, String> {
             uri.port = port;
         }
     } else {
-        uri.path = hierarchical.to_owned();
+        uri.path = path_of(hierarchical)?;
     }
     Ok(uri)
 }
@@ -193,5 +204,21 @@ mod tests {
         assert!(parse("http://a b").is_err());
         assert!(parse("http://").is_err());
         assert!(parse("://x").is_err());
+    }
+
+    #[test]
+    fn brackets_and_hashes_where_java_takes_them() {
+        for refused in ["http://a.example.com/items[1]", "http://a/x#a#b", "x[1]"] {
+            assert!(parse(refused).is_err(), "{refused}");
+        }
+        for taken in [
+            "http://a/x?q=[1]",
+            "http://a/x#f[1]",
+            "http://[::1]:9/p",
+            "http://a/x?q=#",
+            "mailto:a[1]",
+        ] {
+            assert!(parse(taken).is_ok(), "{taken}");
+        }
     }
 }

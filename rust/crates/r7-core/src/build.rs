@@ -124,7 +124,13 @@ pub fn load(file: &Path, text: &str, env: Environment) -> Result<(RoutesDefiniti
 pub fn build_from(file: &Path, text: &str, env: Environment) -> Result<Snapshot, ConfigError> {
     let (definition, document) = load(file, text, env)?;
     let source = Source::new(&document);
-    build(&definition, None).map_err(|e| e.in_file(file, |path| source.position(path)))
+    let in_file = |e: ConfigError| e.in_file(file, |path| source.position(path));
+    // Java validates what was read before `build` looks for routes, so an empty `routes` with a
+    // bad root setting reports the setting
+    let mut problems = Vec::new();
+    definition.validate(&mut Validation::new(&mut problems));
+    fail(problems).map_err(in_file)?;
+    build(&definition, None).map_err(in_file)
 }
 
 fn fail(problems: Vec<ConfigProblem>) -> Result<(), ConfigError> {
@@ -522,36 +528,42 @@ fn validate_acyclic_fallbacks(placed: &[Placed]) -> Result<(), ConfigError> {
             by_id.insert(p.id(), p);
         }
     }
-    let mut in_reported_cycle: HashSet<&str> = HashSet::new();
+    // Each route is walked once: a walk that reaches a route an earlier walk passed through can
+    // find no cycle that walk did not already report
+    let mut walked: HashSet<&str> = HashSet::new();
     let mut problems = Vec::new();
     let mut v = Validation::new(&mut problems);
     for p in placed {
         let start = p.id();
-        if !fallback_of.contains_key(start) || in_reported_cycle.contains(start) {
+        if !fallback_of.contains_key(start) || walked.contains(start) {
             continue;
         }
         let mut chain: Vec<&str> = Vec::new();
+        let mut position: HashMap<&str, usize> = HashMap::new();
         let mut current = Some(start);
+        let mut repeat = None;
         while let Some(id) = current {
-            if chain.contains(&id) {
+            if walked.contains(id) {
                 break;
             }
+            if let Some(&from) = position.get(id) {
+                repeat = Some(from);
+                break;
+            }
+            position.insert(id, chain.len());
             chain.push(id);
             current = fallback_of.get(id).copied();
         }
-        if let Some(repeat) = current
-            && !in_reported_cycle.contains(repeat)
-        {
-            let from = chain.iter().position(|id| *id == repeat).unwrap_or_default();
+        if let Some(from) = repeat {
             let mut cycle: Vec<&str> = chain[from..].to_vec();
-            in_reported_cycle.extend(cycle.iter().copied());
-            cycle.push(repeat);
+            cycle.push(chain[from]);
             let first = by_id[cycle[0]];
             v.field_error(
                 &format!("{}.upstream.fallback.route_id", first.path),
                 format!("fallback routes form a cycle: {}", cycle.join(" -> ")),
             );
         }
+        walked.extend(chain);
     }
     drop(v);
     fail(problems)

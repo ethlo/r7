@@ -75,7 +75,7 @@ fn routes_yaml_as_java_builds_it() {
             serde_json::from_str(&std::fs::read_to_string(dir.join("expected.json")).unwrap()).unwrap();
         let stderr = expected["stderr"].as_str().unwrap();
         // The gateway reads server.yaml first: a case it refuses never reaches routes.yaml
-        if stderr.contains("server.yaml") {
+        if stderr.lines().any(|l| l.starts_with("<case>/server.yaml")) {
             continue;
         }
         let case_dir = dir.canonicalize().unwrap().display().to_string();
@@ -87,7 +87,7 @@ fn routes_yaml_as_java_builds_it() {
         let name = dir.file_name().unwrap().to_string_lossy().into_owned();
         let want: Vec<String> = stderr
             .lines()
-            .filter(|l| l.contains("routes.yaml"))
+            .filter(|l| l.starts_with("<case>/routes.yaml"))
             .map(comparable)
             .collect();
         let got = match build::load(&file, &text, &lookup) {

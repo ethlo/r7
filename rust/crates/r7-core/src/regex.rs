@@ -26,6 +26,7 @@ pub fn required_regexp(v: &mut Validation, field: &str, expression: Option<&str>
 
 /// The compiled pattern, or the engine's description of why it is refused.
 pub fn compile(expression: &str) -> Result<fancy_regex::Regex, String> {
+    java_only_syntax(expression)?;
     let regex = fancy_regex::Regex::new(expression).map_err(|e| e.to_string())?;
     // Java refuses a group name used twice; the engine takes the last
     let mut names = std::collections::HashSet::new();
@@ -33,4 +34,81 @@ pub fn compile(expression: &str) -> Result<fancy_regex::Regex, String> {
         return Err(format!("Named capturing group <{name}> is already defined"));
     }
     Ok(regex)
+}
+
+/// Syntax the engine reads and `java.util.regex` refuses: Python's `(?P<name>...)`, `(?P=name)`
+/// and `(?P>name)`, a group name that is not a Latin letter then Latin letters and digits (no
+/// `_`), and `\K`. A pattern Java refuses must be refused here too, or a config that starts on
+/// one gateway fails on the other.
+fn java_only_syntax(expression: &str) -> Result<(), String> {
+    let chars: Vec<char> = expression.chars().collect();
+    let name_ok = |name: &[char]| {
+        name.first().is_some_and(char::is_ascii_alphabetic) && name.iter().all(char::is_ascii_alphanumeric)
+    };
+    // The group name starting at `from`, up to its closing `>`
+    let name_at = |from: usize| -> Option<&[char]> {
+        let end = chars[from..].iter().position(|c| *c == '>')?;
+        Some(&chars[from..from + end])
+    };
+    let mut class_depth = 0usize;
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '\\' => {
+                match chars.get(i + 1) {
+                    Some('K') => {
+                        return Err(format!("Illegal/unsupported escape sequence near index {}", i + 1));
+                    }
+                    Some('k')
+                        if class_depth == 0
+                            && chars.get(i + 2) == Some(&'<')
+                            && !name_at(i + 3).is_some_and(name_ok) =>
+                    {
+                        return Err(format!("named capturing group is missing trailing '>' near index {i}"));
+                    }
+                    _ => {}
+                }
+                i += 2;
+                continue;
+            }
+            '[' => class_depth += 1,
+            ']' if class_depth > 0 => class_depth -= 1,
+            '(' if class_depth == 0 && chars.get(i + 1) == Some(&'?') => match chars.get(i + 2) {
+                Some('P') => return Err(format!("Unknown inline modifier near index {}", i + 2)),
+                Some('<') if !matches!(chars.get(i + 3), Some('=' | '!')) && !name_at(i + 3).is_some_and(name_ok) => {
+                    return Err(format!(
+                        "capturing group name does not start with a Latin letter near index {}",
+                        i + 3
+                    ));
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_java_refuses_is_refused() {
+        for refused in [
+            "(?P<id>\\d+)",
+            "(?P=id)",
+            "(?<my_id>x)",
+            "(?<1a>x)",
+            "a\\Kb",
+            "(?<id>x)\\k<i_d>",
+            "[\\K]",
+        ] {
+            assert!(compile(refused).is_err(), "{refused}");
+        }
+        for taken in ["(?<id>\\d+)\\k<id>", "(?<=a)b(?<!c)", "[(?P<x>)]", "^/api/(?<rest>.*)$"] {
+            assert!(compile(taken).is_ok(), "{taken}");
+        }
+    }
 }
