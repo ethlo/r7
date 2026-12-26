@@ -46,7 +46,15 @@ public final class RequestPathGuard
          * upstream that decodes once more would see a separator or dot-segment that route
          * matching never saw.
          */
-        RESIDUAL_ENCODING
+        RESIDUAL_ENCODING,
+
+        /**
+         * An escape of a byte from 80 to FF still present after decoding: bytes that are not
+         * UTF-8, which decoding leaves as they were sent (RequestPaths), or a double-encoded
+         * one such as {@code %25FF}. Read as U+FFFD instead, the path would match, and be
+         * forwarded once re-encoded, as one the client never sent.
+         */
+        INVALID_UTF8
     }
 
     /**
@@ -90,6 +98,10 @@ public final class RequestPathGuard
             {
                 return Violation.RESIDUAL_ENCODING;
             }
+            else if (c == '%' && i + 2 < len && isHighByte(decodedPath.charAt(i + 1), decodedPath.charAt(i + 2)))
+            {
+                return Violation.INVALID_UTF8;
+            }
         }
         return null;
     }
@@ -102,6 +114,16 @@ public final class RequestPathGuard
             return path.charAt(from) == '.';
         }
         return length == 2 && path.charAt(from) == '.' && path.charAt(from + 1) == '.';
+    }
+
+    /**
+     * Whether {@code %hl} encodes a byte from 80 to FF.
+     */
+    private static boolean isHighByte(final char high, final char low)
+    {
+        final boolean highDigit = high >= '8' && high <= '9' || high >= 'a' && high <= 'f' || high >= 'A' && high <= 'F';
+        final boolean lowDigit = low >= '0' && low <= '9' || low >= 'a' && low <= 'f' || low >= 'A' && low <= 'F';
+        return highDigit && lowDigit;
     }
 
     /**

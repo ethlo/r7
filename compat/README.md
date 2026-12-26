@@ -123,6 +123,4 @@ them; the messages name YAML shapes and r7's own terms, never a Java type.
 
 The corpus still records Java as it is in a few places a second implementation should not have
 to imitate: Java `toString()` forms in the management view (`destination`,
-the upstream node's `summary`) and ISO-8601 durations such as `PT30S`. Among the vectors, Java's
-address parser accepts `10.0.0/8` as `10.0.0.0/8` and reads `::ffff:10.0.0.1/128` as IPv4, and
-a path with invalid UTF-8 (`/a%FF`) is decoded to U+FFFD and forwarded as `/a%EF%BF%BD`. These are fixed in Java first, so that the message becomes the contract, and the files here are regenerated with the fix.
+the upstream node's `summary`) and ISO-8601 durations such as `PT30S`. These are fixed in Java first, so that the message becomes the contract, and the files here are regenerated with the fix.
