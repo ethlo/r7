@@ -222,7 +222,7 @@ public final class YamlConfigSupport
         try
         {
             final String contents = Files.readString(file);
-            return e.in(file, new ConfigSource(mapper.readTree(contents), new YamlSourcePositions(mapper, contents)));
+            return e.in(file, new ConfigSource(treeAsWritten(mapper, contents), new YamlSourcePositions(mapper, contents)));
         }
         catch (final IOException | RuntimeException readFailure)
         {
@@ -243,7 +243,7 @@ public final class YamlConfigSupport
             {
                 throw new ConfigurationException(List.of(shape)).in(yamlFile, null);
             }
-            return buildTree(mapper, contents);
+            return treeAsWritten(mapper, contents);
         }
         catch (final JacksonYAMLParseException e)
         {
@@ -260,9 +260,10 @@ public final class YamlConfigSupport
      * @return the tree of {@code contents} as Jackson reads it, except that a float stays the
      * text it was written as. No setting is a float that text would not serve: a {@code Double}
      * reads the text, and a text setting keeps {@code 1.10} and {@code 1e3} as written where a
-     * {@code double} made them {@code 1.1} and {@code 1000.0}.
+     * {@code double} made them {@code 1.1} and {@code 1000.0}. Without {@link #readTree}'s
+     * refusals: for reading a file again that has already been read, to place its problems.
      */
-    private static JsonNode buildTree(final ObjectMapper mapper, final String contents)
+    public static JsonNode treeAsWritten(final ObjectMapper mapper, final String contents)
     {
         try (JsonParser parser = mapper.createParser(contents))
         {
