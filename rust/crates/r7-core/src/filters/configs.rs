@@ -116,14 +116,17 @@ pub struct SimpleMetrics {
 }
 
 /// The most ticks one SimpleMetrics window holds: an hour at the default one-second interval.
-const MAX_TICKS: u128 = 3600;
+const MAX_TICKS: u32 = 3600;
+
+/// The longest SimpleMetrics tick.
+const MAX_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
 impl FilterConfig for SimpleMetrics {
     fn validate(&self, v: &mut Validation) {
         let period = self.period.map_or(Duration::from_secs(120), |p| p.0);
         let interval = self.interval.map_or(Duration::from_secs(1), |i| i.0);
-        require_positive_duration(v, "interval", Some(interval));
-        if interval.is_zero() {
+        v.require_positive_duration("interval", Some(interval), MAX_INTERVAL);
+        if interval.is_zero() || interval > MAX_INTERVAL {
             return;
         }
         if period < interval {
@@ -132,7 +135,7 @@ impl FilterConfig for SimpleMetrics {
                 Some(&format_duration(period)),
                 &format!("must be at least one interval long ({})", format_duration(interval)),
             );
-        } else if period.as_nanos() / interval.as_nanos() > MAX_TICKS {
+        } else if period > interval * MAX_TICKS {
             v.invalid_value(
                 "period",
                 Some(&format_duration(period)),
