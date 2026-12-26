@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PushbackInputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -124,7 +125,7 @@ class HttpCompatTest
         upstream.expect(answer);
         final byte[] response = send(request);
         Thread.sleep(SETTLE_MILLIS);
-        final List<byte[]> received = upstream.received();
+        final List<byte[]> received = upstream.received(UPSTREAM_IDLE_MILLIS + 1000L);
 
         final StringBuilder upstreamText = new StringBuilder();
         for (final byte[] one : received)
@@ -320,7 +321,9 @@ class HttpCompatTest
         private final ServerSocket server;
         private final List<byte[]> received = new ArrayList<>();
         private final Set<Socket> connections = new HashSet<>();
-        private volatile byte[] answer = DEFAULT_UPSTREAM_RESPONSE.getBytes(StandardCharsets.ISO_8859_1);
+        private byte[] answer = DEFAULT_UPSTREAM_RESPONSE.getBytes(StandardCharsets.ISO_8859_1);
+        private long script;
+        private int reading;
 
         RecordingUpstream() throws IOException
         {
@@ -337,16 +340,54 @@ class HttpCompatTest
         {
             this.answer = answer;
             this.received.clear();
+            this.script++;
         }
 
-        synchronized List<byte[]> received()
+        /**
+         * What the upstream received for the current script, once no request is still arriving
+         * (each ends within {@link #UPSTREAM_IDLE_MILLIS} of its last byte), or after
+         * {@code maxWaitMillis}.
+         */
+        synchronized List<byte[]> received(final long maxWaitMillis) throws InterruptedException
         {
+            final long deadline = System.currentTimeMillis() + maxWaitMillis;
+            while (this.reading > 0 && System.currentTimeMillis() < deadline)
+            {
+                wait(Math.max(1, deadline - System.currentTimeMillis()));
+            }
             return List.copyOf(received);
         }
 
-        private synchronized void record(final byte[] request)
+        /**
+         * A request has begun to arrive; returns the script it belongs to.
+         */
+        private synchronized long begin()
         {
-            received.add(request);
+            this.reading++;
+            return this.script;
+        }
+
+        private synchronized void end()
+        {
+            this.reading--;
+            notifyAll();
+        }
+
+        /**
+         * Records a request, unless it began under an earlier script: a late one must not show
+         * up in the next script's results.
+         */
+        private synchronized void record(final long script, final byte[] request)
+        {
+            if (script == this.script && request.length > 0)
+            {
+                received.add(request);
+            }
+        }
+
+        private synchronized byte[] answerFor(final long script)
+        {
+            return script == this.script ? this.answer : null;
         }
 
         private void accept()
@@ -374,19 +415,46 @@ class HttpCompatTest
             try (socket)
             {
                 socket.setSoTimeout(UPSTREAM_IDLE_MILLIS);
-                final InputStream in = socket.getInputStream();
+                final PushbackInputStream in = new PushbackInputStream(socket.getInputStream());
                 while (true)
                 {
-                    final RequestReader.Result request = RequestReader.read(in);
-                    if (request.bytes().length > 0)
+                    // Between requests a connection may sit idle in the gateway's pool for as
+                    // long as it likes; the idle limit applies only once a request has begun.
+                    final int first;
+                    try
                     {
-                        record(request.bytes());
+                        first = in.read();
+                    }
+                    catch (final SocketTimeoutException idle)
+                    {
+                        continue;
+                    }
+                    if (first == -1)
+                    {
+                        return;
+                    }
+                    in.unread(first);
+                    final long script = begin();
+                    final RequestReader.Result request;
+                    try
+                    {
+                        request = RequestReader.read(in);
+                        record(script, request.bytes());
+                    }
+                    finally
+                    {
+                        end();
                     }
                     if (!request.complete())
                     {
                         return;
                     }
-                    final byte[] response = this.answer;
+                    final byte[] response = answerFor(script);
+                    if (response == null)
+                    {
+                        // A request left over from an earlier script: nothing to answer it with
+                        return;
+                    }
                     if (response.length == 0)
                     {
                         return;
@@ -454,7 +522,8 @@ class HttpCompatTest
                 final Matcher length = Pattern.compile("(?m)^content-length:\\s*([0-9]+)\\s*$").matcher(lower);
                 if (lower.matches("(?s).*\\r\\ntransfer-encoding:[^\\r]*chunked.*"))
                 {
-                    return new Result(readChunked(in, bytes) ? bytes.toByteArray() : bytes.toByteArray(), true);
+                    final boolean complete = readChunked(in, bytes);
+                    return new Result(bytes.toByteArray(), complete);
                 }
                 if (length.find())
                 {
@@ -471,8 +540,10 @@ class HttpCompatTest
                 }
                 return new Result(bytes.toByteArray(), true);
             }
-            catch (final IOException e)
+            catch (final IOException | NumberFormatException e)
             {
+                // Cut short, or framed so that it cannot be read on (a chunk size that is not
+                // hex): what arrived is the record, and the request is incomplete.
                 return new Result(bytes.toByteArray(), false);
             }
         }

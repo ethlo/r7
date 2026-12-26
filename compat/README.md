@@ -144,14 +144,16 @@ A runner provides:
 | `COMPAT_WORK_DIR` | An empty directory for the journal |
 
 The client connects from 127.0.0.1, which `server.yaml` trusts as a proxy. It sends the request
-and reads until the gateway closes the connection, or sends nothing for 1 s. Then it waits 200 ms
-for the upstream to receive the rest of what the gateway relays.
+and reads until the gateway closes the connection, or sends nothing for 1 s. Then it waits 200 ms,
+and after that until no request is still arriving at the upstream (at most 1.5 s more).
 
-The upstream reads one request at a time on every connection: the head, then a body by its
-`Content-Length`, or chunks up to the last chunk and the trailers' empty line. It stops reading a
-request after 500 ms of silence and records what it has. It answers each complete request with
-the script's answer, and closes the connection after an answer that is a `101` or says
-`Connection: close`.
+The upstream keeps every connection open while it is idle between requests. It reads one request
+at a time: the head, then a body by its `Content-Length`, or chunks up to the last chunk and the
+trailers' empty line. Once a request has begun, 500 ms of silence, the end of the connection or a
+framing it cannot read on (a chunk size that is not hex) ends it as incomplete: it records what
+arrived and closes the connection. It answers each complete request with the script's answer,
+and closes the connection after an answer that is a `101` or says `Connection: close`. A request
+that began during an earlier script is neither recorded nor answered.
 
 Before comparing, both sides are normalised: the value of `Date` becomes `<date>`, of
 `X-Request-Id` becomes `<request-id>`, and the gateway's and upstream's port numbers become
@@ -179,6 +181,5 @@ first too:
   trace instead of `400`; a chunk without its CRLF gets no response at all.
 - More headers than `max_header_count` gets `500` (`too-many-headers`).
 - An upstream body shorter than its `Content-Length` gets `500` rather than `502`.
-- An unknown method (`BREW`) gets `502` without the upstream seeing the request.
 - HTTP/1.0, HTTP/0.9, an unknown version and a request line ended by a bare LF get no response:
   the connection is closed unanswered.
