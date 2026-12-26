@@ -178,7 +178,13 @@ the fixed form becomes the contract, and the files here are regenerated with the
   the upstream's target URLs). A filter's `args` are the exception: they are shown as the file
   wrote them, sensitive values masked, so `refill_period: 60s` stays `60s` there.
 - Addresses must be written in full (`10.0.0.0/8`, never `10.0.0/8` or an IPv4-mapped IPv6
-  form), and a path whose escapes are not UTF-8 is refused with `400`.
+  form), plainly (no `[::1]` brackets or `%eth0` zone), with ASCII digits, and a path whose
+  escapes are not UTF-8 is refused with `400`.
+- Numbers r7 reads from text, such as an HTTP status, are ASCII digits: `Integer.parseInt` also
+  read `２００` as 200.
+- A list that holds an empty entry is refused (`holds an empty entry: give an origin, or remove
+  the entry`) rather than handing the filter a null: a null Cors origin crashed startup, and a null
+  Cors method was sent as `GET,null`.
 - A `routes.yaml` entry is read as written or refused, never half-read: a `filters` entry naming
   two filters is refused rather than keeping the first, an empty entry (`-` alone) in `routes`,
   `filters` or `upstream.targets` is refused at its line, and the predicates of one `match` entry

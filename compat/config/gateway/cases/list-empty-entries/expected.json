@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:6:16: routes.origins.filters[0].Cors.allowed_origins: holds an empty entry: give an origin, or remove the entry\n<case>/routes.yaml:14:40: routes.methods-and-headers.filters[0].Cors.allowed_methods: holds an empty entry: give a method, or remove the entry\n<case>/routes.yaml:14:70: routes.methods-and-headers.filters[0].Cors.allowed_headers: holds an empty entry: give a header name, or remove the entry\n<case>/routes.yaml:20:18: routes.method-predicate.match[0].Method.include: holds an empty entry: give a method, or remove the entry\n<case>/routes.yaml:28:25: routes.static.filters[0].StaticContent.directories: holds an empty entry: give a directory, or remove the entry\n<case>/routes.yaml: 5 errors\n"
+}
