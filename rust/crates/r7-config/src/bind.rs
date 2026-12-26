@@ -684,7 +684,15 @@ impl<'de, 'a> de::SeqAccess<'de> for SeqAccess<'a> {
 
     fn next_element_seed<T: DeserializeSeed<'de>>(&mut self, seed: T) -> Result<Option<T::Value>, BindError> {
         match self.items.next() {
-            Some(item) => seed.deserialize(item).map(Some),
+            Some(item) => {
+                // A refusal with no place of its own, such as a custom one, is the entry's
+                let at = NodeDeserializer {
+                    node: item.node,
+                    root: item.root,
+                    steps: item.steps.clone(),
+                };
+                seed.deserialize(item).map(Some).map_err(|e| at.place(e))
+            }
             None => Ok(None),
         }
     }
@@ -723,7 +731,14 @@ impl<'de, 'p, 'a> de::MapAccess<'de> for MapAccess<'p, 'a> {
             .value
             .take()
             .ok_or_else(|| self.parent.fail("a value without a key"))?;
-        seed.deserialize(self.parent.child(value, Step::Key(key.to_owned())))
+        let at = self.parent.child(value, Step::Key(key.to_owned()));
+        let placed = NodeDeserializer {
+            node: at.node,
+            root: at.root,
+            steps: at.steps.clone(),
+        };
+        // A refusal with no place of its own, such as a custom one, is the value's
+        seed.deserialize(at).map_err(|e| placed.place(e))
     }
 }
 
