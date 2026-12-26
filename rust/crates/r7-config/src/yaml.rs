@@ -76,7 +76,7 @@ pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
                 builder
                     .value_pointer(position)
                     .err()
-                    .unwrap_or_else(|| alias_problem(&chars, position))
+                    .unwrap_or_else(|| alias_problem(&chars, mark.index(), position))
             } else {
                 problem(position, format!("invalid YAML: {}", e.info()))
             }
@@ -96,11 +96,15 @@ fn problem(position: Position, message: impl Into<String>) -> ConfigProblem {
     problem
 }
 
-/// The Java loader's refusal of an alias, which Jackson would read as the anchor's name.
-fn alias_problem(chars: &[char], position: Position) -> ConfigProblem {
-    let start = index_of(chars, position);
-    let name: String = chars[start..]
+/// The Java loader's refusal of an alias, which Jackson would read as the anchor's name. `index`
+/// is the parser's own character index of the `*`, which a line and column cannot give back
+/// after a byte order mark or a bare CR line break.
+fn alias_problem(chars: &[char], index: usize, position: Position) -> ConfigProblem {
+    let name: String = chars
+        .get(index..)
+        .unwrap_or_default()
         .iter()
+        .skip_while(|c| **c != '*')
         .skip(1)
         .take_while(|c| !c.is_whitespace() && !matches!(c, ',' | '[' | ']' | '{' | '}'))
         .collect();
@@ -108,22 +112,6 @@ fn alias_problem(chars: &[char], position: Position) -> ConfigProblem {
         position,
         format!("*{name} is an alias, which r7 does not read; write the value out in full"),
     )
-}
-
-/// The index in `chars` of a 1-based line and column.
-fn index_of(chars: &[char], position: Position) -> usize {
-    let mut line = 1u32;
-    let mut start = 0;
-    for (i, c) in chars.iter().enumerate() {
-        if line == position.line {
-            break;
-        }
-        if *c == '\n' {
-            line += 1;
-            start = i + 1;
-        }
-    }
-    (start + position.column as usize - 1).min(chars.len())
 }
 
 /// Where snakeyaml-engine places an empty value: just after the indicator before it (`a:`,
@@ -188,8 +176,7 @@ impl Builder {
                     ..
                 }) = self.stack.last_mut()
                 {
-                    // Java reads a key as a property name, not a scalar, so even !!str is refused
-                    if let Some(problem) = tag_problem(tag.as_deref(), false, position) {
+                    if let Some(problem) = tag_problem(tag.as_deref(), true, position) {
                         return Err(problem);
                     }
                     let child = format!("{pointer}/{}", escape(&value));
@@ -202,11 +189,11 @@ impl Builder {
                 } else {
                     position
                 };
-                // In the order the Java loader checks: a second document, then the tag
-                let pointer = self.value_pointer(at)?;
+                // A tag where a second document starts is refused as the tag, as in the Java loader
                 if let Some(problem) = tag_problem(tag.as_deref(), true, position) {
                     return Err(problem);
                 }
+                let pointer = self.value_pointer(at)?;
                 self.positions.entry(pointer).or_insert(at);
                 let node = scalar(&value, style, tag.as_deref());
                 self.add(node);
@@ -218,10 +205,10 @@ impl Builder {
                         "invalid YAML: a key must be text, not a mapping or a list",
                     ));
                 }
-                let pointer = self.value_pointer(position)?;
                 if let Some(problem) = tag_problem(tag.as_deref(), false, position) {
                     return Err(problem);
                 }
+                let pointer = self.value_pointer(position)?;
                 self.positions.entry(pointer.clone()).or_insert(position);
                 self.stack.push(match event {
                     Event::MappingStart(..) => Frame::Map {
@@ -245,7 +232,7 @@ impl Builder {
             }
             Event::Alias(_) => {
                 self.value_pointer(position)?;
-                return Err(alias_problem(chars, position));
+                return Err(alias_problem(chars, span.start.index(), position));
             }
             Event::DocumentStart(_) => self.documents += 1,
             _ => {}
@@ -402,12 +389,34 @@ mod tests {
 
     #[test]
     fn a_second_document_is_refused_before_what_it_holds() {
-        for yaml in ["a: 1\n---\n*missing\n", "a: &x 1\n---\n*x\n", "a: 1\n---\n!!int 5\n"] {
+        for yaml in ["a: 1\n---\n*missing\n", "a: &x 1\n---\n*x\n"] {
             let problem = parse(yaml).unwrap_err();
             assert_eq!(problem.position, Some(Position { line: 3, column: 1 }), "{yaml:?}");
             assert_eq!(
                 problem.message,
                 "a second YAML document starts here; a config file holds one"
+            );
+        }
+        // Java reads tags in a pass of their own, and a tag at the same place wins
+        let problem = parse("a: 1\n---\n!!int 5\n").unwrap_err();
+        assert_eq!(problem.position, Some(Position { line: 3, column: 1 }));
+        assert!(
+            problem.message.starts_with("!!int is a YAML tag"),
+            "{}",
+            problem.message
+        );
+    }
+
+    #[test]
+    fn an_alias_is_named_after_a_byte_order_mark_or_a_bare_cr() {
+        for yaml in ["\u{FEFF}a: *missing", "a: 1\rb: *missing", "a: &x 1\rb: *x"] {
+            let problem = parse(yaml).unwrap_err();
+            assert!(problem.message.starts_with("*"), "{yaml:?}: {}", problem.message);
+            assert!(!problem.message.starts_with("**"), "{yaml:?}: {}", problem.message);
+            assert!(
+                problem.message.starts_with("*missing ") || problem.message.starts_with("*x "),
+                "{yaml:?}: {}",
+                problem.message
             );
         }
     }
