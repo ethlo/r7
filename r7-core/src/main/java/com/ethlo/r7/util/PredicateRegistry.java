@@ -237,7 +237,7 @@ public class PredicateRegistry
         final Leg leg = value instanceof String s ? Leg.fromConfig(s) : null;
         if (leg == null)
         {
-            result.addError(name + "." + LEG, "Must be client or upstream, received '" + value + "'");
+            result.addError(name + "." + LEG, "Must be client or upstream, received " + ConfigMessages.describe(value));
             return null;
         }
         return leg;

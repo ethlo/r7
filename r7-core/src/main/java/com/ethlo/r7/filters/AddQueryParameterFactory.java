@@ -52,7 +52,7 @@ public final class AddQueryParameterFactory implements GatewayFilterFactory<AddQ
             // Unlike headers/cookies, name and value are not restricted to ISO-8859-1/HTTP-token
             // characters: the server's query parameters percent-encode both as UTF-8 before they
             // reach the wire (or the journal), so arbitrary Unicode is safe here by construction.
-            final ValidatorUtils validator = new ValidatorUtils(result);
+            final ValidatorUtils validator = new ValidatorUtils(result).sensitive("value");
             validator.notBlank("name", this.name());
             validator.required("value", this.value());
         }

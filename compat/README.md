@@ -183,6 +183,10 @@ the fixed form becomes the contract, and the files here are regenerated with the
   two filters is refused rather than keeping the first, an empty entry (`-` alone) in `routes`,
   `filters` or `upstream.targets` is refused at its line, and the predicates of one `match` entry
   are built, shown and reported in the order they are written.
+- Messages name values as a config file writes them: `received 2`, `Sample: 0.0000001` (not Java's
+  `2.0` and `1.0E-7`), and a `leg` written as a list is `received a list`, not its `toString()`. A
+  character outside ISO-8859-1 is named by its code point and counted in characters as written
+  (`U+1F600 at index 4`), not as UTF-16 halves.
 - YAML limits are refused in r7's words at their place: mappings and lists nested more than 100
   levels deep (Jackson's own limit was 500, named its constraint class and had no position), and a
   `%YAML` directive other than `1.x` (`invalid YAML: %YAML 2.0 is a version r7 does not read`).
