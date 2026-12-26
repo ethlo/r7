@@ -1,0 +1,972 @@
+//! Each filter's settings, as its Java factory's `Config` record binds them, with its
+//! `validate` and the checks its factory makes when it creates the filter.
+
+use std::collections::HashSet;
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
+
+use r7_config::bind::{ConfigDuration, DataSize, HttpStatus};
+use r7_config::human_units::format_duration;
+use r7_config::validation::{MAX_STORABLE, REDACTED, Validation, is_blank};
+use serde::Deserialize;
+use serde::de::{MapAccess, Visitor};
+
+use super::FilterConfig;
+use super::template::{self, Groups, Part};
+use crate::regex;
+use crate::uri;
+
+/// The longest duration Java's `Duration.toNanos` holds: `Long.MAX_VALUE` nanoseconds.
+const MAX_NANOS: Duration = Duration::from_nanos(i64::MAX as u64);
+
+/// Java's two-argument `requirePositive(property, Duration)`: present and above zero, with no
+/// upper bound.
+fn require_positive_duration(v: &mut Validation, field: &str, value: Option<Duration>) {
+    v.require_positive_duration(field, value, Duration::MAX);
+}
+
+#[derive(Debug, Deserialize)]
+pub struct NameOnly {
+    name: Option<String>,
+}
+
+impl FilterConfig for NameOnly {
+    fn validate(&self, v: &mut Validation) {
+        v.required("name", self.name.as_ref());
+    }
+}
+
+/// AddRequestHeader, AddResponseHeader, SetRequestHeader and SetResponseHeader.
+#[derive(Debug, Deserialize)]
+pub struct HeaderValue {
+    name: Option<String>,
+    value: Option<String>,
+}
+
+impl FilterConfig for HeaderValue {
+    fn validate(&self, v: &mut Validation) {
+        v.sensitive(&["value"])
+            .required("name", self.name.as_ref())
+            .required("value", self.value.as_ref())
+            .http_token("name", self.name.as_deref())
+            .safe_header_text("value", self.value.as_deref());
+    }
+}
+
+/// SetRequestCookie.
+#[derive(Debug, Deserialize)]
+pub struct CookieValue {
+    name: Option<String>,
+    value: Option<String>,
+}
+
+impl FilterConfig for CookieValue {
+    fn validate(&self, v: &mut Validation) {
+        v.sensitive(&["value"])
+            .not_blank("name", self.name.as_deref())
+            .required("value", self.value.as_ref());
+    }
+}
+
+/// AddQueryParameter and SetQueryParameter.
+#[derive(Debug, Deserialize)]
+pub struct QueryValue {
+    name: Option<String>,
+    value: Option<String>,
+}
+
+impl FilterConfig for QueryValue {
+    fn validate(&self, v: &mut Validation) {
+        v.sensitive(&["value"])
+            .not_blank("name", self.name.as_deref())
+            .required("value", self.value.as_ref());
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct InjectBasicAuth {
+    username: Option<String>,
+    password: Option<String>,
+}
+
+impl FilterConfig for InjectBasicAuth {
+    fn validate(&self, v: &mut Validation) {
+        v.sensitive(&["password"])
+            .required("username", self.username.as_ref())
+            .required("password", self.password.as_ref());
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetStatus {
+    status: Option<HttpStatus>,
+}
+
+impl FilterConfig for SetStatus {
+    fn validate(&self, v: &mut Validation) {
+        // A bound status is from 100 to 599 already: the binder refuses any other
+        v.required("status", self.status.as_ref());
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SimpleMetrics {
+    period: Option<ConfigDuration>,
+    interval: Option<ConfigDuration>,
+}
+
+/// The most ticks one SimpleMetrics window holds: an hour at the default one-second interval.
+const MAX_TICKS: u128 = 3600;
+
+impl FilterConfig for SimpleMetrics {
+    fn validate(&self, v: &mut Validation) {
+        let period = self.period.map_or(Duration::from_secs(120), |p| p.0);
+        let interval = self.interval.map_or(Duration::from_secs(1), |i| i.0);
+        require_positive_duration(v, "interval", Some(interval));
+        if interval.is_zero() {
+            return;
+        }
+        if period < interval {
+            v.invalid_value(
+                "period",
+                Some(&format_duration(period)),
+                &format!("must be at least one interval long ({})", format_duration(interval)),
+            );
+        } else if period.as_nanos() / interval.as_nanos() > MAX_TICKS {
+            v.invalid_value(
+                "period",
+                Some(&format_duration(period)),
+                &format!(
+                    "must be at most {MAX_TICKS} intervals long ({} each), the most one window holds; use a longer interval or a shorter period",
+                    format_duration(interval)
+                ),
+            );
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StripPathPrefix {
+    parts: Option<i32>,
+}
+
+impl FilterConfig for StripPathPrefix {
+    fn validate(&self, v: &mut Validation) {
+        v.required("parts", self.parts.as_ref());
+        if let Some(parts) = self.parts
+            && parts <= 0
+        {
+            v.invalid_text("parts", Some(&parts.to_string()), "'parts' must be greater than 0");
+        }
+    }
+}
+
+/// RequireCookie, RequireQueryParameter and RequireRequestHeader.
+#[derive(Debug, Deserialize)]
+pub struct RequireNamed {
+    name: Option<String>,
+    #[allow(dead_code)]
+    reject_status_code: Option<HttpStatus>,
+}
+
+impl FilterConfig for RequireNamed {
+    fn validate(&self, v: &mut Validation) {
+        v.required("name", self.name.as_ref());
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RequireMatchCookie {
+    name: Option<String>,
+    regexp: Option<String>,
+    #[allow(dead_code)]
+    reject_status_code: Option<HttpStatus>,
+}
+
+impl FilterConfig for RequireMatchCookie {
+    fn validate(&self, v: &mut Validation) {
+        v.sensitive(&["regexp"]).required("name", self.name.as_ref());
+        regex::required_regexp(v, "regexp", self.regexp.as_deref());
+    }
+}
+
+/// RequireMatchQueryParameter and RequireMatchRequestHeader.
+#[derive(Debug, Deserialize)]
+pub struct RequireMatch {
+    name: Option<String>,
+    regexp: Option<String>,
+    #[allow(dead_code)]
+    reject_status_code: Option<HttpStatus>,
+}
+
+impl FilterConfig for RequireMatch {
+    fn validate(&self, v: &mut Validation) {
+        v.sensitive(&["regexp"]).not_blank("name", self.name.as_deref());
+        regex::required_regexp(v, "regexp", self.regexp.as_deref());
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AddCorrelationId {
+    #[allow(dead_code)]
+    trust_incoming: Option<bool>,
+}
+
+impl FilterConfig for AddCorrelationId {
+    fn validate(&self, _: &mut Validation) {}
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ReturnResponse {
+    status: Option<HttpStatus>,
+    #[allow(dead_code)]
+    content_type: Option<String>,
+    body: Option<String>,
+}
+
+impl FilterConfig for ReturnResponse {
+    fn validate(&self, v: &mut Validation) {
+        v.required("status", self.status.as_ref())
+            .required("body", self.body.as_ref());
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RequestSizeLimit {
+    max_size: Option<DataSize>,
+}
+
+impl FilterConfig for RequestSizeLimit {
+    fn validate(&self, v: &mut Validation) {
+        v.require_positive_size("max_size", self.max_size.map(|s| s.0));
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetResponseCookie {
+    name: Option<String>,
+    value: Option<String>,
+    domain: Option<String>,
+    path: Option<String>,
+    #[allow(dead_code)]
+    max_age: Option<ConfigDuration>,
+    secure: Option<bool>,
+    #[allow(dead_code)]
+    http_only: Option<bool>,
+    same_site: Option<String>,
+}
+
+impl FilterConfig for SetResponseCookie {
+    fn validate(&self, v: &mut Validation) {
+        let same_site = self.same_site.as_deref().unwrap_or("Lax");
+        let (value, domain, path) = (self.value.as_deref(), self.domain.as_deref(), self.path.as_deref());
+        v.sensitive(&["value"])
+            .required("name", self.name.as_ref())
+            .required("value", self.value.as_ref())
+            .http_token("name", self.name.as_deref())
+            .safe_header_text("value", value)
+            .safe_header_text("domain", domain)
+            .safe_header_text("path", path)
+            .safe_header_text("same_site", Some(same_site))
+            .excludes_char("value", value, ';', "cookie value cannot contain ';'")
+            .excludes_char("domain", domain, ';', "cookie domain cannot contain ';'")
+            .excludes_char("path", path, ';', "cookie path cannot contain ';'")
+            .excludes_char("value", value, '\t', "cookie value cannot contain a tab character")
+            .excludes_char("domain", domain, '\t', "cookie domain cannot contain a tab character")
+            .excludes_char("path", path, '\t', "cookie path cannot contain a tab character");
+        let is = |name: &str| same_site.eq_ignore_ascii_case(name);
+        if !is("Strict") && !is("Lax") && !is("None") {
+            v.invalid_text("same_site", Some(same_site), "Must be Strict, Lax, or None");
+        } else if is("None") && !self.secure.unwrap_or(true) {
+            v.invalid_text("same_site", Some(same_site), "SameSite=None requires secure: true");
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Cors {
+    allowed_origins: Option<Vec<Option<String>>>,
+    allowed_methods: Option<Vec<Option<String>>>,
+    #[allow(dead_code)]
+    allowed_headers: Option<Vec<Option<String>>>,
+    #[allow(dead_code)]
+    max_age: Option<ConfigDuration>,
+    allow_credentials: Option<bool>,
+}
+
+impl FilterConfig for Cors {
+    fn validate(&self, v: &mut Validation) {
+        v.required("allowed_origins", self.allowed_origins.as_ref());
+        v.required("allowed_methods", self.allowed_methods.as_ref());
+        // A duration is never negative here: the binder reads none
+        let wildcard = self
+            .allowed_origins
+            .as_ref()
+            .is_some_and(|o| o.iter().any(|o| o.as_deref() == Some("*")));
+        if self.allow_credentials == Some(true) && wildcard {
+            v.field_error(
+                "allowed_origins",
+                "Cannot use wildcard '*' for origins when allow_credentials is true.",
+            );
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CircuitBreaker {
+    failure_threshold: Option<i32>,
+    cooldown_period: Option<ConfigDuration>,
+    slow_call: Option<ConfigDuration>,
+}
+
+impl FilterConfig for CircuitBreaker {
+    fn validate(&self, v: &mut Validation) {
+        v.required("failure_threshold", self.failure_threshold.as_ref())
+            .required("cooldown_period", self.cooldown_period.as_ref());
+        if let Some(slow_call) = self.slow_call {
+            v.require_positive_duration("slow_call", Some(slow_call.0), MAX_NANOS);
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RateLimiter {
+    capacity: Option<i64>,
+    refill_tokens: Option<i64>,
+    refill_period: Option<ConfigDuration>,
+    max_buckets: Option<i64>,
+    #[serde(rename = "max_bucket_ttl")]
+    max_bucket_ttl: Option<ConfigDuration>,
+    ipv6_prefix_length: Option<i32>,
+}
+
+/// The shortest a bucket is kept unused when its expiry is derived from the refill.
+const MINIMUM_EXPIRY_MILLIS: i64 = 30_000;
+
+impl RateLimiter {
+    /// Java's `maxBucketTTL()`: as written, else long enough to refill a full bucket, at least
+    /// 30 s; absent where that cannot be worked out.
+    fn max_bucket_ttl(&self) -> Option<Duration> {
+        if let Some(ttl) = self.max_bucket_ttl {
+            return Some(ttl.0);
+        }
+        let (period, capacity, tokens) = (self.refill_period?, self.capacity?, self.refill_tokens?);
+        if tokens <= 0 {
+            return None;
+        }
+        // ceil(capacity / tokens), as -floorDiv(-capacity, tokens)
+        let periods = -((-(capacity as i128)).div_euclid(tokens as i128));
+        let period_millis = i64::try_from(period.0.as_millis()).ok()?;
+        let full = i64::try_from(periods).ok()?.checked_mul(period_millis)?;
+        Some(Duration::from_millis(full.max(MINIMUM_EXPIRY_MILLIS) as u64))
+    }
+}
+
+impl FilterConfig for RateLimiter {
+    fn validate(&self, v: &mut Validation) {
+        let prefix = self.ipv6_prefix_length.unwrap_or(64);
+        if !(1..=128).contains(&prefix) {
+            v.field_error("ipv6_prefix_length", "must be between 1 and 128");
+        }
+        v.require_positive_int("capacity", self.capacity)
+            .require_positive_int("refill_tokens", self.refill_tokens);
+        require_positive_duration(v, "refill_period", self.refill_period.map(|d| d.0));
+        v.require_positive_int("max_buckets", Some(self.max_buckets.unwrap_or(10_000)));
+        require_positive_duration(v, "max_bucket_ttl", self.max_bucket_ttl());
+        if v.has_errors() {
+            return;
+        }
+        // Where Bucket4j refuses the bandwidth: a period past Long.MAX_VALUE nanoseconds, or more
+        // than one token per nanosecond
+        let (Some(period), Some(tokens)) = (self.refill_period, self.refill_tokens) else {
+            return;
+        };
+        match i64::try_from(period.0.as_nanos()) {
+            Err(_) => v.field_error(
+                "refill_period",
+                "must be at most 292 years, the longest period counted in nanoseconds",
+            ),
+            Ok(nanos) if tokens > nanos => v.field_error(
+                "refill_period",
+                "refill_tokens per refill_period must be at most 1 token per nanosecond",
+            ),
+            Ok(_) => {}
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RewritePath {
+    regexp: Option<String>,
+    replacement: Option<String>,
+}
+
+impl RewritePath {
+    fn parts(&self) -> Option<Result<Vec<Part>, String>> {
+        let pattern = regex::compile(self.regexp.as_deref()?).ok()?;
+        Some(template::rewrite_parts(&pattern, self.replacement.as_deref()?))
+    }
+}
+
+impl FilterConfig for RewritePath {
+    fn validate(&self, v: &mut Validation) {
+        regex::required_regexp(v, "regexp", self.regexp.as_deref());
+        v.required("replacement", self.replacement.as_ref());
+        if let Some(Err(message)) = self.parts() {
+            v.field_error("replacement", message);
+        }
+    }
+
+    fn sets_query(&self) -> bool {
+        matches!(self.parts(), Some(Ok(parts)) if parts.contains(&Part::QueryStart))
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TemplateRedirect {
+    source: Option<String>,
+    target: Option<String>,
+    status: Option<HttpStatus>,
+}
+
+const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
+
+/// `originEnd`: a target with no safe origin.
+const NO_AUTHORITY: isize = -2;
+
+impl FilterConfig for TemplateRedirect {
+    fn validate(&self, v: &mut Validation) {
+        v.not_blank("target", self.target.as_deref())
+            .safe_header_text("target", self.target.as_deref());
+        if let Some(source) = self.source.as_deref() {
+            regex::required_regexp(v, "source", Some(source));
+        }
+        let code = self.status.map_or(302, |s| s.0);
+        if !REDIRECT_STATUSES.contains(&code) {
+            v.invalid_value(
+                "status",
+                Some(&code.to_string()),
+                "must be a redirect status: 301, 302, 303, 307 or 308",
+            );
+        }
+        let Some(target) = self.target.as_deref() else {
+            return;
+        };
+        // No source, or a blank one, gives the template no groups; one that does not compile
+        // has been reported, and the template is not read against it
+        let compiled = match self.source.as_deref().filter(|s| !is_blank(s)) {
+            None => Some(None),
+            Some(source) => regex::compile(source).ok().map(Some),
+        };
+        if let Some(pattern) = compiled {
+            let groups = pattern.as_ref().map_or_else(Groups::none, Groups::of);
+            if let Err(message) = template::parse(target, &groups, true) {
+                v.field_error("target", message);
+            }
+        }
+        let separator = target.find("://");
+        let first = target.chars().next();
+        let last = target.chars().last();
+        let origin_end = origin_end(target);
+        if first.is_some_and(is_ascii_whitespace) || last.is_some_and(is_ascii_whitespace) {
+            v.invalid_text(
+                "target",
+                Some(target),
+                "a redirect target must not start or end with whitespace, which browsers strip before following it",
+            );
+        } else if let Some(separator) = separator.filter(|s| *s > 0)
+            && is_in_scheme_position(target, separator)
+            && has_placeholder(&target[..separator])
+        {
+            v.invalid_text(
+                "target",
+                Some(target),
+                "the scheme of a redirect target must be literal: a capture group or query value there lets any request choose where it is redirected to",
+            );
+        } else if origin_end == NO_AUTHORITY {
+            v.invalid_text(
+                "target",
+                Some(target),
+                "a redirect target must be a path, //host... or http(s)://host...: other schemes (javascript:, data:), a scheme without '//' and a host, or an empty host are not a safe origin",
+            );
+        } else if origin_end >= 0 && has_placeholder(&target[..origin_end as usize]) {
+            v.invalid_text(
+                "target",
+                Some(target),
+                "the scheme and host of a redirect target must be literal: a capture group or query value there lets any request choose where it is redirected to",
+            );
+        }
+    }
+}
+
+fn is_ascii_whitespace(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\u{c}' | '\r')
+}
+
+fn is_in_scheme_position(target: &str, separator: usize) -> bool {
+    !target[..separator].contains(['/', '?', '#', '\\'])
+}
+
+fn has_placeholder(text: &str) -> bool {
+    text.contains(['$', '{'])
+}
+
+/// Java's `originEnd`: where the scheme and host of a target end (a byte index), -1 for a path,
+/// or [`NO_AUTHORITY`].
+fn origin_end(target: &str) -> isize {
+    let start = if target.starts_with("//") {
+        2
+    } else {
+        let Some(scheme_end) = scheme_end(target) else {
+            return -1;
+        };
+        let scheme = &target[..scheme_end];
+        let web = scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https");
+        if !web || !target[scheme_end + 1..].starts_with("//") {
+            return NO_AUTHORITY;
+        }
+        scheme_end + 3
+    };
+    let end = target[start..]
+        .find(['/', '?', '#', '\\'])
+        .map_or(target.len(), |i| i + start);
+    if end > start { end as isize } else { NO_AUTHORITY }
+}
+
+fn scheme_end(value: &str) -> Option<usize> {
+    let mut chars = value.char_indices();
+    let (_, first) = chars.next()?;
+    if !first.is_ascii_alphabetic() {
+        return None;
+    }
+    for (i, c) in chars {
+        if c == ':' {
+            return Some(i);
+        }
+        if !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) {
+            return None;
+        }
+    }
+    None
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StaticContent {
+    directories: Option<Vec<Option<String>>>,
+    follow_symlinks: Option<bool>,
+    serve_hidden_files: Option<bool>,
+    fallback: Option<String>,
+}
+
+const WELL_KNOWN: &str = ".well-known";
+
+impl FilterConfig for StaticContent {
+    fn validate(&self, v: &mut Validation) {
+        v.required("directories", self.directories.as_ref());
+        let Some(directories) = &self.directories else {
+            return;
+        };
+        if v.has_errors() {
+            return;
+        }
+        if directories.is_empty() {
+            v.invalid_text("directories", Some("[]"), "List at least one directory");
+            return;
+        }
+        let mut seen = HashSet::new();
+        for directory in directories {
+            match directory.as_deref() {
+                Some(d) if Path::new(d).is_dir() => {
+                    if !seen.insert(real_path(Path::new(d))) {
+                        v.invalid_text(
+                            "directories",
+                            Some(d),
+                            &format!("Directory {} is listed more than once", absolute(d).display()),
+                        );
+                    }
+                }
+                Some(d) => v.invalid_text(
+                    "directories",
+                    Some(d),
+                    &format!("Directory {} not found", absolute(d).display()),
+                ),
+                None => v.invalid_text("directories", Some("null"), "Directory null not found"),
+            }
+        }
+        if let Some(fallback) = &self.fallback
+            && !v.has_errors()
+        {
+            self.validate_fallback(fallback, directories, v);
+        }
+    }
+}
+
+impl StaticContent {
+    fn validate_fallback(&self, file: &str, directories: &[Option<String>], v: &mut Validation) {
+        let directories: Vec<&Path> = directories.iter().flatten().map(Path::new).collect();
+        let follow = self.follow_symlinks.unwrap_or(false);
+        match relative_file(file) {
+            None => v.invalid_text(
+                "fallback",
+                Some(file),
+                "Must name a file relative to the directories, such as index.html",
+            ),
+            Some(_) if !self.serve_hidden_files.unwrap_or(false) && is_hidden(file) => {
+                v.invalid_text(
+                    "fallback",
+                    Some(file),
+                    "Names a hidden file, which this route does not serve",
+                );
+            }
+            Some(relative) if !directories.iter().any(|d| d.join(&relative).is_file()) => {
+                v.invalid_text("fallback", Some(file), &format!("No directory has {file}"));
+            }
+            Some(relative) if !directories.iter().any(|d| servable(d, &relative, follow)) => v.invalid_text(
+                "fallback",
+                Some(file),
+                "Reached only through a symlink, which this route does not follow",
+            ),
+            Some(_) => {}
+        }
+    }
+}
+
+/// Java's `Path.toAbsolutePath`: against the working directory, not normalized.
+fn absolute(directory: &str) -> PathBuf {
+    let path = Path::new(directory);
+    if path.is_absolute() {
+        path.to_owned()
+    } else {
+        std::env::current_dir().map_or_else(|_| path.to_owned(), |cwd| cwd.join(path))
+    }
+}
+
+fn real_path(directory: &Path) -> PathBuf {
+    std::fs::canonicalize(directory).unwrap_or_else(|_| absolute(&directory.to_string_lossy()))
+}
+
+/// A relative file path with no empty or `..` segment, or `None`.
+fn relative_file(file: &str) -> Option<PathBuf> {
+    if file.is_empty() || file.ends_with('/') || file.split('/').any(|s| s.is_empty() || s == "..") {
+        return None;
+    }
+    let path = Path::new(file);
+    let escapes = path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)));
+    (!path.is_absolute() && !escapes && !file.contains('\0')).then(|| path.to_owned())
+}
+
+/// Whether a segment of `relative` starts with `.`, other than `.well-known`.
+fn is_hidden(relative: &str) -> bool {
+    relative
+        .split('/')
+        .any(|segment| segment.starts_with('.') && segment != WELL_KNOWN)
+}
+
+/// Whether `file` is a regular file under `directory` that the server would serve, by its
+/// symlink rule.
+fn servable(directory: &Path, file: &Path, follow_symlinks: bool) -> bool {
+    if !follow_symlinks {
+        let mut current = directory.to_owned();
+        for segment in file.components() {
+            current.push(segment);
+            if current.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
+                return false;
+            }
+        }
+    }
+    directory.join(file).is_file()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BasicAuth {
+    users: Option<Vec<Option<String>>>,
+    realm: Option<String>,
+    #[allow(dead_code)]
+    forward_credentials: Option<bool>,
+}
+
+const DEFAULT_REALM: &str = "Secure Area";
+const MIN_COST: u32 = 4;
+const MAX_COST: u32 = 31;
+
+impl FilterConfig for BasicAuth {
+    fn validate(&self, v: &mut Validation) {
+        v.not_empty("users", self.users.as_deref());
+        let Some(users) = &self.users else {
+            return;
+        };
+        let mut seen = HashSet::new();
+        for (i, entry) in users.iter().enumerate() {
+            let property = format!("users[{i}]");
+            let Some(entry) = entry.as_deref().filter(|e| !is_blank(e)) else {
+                v.field_error(&property, format!("'{property}' cannot be blank"));
+                continue;
+            };
+            let separator = entry.find(':');
+            let Some(separator) = separator.filter(|s| *s > 0 && *s != entry.len() - 1) else {
+                v.invalid_text(&property, Some(REDACTED), "expected 'username:bcrypt-hash'");
+                continue;
+            };
+            let username = &entry[..separator];
+            if let Err(message) = require_valid_hash(&entry[separator + 1..]) {
+                v.invalid_text(&property, Some(username), &message);
+                continue;
+            }
+            if !seen.insert(username) {
+                v.invalid_text(&property, Some(username), "duplicate username");
+            }
+        }
+        let realm = self.realm.as_deref().filter(|r| !is_blank(r)).unwrap_or(DEFAULT_REALM);
+        if let Some((index, c)) = realm
+            .chars()
+            .enumerate()
+            .find(|(_, c)| *c > MAX_STORABLE || *c == '\u{7F}' || (*c < ' ' && *c != '\t'))
+        {
+            v.invalid_text(
+                "realm",
+                Some(realm),
+                &format!(
+                    "character U+{:04X} at index {index} cannot appear in an HTTP challenge; use printable ISO-8859-1 text",
+                    u32::from(c)
+                ),
+            );
+        }
+    }
+}
+
+/// Java's `BCrypt.requireValidHash`: `$2[abxy]$NN$` and 53 characters of its alphabet, with a
+/// cost from 4 to 31.
+fn require_valid_hash(hash: &str) -> Result<(), String> {
+    let bytes = hash.as_bytes();
+    let shaped = bytes.len() == 60
+        && hash.starts_with("$2")
+        && matches!(bytes[2], b'a' | b'b' | b'x' | b'y')
+        && bytes[3] == b'$'
+        && bytes[4].is_ascii_digit()
+        && bytes[5].is_ascii_digit()
+        && bytes[6] == b'$'
+        && bytes[7..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'.' || *b == b'/');
+    if !shaped {
+        return Err(
+            "not a bcrypt hash in modular crypt format ($2y$<cost>$<53 chars>), use 'htpasswd -B' to generate one"
+                .to_owned(),
+        );
+    }
+    let cost: u32 = hash[4..6].parse().unwrap_or_default();
+    if !(MIN_COST..=MAX_COST).contains(&cost) {
+        return Err(format!(
+            "bcrypt cost {cost} is outside the supported range {MIN_COST}-{MAX_COST}"
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TrustedIssuer {
+    issuer: Option<String>,
+    jwks_url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct JwtAuth {
+    jwks_url: Option<String>,
+    issuer: Option<String>,
+    issuers: Option<Vec<Option<TrustedIssuer>>>,
+    audience: Option<String>,
+    #[allow(dead_code)]
+    username_claim: Option<String>,
+    clock_skew_seconds: Option<i32>,
+    jwks_cache_duration: Option<ConfigDuration>,
+    #[allow(dead_code)]
+    forward_credentials: Option<bool>,
+    forward_claims_as_headers: Option<Pairs>,
+}
+
+const MAX_CLOCK_SKEW_SECONDS: i32 = 300;
+const MIN_JWKS_CACHE_DURATION: Duration = Duration::from_secs(60);
+
+impl FilterConfig for JwtAuth {
+    fn validate(&self, v: &mut Validation) {
+        match &self.issuers {
+            None => {
+                v.not_blank("jwks_url", self.jwks_url.as_deref());
+                v.not_blank("issuer", self.issuer.as_deref());
+                if let Some(url) = self.jwks_url.as_deref().filter(|u| !is_blank(u)) {
+                    validate_http_url(v, "jwks_url", url);
+                }
+            }
+            Some(issuers) => self.validate_issuers(issuers, v),
+        }
+        v.not_blank("audience", self.audience.as_deref());
+        if let Some(skew) = self.clock_skew_seconds
+            && !(0..=MAX_CLOCK_SKEW_SECONDS).contains(&skew)
+        {
+            v.invalid_value(
+                "clock_skew_seconds",
+                Some(&skew.to_string()),
+                &format!("Must be between 0 and {MAX_CLOCK_SKEW_SECONDS}"),
+            );
+        }
+        if let Some(cache) = self.jwks_cache_duration
+            && cache.0 < MIN_JWKS_CACHE_DURATION
+        {
+            v.invalid_value(
+                "jwks_cache_duration",
+                Some(&format_duration(cache.0)),
+                &format!(
+                    "Must be at least {}, or the keys are fetched again on practically every request",
+                    format_duration(MIN_JWKS_CACHE_DURATION)
+                ),
+            );
+        }
+        let mut targets = HashSet::new();
+        for (claim, header) in self.forward_claims_as_headers.iter().flat_map(|p| p.0.iter()) {
+            let property = format!("forward_claims_as_headers[{claim}]");
+            let header = header.as_deref();
+            v.not_blank(&property, header).http_token(&property, header);
+            if header.is_some_and(|h| h.eq_ignore_ascii_case("authorization")) {
+                v.invalid_text(
+                    &property,
+                    header,
+                    "Must not be Authorization; forward_credentials decides whether the client's token reaches the upstream",
+                );
+            } else if let Some(h) = header
+                && !targets.insert(h.to_lowercase().replace('_', "-"))
+            {
+                v.invalid_text(&property, header, "Is the target of another claim already");
+            }
+        }
+    }
+}
+
+impl JwtAuth {
+    fn validate_issuers(&self, issuers: &[Option<TrustedIssuer>], v: &mut Validation) {
+        if self.issuer.is_some() || self.jwks_url.is_some() {
+            v.field_error(
+                "issuers",
+                "'issuers' replaces 'issuer' and 'jwks_url': set either the list or those two, not both",
+            );
+        }
+        v.not_empty("issuers", Some(issuers));
+        let mut seen = HashSet::new();
+        for (index, entry) in issuers.iter().enumerate() {
+            let property = format!("issuers[{index}]");
+            let Some(entry) = entry else {
+                v.field_error(
+                    &property,
+                    format!("'{property}' is empty; each entry needs an 'issuer'"),
+                );
+                continue;
+            };
+            let issuer_property = format!("{property}.issuer");
+            v.not_blank(&issuer_property, entry.issuer.as_deref());
+            let Some(issuer) = entry.issuer.as_deref().filter(|i| !is_blank(i)) else {
+                continue;
+            };
+            if !seen.insert(issuer) {
+                v.invalid_text(&issuer_property, Some(issuer), "Is listed already");
+            }
+            if let Some(url) = entry.jwks_url.as_deref() {
+                let url_property = format!("{property}.jwks_url");
+                v.not_blank(&url_property, Some(url));
+                if !is_blank(url) {
+                    validate_http_url(v, &url_property, url);
+                }
+            } else if !is_derivable_issuer(issuer) {
+                v.invalid_text(
+                    &issuer_property,
+                    Some(issuer),
+                    "Must be an https URL (http only for a loopback host) with a host and no query or fragment for jwks_url to be derived from it; otherwise set jwks_url",
+                );
+            }
+        }
+    }
+}
+
+fn is_secure_scheme(scheme: &str, host: &str) -> bool {
+    if scheme.eq_ignore_ascii_case("https") {
+        return true;
+    }
+    if !scheme.eq_ignore_ascii_case("http") {
+        return false;
+    }
+    let bare = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
+    bare.eq_ignore_ascii_case("localhost") || bare == "::1" || bare == "0:0:0:0:0:0:0:1" || is_loopback_v4(bare)
+}
+
+/// `127(\.\d{1,3}){3}`, with ASCII digits.
+fn is_loopback_v4(host: &str) -> bool {
+    let parts: Vec<&str> = host.split('.').collect();
+    parts.len() == 4
+        && parts[0] == "127"
+        && parts[1..]
+            .iter()
+            .all(|p| (1..=3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn is_derivable_issuer(issuer: &str) -> bool {
+    uri::parse(issuer).is_ok_and(|u| {
+        u.host
+            .as_deref()
+            .is_some_and(|h| u.scheme.as_deref().is_some_and(|s| is_secure_scheme(s, h)))
+            && u.query.is_none()
+            && u.fragment.is_none()
+    })
+}
+
+fn validate_http_url(v: &mut Validation, property: &str, value: &str) {
+    let Ok(uri) = uri::parse(value) else {
+        v.invalid_text(property, Some(value), "Not a valid URL");
+        return;
+    };
+    let Some(scheme) = uri
+        .scheme
+        .as_deref()
+        .filter(|s| s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https"))
+    else {
+        v.invalid_text(property, Some(value), "Must be an http or https URL");
+        return;
+    };
+    let Some(host) = uri.host.as_deref() else {
+        v.invalid_text(property, Some(value), "Must contain a valid host");
+        return;
+    };
+    if !is_secure_scheme(scheme, host) {
+        v.invalid_text(
+            property,
+            Some(value),
+            "Must be https; plain http is accepted only for a loopback host",
+        );
+    }
+}
+
+/// A mapping of text to text as written, in its order (Java's `LinkedHashMap`); a value may be
+/// null.
+#[derive(Debug)]
+pub struct Pairs(Vec<(String, Option<String>)>);
+
+impl<'de> Deserialize<'de> for Pairs {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct PairsVisitor;
+        impl<'de> Visitor<'de> for PairsVisitor {
+            type Value = Pairs;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a mapping")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Pairs, A::Error> {
+                let mut pairs = Vec::new();
+                while let Some((key, value)) = map.next_entry::<String, Option<String>>()? {
+                    pairs.push((key, value));
+                }
+                Ok(Pairs(pairs))
+            }
+        }
+        deserializer.deserialize_map(PairsVisitor)
+    }
+}

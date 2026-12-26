@@ -1,13 +1,10 @@
 //! `compat/config/gateway`: every case's routes.yaml refused with Java's lines, or built.
-//! A case naming a filter not yet ported is skipped once its file has been read.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use r7_config::ConfigError;
 use r7_core::build;
-use r7_core::filters;
-use r7_core::routes::{RouteEntry, RoutesDefinition};
 use serde_json::Value;
 
 /// Where a regular expression's refusal stops being the same: the rest is the engine's own
@@ -42,22 +39,6 @@ fn cases() -> Vec<PathBuf> {
     dirs
 }
 
-fn filter_names(definition: &RoutesDefinition) -> Vec<&str> {
-    let mut names: Vec<&str> = definition.filters().iter().map(|f| f.name.as_str()).collect();
-    for entry in definition.routes() {
-        match entry {
-            RouteEntry::Route(route) => names.extend(route.filters().iter().map(|f| f.name.as_str())),
-            RouteEntry::Group(group) => {
-                names.extend(group.filters().iter().map(|f| f.name.as_str()));
-                for route in group.routes() {
-                    names.extend(route.filters().iter().map(|f| f.name.as_str()));
-                }
-            }
-        }
-    }
-    names
-}
-
 /// Where a YAML syntax error stops being the same: the rest is the parser's own wording.
 const INVALID_YAML: &str = "invalid YAML: ";
 
@@ -89,7 +70,6 @@ fn routes_yaml_as_java_builds_it() {
     let base = environment();
     let mut failures = Vec::new();
     let mut checked = 0;
-    let mut skipped = 0;
     for dir in cases() {
         let expected: Value =
             serde_json::from_str(&std::fs::read_to_string(dir.join("expected.json")).unwrap()).unwrap();
@@ -112,15 +92,9 @@ fn routes_yaml_as_java_builds_it() {
             .collect();
         let got = match build::load(&file, &text, &lookup) {
             Err(error) => Some(lines(&error, &case_dir)),
-            Ok((definition, _)) => {
-                if filter_names(&definition).iter().any(|n| !filters::ported(n)) {
-                    skipped += 1;
-                    continue;
-                }
-                build::build_from(&file, &text, &lookup)
-                    .err()
-                    .map(|e| lines(&e, &case_dir))
-            }
+            Ok(_) => build::build_from(&file, &text, &lookup)
+                .err()
+                .map(|e| lines(&e, &case_dir)),
         };
         checked += 1;
         match got {
@@ -129,7 +103,7 @@ fn routes_yaml_as_java_builds_it() {
             _ => {}
         }
     }
-    println!("{checked} cases checked, {skipped} skipped for filters not yet ported");
+    println!("{checked} cases checked");
     assert!(checked > 50, "only {checked} cases");
     assert!(
         failures.is_empty(),

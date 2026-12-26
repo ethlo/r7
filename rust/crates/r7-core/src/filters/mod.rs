@@ -1,8 +1,13 @@
 //! The filters `routes.yaml` can name: where each may be declared, and its settings read and
 //! validated as Java's filter factories read them.
 
+mod configs;
+mod template;
+
+use r7_config::bind::bind_value;
 use r7_config::validation::Validation;
 use r7_config::yaml::Node;
+use serde::de::DeserializeOwned;
 
 use crate::predicates::closest_within_five;
 
@@ -25,7 +30,7 @@ impl DeclarationLevel {
 }
 
 /// Every filter's name, sorted, as the unknown-filter message lists them.
-pub const NAMES: [&str; 32] = [
+pub const NAMES: [&str; 33] = [
     "AddCorrelationId",
     "AddQueryParameter",
     "AddRequestHeader",
@@ -55,6 +60,7 @@ pub const NAMES: [&str; 32] = [
     "SetResponseCookie",
     "SetResponseHeader",
     "SetStatus",
+    "SimpleMetrics",
     "StaticContent",
     "StripPathPrefix",
     "TemplateRedirect",
@@ -91,22 +97,71 @@ pub struct Filter {
     pub sets_query: bool,
 }
 
-/// Whether the filters with these names have been ported: a corpus case naming another is not
-/// yet held to Java's refusals.
-pub fn ported(_name: &str) -> bool {
-    false
+/// A filter's settings as its Java factory's `Config` reads and validates them.
+trait FilterConfig: DeserializeOwned {
+    fn validate(&self, v: &mut Validation);
+
+    /// For RewritePath: whether its replacement sets the query, once validated.
+    fn sets_query(&self) -> bool {
+        false
+    }
 }
 
 /// The filter `name` with settings `args`, or `None` with its problems on `v`, the filter's own
-/// result (`...filters[i].Name`).
+/// result (`...filters[i].Name`), as Java's `instantiateFilters` reports them.
 pub fn create(name: &str, args: &Node, v: &mut Validation) -> Option<Filter> {
     if let Err(message) = known(name) {
         v.error(None, message);
         return None;
     }
+    use configs::*;
+    let sets_query = match name {
+        "AddCorrelationId" => check::<AddCorrelationId>(args, v),
+        "AddQueryParameter" | "SetQueryParameter" => check::<QueryValue>(args, v),
+        "AddRequestHeader" | "AddResponseHeader" | "SetRequestHeader" | "SetResponseHeader" => {
+            check::<HeaderValue>(args, v)
+        }
+        "BasicAuth" => check::<BasicAuth>(args, v),
+        "CircuitBreaker" => check::<CircuitBreaker>(args, v),
+        "Cors" => check::<Cors>(args, v),
+        "InjectBasicAuth" => check::<InjectBasicAuth>(args, v),
+        "JwtAuth" => check::<JwtAuth>(args, v),
+        "RateLimiter" => check::<RateLimiter>(args, v),
+        "RemoveQueryParameter" | "RemoveRequestCookie" | "RemoveRequestHeader" | "RemoveResponseHeader" => {
+            check::<NameOnly>(args, v)
+        }
+        "RequestSizeLimit" => check::<RequestSizeLimit>(args, v),
+        "RequireCookie" | "RequireQueryParameter" | "RequireRequestHeader" => check::<RequireNamed>(args, v),
+        "RequireMatchCookie" => check::<RequireMatchCookie>(args, v),
+        "RequireMatchQueryParameter" | "RequireMatchRequestHeader" => check::<RequireMatch>(args, v),
+        "ReturnResponse" => check::<ReturnResponse>(args, v),
+        "RewritePath" => check::<RewritePath>(args, v),
+        "SetRequestCookie" => check::<CookieValue>(args, v),
+        "SetResponseCookie" => check::<SetResponseCookie>(args, v),
+        "SetStatus" => check::<SetStatus>(args, v),
+        "SimpleMetrics" => check::<SimpleMetrics>(args, v),
+        "StaticContent" => check::<StaticContent>(args, v),
+        "StripPathPrefix" => check::<StripPathPrefix>(args, v),
+        "TemplateRedirect" => check::<TemplateRedirect>(args, v),
+        _ => None,
+    }?;
     Some(Filter {
         name: name.to_owned(),
         args: args.clone(),
-        sets_query: false,
+        sets_query,
     })
+}
+
+/// Binds and validates `C`: whether the filter's replacement sets the query, or `None` with its
+/// problems on `v`.
+fn check<C: FilterConfig>(args: &Node, v: &mut Validation) -> Option<bool> {
+    let config: C = match bind_value(args, v.path()) {
+        Ok(config) => config,
+        Err(problem) => {
+            v.add(problem);
+            return None;
+        }
+    };
+    config.validate(v);
+    (!v.has_errors()).then(|| config.sets_query())
 }

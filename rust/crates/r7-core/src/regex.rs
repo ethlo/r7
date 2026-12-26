@@ -14,7 +14,12 @@ pub fn required_regexp(v: &mut Validation, field: &str, expression: Option<&str>
     if let Some(expression) = expression.filter(|e| !r7_config::validation::is_blank(e))
         && let Err(description) = compile(expression)
     {
-        v.field_error(field, format!("'{expression}' {INVALID}{description}"));
+        let subject = if v.is_sensitive(field) {
+            "the pattern".to_owned()
+        } else {
+            format!("'{expression}'")
+        };
+        v.field_error(field, format!("{subject} {INVALID}{description}"));
     }
 }
 

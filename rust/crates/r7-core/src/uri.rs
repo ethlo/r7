@@ -11,6 +11,7 @@ pub struct Uri {
     pub port: Option<u16>,
     pub path: String,
     pub query: Option<String>,
+    pub fragment: Option<String>,
 }
 
 /// Java's `URI.create`: the URI, or why it is refused.
@@ -38,7 +39,13 @@ pub fn parse(text: &str) -> Result<Uri, String> {
             return Ok(uri);
         }
     }
-    let (before_fragment, _) = rest.split_once('#').unwrap_or((rest, ""));
+    let before_fragment = match rest.split_once('#') {
+        Some((before, fragment)) => {
+            uri.fragment = Some(fragment.to_owned());
+            before
+        }
+        None => rest,
+    };
     let (hierarchical, query) = match before_fragment.split_once('?') {
         Some((h, q)) => (h, Some(q.to_owned())),
         None => (before_fragment, None),

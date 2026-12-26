@@ -20,6 +20,8 @@ pub const REDACTED: &str = "<redacted>";
 pub struct Validation<'a> {
     prefix: String,
     problems: &'a mut Vec<ConfigProblem>,
+    /// Settings whose value a message never repeats (Java's `ValidatorUtils.sensitive`).
+    sensitive: Vec<String>,
 }
 
 impl<'a> Validation<'a> {
@@ -27,6 +29,7 @@ impl<'a> Validation<'a> {
         Validation {
             prefix: String::new(),
             problems,
+            sensitive: Vec::new(),
         }
     }
 
@@ -35,6 +38,7 @@ impl<'a> Validation<'a> {
         Validation {
             prefix: prefix.into(),
             problems,
+            sensitive: Vec::new(),
         }
     }
 
@@ -46,7 +50,19 @@ impl<'a> Validation<'a> {
                 format!("{}.{segment}", self.prefix)
             },
             problems: self.problems,
+            sensitive: Vec::new(),
         }
+    }
+
+    /// Marks settings whose value a message never repeats: a secret, or a pattern that matches
+    /// one. Config errors reach stderr and the logs.
+    pub fn sensitive(&mut self, fields: &[&str]) -> &mut Self {
+        self.sensitive.extend(fields.iter().map(|f| (*f).to_owned()));
+        self
+    }
+
+    pub fn is_sensitive(&self, field: &str) -> bool {
+        self.sensitive.iter().any(|f| f == field)
     }
 
     /// The path this reports under, or `None` at the root.
@@ -114,7 +130,9 @@ impl<'a> Validation<'a> {
     /// `message`, followed by the text value quoted unless it is absent or a secret.
     pub fn invalid_text(&mut self, field: &str, value: Option<&str>, message: &str) {
         match value {
-            Some(value) if value != REDACTED => self.field_error(field, format!("{message}, got '{value}'")),
+            Some(value) if value != REDACTED && !self.is_sensitive(field) => {
+                self.field_error(field, format!("{message}, got '{value}'"))
+            }
             _ => self.field_error(field, message),
         }
     }
@@ -123,8 +141,8 @@ impl<'a> Validation<'a> {
     /// writes it, unless it is absent.
     pub fn invalid_value(&mut self, field: &str, value: Option<&str>, message: &str) {
         match value {
-            Some(value) => self.field_error(field, format!("{message}, got {value}")),
-            None => self.field_error(field, message),
+            Some(value) if !self.is_sensitive(field) => self.field_error(field, format!("{message}, got {value}")),
+            _ => self.field_error(field, message),
         }
     }
 

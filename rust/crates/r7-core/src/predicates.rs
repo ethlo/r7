@@ -152,6 +152,15 @@ impl Condition {
 
 /// A number as a config file writes it: `1`, `0.5`, `0.0000001`, never `1.0E-7`.
 pub fn plain_number(value: f64) -> String {
+    if value.is_infinite() {
+        return if value > 0.0 { "Infinity" } else { "-Infinity" }.to_owned();
+    }
+    if value == 0.0 {
+        // BigDecimal has no negative zero
+        return "0".to_owned();
+    }
+    // Rust writes the shortest digits that read back, never with an exponent, as
+    // BigDecimal.valueOf(value).stripTrailingZeros().toPlainString() does; NaN is "NaN" in both
     format!("{value}")
 }
 
@@ -667,6 +676,8 @@ struct NameRegexp {
 
 impl Validate for NameRegexp {
     fn validate(&self, v: &mut Validation) {
+        // A pattern that matches a header, cookie or query value can be a secret
+        v.sensitive(&["regexp"]);
         v.not_blank("name", self.name.as_deref());
         regex::required_regexp(v, "regexp", self.regexp.as_deref());
     }
@@ -918,6 +929,11 @@ mod tests {
         assert_eq!(plain_number(0.5), "0.5");
         assert_eq!(plain_number(1e-7), "0.0000001");
         assert_eq!(plain_number(1000.0), "1000");
+        assert_eq!(plain_number(-0.0), "0");
+        assert_eq!(plain_number(f64::NAN), "NaN");
+        assert_eq!(plain_number(f64::INFINITY), "Infinity");
+        assert_eq!(plain_number(f64::NEG_INFINITY), "-Infinity");
+        assert_eq!(plain_number(1e300), format!("1{}", "0".repeat(300)));
     }
 
     #[test]
