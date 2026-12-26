@@ -7,3 +7,4 @@ pub mod predicates;
 pub mod regex;
 pub mod routes;
 pub mod uri;
+pub mod view;

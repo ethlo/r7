@@ -503,6 +503,24 @@ impl Storage {
 }
 
 impl JournalSecurity {
+    /// The request headers whose values are shown: Java's `resolveSafeRequestHeaders`.
+    pub fn safe_request_headers(&self) -> crate::safe_headers::HeaderNameSet {
+        crate::safe_headers::HeaderNameSet::resolve(
+            crate::safe_headers::SAFE_REQUEST_HEADERS,
+            names(&self.additional_safe_request_headers),
+            names(&self.safe_request_headers),
+        )
+    }
+
+    /// The response headers whose values are shown: Java's `resolveSafeResponseHeaders`.
+    pub fn safe_response_headers(&self) -> crate::safe_headers::HeaderNameSet {
+        crate::safe_headers::HeaderNameSet::resolve(
+            crate::safe_headers::SAFE_RESPONSE_HEADERS,
+            names(&self.additional_safe_response_headers),
+            names(&self.safe_response_headers),
+        )
+    }
+
     /// The key as written, else `R7_FINGERPRINT_KEY` as it is (never stripped: the same secret
     /// must give the same fingerprints both ways), else none.
     pub fn fingerprint_key(&self, env: Environment) -> Option<String> {
@@ -667,6 +685,10 @@ pub fn load(file: &Path, text: Option<&str>, env: Environment) -> Result<ServerC
     } else {
         Err(ConfigError::new(problems).in_file(file, |path| source.position(path)))
     }
+}
+
+fn names(list: &Option<Vec<Option<String>>>) -> impl Iterator<Item = &str> {
+    list.iter().flatten().flatten().map(String::as_str)
 }
 
 #[cfg(test)]

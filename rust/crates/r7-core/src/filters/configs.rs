@@ -16,6 +16,35 @@ use super::template::{self, Groups, Part};
 use crate::regex;
 use crate::uri;
 
+/// What a summary shows in place of a value that can be a secret: Java's `SensitiveConfig.MASK`.
+const MASK: &str = "******";
+/// Java's `MediaTypes.TEXT_PLAIN_UTF8`, ReturnResponse's default content type.
+const TEXT_PLAIN_UTF8: &str = "text/plain; charset=utf-8";
+/// Where Keycloak publishes a realm's keys: Java's `JwtAuthFactory.DEFAULT_JWKS_PATH`.
+const DEFAULT_JWKS_PATH: &str = "/protocol/openid-connect/certs";
+
+/// A validated setting's text; empty only where validation let none through.
+fn text(value: &Option<String>) -> &str {
+    value.as_deref().unwrap_or("")
+}
+
+fn code(status: Option<HttpStatus>) -> u16 {
+    status.map_or(0, |s| s.0)
+}
+
+fn duration(value: Option<ConfigDuration>) -> String {
+    format_duration(value.map_or(Duration::ZERO, |d| d.0))
+}
+
+/// Java's `TrustedIssuer.jwksUrl`: as set, or the issuer with Keycloak's path after it.
+fn jwks_url_of(jwks_url: Option<&str>, issuer: Option<&str>) -> String {
+    match (jwks_url, issuer) {
+        (Some(url), _) => url.to_owned(),
+        (None, Some(issuer)) => format!("{}{DEFAULT_JWKS_PATH}", issuer.strip_suffix('/').unwrap_or(issuer)),
+        (None, None) => String::new(),
+    }
+}
+
 /// The longest duration Java's `Duration.toNanos` holds: `Long.MAX_VALUE` nanoseconds.
 const MAX_NANOS: Duration = Duration::from_nanos(i64::MAX as u64);
 
@@ -31,6 +60,10 @@ pub struct NameOnly {
 }
 
 impl FilterConfig for NameOnly {
+    fn summary(&self, name: &str) -> String {
+        format!("{name}: {}", text(&self.name))
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.required("name", self.name.as_ref());
     }
@@ -44,6 +77,10 @@ pub struct HeaderValue {
 }
 
 impl FilterConfig for HeaderValue {
+    fn summary(&self, name: &str) -> String {
+        format!("{name}: {}: {MASK}", text(&self.name))
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.sensitive(&["value"])
             .required("name", self.name.as_ref())
@@ -61,6 +98,10 @@ pub struct CookieValue {
 }
 
 impl FilterConfig for CookieValue {
+    fn summary(&self, name: &str) -> String {
+        format!("{name}: {}={MASK}", text(&self.name))
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.sensitive(&["value"])
             .not_blank("name", self.name.as_deref())
@@ -76,6 +117,10 @@ pub struct QueryValue {
 }
 
 impl FilterConfig for QueryValue {
+    fn summary(&self, name: &str) -> String {
+        format!("{name}: {}={MASK}", text(&self.name))
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.sensitive(&["value"])
             .not_blank("name", self.name.as_deref())
@@ -103,6 +148,10 @@ pub struct SetStatus {
 }
 
 impl FilterConfig for SetStatus {
+    fn summary(&self, name: &str) -> String {
+        format!("{name}: {}", code(self.status))
+    }
+
     fn validate(&self, v: &mut Validation) {
         // A bound status is from 100 to 599 already: the binder refuses any other
         v.required("status", self.status.as_ref());
@@ -154,6 +203,13 @@ pub struct StripPathPrefix {
 }
 
 impl FilterConfig for StripPathPrefix {
+    fn summary(&self, name: &str) -> String {
+        match self.parts.unwrap_or(0) {
+            1 => format!("{name}: 1 part"),
+            parts => format!("{name}: {parts} parts"),
+        }
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.required("parts", self.parts.as_ref());
         if let Some(parts) = self.parts
@@ -173,6 +229,10 @@ pub struct RequireNamed {
 }
 
 impl FilterConfig for RequireNamed {
+    fn summary(&self, name: &str) -> String {
+        format!("{name}: {}", text(&self.name))
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.required("name", self.name.as_ref());
     }
@@ -187,6 +247,10 @@ pub struct RequireMatchCookie {
 }
 
 impl FilterConfig for RequireMatchCookie {
+    fn summary(&self, name: &str) -> String {
+        format!("{name}: {} ~= {MASK}", text(&self.name))
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.sensitive(&["regexp"]).required("name", self.name.as_ref());
         regex::required_regexp(v, "regexp", self.regexp.as_deref());
@@ -203,6 +267,10 @@ pub struct RequireMatch {
 }
 
 impl FilterConfig for RequireMatch {
+    fn summary(&self, name: &str) -> String {
+        format!("{name}: {} ~= {MASK}", text(&self.name))
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.sensitive(&["regexp"]).not_blank("name", self.name.as_deref());
         regex::required_regexp(v, "regexp", self.regexp.as_deref());
@@ -216,6 +284,15 @@ pub struct AddCorrelationId {
 }
 
 impl FilterConfig for AddCorrelationId {
+    fn summary(&self, name: &str) -> String {
+        let trusts = if self.trust_incoming == Some(true) {
+            " (trusts incoming)"
+        } else {
+            ""
+        };
+        format!("{name}: X-Correlation-Id{trusts}")
+    }
+
     fn validate(&self, _: &mut Validation) {}
 }
 
@@ -228,6 +305,11 @@ pub struct ReturnResponse {
 }
 
 impl FilterConfig for ReturnResponse {
+    fn summary(&self, name: &str) -> String {
+        let content_type = self.content_type.as_deref().unwrap_or(TEXT_PLAIN_UTF8);
+        format!("{name}: {} [{content_type}]", code(self.status))
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.required("status", self.status.as_ref())
             .required("body", self.body.as_ref());
@@ -240,6 +322,13 @@ pub struct RequestSizeLimit {
 }
 
 impl FilterConfig for RequestSizeLimit {
+    fn summary(&self, name: &str) -> String {
+        format!(
+            "{name} ({})",
+            r7_config::human_units::format_size(self.max_size.map_or(0, |s| s.0))
+        )
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.require_positive_size("max_size", self.max_size.map(|s| s.0));
     }
@@ -260,6 +349,10 @@ pub struct SetResponseCookie {
 }
 
 impl FilterConfig for SetResponseCookie {
+    fn summary(&self, name: &str) -> String {
+        format!("{name}: {}={MASK}", text(&self.name))
+    }
+
     fn validate(&self, v: &mut Validation) {
         let same_site = self.same_site.as_deref().unwrap_or("Lax");
         let (value, domain, path) = (self.value.as_deref(), self.domain.as_deref(), self.path.as_deref());
@@ -298,6 +391,23 @@ pub struct Cors {
 }
 
 impl FilterConfig for Cors {
+    fn summary(&self, name: &str) -> String {
+        // Sorted, as Java sorts its set
+        let origins: std::collections::BTreeSet<&str> = self
+            .allowed_origins
+            .iter()
+            .flatten()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        let shown = if origins.len() == 1 && origins.contains("*") {
+            "*".to_owned()
+        } else {
+            origins.into_iter().collect::<Vec<_>>().join(", ")
+        };
+        format!("{name} (Origins: {shown})")
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.required("allowed_origins", self.allowed_origins.as_ref());
         v.required("allowed_methods", self.allowed_methods.as_ref());
@@ -326,6 +436,16 @@ pub struct CircuitBreaker {
 }
 
 impl FilterConfig for CircuitBreaker {
+    fn summary(&self, name: &str) -> String {
+        format!(
+            "{name}[failure_threshold={}, cooldown_period={}, slow_call={}]",
+            self.failure_threshold.unwrap_or(0),
+            duration(self.cooldown_period),
+            self.slow_call
+                .map_or_else(|| "off".to_owned(), |d| format_duration(d.0))
+        )
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.required("failure_threshold", self.failure_threshold.as_ref())
             .required("cooldown_period", self.cooldown_period.as_ref());
@@ -369,6 +489,15 @@ impl RateLimiter {
 }
 
 impl FilterConfig for RateLimiter {
+    fn summary(&self, name: &str) -> String {
+        format!(
+            "{name}[capacity={}, refill_tokens={}, refill_period={}]",
+            self.capacity.unwrap_or(0),
+            self.refill_tokens.unwrap_or(0),
+            duration(self.refill_period)
+        )
+    }
+
     fn validate(&self, v: &mut Validation) {
         let prefix = self.ipv6_prefix_length.unwrap_or(64);
         if !(1..=128).contains(&prefix) {
@@ -415,6 +544,10 @@ impl RewritePath {
 }
 
 impl FilterConfig for RewritePath {
+    fn summary(&self, name: &str) -> String {
+        format!("{name}: {} -> {}", text(&self.regexp), text(&self.replacement))
+    }
+
     fn validate(&self, v: &mut Validation) {
         regex::required_regexp(v, "regexp", self.regexp.as_deref());
         v.required("replacement", self.replacement.as_ref());
@@ -441,6 +574,10 @@ const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
 const NO_AUTHORITY: isize = -2;
 
 impl FilterConfig for TemplateRedirect {
+    fn summary(&self, name: &str) -> String {
+        format!("{name}: {} -> {}", self.status.map_or(302, |s| s.0), text(&self.target))
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.not_blank("target", self.target.as_deref())
             .safe_header_text("target", self.target.as_deref());
@@ -699,6 +836,19 @@ const MIN_COST: u32 = 4;
 const MAX_COST: u32 = 31;
 
 impl FilterConfig for BasicAuth {
+    fn summary(&self, name: &str) -> String {
+        // One entry per user name, as Java's map holds them
+        let users: HashSet<&str> = self
+            .users
+            .iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.split_once(':').map_or(entry.as_str(), |(user, _)| user))
+            .collect();
+        let realm = self.realm.as_deref().filter(|r| !is_blank(r)).unwrap_or(DEFAULT_REALM);
+        format!("{name} ({} users, realm '{realm}')", users.len())
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.not_empty("users", self.users.as_deref());
         let Some(users) = &self.users else {
@@ -797,6 +947,26 @@ const MAX_CLOCK_SKEW_SECONDS: i32 = 300;
 const MIN_JWKS_CACHE_DURATION: Duration = Duration::from_secs(60);
 
 impl FilterConfig for JwtAuth {
+    fn summary(&self, name: &str) -> String {
+        match self.issuers.as_deref() {
+            Some(issuers) if issuers.len() != 1 => format!("{name}: {} issuers", issuers.len()),
+            Some(issuers) => {
+                let only = issuers[0].as_ref();
+                format!(
+                    "{name}: {}",
+                    jwks_url_of(
+                        only.and_then(|i| i.jwks_url.as_deref()),
+                        only.and_then(|i| i.issuer.as_deref())
+                    )
+                )
+            }
+            None => format!(
+                "{name}: {}",
+                jwks_url_of(self.jwks_url.as_deref(), self.issuer.as_deref())
+            ),
+        }
+    }
+
     fn validate(&self, v: &mut Validation) {
         match &self.issuers {
             None => {
