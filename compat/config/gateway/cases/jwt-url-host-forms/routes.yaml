@@ -16,3 +16,4 @@ routes:
             - issuer: https://[fe80::1%eth0]/realms/c
             - issuer: https://auth.example.com/realms/d
               jwks_url: https://svc:pw@auth.example.com/certs
+            - issuer: https://svc:pw@auth.example.com/realms/e
