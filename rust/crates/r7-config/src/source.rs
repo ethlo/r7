@@ -209,7 +209,7 @@ fn resolve(start: &Node, from: Vec<Step>, segments: &[Segment], first: usize) ->
     Reach { steps, consumed: i }
 }
 
-fn path_of(root: Option<&Node>, steps: &[Step]) -> String {
+pub(crate) fn path_of(root: Option<&Node>, steps: &[Step]) -> String {
     let mut out = String::new();
     let mut node = root;
     let mut parent_key: Option<&str> = None;
