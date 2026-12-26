@@ -175,7 +175,12 @@ fn for_the_engine(expression: &str) -> Result<String, String> {
                         }
                         if chars[end] == ':' {
                             out.push_str(&format!("(?{flags}:"));
-                        } else if !flags.is_empty() {
+                        } else if flags.is_empty() {
+                            // Still a group to the engine, so the tokens on either side stay apart
+                            // (`\1(?d)0` is not `\10`) and a quantifier after it is refused as Java
+                            // refuses it: a flag the group sets already
+                            out.push_str(if now { "(?x)" } else { "(?-x)" });
+                        } else {
                             out.push_str(&format!("(?{flags})"));
                         }
                         i = end + 1;
@@ -224,6 +229,9 @@ mod tests {
             "(?--i)a",
             "(?i-s-m)a",
             "(?^i)a",
+            "a(?d)*",
+            "\\x4(?d)1",
+            "a(?u)+",
         ] {
             assert!(compile(refused).is_err(), "{refused}");
         }
@@ -251,6 +259,10 @@ mod tests {
         // Outside the group its `x` was set in, `#` is a character again
         assert!(compile("(?x:a)# \\K").is_err());
         assert!(compile("^\\cA\\c?$").unwrap().is_match("\u{1}\u{7F}").unwrap());
+        // A flag group the engine has no flag for still keeps the tokens around it apart
+        let regex = compile("^(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\1(?d)0$").unwrap();
+        assert!(regex.is_match("abcdefghija0").unwrap());
+        assert!(compile("^(?x)a (?u) b$").unwrap().is_match("ab").unwrap());
         // A comment inside a class
         let regex = compile("^(?x)[a# \\K\n]$").unwrap();
         assert!(regex.is_match("a").unwrap() && !regex.is_match("#").unwrap());
