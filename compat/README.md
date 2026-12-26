@@ -183,3 +183,6 @@ the fixed form becomes the contract, and the files here are regenerated with the
   two filters is refused rather than keeping the first, an empty entry (`-` alone) in `routes`,
   `filters` or `upstream.targets` is refused at its line, and the predicates of one `match` entry
   are built, shown and reported in the order they are written.
+- YAML limits are refused in r7's words at their place: mappings and lists nested more than 100
+  levels deep (Jackson's own limit was 500, named its constraint class and had no position), and a
+  `%YAML` directive other than `1.x` (`invalid YAML: %YAML 2.0 is a version r7 does not read`).

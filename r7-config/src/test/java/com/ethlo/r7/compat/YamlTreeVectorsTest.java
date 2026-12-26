@@ -48,7 +48,7 @@ class YamlTreeVectorsTest
             "a: !!float 1", "a: !!float '1_0.5'", "a: !!bool True", "a: !!bool yes", "a: !!null x", "a: !!null ''", "a: !!str", "a: !!binary aGk=", "a: ! 1", "a: !<tag:yaml.org,2002:int> 5",
             "a: !!float x", "a: !!binary a", "a: !!map {b: 1}", "a: !!seq [1]", "a: !custom {b: 1}", "a: !<tag:yaml.org,2002:str> 5", "a: !!str [1]",
             "!custom a: 1", "!!str a: 1", "a: 1\n!!str b: 2", "a: 1\n!custom b: 2", "a:\n  !custom b: 1", "- !!int 5: x", "{!custom a: 1}", "!custom\na: 1", "! a: 1", "\uFEFFa: *missing", "a: 1\rb: *missing", "a: 1\n--- !custom\nb: 2\n", "a: 1\n--- *x\n",
-            "a: &x\nb: 1\n", "- &x\n", "a: &x !!str\n", "? !!seq [a]\n: b\n", "a: 1\n---\n!custom b: 2\n", "? [a]\n: b\nc: !!int 1\n", "a: !!int 1\n" + "[".repeat(2000) + "\n", "a: " + "1".repeat(1001), "a: " + "1".repeat(1000), "a: -" + "1".repeat(1000), "a: -" + "1".repeat(999), "a: " + "1".repeat(1001) + "\nb: *missing\n", "a: " + "1".repeat(1001) + "\nb: [\n", "a: " + "1".repeat(1001) + "\nb: !!int 1\n", "a: !a%C3%A9 1\n", "a: !a%E2%82%AC 1\n", "a: !a%F0%9F%98%80 1\n", "a: !a%FF 1\n", "a: !!x%E2%82%AC 1\n", "a: [!a%E2%82%AC 1]\n", "a: {b: !a%E2%82%AC 1}\n", "a: !<tag:example.com,2026:a%E2%82%AC> 1\n", "a: !<tag:yaml.org,2002:x%E2%82%AC> 1\n", "a: &x !a%E2%82%AC 1\n", "%YAML 99999999999.1\n---\na: 1\n", "%YAML 1.99999999999\n---\na: 1\n", "a: \"\\U0011FFFF\"", "a: *foo\u00A0bar", "a: &foo\u00A0bar 1\nb: *foo\u00A0bar\n",
+            "a: &x\nb: 1\n", "- &x\n", "a: &x !!str\n", "? !!seq [a]\n: b\n", "a: 1\n---\n!custom b: 2\n", "? [a]\n: b\nc: !!int 1\n", "a: !!int 1\n" + "[".repeat(2000) + "\n", "a: " + "1".repeat(1001), "a: " + "1".repeat(1000), "a: -" + "1".repeat(1000), "a: -" + "1".repeat(999), "a: " + "1".repeat(1001) + "\nb: *missing\n", "a: " + "1".repeat(1001) + "\nb: [\n", "a: " + "1".repeat(1001) + "\nb: !!int 1\n", "a: !a%C3%A9 1\n", "a: !a%E2%82%AC 1\n", "a: !a%F0%9F%98%80 1\n", "a: !a%FF 1\n", "a: !!x%E2%82%AC 1\n", "a: [!a%E2%82%AC 1]\n", "a: {b: !a%E2%82%AC 1}\n", "a: !<tag:example.com,2026:a%E2%82%AC> 1\n", "a: !<tag:yaml.org,2002:x%E2%82%AC> 1\n", "a: &x !a%E2%82%AC 1\n", "%YAML 2.0\n---\na: 1\n", "%YAML 1.3\n---\na: 1\n", "%YAML 0.9\n---\na: 1\n", "%YAML 1.1\n%YAML 1.2\n---\na: 1\n", "%FOO bar\n---\na: 1\n", "a: " + "[".repeat(99) + "0" + "]".repeat(99), "a: " + "[".repeat(100) + "0" + "]".repeat(100), "a: " + "[".repeat(300) + "0" + "]".repeat(300), "a: " + "{b: ".repeat(99) + "0" + "}".repeat(99), "a: " + "{b: ".repeat(100) + "0" + "}".repeat(100), blockNesting(99), blockNesting(100), blockNesting(600), "- " + "- ".repeat(100) + "0\n", "a: " + "[".repeat(150) + "\n", "a: *x\nb: " + "[".repeat(150) + "0" + "]".repeat(150), "a: " + "[".repeat(150) + "0" + "]".repeat(150) + "\nb: *x\n", "%YAML 99999999999.1\n---\na: 1\n", "%YAML 1.99999999999\n---\na: 1\n", "a: \"\\U0011FFFF\"", "a: *foo\u00A0bar", "a: &foo\u00A0bar 1\nb: *foo\u00A0bar\n",
             "a: \"line\\nbreak\\t\\u00e6\"", "a: 'it''s'", "a: |\n  one\n  two\n", "a: >\n  one\n  two\n", "a: |-\n  one\n", "a: >+\n  one\n\n",
             "a: x # comment", "a: x#y", "a:  spaced  ",
             // Structure
@@ -60,6 +60,16 @@ class YamlTreeVectorsTest
             // Refused
             "routes:\n  - id: [unclosed\n", "a: 1\n b: 2\n", "a:\n\t- 1\n", "a: b: c", "a: 'unclosed", "a: *missing", "a: 1\n---\nb: 2\n",
             "a: [1, 2", "- a\nb: c\n", "a: \"\\q\"", "a: @x", "a: `x`", "key: value: other");
+
+    private static String blockNesting(final int levels)
+    {
+        final StringBuilder yaml = new StringBuilder();
+        for (int i = 0; i < levels; i++)
+        {
+            yaml.append(" ".repeat(i)).append("a:\n");
+        }
+        return yaml.append(" ".repeat(levels)).append("b: 1\n").toString();
+    }
 
     @Test
     void yamlTrees()
