@@ -1234,6 +1234,21 @@
       "/a" : "1:1"
     }
   }, {
+    "yaml" : "%YAML 99999999999.1\n---\na: 1\n",
+    "error" : "t.yaml:1:18: invalid YAML: while scanning a YAML directive started at line 1, column 1, found a number which cannot represent a valid version: 99999999999\nt.yaml: 1 error"
+  }, {
+    "yaml" : "%YAML 1.99999999999\n---\na: 1\n",
+    "error" : "t.yaml:1:20: invalid YAML: while scanning a YAML directive started at line 1, column 1, found a number which cannot represent a valid version: 99999999999\nt.yaml: 1 error"
+  }, {
+    "yaml" : "a: \"\\U0011FFFF\"",
+    "error" : "t.yaml:1:7: invalid YAML: while scanning a double-quoted scalar started at line 1, column 4, found unknown escape character 0011FFFF\nt.yaml: 1 error"
+  }, {
+    "yaml" : "a: *foo bar",
+    "error" : "t.yaml:1:4: *foo bar is an alias, which r7 does not read; write the value out in full\nt.yaml: 1 error"
+  }, {
+    "yaml" : "a: &foo bar 1\nb: *foo bar\n",
+    "error" : "t.yaml:2:4: *foo bar is an alias, which r7 does not read; write the value out in full\nt.yaml: 1 error"
+  }, {
     "yaml" : "a: \"line\\nbreak\\t\\u00e6\"",
     "tree" : {
       "map" : {

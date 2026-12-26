@@ -151,7 +151,9 @@ fn alias_problem(chars: &[char], index: usize, position: Position) -> ConfigProb
         .iter()
         .skip_while(|c| **c != '*')
         .skip(1)
-        .take_while(|c| !c.is_whitespace() && !matches!(c, ',' | '[' | ']' | '{' | '}'))
+        // YAML's ns-anchor-char: any printable character but a blank, a line break, a byte order
+        // mark or a flow indicator, so a no-break space is part of the name
+        .take_while(|c| !matches!(c, ' ' | '\t' | '\r' | '\n' | '\u{FEFF}' | ',' | '[' | ']' | '{' | '}'))
         .collect();
     problem(
         position,
@@ -485,5 +487,11 @@ mod tests {
             Some(Node::Map(vec![("a".into(), Node::Int(3)), ("b".into(), Node::Int(2))]))
         );
         assert_eq!(doc.positions["/a"], Position { line: 1, column: 4 });
+        // Not in alphabetical order, which a JSON object comparison would not notice
+        let doc = parse("b: 1\na: 2\nb: 3\n").unwrap();
+        assert_eq!(
+            doc.root,
+            Some(Node::Map(vec![("b".into(), Node::Int(3)), ("a".into(), Node::Int(2))]))
+        );
     }
 }
