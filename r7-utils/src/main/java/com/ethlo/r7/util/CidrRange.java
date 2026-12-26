@@ -55,7 +55,9 @@ public final class CidrRange
         }
 
         final boolean ipv6 = parts[0].indexOf(':') >= 0;
-        if (!ipv6 && !parts[0].isEmpty() && parts[0].chars().allMatch(c -> c == '.' || (c >= '0' && c <= '9')) && !isDottedQuad(parts[0]))
+        // An IPv6 address may end in an IPv4 address (2001:db8::10.0.0.1): it is held to the same form.
+        final String ipv4Part = ipv6 ? parts[0].substring(parts[0].lastIndexOf(':') + 1) : parts[0];
+        if ((!ipv6 || ipv4Part.indexOf('.') >= 0) && !ipv4Part.isEmpty() && ipv4Part.chars().allMatch(c -> c == '.' || (c >= '0' && c <= '9')) && !isDottedQuad(ipv4Part))
         {
             // InetAddress also reads 10.0.0 as 10.0.0.0, and 10.1 as 10.0.0.1: forms no other
             // tool agrees on, where a range the operator did not mean would be trusted.

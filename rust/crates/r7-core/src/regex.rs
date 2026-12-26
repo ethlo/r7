@@ -45,6 +45,9 @@ pub fn compile(expression: &str) -> Result<fancy_regex::Regex, String> {
 /// on the other. Quoted text, and a comment while the `x` flag is on, are never read as syntax.
 /// Whether `java.util.regex` reads `\` then `letter` as an escape, inside a character class or
 /// outside one. It refuses every other letter, where the engine may read some (`\K`, `\g`, `\O`).
+/// The inline flags `java.util.regex` reads, and the `-` that turns the ones after it off.
+const JAVA_FLAGS: &str = "Ucdimsux-";
+
 fn java_escape(letter: char, in_class: bool) -> bool {
     const ANYWHERE: &str = "DHNPQSVWacdefhnprstuvwx";
     const OUTSIDE_ONLY: &str = "ABGRXZbkz";
@@ -141,6 +144,13 @@ fn for_the_engine(expression: &str) -> Result<String, String> {
                     let flags_end = (i + 2..chars.len()).find(|&j| !chars[j].is_ascii_alphabetic() && chars[j] != '-');
                     if let Some(end) = flags_end.filter(|&j| matches!(chars[j], ')' | ':')) {
                         let flags: String = chars[i + 2..end].iter().collect();
+                        // Java's flags, and a second `-`, which Java refuses
+                        if let Some(bad) = flags
+                            .char_indices()
+                            .find(|&(at, f)| !JAVA_FLAGS.contains(f) || (f == '-' && flags[..at].contains('-')))
+                        {
+                            return Err(format!("Unknown inline modifier near index {}", i + 2 + bad.0));
+                        }
                         let (on, off) = flags.split_once('-').unwrap_or((&flags, ""));
                         let mut now = comments;
                         if on.contains('x') {
@@ -153,7 +163,21 @@ fn for_the_engine(expression: &str) -> Result<String, String> {
                             outer.push(comments);
                         }
                         comments = now;
-                        out.extend(&chars[i..=end]);
+                        // The engine reads `i`, `m`, `s` and `x` as Java does. `d` (only `\n` ends a
+                        // line) is the engine's way already; `u` and `U` (Unicode case and classes)
+                        // and `c` (canonical equivalence) have no engine flag and are left out.
+                        let kept = |set: &str| -> String { set.chars().filter(|f| "imsx".contains(*f)).collect() };
+                        let (on, off) = (kept(on), kept(off));
+                        let mut flags = on;
+                        if !off.is_empty() {
+                            flags.push('-');
+                            flags.push_str(&off);
+                        }
+                        if chars[end] == ':' {
+                            out.push_str(&format!("(?{flags}:"));
+                        } else if !flags.is_empty() {
+                            out.push_str(&format!("(?{flags})"));
+                        }
                         i = end + 1;
                         continue;
                     }
@@ -195,6 +219,11 @@ mod tests {
             "[\\O]",
             "[\\G]",
             "[\\b]",
+            "(?R)a",
+            "(?R:a)",
+            "(?--i)a",
+            "(?i-s-m)a",
+            "(?^i)a",
         ] {
             assert!(compile(refused).is_err(), "{refused}");
         }
@@ -208,6 +237,14 @@ mod tests {
             "(?x:a # \\K\n)b",
             "\\x41\\p{L}\\Aa\\b\\z",
             "[\\x41\\p{L}\\d\\cA]",
+            "(?d)^a$",
+            "(?)a",
+            "(?-)a",
+            "(?i-)a",
+            "(?iu)a",
+            "(?U)\\w",
+            "(?dmsux-iUc:a)",
+            "(?ii)a",
         ] {
             assert!(compile(taken).is_ok(), "{taken}");
         }

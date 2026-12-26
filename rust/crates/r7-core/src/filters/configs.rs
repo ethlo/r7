@@ -18,6 +18,7 @@ use crate::uri;
 
 /// The longest duration Java's `Duration.toNanos` holds: `Long.MAX_VALUE` nanoseconds.
 const MAX_NANOS: Duration = Duration::from_nanos(i64::MAX as u64);
+const MAX_MILLIS: Duration = Duration::from_millis(i64::MAX as u64);
 
 /// Java's two-argument `requirePositive(property, Duration)`: present and above zero, with no
 /// upper bound.
@@ -328,7 +329,9 @@ pub struct CircuitBreaker {
 impl FilterConfig for CircuitBreaker {
     fn validate(&self, v: &mut Validation) {
         v.required("failure_threshold", self.failure_threshold.as_ref())
-            .required("cooldown_period", self.cooldown_period.as_ref());
+            .required("cooldown_period", self.cooldown_period.as_ref())
+            // The filter holds it as an i64 of milliseconds, as Java's does.
+            .at_most_duration("cooldown_period", self.cooldown_period.map(|d| d.0), MAX_MILLIS);
         if let Some(slow_call) = self.slow_call {
             v.require_positive_duration("slow_call", Some(slow_call.0), MAX_NANOS);
         }

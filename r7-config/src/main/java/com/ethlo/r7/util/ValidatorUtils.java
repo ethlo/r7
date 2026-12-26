@@ -139,7 +139,19 @@ public class ValidatorUtils
         {
             result.addError(property, "'" + property + "' must be a positive duration, got: " + ConfigMessages.quote(value));
         }
-        else if (value.compareTo(max) > 0)
+        else
+        {
+            atMost(property, value, max);
+        }
+        return this;
+    }
+
+    /**
+     * Rejects a duration longer than {@code max}. A {@code null} value is not reported here.
+     */
+    public ValidatorUtils atMost(String property, Duration value, Duration max)
+    {
+        if (value != null && value.compareTo(max) > 0)
         {
             result.addError(property, "'" + property + "' exceeds maximum allowed duration of " + ConfigMessages.quote(max) + ", got: " + ConfigMessages.quote(value));
         }

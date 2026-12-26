@@ -2,6 +2,7 @@
 //! Java's checks before binding (`RoutesTreeCheck`) and its validation of each part.
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use r7_config::bind::{ConfigDuration, DataSize};
@@ -65,7 +66,8 @@ pub struct UpstreamConfig {
     pub strategy: Option<Strategy>,
     pub health_check: Option<HealthCheckConfig>,
     pub timeouts: Option<TimeoutConfig>,
-    pub targets: Option<Vec<TargetConfig>>,
+    /// Shared with every route that inherits them: a clone copies a handle, not the URLs.
+    pub targets: Option<Arc<[TargetConfig]>>,
     pub fallback: Option<FallbackConfig>,
     pub preserve_host: Option<bool>,
 }

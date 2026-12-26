@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:11:34: routes.api.journal.on_response[0].match[0].Status.include[0]: '4٠4' is not a status code from 100 to 599 or a class from 1xx to 5xx\n<case>/routes.yaml:11:41: routes.api.journal.on_response[0].match[0].Status.include[1]: '５00' is not a status code from 100 to 599 or a class from 1xx to 5xx\n<case>/routes.yaml: 2 errors\n"
+}
