@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:13:7: routes.api.filters[0].SimpleMetrics.period: must be at most 3600 intervals long (1ms each), the most one window holds; use a longer interval or a shorter period, got 300d\n<case>/routes.yaml: 1 error\n"
+}

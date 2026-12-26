@@ -14,7 +14,10 @@ import com.ethlo.r7.api.ShortInfo;
 import com.ethlo.r7.server.ServerExchange;
 import com.ethlo.r7.spi.FilterCreationContext;
 import com.ethlo.r7.spi.GatewayFilterFactory;
+import com.ethlo.r7.config.ConfigMessages;
+import com.ethlo.r7.util.ValidatorUtils;
 import com.ethlo.r7.validation.ValidatableConfig;
+import com.ethlo.r7.validation.ValidationResult;
 
 public final class SimpleMetricsFactory implements GatewayFilterFactory<SimpleMetricsFactory.Config>
 {
@@ -41,6 +44,11 @@ public final class SimpleMetricsFactory implements GatewayFilterFactory<SimpleMe
 
     public record Config(Duration period, Duration interval) implements ValidatableConfig
     {
+        /**
+         * The most ticks one window holds: an hour at the default one-second interval.
+         */
+        public static final int MAX_TICKS = 3600;
+
         @Override
         public Duration period()
         {
@@ -56,6 +64,33 @@ public final class SimpleMetricsFactory implements GatewayFilterFactory<SimpleMe
         public int capacity()
         {
             return (int) period().dividedBy(interval());
+        }
+
+        /**
+         * Keeps the window one the buckets can hold: a zero interval fails every request with
+         * {@code ArithmeticException}, an interval longer than the period gives a window of no
+         * ticks that fails every tick, and a window of billions of ticks overflows {@code int}
+         * or runs out of memory when the route's first request arrives.
+         */
+        @Override
+        public void validate(final ValidationResult result)
+        {
+            new ValidatorUtils(result).requirePositive("interval", interval());
+            if (interval().isZero() || interval().isNegative())
+            {
+                return;
+            }
+            if (period().compareTo(interval()) < 0)
+            {
+                new ValidatorUtils(result).invalid("period", period(),
+                        "must be at least one interval long (" + ConfigMessages.quote(interval()) + ")");
+            }
+            else if (period().dividedBy(interval()) > MAX_TICKS)
+            {
+                new ValidatorUtils(result).invalid("period", period(),
+                        "must be at most " + MAX_TICKS + " intervals long (" + ConfigMessages.quote(interval())
+                                + " each), the most one window holds; use a longer interval or a shorter period");
+            }
         }
     }
 
