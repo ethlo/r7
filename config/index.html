@@ -2317,7 +2317,8 @@
 <li>a <code>.</code> or <code>..</code> segment, including with path parameters (<code>..;x</code>, which Tomcat and Spring treat as <code>..</code>);</li>
 <li>a backslash (<code>\</code>), which some servers treat as <code>/</code>;</li>
 <li>a control character (for example from <code>%00</code> or <code>%0a</code>);</li>
-<li>percent-encoding of <code>.</code>, <code>/</code>, <code>\</code> or <code>%</code> that is still present after decoding — an encoded slash (<code>%2F</code>) or double-encoding such as <code>%252e</code>.</li>
+<li>percent-encoding of <code>.</code>, <code>/</code>, <code>\</code> or <code>%</code> that is still present after decoding — an encoded slash (<code>%2F</code>) or double-encoding such as <code>%252e</code>;</li>
+<li>percent-encoded bytes that are not UTF-8 (<code>%FF</code>), or a double-encoded byte from <code>%80</code> to <code>%FF</code>.</li>
 </ul>
 <p>The check always runs and is not configurable: no route is consulted and no filter runs for a rejected request. It is journaled only when <a href="#unrouted-requests-routesyaml-unrouted">Unrouted Requests</a> is configured. This deliberately refuses some request targets that are valid URIs: a path such as <code>/a/../b</code> is legal on the wire, but it is also exactly the shape that lets a gateway and an upstream disagree. Browsers and most HTTP client libraries already resolve dot-segments before sending (RFC 3986 §5.2.4), so their requests are unaffected; a client that sends them literally must normalise its paths first.</p>
 <h3 id="transfer-encoding">Transfer-Encoding</h3>
@@ -2891,7 +2892,7 @@
 <td><code>source</code></td>
 <td>String</td>
 <td>Yes</td>
-<td>The IP address or CIDR notation (e.g., <code>192.168.1.5</code> or <code>10.0.0.0/24</code>).</td>
+<td>The IP address or CIDR notation (e.g., <code>192.168.1.5</code> or <code>10.0.0.0/24</code>). An IPv4 address is four numbers from 0 to 255 (<code>10.0.0/8</code> and <code>010.0.0.1</code> are refused); an IPv4-mapped IPv6 address (<code>::ffff:10.0.0.1</code>) is refused in favour of the IPv4 address it maps. The same holds for <code>trusted_proxies</code>.</td>
 </tr>
 </tbody>
 </table>
