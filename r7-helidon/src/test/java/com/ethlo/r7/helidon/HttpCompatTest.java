@@ -191,6 +191,7 @@ class HttpCompatTest
 
     private static final Pattern DATE = Pattern.compile("(?im)^(Date: )[^\\r\\n]*");
     private static final Pattern REQUEST_ID = Pattern.compile("(?im)^(X-Request-Id: )[^\\r\\n]*");
+    private static final Pattern HEX_DIGITS = Pattern.compile("[0-9A-Fa-f]+");
     private static final Pattern CONTENT_LENGTH = Pattern.compile("(?im)^Content-Length:[ \\t]*([0-9]+)[ \\t]*\\r?$");
     private static final Pattern CHUNKED = Pattern.compile("(?im)^Transfer-Encoding:[^\\r\\n]*chunked");
 
@@ -293,6 +294,62 @@ class HttpCompatTest
      * @return where a chunked body that starts at {@code from} ends, trailers included; the end
      * of the stream when it is cut short or malformed
      */
+    /**
+     * A chunk size without its leading zeros, which RFC 9112 allows in any number, or null when
+     * it is not hex digits.
+     */
+    private static String significantHex(final String hex)
+    {
+        if (!HEX_DIGITS.matcher(hex).matches())
+        {
+            return null;
+        }
+        int start = 0;
+        while (start < hex.length() - 1 && hex.charAt(start) == '0')
+        {
+            start++;
+        }
+        return hex.substring(start);
+    }
+
+    /**
+     * Whether the connection ends after this answer: a {@code 101}, or a final head (after any
+     * informational ones) whose {@code Connection} header lists {@code close}.
+     */
+    private static boolean closesAfter(final byte[] response)
+    {
+        final String text = new String(response, StandardCharsets.ISO_8859_1);
+        int pos = 0;
+        while (true)
+        {
+            final int headEnd = text.indexOf("\r\n\r\n", pos);
+            final String head = text.substring(pos, headEnd < 0 ? text.length() : headEnd).toLowerCase(Locale.ROOT);
+            if (head.startsWith("http/1.1 101"))
+            {
+                return true;
+            }
+            if (headEnd >= 0 && head.startsWith("http/1.1 1"))
+            {
+                pos = headEnd + 4;
+                continue;
+            }
+            for (final String line : head.split("\r\n"))
+            {
+                if (line.startsWith("connection:"))
+                {
+                    for (final String token : line.substring("connection:".length()).split(","))
+                    {
+                        if (token.trim().equals("close"))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+    }
+
     private static int chunkedEnd(final String text, final int from)
     {
         int pos = from;
@@ -303,8 +360,8 @@ class HttpCompatTest
             {
                 return text.length();
             }
-            final String hex = text.substring(pos, lineEnd).split(";", 2)[0].trim();
-            if (!hex.matches("[0-9A-Fa-f]{1,7}"))
+            final String hex = significantHex(text.substring(pos, lineEnd).split(";", 2)[0].trim());
+            if (hex == null || hex.length() > 7)
             {
                 return text.length();
             }
@@ -592,8 +649,7 @@ class HttpCompatTest
                     }
                     socket.getOutputStream().write(response);
                     socket.getOutputStream().flush();
-                    final String head = new String(response, StandardCharsets.ISO_8859_1).toLowerCase(Locale.ROOT);
-                    if (head.startsWith("http/1.1 101") || head.contains("\r\nconnection: close\r\n"))
+                    if (closesAfter(response))
                     {
                         return;
                     }
@@ -696,7 +752,6 @@ class HttpCompatTest
             return bytes.toString(StandardCharsets.ISO_8859_1);
         }
 
-        private static final Pattern CHUNK_SIZE = Pattern.compile("[0-9A-Fa-f]{1,15}");
 
         private static boolean readChunked(final InputStream in, final ByteArrayOutputStream bytes) throws IOException
         {
@@ -707,10 +762,10 @@ class HttpCompatTest
                 {
                     return false;
                 }
-                final String hex = sizeLine.split(";", 2)[0].trim();
-                if (!CHUNK_SIZE.matcher(hex).matches())
+                final String hex = significantHex(sizeLine.split(";", 2)[0].trim());
+                if (hex == null || hex.length() > 15)
                 {
-                    // A sign, a space inside or nothing at all: not a chunk size (RFC 9112 §7.1)
+                    // A sign, a space inside, nothing at all, or more than a long holds: not a chunk size (RFC 9112 §7.1)
                     return false;
                 }
                 final long size = Long.parseLong(hex, 16);
