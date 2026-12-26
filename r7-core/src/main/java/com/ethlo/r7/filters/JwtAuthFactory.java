@@ -345,7 +345,7 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
                 }
                 if (!seen.add(entry.issuer))
                 {
-                    validator.invalid(property + ".issuer", entry.issuer, "Is listed already");
+                    validator.invalid(property + ".issuer", UrlHosts.redacted(entry.issuer), "Is listed already");
                 }
                 if (entry.jwksUrl != null)
                 {

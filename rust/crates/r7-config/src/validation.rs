@@ -121,6 +121,14 @@ impl<'a> Validation<'a> {
         self
     }
 
+    /// A list holding an empty entry (a bare `-` or `null`), refused at the list.
+    pub fn no_empty_entries<T>(&mut self, field: &str, value: Option<&[Option<T>]>, what: &str) -> &mut Self {
+        if value.is_some_and(|entries| entries.iter().any(Option::is_none)) {
+            self.field_error(field, format!("holds an empty entry: give {what}, or remove the entry"));
+        }
+        self
+    }
+
     pub fn not_empty<T>(&mut self, field: &str, value: Option<&[T]>) {
         if value.is_none_or(<[T]>::is_empty) {
             self.field_error(field, format!("'{field}' cannot be an empty list"));
