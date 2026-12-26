@@ -241,6 +241,14 @@ impl Builder {
                 let pointer = self.value_pointer(at).map_err(Stop::Shape)?;
                 self.positions.entry(pointer).or_insert(at);
                 let node = scalar(&value, style, tag.as_deref());
+                if matches!(node, Node::Int(_) | Node::Long(_) | Node::BigInt(_) | Node::Double(_))
+                    && value.trim_start_matches('-').len() > MAX_NUMBER_LENGTH
+                {
+                    return Err(Stop::Now(problem(
+                        position,
+                        format!("invalid YAML: a number longer than {MAX_NUMBER_LENGTH} characters"),
+                    )));
+                }
                 self.add(node);
             }
             Event::MappingStart(_, ref tag) | Event::SequenceStart(_, ref tag) => {
@@ -397,6 +405,9 @@ fn is_json_float(value: &str) -> bool {
 }
 
 /// A decimal integer in Jackson's node for its size.
+/// Jackson's `StreamReadConstraints` default: a longer number is refused as it is read.
+const MAX_NUMBER_LENGTH: usize = 1000;
+
 fn integer(digits: &str) -> Node {
     if let Ok(v) = digits.parse::<i32>() {
         Node::Int(v)
