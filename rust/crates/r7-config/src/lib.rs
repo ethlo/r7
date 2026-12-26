@@ -3,6 +3,7 @@
 //! `compat/` at the repository root holds the expected results both implementations are held to.
 
 pub mod bind;
+pub mod cidr;
 pub mod human_units;
 pub mod interpolate;
 pub mod problem;
