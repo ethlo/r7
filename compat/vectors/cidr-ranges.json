@@ -31,7 +31,7 @@
     "error" : "Subnet mask must be between 0 and 128 for '2001:db8::/129'"
   }, {
     "cidr" : "10.0.0/8",
-    "range" : "10.0.0/8"
+    "error" : "Invalid IP or CIDR notation: '10.0.0/8' (an IPv4 address is four numbers from 0 to 255, such as 10.0.0.0)"
   }, {
     "cidr" : "localhost",
     "error" : "Invalid IP or CIDR notation: 'localhost'"
@@ -43,7 +43,7 @@
     "error" : "Invalid IP or CIDR notation: '10.0.0.0/-1' (prefix length must be a non-negative integer)"
   }, {
     "cidr" : "::ffff:10.0.0.1/128",
-    "error" : "Subnet mask must be between 0 and 32 for '::ffff:10.0.0.1/128'"
+    "error" : "Invalid IP or CIDR notation: '::ffff:10.0.0.1/128' (an IPv4-mapped address; write the IPv4 address, 10.0.0.1)"
   } ],
   "contains" : [ {
     "cidr" : "10.0.0.0/8",

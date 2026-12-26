@@ -116,16 +116,15 @@ The JSON lines compare byte for byte. The segments carry the time they were writ
 inputs: `-Dr7.compat.journal.generate=true` writes new ones (and then the expected files must be
 regenerated too).
 
-## Known Java-isms
+## Java-isms fixed before the port
 
-Configuration errors are one line each, `file:line:column: path: message`, then a line counting
-them; the messages name YAML shapes and r7's own terms, never a Java type.
+Java behaviour a second implementation should not have to imitate is fixed in Java first, so that
+the fixed form becomes the contract, and the files here are regenerated with the fix:
 
-The effective configuration, like the management view it copies, writes durations and sizes as
-a config file does (`30s`, `1500ms`, `16kb`), and node summaries name values the same way
-(`RequestSizeLimit (10mb)`, the upstream's target URLs).
-
-The corpus still records Java as it is in a few places a second implementation should not have
-to imitate. Among the vectors, Java's
-address parser accepts `10.0.0/8` as `10.0.0.0/8` and reads `::ffff:10.0.0.1/128` as IPv4, and
-a path with invalid UTF-8 (`/a%FF`) is decoded to U+FFFD and forwarded as `/a%EF%BF%BD`. These are fixed in Java first, so that the message becomes the contract, and the files here are regenerated with the fix.
+- Configuration errors are one line each, `file:line:column: path: message`, then a line
+  counting them; the messages name YAML shapes and r7's own terms, never a Java type.
+- The effective configuration, like the management view it copies, writes durations and sizes as
+  a config file does (`30s`, `1500ms`, `16kb`), and node summaries name values the same way
+  (`RequestSizeLimit (10mb)`, the upstream's target URLs).
+- Addresses must be written in full (`10.0.0.0/8`, never `10.0.0/8` or an IPv4-mapped IPv6
+  form), and a path whose escapes are not UTF-8 is refused with `400`.
