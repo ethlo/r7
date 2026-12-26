@@ -164,6 +164,18 @@
   }, {
     "yaml" : "[{name: x}, {count: 3}]",
     "error" : "t.yaml:1:1: v: expected true or false, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' FULL '",
+    "error" : "t.yaml:1:1: v: expected true or false, got ' FULL '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' metadata '",
+    "error" : "t.yaml:1:1: v: expected true or false, got ' metadata '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'falſe'",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'falſe'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'TRUE '",
+    "value" : true
   } ],
   "boolean" : [ {
     "yaml" : "true",
@@ -330,6 +342,18 @@
   }, {
     "yaml" : "[{name: x}, {count: 3}]",
     "error" : "t.yaml:1:1: v: expected true or false, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' FULL '",
+    "error" : "t.yaml:1:1: v: expected true or false, got ' FULL '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' metadata '",
+    "error" : "t.yaml:1:1: v: expected true or false, got ' metadata '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'falſe'",
+    "error" : "t.yaml:1:1: v: expected true or false, got 'falſe'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'TRUE '",
+    "value" : true
   } ],
   "Integer" : [ {
     "yaml" : "true",
@@ -496,6 +520,18 @@
   }, {
     "yaml" : "[{name: x}, {count: 3}]",
     "error" : "t.yaml:1:1: v: expected a whole number, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' FULL '",
+    "error" : "t.yaml:1:1: v: expected a whole number, got ' FULL '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' metadata '",
+    "error" : "t.yaml:1:1: v: expected a whole number, got ' metadata '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'falſe'",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'falſe'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'TRUE '",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'TRUE '\nt.yaml: 1 error"
   } ],
   "int" : [ {
     "yaml" : "true",
@@ -662,6 +698,18 @@
   }, {
     "yaml" : "[{name: x}, {count: 3}]",
     "error" : "t.yaml:1:1: v: expected a whole number, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' FULL '",
+    "error" : "t.yaml:1:1: v: expected a whole number, got ' FULL '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' metadata '",
+    "error" : "t.yaml:1:1: v: expected a whole number, got ' metadata '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'falſe'",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'falſe'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'TRUE '",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'TRUE '\nt.yaml: 1 error"
   } ],
   "Long" : [ {
     "yaml" : "true",
@@ -828,6 +876,18 @@
   }, {
     "yaml" : "[{name: x}, {count: 3}]",
     "error" : "t.yaml:1:1: v: expected a whole number, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' FULL '",
+    "error" : "t.yaml:1:1: v: expected a whole number, got ' FULL '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' metadata '",
+    "error" : "t.yaml:1:1: v: expected a whole number, got ' metadata '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'falſe'",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'falſe'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'TRUE '",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'TRUE '\nt.yaml: 1 error"
   } ],
   "Double" : [ {
     "yaml" : "true",
@@ -994,6 +1054,18 @@
   }, {
     "yaml" : "[{name: x}, {count: 3}]",
     "error" : "t.yaml:1:1: v: expected a number, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' FULL '",
+    "error" : "t.yaml:1:1: v: expected a number, got ' FULL '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' metadata '",
+    "error" : "t.yaml:1:1: v: expected a number, got ' metadata '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'falſe'",
+    "error" : "t.yaml:1:1: v: expected a number, got 'falſe'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'TRUE '",
+    "error" : "t.yaml:1:1: v: expected a number, got 'TRUE '\nt.yaml: 1 error"
   } ],
   "String" : [ {
     "yaml" : "true",
@@ -1160,6 +1232,18 @@
   }, {
     "yaml" : "[{name: x}, {count: 3}]",
     "error" : "t.yaml:1:1: v: expected text, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' FULL '",
+    "value" : " FULL "
+  }, {
+    "yaml" : "' metadata '",
+    "value" : " metadata "
+  }, {
+    "yaml" : "'falſe'",
+    "value" : "falſe"
+  }, {
+    "yaml" : "'TRUE '",
+    "value" : "TRUE "
   } ],
   "Duration" : [ {
     "yaml" : "true",
@@ -1326,6 +1410,18 @@
   }, {
     "yaml" : "[{name: x}, {count: 3}]",
     "error" : "t.yaml:1:1: v: expected a duration such as 5s, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' FULL '",
+    "error" : "t.yaml:1:1: v: ' FULL ' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' metadata '",
+    "error" : "t.yaml:1:1: v: ' metadata ' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'falſe'",
+    "error" : "t.yaml:1:1: v: 'falſe' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'TRUE '",
+    "error" : "t.yaml:1:1: v: 'TRUE ' is not a duration; write it as 10ms, 5s, 2m, 1h or 3d\nt.yaml: 1 error"
   } ],
   "DataSize" : [ {
     "yaml" : "true",
@@ -1492,6 +1588,18 @@
   }, {
     "yaml" : "[{name: x}, {count: 3}]",
     "error" : "t.yaml:1:1: v: expected a size such as 8kb, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' FULL '",
+    "error" : "t.yaml:1:1: v: ' FULL ' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' metadata '",
+    "error" : "t.yaml:1:1: v: ' metadata ' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'falſe'",
+    "error" : "t.yaml:1:1: v: 'falſe' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'TRUE '",
+    "error" : "t.yaml:1:1: v: 'TRUE ' is not a size; write it as 1024, 8kb, 200mb or 1gb\nt.yaml: 1 error"
   } ],
   "JournalLevel" : [ {
     "yaml" : "true",
@@ -1658,6 +1766,18 @@
   }, {
     "yaml" : "[{name: x}, {count: 3}]",
     "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' FULL '",
+    "value" : "FULL"
+  }, {
+    "yaml" : "' metadata '",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got ' metadata '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'falſe'",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got 'falſe'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'TRUE '",
+    "error" : "t.yaml:1:1: v: expected one of NONE, METADATA, HEADERS, FULL, got 'TRUE '\nt.yaml: 1 error"
   } ],
   "Strategy" : [ {
     "yaml" : "true",
@@ -1824,6 +1944,18 @@
   }, {
     "yaml" : "[{name: x}, {count: 3}]",
     "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' FULL '",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got ' FULL '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' metadata '",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got ' metadata '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'falſe'",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got 'falſe'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'TRUE '",
+    "error" : "t.yaml:1:1: v: expected one of ROUND_ROBIN, got 'TRUE '\nt.yaml: 1 error"
   } ],
   "HttpStatus" : [ {
     "yaml" : "true",
@@ -1990,6 +2122,18 @@
   }, {
     "yaml" : "[{name: x}, {count: 3}]",
     "error" : "t.yaml:1:1: v: expected an HTTP status code, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' FULL '",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got ' FULL '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' metadata '",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got ' metadata '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'falſe'",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'falſe'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'TRUE '",
+    "error" : "t.yaml:1:1: v: expected an HTTP status code, got 'TRUE '\nt.yaml: 1 error"
   } ],
   "List<String>" : [ {
     "yaml" : "true",
@@ -2156,6 +2300,18 @@
   }, {
     "yaml" : "[{name: x}, {count: 3}]",
     "error" : "t.yaml:1:5: v[0]: expected text, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' FULL '",
+    "value" : [ " FULL " ]
+  }, {
+    "yaml" : "' metadata '",
+    "value" : [ " metadata " ]
+  }, {
+    "yaml" : "'falſe'",
+    "value" : [ "falſe" ]
+  }, {
+    "yaml" : "'TRUE '",
+    "value" : [ "TRUE " ]
   } ],
   "List<Integer>" : [ {
     "yaml" : "true",
@@ -2322,6 +2478,18 @@
   }, {
     "yaml" : "[{name: x}, {count: 3}]",
     "error" : "t.yaml:1:5: v[0]: expected a whole number, got a mapping\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' FULL '",
+    "error" : "t.yaml:1:1: v: expected a whole number, got ' FULL '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' metadata '",
+    "error" : "t.yaml:1:1: v: expected a whole number, got ' metadata '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'falſe'",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'falſe'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'TRUE '",
+    "error" : "t.yaml:1:1: v: expected a whole number, got 'TRUE '\nt.yaml: 1 error"
   } ],
   "Map<String,String>" : [ {
     "yaml" : "true",
@@ -2496,6 +2664,18 @@
   }, {
     "yaml" : "[{name: x}, {count: 3}]",
     "error" : "t.yaml:1:1: v: expected a mapping, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' FULL '",
+    "error" : "t.yaml:1:1: v: expected a mapping, got ' FULL '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' metadata '",
+    "error" : "t.yaml:1:1: v: expected a mapping, got ' metadata '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'falſe'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'falſe'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'TRUE '",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'TRUE '\nt.yaml: 1 error"
   } ],
   "Mapping" : [ {
     "yaml" : "true",
@@ -2668,6 +2848,18 @@
   }, {
     "yaml" : "[{name: x}, {count: 3}]",
     "error" : "t.yaml:1:1: v: expected a mapping, got a list\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' FULL '",
+    "error" : "t.yaml:1:1: v: expected a mapping, got ' FULL '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' metadata '",
+    "error" : "t.yaml:1:1: v: expected a mapping, got ' metadata '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'falſe'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'falſe'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'TRUE '",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'TRUE '\nt.yaml: 1 error"
   } ],
   "List<Mapping>" : [ {
     "yaml" : "true",
@@ -2846,5 +3038,17 @@
       "name" : null,
       "count" : 3
     } ]
+  }, {
+    "yaml" : "' FULL '",
+    "error" : "t.yaml:1:1: v: expected a mapping, got ' FULL '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "' metadata '",
+    "error" : "t.yaml:1:1: v: expected a mapping, got ' metadata '\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'falſe'",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'falſe'\nt.yaml: 1 error"
+  }, {
+    "yaml" : "'TRUE '",
+    "error" : "t.yaml:1:1: v: expected a mapping, got 'TRUE '\nt.yaml: 1 error"
   } ]
 }
