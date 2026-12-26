@@ -706,7 +706,9 @@ class HttpCompatTest
                     return new Result(bytes.toByteArray(), false);
                 }
                 final String lower = head.toLowerCase(Locale.ROOT);
-                final Matcher length = Pattern.compile("(?m)^content-length:\\s*([0-9]+)\\s*$").matcher(lower);
+                // Any Content-Length line, so that one whose value is not digits (+5, -1) is
+                // unreadable framing rather than no body
+                final Matcher length = Pattern.compile("(?m)^content-length:[ \\t]*([^\\r\\n]*?)[ \\t]*\\r?$").matcher(lower);
                 if (lower.matches("(?s).*\\r\\ntransfer-encoding:[^\\r]*chunked.*"))
                 {
                     final boolean complete = readChunked(in, bytes);
@@ -714,6 +716,10 @@ class HttpCompatTest
                 }
                 if (length.find())
                 {
+                    if (!length.group(1).matches("[0-9]+") || length.group(1).replaceFirst("^0+(?=.)", "").length() > 18)
+                    {
+                        return new Result(bytes.toByteArray(), false);
+                    }
                     final long n = Long.parseLong(length.group(1));
                     for (long i = 0; i < n; i++)
                     {
