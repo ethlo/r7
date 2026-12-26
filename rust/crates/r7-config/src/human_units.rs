@@ -83,9 +83,9 @@ pub fn format_duration(duration: Duration) -> String {
     }
     match seconds {
         0 => "0ms".to_owned(),
-        s if s % 86_400 == 0 => format!("{}d", s / 86_400),
-        s if s % 3_600 == 0 => format!("{}h", s / 3_600),
-        s if s % 60 == 0 => format!("{}m", s / 60),
+        s if s.is_multiple_of(86_400) => format!("{}d", s / 86_400),
+        s if s.is_multiple_of(3_600) => format!("{}h", s / 3_600),
+        s if s.is_multiple_of(60) => format!("{}m", s / 60),
         s => format!("{s}s"),
     }
 }
@@ -95,9 +95,9 @@ pub fn format_duration(duration: Duration) -> String {
 pub fn format_size(bytes: u64) -> String {
     match bytes {
         0 => "0b".to_owned(),
-        b if b % (1 << 30) == 0 => format!("{}gb", b >> 30),
-        b if b % (1 << 20) == 0 => format!("{}mb", b >> 20),
-        b if b % (1 << 10) == 0 => format!("{}kb", b >> 10),
+        b if b.is_multiple_of(1 << 30) => format!("{}gb", b >> 30),
+        b if b.is_multiple_of(1 << 20) => format!("{}mb", b >> 20),
+        b if b.is_multiple_of(1 << 10) => format!("{}kb", b >> 10),
         b => format!("{b}b"),
     }
 }

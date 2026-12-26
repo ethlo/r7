@@ -23,9 +23,10 @@ pub struct ConfigProblem {
 }
 
 impl ConfigProblem {
+    /// A blank path is the file as a whole, as in Java's `ConfigProblem.of`.
     pub fn new(path: Option<String>, message: impl Into<String>) -> Self {
         ConfigProblem {
-            path,
+            path: path.filter(|p| !p.trim().is_empty()),
             position: None,
             message: message.into(),
         }
@@ -207,6 +208,17 @@ mod tests {
         assert_eq!(
             ConfigError::message("No routes file at /x").to_string(),
             "No routes file at /x"
+        );
+    }
+
+    #[test]
+    fn a_blank_path_is_the_file_as_a_whole() {
+        assert_eq!(ConfigError::at("", "Must be positive").to_string(), "Must be positive");
+        assert_eq!(
+            ConfigError::at(" ", "Must be positive")
+                .in_file(Path::new("server.yaml"), |_| None)
+                .lines()[0],
+            "server.yaml: must be positive"
         );
     }
 
