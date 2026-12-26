@@ -13,13 +13,20 @@ use r7_core::{build, filters, predicates};
 use serde_json::{Value, json};
 
 const UNKNOWN: &str = "no_such_property";
-/// Options r7 reads but refuses where the schema leaves them out: the unrouted journal shares the
-/// routes' journal settings, and refuses on_response and truncate_body_at with a reason.
-const READ_TO_BE_REFUSED: [(&str, &str); 3] = [
+/// Options r7 reads but refuses where the schema leaves them out, by the end of their path: the
+/// unrouted journal and its rules share the routes' journal settings and refuse on_response and
+/// truncate_body_at with a reason, as an on_response rule refuses a request body cap.
+const READ_TO_BE_REFUSED: [(&str, &str); 6] = [
     ("unrouted.journal", "on_response"),
     ("unrouted.journal.request", "truncate_body_at"),
     ("unrouted.journal.response", "truncate_body_at"),
+    ("unrouted.journal.on_request.request", "truncate_body_at"),
+    ("unrouted.journal.on_request.response", "truncate_body_at"),
+    ("journal.on_response.request", "truncate_body_at"),
 ];
+/// A response predicate's `leg`, which the schema lists and r7 reads before binding the rest, so
+/// the unknown-option message leaves it out: in Java too, tracked on #350.
+const READ_BEFORE_BINDING: &str = "leg";
 /// The predicates only a journal rule's `match` under `on_response` takes.
 const RESPONSE_ONLY: [&str; 4] = ["Status", "ResponseHeader", "HasResponseHeader", "MatchResponseHeader"];
 /// The definitions whose members are filters or predicates: the schema cases cover those.
@@ -278,11 +285,15 @@ fn closed_mappings(schema: &Node) -> Vec<Found> {
     found
 }
 
-fn resolve<'s>(root: &'s Node, node: &'s Node) -> (&'s Node, Option<&'s str>) {
-    match str_at(node, "$ref").and_then(|r| r.strip_prefix("#/$defs/")) {
-        Some(name) => (root.get("$defs").unwrap().get(name).unwrap(), Some(name)),
-        None => (node, None),
+/// The schema a node stands for, following `$ref` to the end (`routeFilter` is `filter`), and the
+/// first definition it names.
+fn resolve<'s>(root: &'s Node, mut node: &'s Node) -> (&'s Node, Option<&'s str>) {
+    let mut first = None;
+    while let Some(name) = str_at(node, "$ref").and_then(|r| r.strip_prefix("#/$defs/")) {
+        first = first.or(Some(name));
+        node = root.get("$defs").unwrap().get(name).unwrap();
     }
+    (node, first)
 }
 
 fn walk(root: &Node, node: &Node, base: Node, steps: Vec<Step>, visiting: &[String], found: &mut Vec<Found>) {
@@ -323,9 +334,11 @@ fn walk(root: &Node, node: &Node, base: Node, steps: Vec<Step>, visiting: &[Stri
         walk(root, alternative, base.clone(), steps.clone(), &visiting, found);
     }
     if let Some(item) = node.get("items") {
-        let item_alternatives = {
-            let a = alternatives(item);
-            if a.is_empty() { vec![item] } else { a }
+        // The routing table's entries are one of two definitions; any other item is one schema,
+        // whose own anyOf (a rule names request or response) only narrows it
+        let item_alternatives = match item.get("oneOf") {
+            Some(Node::Seq(a)) if item.get("properties").is_none() => a.iter().collect(),
+            _ => vec![item],
         };
         for alternative in item_alternatives {
             let (_, def) = resolve(root, alternative);
@@ -341,6 +354,22 @@ fn walk(root: &Node, node: &Node, base: Node, steps: Vec<Step>, visiting: &[Stri
                     map(vec![
                         ("group", text("g")),
                         ("routes", Node::Seq(vec![placeholder_route()])),
+                    ]),
+                ),
+                // A journal rule starts valid (a match, and a level), so that only the probe is
+                // missing
+                _ if alternative.get("properties").and_then(|p| p.get("match")).is_some() => replace(
+                    &base,
+                    &next,
+                    map(vec![
+                        (
+                            "match",
+                            Node::Seq(vec![map(vec![(
+                                "Method",
+                                map(vec![("methods", Node::Seq(vec![text("GET")]))]),
+                            )])]),
+                        ),
+                        ("response", map(vec![("level", text("HEADERS"))])),
                     ]),
                 ),
                 _ => base.clone(),
@@ -471,13 +500,24 @@ fn every_mapping_takes_the_options_the_schema_lists() {
             .map(|rest| match rest.strip_prefix("the options here are ") {
                 Some(list) => list
                     .split(", ")
-                    .filter(|option| !READ_TO_BE_REFUSED.contains(&(dotted(steps).as_str(), option)))
+                    .filter(|option| {
+                        let path = dotted(steps);
+                        !READ_TO_BE_REFUSED.iter().any(|(end, refused)| {
+                            refused == option && (path == *end || path.ends_with(&format!(".{end}")))
+                        })
+                    })
                     .collect::<Vec<_>>()
                     .join(", "),
                 None => rest.to_owned(),
             })
             .collect();
         let mut options = options.clone();
+        if steps
+            .last()
+            .is_some_and(|s| matches!(s, Step::Key(k) if RESPONSE_ONLY.contains(&k.as_str())))
+        {
+            options.retain(|o| o != READ_BEFORE_BINDING);
+        }
         options.sort();
         let want = options.join(", ");
         if listed != [want.clone()] {
