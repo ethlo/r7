@@ -1,0 +1,18 @@
+---
+unrouted:
+  journal:
+    on_request:
+    - match:
+      - UnroutedReason:
+          include:
+            unexpected: "mapping"
+      request:
+        level: "HEADERS"
+routes:
+- id: "docs-example"
+  match:
+  - PathPrefix:
+      prefix: "/"
+  upstream:
+    targets:
+    - url: "http://127.0.0.1:9"
