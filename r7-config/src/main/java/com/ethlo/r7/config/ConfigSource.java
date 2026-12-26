@@ -130,7 +130,8 @@ public final class ConfigSource
     }
 
     /**
-     * Splits {@code a.b[0].c} into {@code a}, {@code b}, {@code [0]}, {@code c}.
+     * Splits {@code a.b[0].c} into {@code a}, {@code b}, {@code [0]}, {@code c}, and
+     * {@code a[key]} into {@code a}, {@code key}.
      */
     static List<String> segments(final String path)
     {
@@ -150,6 +151,13 @@ public final class ConfigSource
                 {
                     flush(segments, current);
                     segments.add(path.substring(i, end + 1));
+                    i = end;
+                }
+                else if (end > i + 1)
+                {
+                    // A key of a mapping, as validators name one: forward_claims_as_headers[sub]
+                    flush(segments, current);
+                    segments.add(path.substring(i + 1, end));
                     i = end;
                 }
                 else

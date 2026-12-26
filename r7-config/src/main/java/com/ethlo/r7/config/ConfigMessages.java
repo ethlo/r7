@@ -37,11 +37,50 @@ public final class ConfigMessages
      */
     public static ConfigProblem problemOf(final DatabindException e, final JsonNode node, final JsonPointer base, final ConfigSource source, final String prefix)
     {
-        final JsonPointer relative = pointerOf(e.getPath());
-        final String path = source != null
-                ? source.pathOf(base.append(relative))
-                : join(prefix, YamlConfigSupport.formatPath(e.getPath()));
+        final JsonPointer relative = unwrapped(node, pointerOf(e.getPath()));
+        final String path;
+        if (source != null)
+        {
+            path = source.pathOf(base.append(relative));
+        }
+        else
+        {
+            path = join(prefix, node != null ? new ConfigSource(node, null).pathOf(relative) : YamlConfigSupport.formatPath(e.getPath()));
+        }
         return ConfigProblem.of(path, messageOf(e, node == null ? null : node.at(relative)));
+    }
+
+    /**
+     * @return {@code pointer} into {@code node} without the {@code [0]} that Jackson adds when it
+     * reads a lone value as a one-entry list (ACCEPT_SINGLE_VALUE_AS_ARRAY): that entry is not
+     * in the file, the value itself is
+     */
+    static JsonPointer unwrapped(final JsonNode node, final JsonPointer pointer)
+    {
+        JsonPointer result = JsonPointer.empty();
+        JsonNode current = node;
+        JsonPointer rest = pointer;
+        while (rest != null && !rest.matches())
+        {
+            final String property = rest.getMatchingProperty();
+            final int index = rest.getMatchingIndex();
+            if (current != null && current.isArray() && index >= 0)
+            {
+                result = result.appendIndex(index);
+                current = current.get(index);
+            }
+            else if (current != null && index == 0 && !current.isArray() && !current.has(property))
+            {
+                // The implicit entry: stay on the value
+            }
+            else
+            {
+                result = result.appendProperty(property);
+                current = current == null ? null : current.get(property);
+            }
+            rest = rest.tail();
+        }
+        return result;
     }
 
     /**

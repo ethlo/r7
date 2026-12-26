@@ -157,7 +157,9 @@ public class ConfigurationException extends RuntimeException
             }
             // After a file or a path the message continues the line; on its own it is a sentence.
             sb.append(file != null || this.problem.path() != null ? ConfigMessages.sentence(this.problem.message()) : this.problem.message());
-            return sb.toString();
+            // One problem, one line: a value quoted in the message (a block scalar) can hold
+            // line breaks, which would leave its continuation without a file or a path.
+            return sb.toString().replace("\r", "\\r").replace("\n", "\\n");
         }
     }
 }

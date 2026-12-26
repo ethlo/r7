@@ -47,6 +47,7 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.core.JsonParser;
 import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.deser.std.StdDeserializer;
 import tools.jackson.databind.module.SimpleModule;
@@ -178,7 +179,10 @@ public final class ConfigurationManager
     {
         try
         {
-            return new ConfigSource(mapper.readTree(contents), new YamlSourcePositions(mapper, contents));
+            final JsonNode root = mapper.readTree(contents);
+            // Paths name routes by their ids as interpolated: id: ${ROUTE_ID} is found as api.
+            YamlConfigSupport.interpolate(root);
+            return new ConfigSource(root, new YamlSourcePositions(mapper, contents));
         }
         catch (final RuntimeException e)
         {

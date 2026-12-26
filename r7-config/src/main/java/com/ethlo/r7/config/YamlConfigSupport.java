@@ -231,6 +231,18 @@ public final class YamlConfigSupport
     }
 
     /**
+     * Interpolates {@code root} in place, as loading does: for a tree read again to show
+     * problems found after loading at their lines, whose paths name routes by their ids as
+     * interpolated.
+     *
+     * @throws ConfigurationException for a reference that cannot be resolved
+     */
+    public static void interpolate(final JsonNode root)
+    {
+        interpolateTree(root, JsonPointer.empty(), new ConfigSource(root, null));
+    }
+
+    /**
      * Interpolates every textual scalar in the tree in place. Object keys are left untouched -
      * only values carry operator-supplied content that env interpolation is for.
      */

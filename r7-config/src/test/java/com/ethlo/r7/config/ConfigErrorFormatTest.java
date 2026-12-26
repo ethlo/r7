@@ -102,4 +102,40 @@ class ConfigErrorFormatTest
         assertThat(ConfigMessages.quote(DataSize.ofBytes(1500))).isEqualTo("1500b");
         assertThat(ConfigMessages.quote(null)).isEqualTo("nothing");
     }
+
+    @Test
+    void aDurationTooLongForALongCountOfMillisecondsStillFormats()
+    {
+        assertThat(HumanUnits.format(Duration.ofSeconds(9_223_372_036_854_776L))).isEqualTo("9223372036854776s");
+        assertThat(HumanUnits.format(Duration.ofSeconds(Long.MAX_VALUE / 1000, 1_000_000))).isEqualTo("9223372036854775001ms");
+        assertThat(HumanUnits.format(Duration.ofSeconds(Long.MAX_VALUE, 1))).isEqualTo("9223372036854775807000000001ns");
+    }
+
+    @Test
+    void aMappingKeyInBracketsIsFound()
+    {
+        final String yaml = """
+                claims:
+                  sub: Authorization
+                """;
+        final ConfigSource claims = new ConfigSource(MAPPER.readTree(yaml), new YamlSourcePositions(MAPPER, yaml));
+        assertThat(claims.position("claims[sub]")).contains(new YamlSourcePositions.Position(2, 3));
+    }
+
+    @Test
+    void aLineBreakInAMessageStaysOnItsLine()
+    {
+        assertThat(new ConfigurationException("a.b", "'1\n2' is not a duration").in(Path.of("server.yaml"), null).lines())
+                .first().isEqualTo("server.yaml: a.b: '1\\n2' is not a duration");
+    }
+
+    @Test
+    void theEntryJacksonAddsToReadALoneValueAsAListIsNotInThePath()
+    {
+        final String yaml = """
+                directories: {path: /srv}
+                """;
+        assertThat(ConfigMessages.unwrapped(MAPPER.readTree(yaml), JsonPointer.compile("/directories/0"))).isEqualTo(JsonPointer.compile("/directories"));
+        assertThat(ConfigMessages.unwrapped(MAPPER.readTree("list: [a, b]"), JsonPointer.compile("/list/1"))).isEqualTo(JsonPointer.compile("/list/1"));
+    }
 }

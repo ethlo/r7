@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml:12:7: routes.docs-example.filters[0].JwtAuth.issuers[0].unexpected: unknown option 'unexpected'; the options here are issuer, jwks_url\n<case>/routes.yaml: 1 error\n"
+  "stderr" : "<case>/routes.yaml:13:9: routes.docs-example.filters[0].JwtAuth.issuers.unexpected: unknown option 'unexpected'; the options here are issuer, jwks_url\n<case>/routes.yaml: 1 error\n"
 }

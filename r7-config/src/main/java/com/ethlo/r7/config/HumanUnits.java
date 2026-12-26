@@ -1,5 +1,6 @@
 package com.ethlo.r7.config;
 
+import java.math.BigInteger;
 import java.time.Duration;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -15,6 +16,9 @@ import com.ethlo.r7.config.model.DataSize;
  */
 public final class HumanUnits
 {
+    private static final BigInteger NANOS_PER_SECOND = BigInteger.valueOf(1_000_000_000L);
+    private static final BigInteger MILLIS_PER_SECOND = BigInteger.valueOf(1_000L);
+
     private static final Pattern DURATION_PATTERN = Pattern.compile("^(\\d+)(ms|s|m|h|d)$");
     private static final Pattern DATA_SIZE_PATTERN = Pattern.compile("^(\\d+)(b|kb|mb|gb)?$", Pattern.CASE_INSENSITIVE);
 
@@ -86,31 +90,35 @@ public final class HumanUnits
      */
     public static String format(final Duration duration)
     {
-        if (duration.isNegative() || duration.getNano() % 1_000_000 != 0)
+        // In whole seconds and their fraction: a Duration the parser accepts can hold more
+        // milliseconds, let alone nanoseconds, than a long does.
+        final long seconds = duration.getSeconds();
+        final int nanos = duration.getNano();
+        if (duration.isNegative() || nanos % 1_000_000 != 0)
         {
-            return duration.toNanos() + "ns";
+            return BigInteger.valueOf(seconds).multiply(NANOS_PER_SECOND).add(BigInteger.valueOf(nanos)) + "ns";
         }
-        final long millis = duration.toMillis();
-        if (millis != 0)
+        if (nanos != 0)
         {
-            if (millis % 86_400_000L == 0)
-            {
-                return millis / 86_400_000L + "d";
-            }
-            if (millis % 3_600_000L == 0)
-            {
-                return millis / 3_600_000L + "h";
-            }
-            if (millis % 60_000L == 0)
-            {
-                return millis / 60_000L + "m";
-            }
-            if (millis % 1000L == 0)
-            {
-                return millis / 1000L + "s";
-            }
+            return BigInteger.valueOf(seconds).multiply(MILLIS_PER_SECOND).add(BigInteger.valueOf(nanos / 1_000_000)) + "ms";
         }
-        return millis + "ms";
+        if (seconds == 0)
+        {
+            return "0ms";
+        }
+        if (seconds % 86_400L == 0)
+        {
+            return seconds / 86_400L + "d";
+        }
+        if (seconds % 3_600L == 0)
+        {
+            return seconds / 3_600L + "h";
+        }
+        if (seconds % 60L == 0)
+        {
+            return seconds / 60L + "m";
+        }
+        return seconds + "s";
     }
 
     /**
