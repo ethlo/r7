@@ -1,0 +1,34 @@
+package com.ethlo.r7.config;
+
+/**
+ * Host forms {@link java.net.URI} reads as a host that r7 refuses in a URL it connects to.
+ */
+public final class UrlHosts
+{
+    private UrlHosts()
+    {
+    }
+
+    /**
+     * What is wrong with a host {@code URI.getHost()} returned, or null when nothing is.
+     * <ul>
+     * <li>An IPv6 zone, such as {@code [fe80::1%eth0]}: it names an interface on one machine.</li>
+     * <li>A name whose only label starts with a digit, such as {@code 123} or {@code 0x7f}: the
+     * system resolver reads those as an IPv4 address ({@code 0.0.0.123}). {@code URI} already refuses
+     * a last label starting with a digit when there are several.</li>
+     * </ul>
+     */
+    public static String problem(final String host)
+    {
+        if (host.startsWith("["))
+        {
+            return host.indexOf('%') >= 0 ? "must not name an IPv6 zone (such as %eth0)" : null;
+        }
+        final boolean ipv4 = host.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}");
+        if (!ipv4 && host.indexOf('.') < 0 && !host.isEmpty() && host.charAt(0) >= '0' && host.charAt(0) <= '9')
+        {
+            return "must have a host that is a name starting with a letter, or an IPv4 address written as four numbers";
+        }
+        return null;
+    }
+}

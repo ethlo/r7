@@ -37,6 +37,10 @@ public record TargetConfig(
                 {
                     validator.invalid("url", this.url(), "Target URL must contain a valid host");
                 }
+                else if (UrlHosts.problem(uri.getHost()) != null)
+                {
+                    validator.invalid("url", this.url(), "Target URL " + UrlHosts.problem(uri.getHost()));
+                }
             }
             catch (final IllegalArgumentException e)
             {
