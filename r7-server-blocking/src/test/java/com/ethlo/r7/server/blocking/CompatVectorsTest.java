@@ -103,7 +103,7 @@ class CompatVectorsTest
         final ObjectNode root = JSON.createObjectNode();
         final ArrayNode cases = root.putArray("cases");
         for (final String raw : List.of("/", "/api/orders", "/a%20b", "/a%2Fb", "/a%3Fb", "/%41", "/caf%C3%A9", "/%E2%82%AC", "/a/../b", "/a/./b", "/..", "/a/..;x/b", "/a%2e%2e/b",
-                "/%2e%2e/admin", "/a\\b", "/a%5Cb", "/a%", "/a%2", "/a%zz", "/a%00b", "/a%FF", "//double", "/a;b=c", "/files/~user", "/q?x=1"))
+                "/%2e%2e/admin", "/a\\b", "/a%5Cb", "/a%", "/a%2", "/a%zz", "/a%00b", "/a%FF", "/a%2580", "/a%25ff", "//double", "/a;b=c", "/files/~user", "/q?x=1"))
         {
             final ObjectNode c = cases.addObject().put("raw", raw);
             try

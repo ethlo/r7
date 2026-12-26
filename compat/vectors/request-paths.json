@@ -105,6 +105,16 @@
     "violation" : "INVALID_UTF8",
     "encoded" : "/a%25FF"
   }, {
+    "raw" : "/a%2580",
+    "decoded" : "/a%80",
+    "violation" : "INVALID_UTF8",
+    "encoded" : "/a%2580"
+  }, {
+    "raw" : "/a%25ff",
+    "decoded" : "/a%ff",
+    "violation" : "INVALID_UTF8",
+    "encoded" : "/a%25ff"
+  }, {
     "raw" : "//double",
     "decoded" : "//double",
     "violation" : null,

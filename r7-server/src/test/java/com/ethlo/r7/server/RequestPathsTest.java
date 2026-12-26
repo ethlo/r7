@@ -53,5 +53,8 @@ class RequestPathsTest
         assertThat(RequestPaths.decode("/a%C3")).isEqualTo("/a%C3");
         assertThat(RequestPathGuard.check(RequestPaths.decode("/a%FF"))).isEqualTo(RequestPathGuard.Violation.INVALID_UTF8);
         assertThat(RequestPathGuard.check(RequestPaths.decode("/caf%C3%A9"))).isNull();
+        // Double-encoded, a high byte is what an upstream that decodes again would see
+        assertThat(RequestPathGuard.check(RequestPaths.decode("/a%2580"))).isEqualTo(RequestPathGuard.Violation.INVALID_UTF8);
+        assertThat(RequestPathGuard.check(RequestPaths.decode("/a%25ff"))).isEqualTo(RequestPathGuard.Violation.INVALID_UTF8);
     }
 }
