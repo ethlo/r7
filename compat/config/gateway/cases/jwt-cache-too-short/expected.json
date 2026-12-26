@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:13:11: routes.api.filters[0].JwtAuth.jwks_cache_duration: must be at least 1m, or the keys are fetched again on practically every request, got 30s\n<case>/routes.yaml: 1 error\n"
+}

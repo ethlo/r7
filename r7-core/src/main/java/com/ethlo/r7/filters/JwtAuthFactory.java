@@ -28,6 +28,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.ethlo.r7.config.ConfigMessages;
 import com.ethlo.r7.api.Claims;
 import com.ethlo.r7.api.ClientRequestGatewayExchange;
 import com.ethlo.r7.api.ClientRequestGatewayFilter;
@@ -300,7 +301,7 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
             if (this.jwksCacheDuration != null && this.jwksCacheDuration.compareTo(MIN_JWKS_CACHE_DURATION) < 0)
             {
                 validator.invalid("jwks_cache_duration", this.jwksCacheDuration,
-                        "Must be at least " + MIN_JWKS_CACHE_DURATION + ", or the keys are fetched again on practically every request");
+                        "Must be at least " + ConfigMessages.quote(MIN_JWKS_CACHE_DURATION) + ", or the keys are fetched again on practically every request");
             }
             final Set<String> targets = new HashSet<>();
             this.forwardClaimsAsHeaders().forEach((claim, header) ->
@@ -402,32 +403,34 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
          */
         private static boolean validateHttpUrl(final ValidatorUtils validator, final String property, final String value)
         {
+            final URI uri;
             try
             {
-                final URI uri = URI.create(value);
-                final String protocol = uri.toURL().getProtocol();
-                if (!"https".equalsIgnoreCase(protocol) && !"http".equalsIgnoreCase(protocol))
-                {
-                    validator.invalid(property, value, "Must be an http or https URL");
-                    return false;
-                }
-                if (uri.getHost() == null)
-                {
-                    validator.invalid(property, value, "Must contain a valid host");
-                    return false;
-                }
-                if (!isSecureScheme(protocol, uri.getHost()))
-                {
-                    validator.invalid(property, value, "Must be https; plain http is accepted only for a loopback host");
-                    return false;
-                }
-                return true;
+                uri = URI.create(value);
             }
-            catch (final IllegalArgumentException | MalformedURLException e)
+            catch (final IllegalArgumentException e)
             {
-                validator.invalid(property, value, "Not a valid URL: " + e.getMessage());
+                // java.net.URI's own text names its parser's index and grammar terms
+                validator.invalid(property, value, "Not a valid URL");
                 return false;
             }
+            final String scheme = uri.getScheme();
+            if (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))
+            {
+                validator.invalid(property, value, "Must be an http or https URL");
+                return false;
+            }
+            if (uri.getHost() == null)
+            {
+                validator.invalid(property, value, "Must contain a valid host");
+                return false;
+            }
+            if (!isSecureScheme(scheme, uri.getHost()))
+            {
+                validator.invalid(property, value, "Must be https; plain http is accepted only for a loopback host");
+                return false;
+            }
+            return true;
         }
     }
 
