@@ -2906,7 +2906,7 @@
 <td><code>source</code></td>
 <td>String</td>
 <td>Yes</td>
-<td>The IP address or CIDR notation (e.g., <code>192.168.1.5</code> or <code>10.0.0.0/24</code>). An IPv4 address is four numbers from 0 to 255 (<code>10.0.0/8</code> and <code>010.0.0.1</code> are refused); an IPv4-mapped IPv6 address (<code>::ffff:10.0.0.1</code>) is refused in favour of the IPv4 address it maps, and an IPv6 address is written without brackets or a zone (<code>fe80::1</code>, not <code>[fe80::1]</code> or <code>fe80::1%eth0</code>). The same holds for <code>trusted_proxies</code>.</td>
+<td>The IP address or CIDR notation (e.g., <code>192.168.1.5</code> or <code>10.0.0.0/24</code>). An IPv4 address is four numbers from 0 to 255 (<code>10.0.0/8</code> and <code>010.0.0.1</code> are refused), also at the end of an IPv6 address (<code>2001:db8::10.0.0.1</code>); an IPv4-mapped IPv6 address (<code>::ffff:10.0.0.1</code>) is refused in favour of the IPv4 address it maps, and an IPv6 address is written without brackets or a zone (<code>fe80::1</code>, not <code>[fe80::1]</code> or <code>fe80::1%eth0</code>). The same holds for <code>trusted_proxies</code>.</td>
 </tr>
 </tbody>
 </table>
