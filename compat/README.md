@@ -186,3 +186,8 @@ the fixed form becomes the contract, and the files here are regenerated with the
 - YAML limits are refused in r7's words at their place: mappings and lists nested more than 100
   levels deep (Jackson's own limit was 500, named its constraint class and had no position), and a
   `%YAML` directive other than `1.x` (`invalid YAML: %YAML 2.0 is a version r7 does not read`).
+- Filter messages name settings and durations as the file writes them: `same_site` (not
+  `sameSite`), `must be at least 1m` (not `PT1M`), a RateLimiter refill problem under
+  `refill_period` (not a path `refill_tokens/refill_period` no line can be found for), and a
+  BasicAuth realm's characters by code point. A JwtAuth URL that is not a URL says so without
+  `java.net.URI`'s own text (`Illegal character in authority at index 12: ...`, `unknown protocol`).

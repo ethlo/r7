@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:12:11: routes.api.filters[0].SetResponseCookie.same_site: must be Strict, Lax, or None, got 'Strictish'\n<case>/routes.yaml:16:11: routes.api.filters[1].SetResponseCookie.same_site: SameSite=None requires secure: true, got 'None'\n<case>/routes.yaml: 2 errors\n"
+}
