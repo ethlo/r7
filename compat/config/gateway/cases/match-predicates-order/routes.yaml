@@ -1,0 +1,10 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix: {prefix: /api}
+        Method: {include: [GET]}
+        Host: {hosts: [api.example.com]}
+        HasRequestHeader: {name: X-Tenant}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
