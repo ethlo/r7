@@ -19,6 +19,7 @@ routes:
         - url: "http://user:pa ss@word@backend/x"
         - url: "http://******@backend"
         - url: //svc:pw@backend/x
+        - url: "//svc:pw@backend/x?next=https://example.org"
         - url: http://backend.internal:8080
         - url: http://10.0.0.1:8080
         - url: http://[::1]:8080
