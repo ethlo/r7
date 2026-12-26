@@ -46,6 +46,7 @@ class YamlTreeVectorsTest
             "a: null", "a: Null", "a: NULL", "a: ~", "a:", "a: ''", "a: \"\"",
             "a: 2001-12-14", "a: 12:30:00", "a: 1.2.3", "a: http://x:8080/y", "a: ${PORT:8080}", "a: '1'", "a: \"true\"", "a: !!str 1", "a: !!int \"1\"", "a: !!int 0x1F", "a: !!int 007", "a: !!int +1_000", "a: !!int 0b101", "a: !!int 0o17", "a: !!int x",
             "a: !!float 1", "a: !!float '1_0.5'", "a: !!bool True", "a: !!bool yes", "a: !!null x", "a: !!null ''", "a: !!str", "a: !!binary aGk=", "a: ! 1", "a: !<tag:yaml.org,2002:int> 5",
+            "a: !!float x", "a: !!binary a", "a: !!map {b: 1}", "a: !!seq [1]", "a: !custom {b: 1}", "a: !<tag:yaml.org,2002:str> 5", "a: !!str [1]",
             "a: \"line\\nbreak\\t\\u00e6\"", "a: 'it''s'", "a: |\n  one\n  two\n", "a: >\n  one\n  two\n", "a: |-\n  one\n", "a: >+\n  one\n\n",
             "a: x # comment", "a: x#y", "a:  spaced  ",
             // Structure

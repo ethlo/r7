@@ -75,7 +75,7 @@ Every load logs the file's `version` and the SHA-256 of the file as read, before
 
 ### YAML
 
-Each config file is one YAML document; a second (`---` followed by more) is refused at startup. Anchors (`&name`) are allowed but do nothing, and an alias (`*name`) is refused with its line, `routes.yaml:13:15: *backend is an alias, which r7 does not read; write the value out in full`, rather than read as the text `backend`. Share settings by declaring them on a group or the root.
+Each config file is one YAML document; a second (`---` followed by more) is refused at startup. Anchors (`&name`) are allowed but do nothing, and an alias (`*name`) is refused with its line, `routes.yaml:13:15: *backend is an alias, which r7 does not read; write the value out in full`, rather than read as the text `backend`. Share settings by declaring them on a group or the root. Of YAML's tags only `!!str` is read (`port: !!str 8080` is the text `8080`); any other, such as `!!int` or `!!binary`, is refused with its line.
 
 ### Environment Variable Interpolation
 
