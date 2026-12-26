@@ -55,17 +55,25 @@ public final class UrlHosts
     }
 
     /**
-     * Where the authority starts: after {@code ://}, or after a leading {@code //} (a
-     * scheme-relative URL); -1 with none.
+     * Where the authority starts: after a leading {@code //} (a scheme-relative URL), or after the
+     * scheme's {@code ://}; -1 with none.
      */
     private static int authorityStart(final String url)
     {
-        final int scheme = url.indexOf("://");
-        if (scheme >= 0)
+        if (url.startsWith("//"))
         {
-            return scheme + 3;
+            return 2;
         }
-        return url.startsWith("//") ? 2 : -1;
+        // The scheme's ://, not one in the path, query or fragment
+        final int scheme = url.indexOf("://");
+        for (int i = 0; i < scheme; i++)
+        {
+            if ("/?#".indexOf(url.charAt(i)) >= 0)
+            {
+                return -1;
+            }
+        }
+        return scheme < 0 ? -1 : scheme + 3;
     }
 
     /**
