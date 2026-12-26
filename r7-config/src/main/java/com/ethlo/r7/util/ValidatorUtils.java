@@ -135,7 +135,7 @@ public class ValidatorUtils
         if (value != null && value.compareTo(MAX_INT_MILLIS) > 0)
         {
             result.addError(property, "'" + property + "' must not exceed " + MAX_INT_MILLIS.toMillis() + "ms (about "
-                    + MAX_INT_MILLIS.toDays() + " days), but was " + value
+                    + MAX_INT_MILLIS.toDays() + " days), but was " + ConfigMessages.quote(value)
                     + ". It is passed on as an int number of milliseconds; use " + MAX_INT_MILLIS.toDays() + "d or less.");
         }
         return this;
