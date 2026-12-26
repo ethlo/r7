@@ -81,16 +81,18 @@ impl CidrRange {
     /// Whether `address` is in the range. An IPv4-mapped IPv6 address is the IPv4 address it
     /// maps, as Java's `InetAddress` reads it.
     pub fn contains(&self, address: IpAddr) -> bool {
-        let bytes: Vec<u8> = match address.to_canonical() {
-            IpAddr::V4(v4) => v4.octets().to_vec(),
-            IpAddr::V6(v6) => v6.octets().to_vec(),
+        let in_range = |bytes: &[u8]| {
+            bytes.len() == self.network.len()
+                && bytes
+                    .iter()
+                    .zip(&self.mask)
+                    .zip(&self.network)
+                    .all(|((b, m), n)| b & m == *n)
         };
-        bytes.len() == self.network.len()
-            && bytes
-                .iter()
-                .zip(&self.mask)
-                .zip(&self.network)
-                .all(|((b, m), n)| b & m == *n)
+        match address.to_canonical() {
+            IpAddr::V4(v4) => in_range(&v4.octets()),
+            IpAddr::V6(v6) => in_range(&v6.octets()),
+        }
     }
 }
 

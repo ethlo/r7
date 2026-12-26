@@ -323,6 +323,29 @@ mod tests {
     }
 
     #[test]
+    fn a_sensitive_value_is_never_repeated() {
+        let mut problems = Vec::new();
+        let mut v = Validation::new(&mut problems);
+        v.sensitive(&["password", "value"]);
+        v.invalid_text("password", Some("hunter2"), "bad text");
+        v.invalid_value("password", Some("42"), "bad number");
+        v.safe_header_text("value", Some("a\r\nb"));
+        v.http_token("value", Some("not a token"));
+        v.journal_text("value", Some("caf\u{0101}"));
+        v.invalid_text("name", Some("shown"), "plain");
+        v.invalid_text("name", Some(REDACTED), "redacted");
+        v.invalid_value("count", Some("7"), "plain number");
+        let messages: Vec<String> = problems.iter().map(|p| p.message.clone()).collect();
+        for secret in ["hunter2", "42", "a\r\nb", "not a token", "caf\u{0101}"] {
+            assert!(messages.iter().all(|m| !m.contains(secret)), "{secret} in {messages:?}");
+        }
+        assert!(messages.len() >= 7, "{messages:?}");
+        assert!(messages.contains(&"plain, got 'shown'".to_owned()), "{messages:?}");
+        assert!(messages.contains(&"redacted".to_owned()), "{messages:?}");
+        assert!(messages.contains(&"plain number, got 7".to_owned()), "{messages:?}");
+    }
+
+    #[test]
     fn blank_is_java_blank() {
         for blank in ["", " \t\n", "\u{1C}\u{1D}\u{1E}\u{1F}", "\u{2003}\u{2028}\u{3000}"] {
             assert!(is_blank(blank), "{blank:?}");
