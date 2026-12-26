@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.net.UnknownHostException;
 import java.nio.file.Path;
 import java.util.List;
@@ -14,16 +15,19 @@ import org.junit.jupiter.api.Test;
 
 import com.ethlo.r7.compat.GoldenFiles;
 import com.ethlo.r7.config.HumanUnits;
+import com.ethlo.r7.config.TargetConfig;
 import com.ethlo.r7.journal.JournalSecurity;
 import com.ethlo.r7.journal.QueryParameterNameSet;
 import com.ethlo.r7.journal.RedactingQuery;
 import com.ethlo.r7.server.RemoteAddressResolver;
 import com.ethlo.r7.server.RequestPathGuard;
 import com.ethlo.r7.server.RequestPaths;
+import com.ethlo.r7.upstream.TargetAddress;
 import com.ethlo.r7.util.CidrRange;
 import com.ethlo.r7.util.Fingerprint;
 import com.ethlo.r7.util.MutableFastGatewayHeaders;
 import com.ethlo.r7.util.PathEncoder;
+import com.ethlo.r7.validation.ValidationResult;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -73,7 +77,7 @@ class CompatVectorsTest
     {
         final ObjectNode root = JSON.createObjectNode();
         final ArrayNode parse = root.putArray("parse");
-        for (final String cidr : List.of("10.0.0.0/8", "10.1.2.3/8", "192.168.1.1", "192.168.1.1/32", "0.0.0.0/0", "::1", "::1/128", "2001:db8::/32", "10.0.0.0/33", "2001:db8::/129", "10.0.0/8", "localhost", "", "10.0.0.0/-1", "::ffff:10.0.0.1/128", "[::1]", "fe80::1%3", "10.0.0.0/２４"))
+        for (final String cidr : List.of("10.0.0.0/8", "10.1.2.3/8", "192.168.1.1", "192.168.1.1/32", "0.0.0.0/0", "::1", "::1/128", "2001:db8::/32", "10.0.0.0/33", "2001:db8::/129", "10.0.0/8", "localhost", "", "10.0.0.0/-1", "::ffff:10.0.0.1/128", "[::1]", "fe80::1%3", "10.0.0.0/２４", "2001:db8::010.0.0.1/128", "::ffff:010.0.0.1/128", "2001:db8::10.0.0/128", "2001:db8::10.0.0.1/128", "64:ff9b::192.0.2.33/128"))
         {
             final ObjectNode c = parse.addObject().put("cidr", cidr);
             try
@@ -95,6 +99,44 @@ class CompatVectorsTest
             contains.addObject().put("cidr", pair[0]).put("address", pair[1]).put("contains", CidrRange.parse(pair[0]).contains(address(pair[1])));
         }
         write("cidr-ranges.json", root);
+    }
+
+    /**
+     * Each target URL: the problems {@code TargetConfig} reports, or where the upstream client
+     * sends requests for it.
+     */
+    @Test
+    void targetUrls()
+    {
+        final ObjectNode root = JSON.createObjectNode();
+        final ArrayNode targets = root.putArray("targets");
+        for (final String url : List.of(
+                "http://127.0.0.1:9", "http://localhost", "https://api.example.com", "HTTPS://API.example.com:8443/",
+                "http://api.example.com/base", "http://api.example.com/base/", "http://api.example.com/a%20b/c%2Fd",
+                "http://api.example.com:80", "https://api.example.com:443/", "http://api.example.com:0", "http://api.example.com:65535",
+                "http://api.example.com:65536", "http://api.example.com:99999999999", "http://api.example.com:/x",
+                "http://[::1]:8080/x", "http://[2001:db8::1]", "http://[fe80::1%25eth0]", "http://api.example.com.",
+                "http://api.example.com/x?q=1", "http://api.example.com/x#frag", "http://api.example.com?q", "http://api_x.example.com",
+                "http://-api.example.com", "http://api.example.com/a b", "http://123", "http://10.0.0.1", "http://010.0.0.1",
+                "http://api.example.com/ü", "ftp://api.example.com", "api.example.com", "//api.example.com", "http:/api.example.com",
+                "http://", "http:///x", "http://user:pw@api.example.com", "", " http://api.example.com", "http://api.example.com/\\x",
+                "http://300.1.1.1", "http://10.0.0.256", "http://1.2.3", "http://0.0.0.0", "http://api.example.com:065", "http://api.example.com:-1",
+                "http://ex%41mple.com", "  ", "http://api.example.com/x?"))
+        {
+            final ObjectNode c = targets.addObject().put("url", url);
+            final ValidationResult result = new ValidationResult();
+            new TargetConfig(url).validate(result);
+            if (result.hasErrors())
+            {
+                final ArrayNode errors = c.putArray("errors");
+                result.problems().forEach(p -> errors.add(p.message()));
+                continue;
+            }
+            final TargetAddress address = TargetAddress.of(URI.create(url));
+            c.put("host", address.host()).put("port", address.port()).put("secure", address.secure())
+                    .put("base_path", address.basePath()).put("host_header", address.hostHeader());
+        }
+        write("target-urls.json", root);
     }
 
     @Test

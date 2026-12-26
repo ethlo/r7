@@ -53,6 +53,21 @@
   }, {
     "cidr" : "10.0.0.0/２４",
     "error" : "Invalid IP or CIDR notation: '10.0.0.0/２４' (prefix length must be a non-negative integer)"
+  }, {
+    "cidr" : "2001:db8::010.0.0.1/128",
+    "error" : "Invalid IP or CIDR notation: '2001:db8::010.0.0.1/128' (an IPv4 address is four numbers from 0 to 255, such as 10.0.0.0)"
+  }, {
+    "cidr" : "::ffff:010.0.0.1/128",
+    "error" : "Invalid IP or CIDR notation: '::ffff:010.0.0.1/128' (an IPv4 address is four numbers from 0 to 255, such as 10.0.0.0)"
+  }, {
+    "cidr" : "2001:db8::10.0.0/128",
+    "error" : "Invalid IP or CIDR notation: '2001:db8::10.0.0/128' (an IPv4 address is four numbers from 0 to 255, such as 10.0.0.0)"
+  }, {
+    "cidr" : "2001:db8::10.0.0.1/128",
+    "range" : "2001:db8::10.0.0.1/128"
+  }, {
+    "cidr" : "64:ff9b::192.0.2.33/128",
+    "range" : "64:ff9b::192.0.2.33/128"
   } ],
   "contains" : [ {
     "cidr" : "10.0.0.0/8",

@@ -87,12 +87,17 @@ public final class StatusFactory implements GatewayResponsePredicateFactory<Stat
             final int from = (first - '0') * 100;
             return new int[]{from, from + 99};
         }
-        if (!Character.isDigit(trimmed.charAt(1)) || !Character.isDigit(trimmed.charAt(2)))
+        if (!isAsciiDigit(trimmed.charAt(1)) || !isAsciiDigit(trimmed.charAt(2)))
         {
             return null;
         }
         final int code = Integer.parseInt(trimmed);
         return new int[]{code, code};
+    }
+
+    private static boolean isAsciiDigit(final char c)
+    {
+        return c >= '0' && c <= '9';
     }
 
     private static final class GP implements GatewayResponsePredicate

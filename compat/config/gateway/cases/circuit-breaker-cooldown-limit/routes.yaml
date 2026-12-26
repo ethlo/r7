@@ -1,0 +1,17 @@
+routes:
+  - id: at-the-limit
+    match:
+      - PathPrefix: {prefix: /a}
+    filters:
+      - CircuitBreaker: {failure_threshold: 5, cooldown_period: 9223372036854775807ms}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+  - id: past-the-limit
+    match:
+      - PathPrefix: {prefix: /b}
+    filters:
+      - CircuitBreaker: {failure_threshold: 5, cooldown_period: 9223372036854776s}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9

@@ -96,7 +96,9 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
         {
             new ValidatorUtils(result)
                     .required("failure_threshold", failureThreshold())
-                    .required("cooldown_period", cooldownPeriod());
+                    .required("cooldown_period", cooldownPeriod())
+                    // The filter holds it as a long of milliseconds.
+                    .atMost("cooldown_period", cooldownPeriod(), Duration.ofMillis(Long.MAX_VALUE));
             if (slowCall() != null)
             {
                 // Bounded by what a long of nanoseconds holds, as the filter converts it.

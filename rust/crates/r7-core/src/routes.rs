@@ -2,6 +2,7 @@
 //! Java's checks before binding (`RoutesTreeCheck`) and its validation of each part.
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use r7_config::bind::{ConfigDuration, DataSize};
@@ -65,7 +66,8 @@ pub struct UpstreamConfig {
     pub strategy: Option<Strategy>,
     pub health_check: Option<HealthCheckConfig>,
     pub timeouts: Option<TimeoutConfig>,
-    pub targets: Option<Vec<TargetConfig>>,
+    /// Shared with every route that inherits them: a clone copies a handle, not the URLs.
+    pub targets: Option<Arc<[TargetConfig]>>,
     pub fallback: Option<FallbackConfig>,
     pub preserve_host: Option<bool>,
 }
@@ -538,9 +540,60 @@ impl UpstreamConfig {
     }
 }
 
+/// Where a target URL sends requests, as Java's `TargetAddress` reads it from a valid target.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TargetAddress {
+    /// The URL's host, an IPv6 address in brackets.
+    pub host: String,
+    /// The URL's port, or 443 for https and 80 for http.
+    pub port: u16,
+    /// Whether the scheme is https, in any case.
+    pub secure: bool,
+    /// The raw path prepended to every forwarded request target; empty for none or `/`.
+    pub base_path: String,
+    /// The host, with the port only when the URL names one.
+    pub host_header: String,
+}
+
+impl TargetAddress {
+    /// The address of a target URL; `None` for one `TargetConfig` refuses.
+    pub fn of(url: &str) -> Option<Self> {
+        let mut problems = Vec::new();
+        TargetConfig {
+            url: Some(url.to_owned()),
+        }
+        .validate(&mut Validation::new(&mut problems));
+        if !problems.is_empty() {
+            return None;
+        }
+        let uri = uri::parse(url).ok()?;
+        let host = uri.host?;
+        let secure = uri.scheme.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("https"));
+        let port = match uri.port {
+            Some(p) => u16::try_from(p).ok().filter(|p| *p != 0)?,
+            None if secure => 443,
+            None => 80,
+        };
+        let base_path = if uri.path == "/" { String::new() } else { uri.path };
+        let host_header = if uri.port.is_some() {
+            format!("{host}:{port}")
+        } else {
+            host.clone()
+        };
+        Some(Self {
+            host,
+            port,
+            secure,
+            base_path,
+            host_header,
+        })
+    }
+}
+
 impl TargetConfig {
-    fn validate(&self, v: &mut Validation) {
-        v.required("url", self.url.as_ref());
+    /// Java's `TargetConfig.validate`.
+    pub fn validate(&self, v: &mut Validation) {
+        v.not_blank("url", self.url.as_deref());
         // Never sent upstream, and journaled as gateway.target: refused, and not repeated
         if let Some(url) = self.url.as_deref()
             && uri::has_user_info(url)
@@ -572,6 +625,26 @@ impl TargetConfig {
                             v.invalid_text("url", Some(url), &format!("Target URL {problem}"));
                         }
                     }
+                }
+                // Java's URI reads any number as a port; the connection would fail on each request
+                if uri.port.is_some_and(|p| p == 0 || p > 65535) {
+                    v.invalid_text("url", Some(url), "Target URL must have a port from 1 to 65535");
+                }
+                // Never sent: each request carries the client's own query
+                if uri.query.is_some() || uri.fragment.is_some() {
+                    v.invalid_text(
+                        "url",
+                        Some(url),
+                        "Target URL must not hold a query or fragment: r7 forwards the client's query",
+                    );
+                }
+                // Java's URI takes other characters as written; the path would reach the request line raw
+                if !url.is_ascii() {
+                    v.invalid_text(
+                        "url",
+                        Some(url),
+                        "Target URL must be ASCII: percent-encode other characters",
+                    );
                 }
             }
             Err(_) => v.invalid_text("url", Some(url), "Invalid URL format"),

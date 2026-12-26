@@ -190,7 +190,7 @@ Defines the physical endpoints requests will be routed to. The upstream must con
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `url` | String | Yes | The fully qualified URL (must begin with `http://` or `https://`). The host is a name starting with a letter, an IPv4 address written as four numbers, or a bracketed IPv6 address without a zone: a bare number such as `123` or `0x7f` is refused, since the system resolver reads it as an IPv4 address. User info (`user:password@`) is refused, and not repeated in the message: r7 never sends it, so set credentials with `InjectBasicAuth`. For `https`, the certificate chain is checked against the JVM trust store and the certificate must name the target's host. |
+| `url` | String | Yes | The fully qualified URL (must begin with `http://` or `https://`). The host is a name starting with a letter, an IPv4 address written as four numbers from 0 to 255 without leading zeros, or a bracketed IPv6 address without a zone: a bare number such as `123` or `0x7f`, and `010.0.0.1`, are refused, since resolvers read them as IPv4 addresses in different ways. A port is 1 to 65535. The URL holds no query or fragment (each request carries the client's query) and is ASCII: percent-encode other characters in the path. Its path is prepended to every forwarded request path. User info (`user:password@`) is refused, and not repeated in the message: r7 never sends it, so set credentials with `InjectBasicAuth`. For `https`, the certificate chain is checked against the JVM trust store and the certificate must name the target's host. |
 
 ### Health Check (`health_check`)
 
@@ -418,7 +418,7 @@ Matches the client's IP address against a specific IP or a CIDR subnet block. It
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `source` | String | Yes | The IP address or CIDR notation (e.g., `192.168.1.5` or `10.0.0.0/24`). An IPv4 address is four numbers from 0 to 255 (`10.0.0/8` and `010.0.0.1` are refused); an IPv4-mapped IPv6 address (`::ffff:10.0.0.1`) is refused in favour of the IPv4 address it maps, and an IPv6 address is written without brackets or a zone (`fe80::1`, not `[fe80::1]` or `fe80::1%eth0`). The same holds for `trusted_proxies`. |
+| `source` | String | Yes | The IP address or CIDR notation (e.g., `192.168.1.5` or `10.0.0.0/24`). An IPv4 address is four numbers from 0 to 255 (`10.0.0/8` and `010.0.0.1` are refused), also at the end of an IPv6 address (`2001:db8::10.0.0.1`); an IPv4-mapped IPv6 address (`::ffff:10.0.0.1`) is refused in favour of the IPv4 address it maps, and an IPv6 address is written without brackets or a zone (`fe80::1`, not `[fe80::1]` or `fe80::1%eth0`). The same holds for `trusted_proxies`. |
 
 ### Response Matching
 

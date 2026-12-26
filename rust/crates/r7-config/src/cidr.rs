@@ -34,7 +34,17 @@ impl CidrRange {
             ));
         }
         let ipv6 = host.contains(':');
-        if !ipv6 && !host.is_empty() && host.bytes().all(|b| b == b'.' || b.is_ascii_digit()) && !is_dotted_quad(host) {
+        // An IPv6 address may end in an IPv4 address (2001:db8::10.0.0.1): it is held to the same form
+        let ipv4_part = if ipv6 {
+            &host[host.rfind(':').map_or(0, |i| i + 1)..]
+        } else {
+            host
+        };
+        if (!ipv6 || ipv4_part.contains('.'))
+            && !ipv4_part.is_empty()
+            && ipv4_part.bytes().all(|b| b == b'.' || b.is_ascii_digit())
+            && !is_dotted_quad(ipv4_part)
+        {
             // Java's InetAddress also reads 10.0.0 as 10.0.0.0 and 10.1 as 10.0.0.1, forms no
             // other tool agrees on: refused
             return Err(invalid(
@@ -107,7 +117,9 @@ pub fn parse_literal(text: &str) -> Option<IpAddr> {
     text.parse().ok()
 }
 
-fn is_dotted_quad(value: &str) -> bool {
+/// Whether `value` is four decimal numbers from 0 to 255 joined by dots, none with a leading
+/// zero (which some resolvers read as octal).
+pub fn is_dotted_quad(value: &str) -> bool {
     let octets: Vec<&str> = value.split('.').collect();
     octets.len() == 4
         && octets.iter().all(|octet| {

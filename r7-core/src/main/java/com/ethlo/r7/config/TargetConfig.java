@@ -17,7 +17,7 @@ public record TargetConfig(
     @Override
     public void validate(final ValidationResult result)
     {
-        final ValidatorUtils validator = new ValidatorUtils(result).required("url", this.url());
+        final ValidatorUtils validator = new ValidatorUtils(result).notBlank("url", this.url());
 
         // Never sent upstream, and recorded in the journal as gateway.target: refused, and not repeated
         if (this.url() != null && UrlHosts.hasUserInfo(this.url()))
@@ -47,6 +47,24 @@ public record TargetConfig(
                 else if (UrlHosts.problem(uri.getHost()) != null)
                 {
                     validator.invalid("url", this.url(), "Target URL " + UrlHosts.problem(uri.getHost()));
+                }
+
+                // URI reads any number as a port; the connection would fail on each request
+                if (uri.getPort() == 0 || uri.getPort() > 65535)
+                {
+                    validator.invalid("url", this.url(), "Target URL must have a port from 1 to 65535");
+                }
+
+                // Never sent: each request carries the client's own query
+                if (uri.getRawQuery() != null || uri.getRawFragment() != null)
+                {
+                    validator.invalid("url", this.url(), "Target URL must not hold a query or fragment: r7 forwards the client's query");
+                }
+
+                // URI takes other characters as written, and the path would reach the request line raw
+                if (!this.url().chars().allMatch(c -> c < 0x80))
+                {
+                    validator.invalid("url", this.url(), "Target URL must be ASCII: percent-encode other characters");
                 }
             }
             catch (final IllegalArgumentException e)

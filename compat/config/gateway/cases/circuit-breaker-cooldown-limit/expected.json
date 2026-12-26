@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:14:48: routes.past-the-limit.filters[0].CircuitBreaker.cooldown_period: 'cooldown_period' exceeds maximum allowed duration of 9223372036854775807ms, got: 9223372036854776s\n<case>/routes.yaml: 1 error\n"
+}

@@ -169,15 +169,24 @@ impl<'a> Validation<'a> {
                 field,
                 format!("'{field}' must be a positive duration, got: {}", format_duration(v)),
             ),
-            Some(v) if v > max => self.field_error(
+            Some(v) => {
+                self.at_most_duration(field, Some(v), max);
+            }
+        }
+        self
+    }
+
+    /// Refuses a duration longer than `max`. Nothing is reported for `None`.
+    pub fn at_most_duration(&mut self, field: &str, value: Option<Duration>, max: Duration) -> &mut Self {
+        if let Some(v) = value.filter(|v| *v > max) {
+            self.field_error(
                 field,
                 format!(
                     "'{field}' exceeds maximum allowed duration of {}, got: {}",
                     format_duration(max),
                     format_duration(v)
                 ),
-            ),
-            Some(_) => {}
+            );
         }
         self
     }
