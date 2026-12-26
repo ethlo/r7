@@ -29,6 +29,7 @@ import com.ethlo.r7.status.ManagementEndpoint;
 import com.ethlo.r7.status.VersionProvider;
 import com.ethlo.r7.util.SystemUtil;
 import io.helidon.http.HeaderNames;
+import io.helidon.webserver.CloseConnectionException;
 import io.helidon.webserver.ProtocolConfigs;
 import io.helidon.webserver.WebServer;
 import io.helidon.webserver.http1.Http1Config;
@@ -110,7 +111,7 @@ public final class R7Helidon
                 // Refused as the body arrives, before r7 sees the request; BlockingGateway holds a
                 // server without this setting (a servlet container) to the same limit.
                 .maxPayloadSize(limits.maxEntitySize().bytes())
-                .routing(routing -> routing.any((req, res) -> gateway.handle(new HelidonGatewayExchange(gateway.pipeline(), req, res))))
+                .routing(routing -> routing.any((req, res) -> serve(gateway, req, res)))
                 // The management port: its own listener, with its own connection cap and idle
                 // timeout - it shares the process's descriptors with the data plane, and a client
                 // holding connections open must not starve the latter.
@@ -132,6 +133,30 @@ public final class R7Helidon
         logger.info("🚀 ethlo r7 Gateway - version {}, started in {}ms", VersionProvider.getVersion(), SystemUtil.getUptime().toMillis());
         logger.info("Gateway listening on {}:{}, management on {}:{}", core.host(), this.server.port(),
                 management.host(), this.server.port(MANAGEMENT_SOCKET));
+    }
+
+    /**
+     * One data-plane request. A response abandoned part-way must end in a dropped connection, and
+     * on HTTP/1 Níma drops it without a word only for its own CloseConnectionException: any other
+     * exception from a handler whose response has not reached the wire yet gets Níma's own 500,
+     * which reads as a complete answer of the gateway's. That was the case for an upstream body
+     * that failed before r7 had relayed a byte of it. HTTP/2 resets the stream instead, and a
+     * closed connection there would take every other stream on it along.
+     */
+    private static void serve(final BlockingGateway gateway, final ServerRequest req, final ServerResponse res)
+    {
+        try
+        {
+            gateway.handle(new HelidonGatewayExchange(gateway.pipeline(), req, res));
+        }
+        catch (final BlockingGateway.ResponseAbortedException e)
+        {
+            if (req.prologue().protocolVersion().startsWith("1"))
+            {
+                throw new CloseConnectionException(e.getMessage(), e);
+            }
+            throw e;
+        }
     }
 
     /**

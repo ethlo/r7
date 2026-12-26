@@ -295,10 +295,13 @@ public abstract class UpstreamConformanceKit
     private void assertIncompleteThenNextIsClean(final String name) throws Exception
     {
         final Response first = get(name);
-        // An error of the gateway's own is fine (a server that buffered the head can still turn
-        // it into one); what must not happen is the upstream's broken body arriving as a whole.
-        assertThat(first.status >= 500 || !first.complete)
-                .as("a response the upstream framed wrongly reached the client as complete: %s", first)
+        // What must not happen is the upstream's broken body arriving as a whole, or a 500 that
+        // reads as a complete answer of the gateway's (Níma sent one of its own when nothing of
+        // the response had reached the wire yet). What the client sees instead is the head it
+        // was promised and then the truncation, a 502 that blames the upstream, or, when the
+        // body failed before its first byte, a connection dropped before any answer.
+        assertThat(first.status == 502 || first.status == -1 || (first.status == 200 && !first.complete))
+                .as("a response the upstream framed wrongly reached the client as complete, or as the gateway's own failure: %s", first)
                 .isTrue();
         final Response second = get(name);
         assertThat(second.status).isEqualTo(200);
