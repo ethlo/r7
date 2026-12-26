@@ -21,6 +21,7 @@ import org.snakeyaml.engine.v2.events.Event;
 import org.snakeyaml.engine.v2.events.ScalarEvent;
 import org.snakeyaml.engine.v2.exceptions.MarkedYamlEngineException;
 import org.snakeyaml.engine.v2.exceptions.YamlEngineException;
+import org.snakeyaml.engine.v2.exceptions.YamlVersionException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonPointer;
@@ -435,6 +436,12 @@ public final class YamlConfigSupport
         }
     }
 
+    /**
+     * How deep mappings and lists may nest. No config comes near it, and Jackson's own limit
+     * (500) is refused in its own words with no position.
+     */
+    static final int MAX_NESTING = 100;
+
     private static ConfigProblem tokenProblem(final ObjectMapper mapper, final String contents)
     {
         try (JsonParser parser = mapper.createParser(contents))
@@ -463,6 +470,10 @@ public final class YamlConfigSupport
                 if (token.isStructStart())
                 {
                     depth++;
+                    if (depth > MAX_NESTING)
+                    {
+                        return new ConfigProblem(null, positionOf(parser), "invalid YAML: nested more than " + MAX_NESTING + " levels deep");
+                    }
                 }
                 else if (token.isStructEnd())
                 {
@@ -529,8 +540,14 @@ public final class YamlConfigSupport
             return new ConfigProblem(null, position, message.toString());
         }
         final TokenStreamLocation location = e.getLocation();
-        return new ConfigProblem(null, location == null ? null : new YamlSourcePositions.Position(location.getLineNr(), location.getColumnNr()),
-                "invalid YAML: " + e.getOriginalMessage());
+        final YamlSourcePositions.Position position = location == null ? null : new YamlSourcePositions.Position(location.getLineNr(), location.getColumnNr());
+        if (e.getCause() instanceof YamlVersionException version)
+        {
+            // The parser's own text is the version's toString(): Version{major=2, minor=0}
+            return new ConfigProblem(null, position, "invalid YAML: %YAML " + version.getSpecVersion().getRepresentation()
+                    + " is a version r7 does not read; write a 1.x version or leave the directive out");
+        }
+        return new ConfigProblem(null, position, "invalid YAML: " + e.getOriginalMessage());
     }
 
     /**
