@@ -278,9 +278,22 @@ pub fn is_token_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c)
 }
 
+/// Java's `Character.isWhitespace`: what `String.isBlank` looks for and `String.strip` removes.
+/// Unlike Rust's `char::is_whitespace`, it counts U+001C to U+001F and leaves out the no-break
+/// spaces and U+0085.
+pub fn is_java_whitespace(c: char) -> bool {
+    matches!(c, '\u{1C}'..='\u{1F}')
+        || (c.is_whitespace() && !matches!(c, '\u{A0}' | '\u{2007}' | '\u{202F}' | '\u{85}'))
+}
+
+/// Java's `String.strip`.
+pub fn java_strip(text: &str) -> &str {
+    text.trim_matches(is_java_whitespace)
+}
+
 /// Java's `String.isBlank`: nothing but whitespace.
 pub fn is_blank(text: &str) -> bool {
-    text.chars().all(char::is_whitespace)
+    text.chars().all(is_java_whitespace)
 }
 
 #[cfg(test)]
@@ -299,6 +312,18 @@ mod tests {
             paths,
             [None, Some("routes.api.id".to_owned()), Some("routes".to_owned())]
         );
+    }
+
+    #[test]
+    fn blank_is_java_blank() {
+        for blank in ["", " \t\n", "\u{1C}\u{1D}\u{1E}\u{1F}", "\u{2003}\u{2028}\u{3000}"] {
+            assert!(is_blank(blank), "{blank:?}");
+        }
+        for not in ["\u{A0}", "\u{2007}", "\u{202F}", "\u{85}", "\u{1}", "x"] {
+            assert!(!is_blank(not), "{not:?}");
+        }
+        assert_eq!(java_strip("\u{1C} a\u{2003}"), "a");
+        assert_eq!(java_strip("\u{A0}a\u{A0}"), "\u{A0}a\u{A0}");
     }
 
     #[test]

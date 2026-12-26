@@ -17,7 +17,7 @@ pub struct CidrRange {
 impl CidrRange {
     /// Reads `cidr`, or says what is wrong with it in Java's words.
     pub fn parse(cidr: &str) -> Result<Self, String> {
-        if cidr.trim().is_empty() {
+        if crate::validation::is_blank(cidr) {
             return Err("CIDR must not be null or blank".to_owned());
         }
         let invalid = |detail: &str| format!("Invalid IP or CIDR notation: '{cidr}'{detail}");
