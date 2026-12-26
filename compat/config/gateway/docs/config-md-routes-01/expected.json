@@ -1,0 +1,257 @@
+{
+  "exit" : 0,
+  "stdout" : "<case>/routes.yaml OK, with the built-in server defaults (no server.yaml)\n",
+  "stderr" : "",
+  "effective" : {
+    "configuration" : {
+      "server" : {
+        "host" : "0.0.0.0",
+        "port" : 8888,
+        "max_connections" : 20000,
+        "idle_timeout" : "PT30S",
+        "backlog" : 1000
+      },
+      "management" : {
+        "host" : "127.0.0.1",
+        "port" : 18888,
+        "request_parse_timeout" : "PT2S",
+        "idle_timeout" : "PT30S",
+        "max_connections" : 64,
+        "allowed_hosts" : [ ]
+      },
+      "http" : {
+        "enable_http2" : false,
+        "request_parse_timeout" : "PT2S"
+      },
+      "proxy" : {
+        "max_connections_per_target" : 4096,
+        "max_queue_size" : 1000,
+        "max_request_time" : "PT1M",
+        "ttl" : "PT30S"
+      },
+      "limits" : {
+        "max_header_size" : {
+          "bytes" : 8192
+        },
+        "max_header_count" : 50,
+        "max_entity_size" : {
+          "bytes" : 2097152
+        },
+        "trusted_proxies" : [ ]
+      },
+      "storage" : {
+        "work_dir" : "journals",
+        "shard_count" : "<default for the CPU count>",
+        "shard_size" : {
+          "bytes" : 209715200
+        },
+        "pre_fault" : false,
+        "journal_security" : {
+          "additional_safe_request_headers" : [ ],
+          "additional_safe_response_headers" : [ ],
+          "safe_request_headers" : [ ],
+          "safe_response_headers" : [ ],
+          "safe_query_parameters" : [ ],
+          "safe_query_parameters_case_sensitive" : false
+        },
+        "compression" : "zstd",
+        "compression_level" : 1
+      }
+    },
+    "route_version" : "2026-10-13",
+    "route_source_digest" : "49a6f385bca3ad9e71493eb314fa7e12941a471fb54985921fb5634128dec5b9",
+    "unrouted_journal" : null,
+    "route_configs" : [ {
+      "id" : "orders",
+      "group" : "api",
+      "order" : 1,
+      "match" : {
+        "name" : "and",
+        "summary" : "and",
+        "children" : [ {
+          "name" : "PathPrefix",
+          "summary" : "PathPrefix: /api/",
+          "children" : [ ]
+        }, {
+          "name" : "PathPrefix",
+          "summary" : "PathPrefix: /api/orders/",
+          "children" : [ ]
+        } ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "destination" : "[TargetConfig[url='http://api-backend:8080']]",
+      "upstream" : {
+        "targets" : [ "http://api-backend:8080" ],
+        "read_timeout" : "PT2S",
+        "connect_timeout" : "PT5S",
+        "health_check" : null,
+        "fallback_route_id" : null,
+        "preserve_host" : false
+      },
+      "filters" : [ ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "RateLimiter",
+          "summary" : "RateLimiter[capacity=100, refill_tokens=100, refill_period=PT1S]",
+          "level" : "group",
+          "on_client_request" : true,
+          "on_upstream_request" : false,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : {
+            "health" : "OK",
+            "detail" : null,
+            "values" : {
+              "rejected_requests" : 0,
+              "tracked_clients" : 0
+            }
+          },
+          "child" : {
+            "name" : "upstream",
+            "summary" : "UpstreamConfig[strategy=null, healthCheck=null, timeouts=TimeoutConfig[read=PT2S, connect=null], targets=[TargetConfig[url='http://api-backend:8080']], fallback=null, preserveHost=null]",
+            "level" : "route",
+            "on_client_request" : false,
+            "on_upstream_request" : false,
+            "on_client_response" : false,
+            "on_completed" : false,
+            "status" : null,
+            "child" : null
+          }
+        }
+      }
+    }, {
+      "id" : "users",
+      "group" : "api",
+      "order" : 2,
+      "match" : {
+        "name" : "and",
+        "summary" : "and",
+        "children" : [ {
+          "name" : "PathPrefix",
+          "summary" : "PathPrefix: /api/",
+          "children" : [ ]
+        }, {
+          "name" : "PathPrefix",
+          "summary" : "PathPrefix: /api/users/",
+          "children" : [ ]
+        } ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "destination" : "[TargetConfig[url='http://api-backend:8080']]",
+      "upstream" : {
+        "targets" : [ "http://api-backend:8080" ],
+        "read_timeout" : "PT10S",
+        "connect_timeout" : "PT5S",
+        "health_check" : null,
+        "fallback_route_id" : null,
+        "preserve_host" : false
+      },
+      "filters" : [ ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "RateLimiter",
+          "summary" : "RateLimiter[capacity=100, refill_tokens=100, refill_period=PT1S]",
+          "level" : "group",
+          "on_client_request" : true,
+          "on_upstream_request" : false,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : {
+            "health" : "OK",
+            "detail" : null,
+            "values" : {
+              "rejected_requests" : 0,
+              "tracked_clients" : 0
+            }
+          },
+          "child" : {
+            "name" : "upstream",
+            "summary" : "UpstreamConfig[strategy=null, healthCheck=null, timeouts=TimeoutConfig[read=PT10S, connect=null], targets=[TargetConfig[url='http://api-backend:8080']], fallback=null, preserveHost=null]",
+            "level" : "route",
+            "on_client_request" : false,
+            "on_upstream_request" : false,
+            "on_client_response" : false,
+            "on_completed" : false,
+            "status" : null,
+            "child" : null
+          }
+        }
+      }
+    }, {
+      "id" : "site",
+      "group" : null,
+      "order" : 3,
+      "match" : {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "destination" : "[TargetConfig[url='http://default-backend:8080']]",
+      "upstream" : {
+        "targets" : [ "http://default-backend:8080" ],
+        "read_timeout" : "PT10S",
+        "connect_timeout" : "PT5S",
+        "health_check" : null,
+        "fallback_route_id" : null,
+        "preserve_host" : false
+      },
+      "filters" : [ ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "upstream",
+          "summary" : "UpstreamConfig[strategy=null, healthCheck=null, timeouts=TimeoutConfig[read=PT10S, connect=null], targets=[TargetConfig[url='http://default-backend:8080']], fallback=null, preserveHost=null]",
+          "level" : "route",
+          "on_client_request" : false,
+          "on_upstream_request" : false,
+          "on_client_response" : false,
+          "on_completed" : false,
+          "status" : null,
+          "child" : null
+        }
+      }
+    } ]
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.docs-example.filters.regexp] 'regexp' is required\n - [routes.docs-example.filters.replacement] 'replacement' is required\n"
+}

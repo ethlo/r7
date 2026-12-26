@@ -1,0 +1,18 @@
+unrouted:
+  journal:
+    request:
+      level: METADATA
+    on_response:
+      - id: r
+        match:
+          - Method:
+              include: [GET]
+        request: { level: NONE }
+routes:
+  - id: api
+    match:
+      - PathPrefix:
+          prefix: /api
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9

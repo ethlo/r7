@@ -1,0 +1,5 @@
+{
+  "ALICE_HTPASSWD_ENTRY" : "$2y$12$agcM9nDVmZGTJPT.ldejs.zoYitvQGSKw4FIG2Bt9bpsYf89eaeLG",
+  "BOB_HTPASSWD_ENTRY" : "$2y$12$agcM9nDVmZGTJPT.ldejs.zoYitvQGSKw4FIG2Bt9bpsYf89eaeLG",
+  "R7_FINGERPRINT_KEY" : "docs-check-fingerprint-key-of-at-least-32-characters"
+}

@@ -1,0 +1,467 @@
+{
+  "exit" : 0,
+  "stdout" : "<case>/routes.yaml OK, with the built-in server defaults (no server.yaml)\n",
+  "stderr" : "",
+  "effective" : {
+    "configuration" : {
+      "server" : {
+        "host" : "0.0.0.0",
+        "port" : 8888,
+        "max_connections" : 20000,
+        "idle_timeout" : "PT30S",
+        "backlog" : 1000
+      },
+      "management" : {
+        "host" : "127.0.0.1",
+        "port" : 18888,
+        "request_parse_timeout" : "PT2S",
+        "idle_timeout" : "PT30S",
+        "max_connections" : 64,
+        "allowed_hosts" : [ ]
+      },
+      "http" : {
+        "enable_http2" : false,
+        "request_parse_timeout" : "PT2S"
+      },
+      "proxy" : {
+        "max_connections_per_target" : 4096,
+        "max_queue_size" : 1000,
+        "max_request_time" : "PT1M",
+        "ttl" : "PT30S"
+      },
+      "limits" : {
+        "max_header_size" : {
+          "bytes" : 8192
+        },
+        "max_header_count" : 50,
+        "max_entity_size" : {
+          "bytes" : 2097152
+        },
+        "trusted_proxies" : [ ]
+      },
+      "storage" : {
+        "work_dir" : "journals",
+        "shard_count" : "<default for the CPU count>",
+        "shard_size" : {
+          "bytes" : 209715200
+        },
+        "pre_fault" : false,
+        "journal_security" : {
+          "additional_safe_request_headers" : [ ],
+          "additional_safe_response_headers" : [ ],
+          "safe_request_headers" : [ ],
+          "safe_response_headers" : [ ],
+          "safe_query_parameters" : [ ],
+          "safe_query_parameters_case_sensitive" : false
+        },
+        "compression" : "zstd",
+        "compression_level" : 1
+      }
+    },
+    "route_version" : "{{git.rev.abbr}}",
+    "route_source_digest" : "9c0a493418b9a7460a792e55b026e3dfb2471d465cbea19f39f3ec7390f5bafc",
+    "unrouted_journal" : {
+      "request_level" : "HEADERS",
+      "response_level" : "METADATA",
+      "request_truncate_body_at" : null,
+      "response_truncate_body_at" : null,
+      "rules" : [ ]
+    },
+    "route_configs" : [ {
+      "id" : "internal-health-proxy",
+      "group" : null,
+      "order" : 1,
+      "match" : {
+        "name" : "Path",
+        "summary" : "Path: /_internal/health",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "destination" : "[TargetConfig[url='http://127.0.0.1:18888']]",
+      "upstream" : {
+        "targets" : [ "http://127.0.0.1:18888" ],
+        "read_timeout" : "PT30S",
+        "connect_timeout" : "PT5S",
+        "health_check" : null,
+        "fallback_route_id" : null,
+        "preserve_host" : false
+      },
+      "filters" : [ {
+        "name" : "RewritePath",
+        "args" : {
+          "regexp" : "^/_internal/health$",
+          "replacement" : "/health"
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "AddCorrelationId",
+          "summary" : "AddCorrelationId: X-Correlation-Id",
+          "level" : "root",
+          "on_client_request" : false,
+          "on_upstream_request" : true,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "RewritePath",
+            "summary" : "RewritePath: ^/_internal/health$ -> /health",
+            "level" : "route",
+            "on_client_request" : false,
+            "on_upstream_request" : true,
+            "on_client_response" : false,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "upstream",
+              "summary" : "UpstreamConfig[strategy=null, healthCheck=null, timeouts=null, targets=[TargetConfig[url='http://127.0.0.1:18888']], fallback=null, preserveHost=null]",
+              "level" : "route",
+              "on_client_request" : false,
+              "on_upstream_request" : false,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : null
+            }
+          }
+        }
+      }
+    }, {
+      "id" : "static-web-assets",
+      "group" : null,
+      "order" : 2,
+      "match" : {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /assets/",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "destination" : null,
+      "upstream" : null,
+      "filters" : [ {
+        "name" : "StripPathPrefix",
+        "args" : {
+          "parts" : 1
+        }
+      }, {
+        "name" : "SetResponseHeader",
+        "args" : {
+          "name" : "X-Content-Type-Options",
+          "value" : "nosniff"
+        }
+      }, {
+        "name" : "StaticContent",
+        "args" : {
+          "directories" : [ "<case>/host/var/www/html/" ]
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "AddCorrelationId",
+          "summary" : "AddCorrelationId: X-Correlation-Id",
+          "level" : "root",
+          "on_client_request" : false,
+          "on_upstream_request" : true,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "StripPathPrefix",
+            "summary" : "StripPathPrefix: 1 part",
+            "level" : "route",
+            "on_client_request" : false,
+            "on_upstream_request" : true,
+            "on_client_response" : false,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "SetResponseHeader",
+              "summary" : "SetResponseHeader: X-Content-Type-Options: ******",
+              "level" : "route",
+              "on_client_request" : false,
+              "on_upstream_request" : false,
+              "on_client_response" : true,
+              "on_completed" : false,
+              "status" : null,
+              "child" : {
+                "name" : "StaticContent",
+                "summary" : "StaticContent",
+                "level" : "route",
+                "on_client_request" : false,
+                "on_upstream_request" : true,
+                "on_client_response" : false,
+                "on_completed" : false,
+                "status" : null,
+                "child" : {
+                  "name" : "upstream",
+                  "summary" : "None",
+                  "level" : "route",
+                  "on_client_request" : false,
+                  "on_upstream_request" : false,
+                  "on_client_response" : false,
+                  "on_completed" : false,
+                  "status" : null,
+                  "child" : null
+                }
+              }
+            }
+          }
+        }
+      }
+    }, {
+      "id" : "protected-admin-api",
+      "group" : null,
+      "order" : 3,
+      "match" : {
+        "name" : "and",
+        "summary" : "and",
+        "children" : [ {
+          "name" : "PathPrefix",
+          "summary" : "PathPrefix: /api/admin",
+          "children" : [ ]
+        }, {
+          "name" : "or",
+          "summary" : "or",
+          "children" : [ {
+            "name" : "RemoteAddr",
+            "summary" : "RemoteAddr: 10.0.0.0/8",
+            "children" : [ ]
+          }, {
+            "name" : "HasRequestHeader",
+            "summary" : "HasRequestHeader: X-Internal-VPN",
+            "children" : [ ]
+          } ]
+        }, {
+          "name" : "not",
+          "summary" : "not",
+          "children" : [ {
+            "name" : "MatchQueryParameter",
+            "summary" : "MatchQueryParameter: debug ~ ******",
+            "children" : [ ]
+          } ]
+        } ]
+      },
+      "journal" : {
+        "request_level" : "METADATA",
+        "response_level" : "METADATA",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ {
+          "stage" : "on_response",
+          "label" : "routes.protected-admin-api.journal.on_response[0]",
+          "path" : "routes.protected-admin-api.journal.on_response[0]",
+          "request" : "HEADERS",
+          "response" : null,
+          "request_truncate_body_at" : null,
+          "response_truncate_body_at" : null,
+          "rule_errors" : 0,
+          "may_be_overridden_by" : { }
+        } ]
+      },
+      "destination" : "[TargetConfig[url='https://admin-1.internal'], TargetConfig[url='https://admin-2.internal']]",
+      "upstream" : {
+        "targets" : [ "https://admin-1.internal", "https://admin-2.internal" ],
+        "read_timeout" : "PT15S",
+        "connect_timeout" : "PT5S",
+        "health_check" : {
+          "path" : "/system/health",
+          "interval" : "PT5S",
+          "fall" : 3,
+          "rise" : 2,
+          "override" : "NONE"
+        },
+        "fallback_route_id" : "fallback-stub",
+        "preserve_host" : false
+      },
+      "filters" : [ {
+        "name" : "RateLimiter",
+        "args" : {
+          "capacity" : 100,
+          "refill_tokens" : 10,
+          "refill_period" : "1s"
+        }
+      }, {
+        "name" : "CircuitBreaker",
+        "args" : {
+          "failure_threshold" : 5,
+          "cooldown_period" : "30s"
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "AddCorrelationId",
+          "summary" : "AddCorrelationId: X-Correlation-Id",
+          "level" : "root",
+          "on_client_request" : false,
+          "on_upstream_request" : true,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "RateLimiter",
+            "summary" : "RateLimiter[capacity=100, refill_tokens=10, refill_period=PT1S]",
+            "level" : "route",
+            "on_client_request" : true,
+            "on_upstream_request" : false,
+            "on_client_response" : true,
+            "on_completed" : false,
+            "status" : {
+              "health" : "OK",
+              "detail" : null,
+              "values" : {
+                "rejected_requests" : 0,
+                "tracked_clients" : 0
+              }
+            },
+            "child" : {
+              "name" : "CircuitBreaker",
+              "summary" : "CircuitBreaker[failure_threshold=5, cool_down=PT30S, slow_call=null]",
+              "level" : "route",
+              "on_client_request" : true,
+              "on_upstream_request" : false,
+              "on_client_response" : false,
+              "on_completed" : true,
+              "status" : {
+                "health" : "OK",
+                "detail" : "Closed",
+                "values" : {
+                  "consecutive_failures" : 0,
+                  "rejected_requests" : 0
+                }
+              },
+              "child" : {
+                "name" : "upstream",
+                "summary" : "UpstreamConfig[strategy=ROUND_ROBIN, healthCheck=HealthCheckConfig[path=/system/health, interval=PT5S, fall=3, rise=2, override=null], timeouts=TimeoutConfig[read=PT15S, connect=null], targets=[TargetConfig[url='https://admin-1.internal'], TargetConfig[url='https://admin-2.internal']], fallback=FallbackConfig[routeId=fallback-stub], preserveHost=null]",
+                "level" : "route",
+                "on_client_request" : false,
+                "on_upstream_request" : false,
+                "on_client_response" : false,
+                "on_completed" : false,
+                "status" : null,
+                "child" : null
+              }
+            }
+          }
+        }
+      }
+    }, {
+      "id" : "fallback-stub",
+      "group" : null,
+      "order" : 4,
+      "match" : {
+        "name" : "false",
+        "summary" : "false",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "destination" : null,
+      "upstream" : null,
+      "filters" : [ {
+        "name" : "ReturnResponse",
+        "args" : {
+          "status" : 503,
+          "body" : "{\"error\": \"Admin services currently offline\"}"
+        }
+      }, {
+        "name" : "SetResponseHeader",
+        "args" : {
+          "name" : "Content-Type",
+          "value" : "application/json"
+        }
+      } ],
+      "filter_nodes" : {
+        "name" : "SimpleMetrics",
+        "summary" : "SimpleMetrics",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : true,
+        "status" : null,
+        "child" : {
+          "name" : "AddCorrelationId",
+          "summary" : "AddCorrelationId: X-Correlation-Id",
+          "level" : "root",
+          "on_client_request" : false,
+          "on_upstream_request" : true,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "ReturnResponse",
+            "summary" : "ReturnResponse: 503 [text/plain; charset=utf-8]",
+            "level" : "route",
+            "on_client_request" : true,
+            "on_upstream_request" : false,
+            "on_client_response" : false,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "SetResponseHeader",
+              "summary" : "SetResponseHeader: Content-Type: ******",
+              "level" : "route",
+              "on_client_request" : false,
+              "on_upstream_request" : false,
+              "on_client_response" : true,
+              "on_completed" : false,
+              "status" : null,
+              "child" : {
+                "name" : "upstream",
+                "summary" : "None",
+                "level" : "route",
+                "on_client_request" : false,
+                "on_upstream_request" : false,
+                "on_client_response" : false,
+                "on_completed" : false,
+                "status" : null,
+                "child" : null
+              }
+            }
+          }
+        }
+      }
+    } ]
+  }
+}

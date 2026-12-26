@@ -1,0 +1,20 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix:
+          prefix: /api
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    journal:
+      on_request:
+        - id: r
+          match:
+            - Method:
+                include: [POST]
+          request: { level: HEADERS }
+        - id: r
+          match:
+            - Method:
+                include: [PUT]
+          request: { level: HEADERS }

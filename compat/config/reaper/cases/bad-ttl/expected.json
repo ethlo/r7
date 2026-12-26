@@ -1,0 +1,4 @@
+{
+  "valid" : false,
+  "error" : "Invalid duration format: 'a week'. Supported formats: 10ms, 5s, 2m, 1h, 3d\n at [No location information] (through reference chain: com.ethlo.r7.reaper.ReaperConfig[\"ttl\"])"
+}

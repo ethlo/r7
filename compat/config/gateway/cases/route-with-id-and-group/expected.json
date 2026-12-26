@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.a] has both 'id' and 'group': a route is written with 'id', a group of routes with 'group'\n"
+}

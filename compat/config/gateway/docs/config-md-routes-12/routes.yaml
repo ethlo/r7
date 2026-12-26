@@ -1,0 +1,34 @@
+---
+unrouted:
+  journal:
+    request:
+      level: "HEADERS"
+    response:
+      level: "METADATA"
+    on_request:
+    - id: "api-misses"
+      match:
+      - Host:
+          hosts:
+          - "api.example.com"
+      request:
+        level: "HEADERS"
+      response:
+        level: "METADATA"
+    - id: "skip-other-misses"
+      match:
+      - UnroutedReason:
+          include:
+          - "no_route"
+      request:
+        level: "NONE"
+      response:
+        level: "NONE"
+routes:
+- id: "docs-example"
+  match:
+  - PathPrefix:
+      prefix: "/"
+  upstream:
+    targets:
+    - url: "http://127.0.0.1:9"

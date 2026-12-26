@@ -1,0 +1,18 @@
+---
+routes:
+- id: "checkout-canary"
+  match:
+  - PathPrefix:
+      prefix: "/checkout/"
+  - Sample:
+      rate: 0.05
+  upstream:
+    targets:
+    - url: "http://checkout-v2:8080"
+- id: "checkout"
+  match:
+  - PathPrefix:
+      prefix: "/checkout/"
+  upstream:
+    targets:
+    - url: "http://checkout:8080"

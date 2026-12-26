@@ -1,0 +1,6 @@
+journal_dir: /journals
+ttl: 1d
+min_age: 10m
+tailers:
+  - /checkpoints/a
+  - /checkpoints/b

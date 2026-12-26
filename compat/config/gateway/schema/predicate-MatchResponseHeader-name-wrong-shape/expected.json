@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml: MismatchedInputException: Cannot deserialize value of type `java.lang.String` from Array value (token `JsonToken.START_ARRAY`)\n at [No location information] (through reference chain: com.ethlo.r7.predicates.MatchResponseHeaderFactory$Config[\"name\"])\n"
+}

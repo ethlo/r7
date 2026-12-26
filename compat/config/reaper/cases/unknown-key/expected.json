@@ -1,0 +1,4 @@
+{
+  "valid" : false,
+  "error" : "Invalid configuration file: <case>/reaper.yaml\n\nUnknown configuration option: 'tll' at [tll]\nLocation: line -1, column -1\n\nKnown properties are: [journal_dir, ttl, tailers, min_age, poll_interval]\n\nRemove the option or check for spelling mistakes."
+}

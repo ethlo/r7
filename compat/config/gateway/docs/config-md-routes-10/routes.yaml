@@ -1,0 +1,38 @@
+---
+routes:
+- id: "docs-example"
+  match:
+  - PathPrefix:
+      prefix: "/"
+  upstream:
+    targets:
+    - url: "http://127.0.0.1:9"
+  journal:
+    request:
+      level: "METADATA"
+    response:
+      level: "METADATA"
+    on_request:
+    - id: "debug-traffic"
+      match:
+      - HasRequestHeader:
+          name: "X-Debug"
+      request:
+        level: "HEADERS"
+    on_response:
+    - id: "server-errors"
+      match:
+      - Status:
+          include:
+          - "5xx"
+      response:
+        level: "FULL"
+    - id: "teapots"
+      match:
+      - Status:
+          include:
+          - 418
+      request:
+        level: "NONE"
+      response:
+        level: "NONE"

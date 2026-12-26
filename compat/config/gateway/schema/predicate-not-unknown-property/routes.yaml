@@ -1,0 +1,11 @@
+---
+routes:
+- id: "docs-example"
+  match:
+  - PathPrefix:
+      prefix: "/"
+  - not:
+      no_such_property: "x"
+  upstream:
+    targets:
+    - url: "http://127.0.0.1:9"

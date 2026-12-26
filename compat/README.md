@@ -1,0 +1,84 @@
+# Compatibility corpus
+
+The files here pin what r7 does with its inputs, as the Java implementation does it today. A
+second implementation of r7 (the Rust port) is compatible when it reproduces every expected
+result in this directory. The Java build checks the same files on every run, so a change of
+behaviour in Java shows up as a diff here and is reviewed as one.
+
+Nothing under `expected.json` is written by hand. Inputs are hand-written under `cases/`, and
+generated everywhere else.
+
+## Regenerating
+
+```bash
+./mvnw test -Dr7.compat.write=true                       # everything
+./mvnw test -pl r7-server-blocking -Dtest=GatewayConfigCompatTest -Dr7.compat.write=true
+```
+
+Without the property the same tests compare and fail on any difference, naming the file and
+showing both versions. Regenerate when the change is intended, and review the diff as part of
+the change: it is the user-visible part of it.
+
+| Directory | Written by |
+| --- | --- |
+| `config/gateway/` | `GatewayConfigCompatTest` (r7-server-blocking) |
+| `config/tailer/` | `TailerConfigCompatTest` (r7-tailer) |
+| `config/reaper/` | `ReaperConfigCompatTest` (r7-reaper) |
+| `config/environment.json` | `GatewayConfigCompatTest` |
+
+## Configuration (`config/`)
+
+Each case is a directory holding its input files and `expected.json`.
+
+| Kind | Inputs |
+| --- | --- |
+| `docs/` | Every YAML snippet of the docs (`docs/`, `README.md`) and the editor's example, as the docs tests load them: an untitled snippet completed into a whole `routes.yaml`, a `server.yaml` snippet beside a placeholder `routes.yaml`. Named after the page and the snippet's place on it |
+| `schema/` | Gateway only. For every filter and predicate in `docs/schemas/latest.yaml`: an empty config, one with an unknown property, and one per property with a value of the wrong shape (a list for a scalar or mapping, a mapping for a list). Response-only predicates are tested under `journal.on_response`, and once more in a route's `match`, where they are refused |
+| `cases/` | Hand-written. Add one for any behaviour the other two do not reach |
+
+### Running a case
+
+Run each case as a fresh process would, with:
+
+- the variables in `config/environment.json` set, and `COMPAT_CASE_DIR` set to the case's
+  absolute directory. Inputs name directories the case carries as `${COMPAT_CASE_DIR}/...`
+  (an empty `.keep` file keeps each one in git);
+- `R7_JOURNAL_DIR`, `R7_MANAGEMENT_HOST` and `R7_PLUGINS_DIR` unset;
+- for the gateway, `R7_ROUTES_CONFIG` set to the case's `routes.yaml` and `R7_SERVER_CONFIG` to
+  its `server.yaml` when it has one. Without one, the working directory must not hold a
+  `server.yaml`, and the output names the default `server.yaml`;
+- for a sidecar, its file read from the case directory, or the defaults when the case has none.
+
+Then replace the case's absolute directory with `<case>` in everything the run produced.
+
+### `expected.json`
+
+Gateway, from `--validate-only`:
+
+| Field | Holds |
+| --- | --- |
+| `exit` | `0` valid, `1` invalid |
+| `stdout`, `stderr` | Exactly what the check prints, line ends included |
+| `effective` | Only when valid: the configuration as the management port's JSON shows it. `configuration` is `server.yaml` with every default filled in (the status JSON's `system.configuration`); `route_version`, `route_source_digest`, `unrouted_journal` and `route_configs` are the status JSON's fields of those names, built before any traffic, so no upstream health and no filter status is in them |
+
+Sidecars:
+
+| Field | Holds |
+| --- | --- |
+| `valid` | Whether the sidecar starts with the file |
+| `error` | Only when not: the message it stops with |
+| `effective` | Only when valid: the configuration with every default filled in |
+
+`stdout`, `stderr` and `error` compare as exact strings. `effective` compares as JSON: the same
+members with the same values, in any order. A `shard_count` that the files leave to the CPU
+count reads `<default for the CPU count>`: one per CPU, rounded down to a power of two, from 2
+to 16.
+
+### Known Java-isms
+
+The corpus records Java as it is, including messages a second implementation should not have
+to imitate: Jackson exception names and Java type names in binding errors
+(`MismatchedInputException: Cannot deserialize value of type 'java.lang.String'...`),
+`line -1, column -1` locations, Java `toString()` forms in the management view (`destination`,
+the upstream node's `summary`) and ISO-8601 durations such as `PT30S`. These are fixed in Java
+first, so that the message becomes the contract, and the files here are regenerated with the fix.

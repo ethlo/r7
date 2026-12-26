@@ -1,0 +1,3 @@
+storage:
+  journal_security:
+    fingerprint_key: ${R7_FINGERPRINT_KEY}   # at least 32 characters, e.g. `openssl rand -base64 32`

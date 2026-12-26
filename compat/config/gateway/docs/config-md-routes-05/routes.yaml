@@ -1,0 +1,26 @@
+---
+routes:
+- id: "docs-example"
+  match:
+  - PathPrefix:
+      prefix: "/"
+  upstream:
+    targets:
+    - url: "http://127.0.0.1:9"
+  filters:
+  - RateLimiter:
+      capacity: 20
+      refill_tokens: 5
+      refill_period: "1m"
+  - BasicAuth:
+      users:
+      - "alice:${ALICE_HTPASSWD_ENTRY}"
+  journal:
+    on_response:
+    - id: "failed-logins"
+      match:
+      - Status:
+          include:
+          - 401
+      request:
+        level: "METADATA"

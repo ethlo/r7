@@ -1,0 +1,15 @@
+routes:
+  - group: outer
+    match:
+      - PathPrefix:
+          prefix: /o
+    routes:
+      - group: inner
+        routes:
+          - id: x
+            match:
+              - PathPrefix:
+                  prefix: /o/x
+            upstream:
+              targets:
+                - url: http://127.0.0.1:9

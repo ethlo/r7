@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml: Configuration is invalid:\n - [routes.outer.routes.inner] is a group inside a group; groups nest one level, so a group holds routes only\n"
+}

@@ -1,0 +1,3 @@
+json:
+  output: file
+  max_file_age: five minutes

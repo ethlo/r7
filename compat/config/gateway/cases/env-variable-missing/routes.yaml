@@ -1,0 +1,8 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix:
+          prefix: /api
+    upstream:
+      targets:
+        - url: ${COMPAT_UNSET_VARIABLE}

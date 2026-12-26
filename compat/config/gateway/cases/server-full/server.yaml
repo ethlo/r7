@@ -1,0 +1,31 @@
+server:
+  host: 127.0.0.1
+  port: 8080
+  max_connections: 1000
+  idle_timeout: 10s
+  backlog: 100
+management:
+  port: 18080
+  allowed_hosts: [gateway.example.com]
+http:
+  enable_http2: true
+  request_parse_timeout: 5s
+limits:
+  max_header_size: 16KB
+  max_header_count: 80
+  max_entity_size: 10MB
+  trusted_proxies: [10.0.0.0/8, '::1/128']
+proxy:
+  max_connections_per_target: 64
+  max_queue_size: 10
+  max_request_time: 30s
+  ttl: 20s
+storage:
+  work_dir: /tmp/r7-compat-journals
+  shard_count: 2
+  shard_size: 64MB
+  compression: none
+  journal_security:
+    fingerprint_key: compat-fingerprint-key-of-at-least-32-characters
+    additional_safe_request_headers: [X-Tenant]
+    safe_query_parameters: [page]

@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/server.yaml: Invalid configuration file: <case>/server.yaml\n\nUnknown configuration option: 'servr' at [servr]\nLocation: line -1, column -1\n\nKnown properties are: [server, management, http, proxy, limits, storage]\n\nRemove the option or check for spelling mistakes.\n"
+}

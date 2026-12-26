@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml: routes.yaml validation failed. Errors: [routes.api.journal.on_request[0]] sets no level; name request, response or both\n"
+}

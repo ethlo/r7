@@ -1,0 +1,103 @@
+{
+  "exit" : 0,
+  "stdout" : "<case>/routes.yaml and <case>/server.yaml OK\n",
+  "stderr" : "",
+  "effective" : {
+    "configuration" : {
+      "server" : {
+        "host" : "127.0.0.1",
+        "port" : 8080,
+        "max_connections" : 1000,
+        "idle_timeout" : "PT10S",
+        "backlog" : 100
+      },
+      "management" : {
+        "host" : "127.0.0.1",
+        "port" : 18080,
+        "request_parse_timeout" : "PT2S",
+        "idle_timeout" : "PT30S",
+        "max_connections" : 64,
+        "allowed_hosts" : [ "gateway.example.com" ]
+      },
+      "http" : {
+        "enable_http2" : true,
+        "request_parse_timeout" : "PT5S"
+      },
+      "proxy" : {
+        "max_connections_per_target" : 64,
+        "max_queue_size" : 10,
+        "max_request_time" : "PT30S",
+        "ttl" : "PT20S"
+      },
+      "limits" : {
+        "max_header_size" : {
+          "bytes" : 16384
+        },
+        "max_header_count" : 80,
+        "max_entity_size" : {
+          "bytes" : 10485760
+        },
+        "trusted_proxies" : [ "10.0.0.0/8", "::1/128" ]
+      },
+      "storage" : {
+        "work_dir" : "/tmp/r7-compat-journals",
+        "shard_count" : 2,
+        "shard_size" : {
+          "bytes" : 67108864
+        },
+        "pre_fault" : false,
+        "journal_security" : {
+          "additional_safe_request_headers" : [ "X-Tenant" ],
+          "additional_safe_response_headers" : [ ],
+          "safe_request_headers" : [ ],
+          "safe_response_headers" : [ ],
+          "safe_query_parameters" : [ "page" ],
+          "safe_query_parameters_case_sensitive" : false
+        },
+        "compression" : "none",
+        "compression_level" : 1
+      }
+    },
+    "route_version" : null,
+    "route_source_digest" : "9de095d82c8113d5fb8c82f280a631e5f80d5b96f4b3b1f5ec7d78ea32c325ec",
+    "unrouted_journal" : null,
+    "route_configs" : [ {
+      "id" : "api",
+      "group" : null,
+      "order" : 1,
+      "match" : {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /api",
+        "children" : [ ]
+      },
+      "journal" : {
+        "request_level" : "NONE",
+        "response_level" : "NONE",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rules" : [ ]
+      },
+      "destination" : "[TargetConfig[url='http://127.0.0.1:9']]",
+      "upstream" : {
+        "targets" : [ "http://127.0.0.1:9" ],
+        "read_timeout" : "PT30S",
+        "connect_timeout" : "PT5S",
+        "health_check" : null,
+        "fallback_route_id" : null,
+        "preserve_host" : false
+      },
+      "filters" : [ ],
+      "filter_nodes" : {
+        "name" : "upstream",
+        "summary" : "UpstreamConfig[strategy=null, healthCheck=null, timeouts=null, targets=[TargetConfig[url='http://127.0.0.1:9']], fallback=null, preserveHost=null]",
+        "level" : "route",
+        "on_client_request" : false,
+        "on_upstream_request" : false,
+        "on_client_response" : false,
+        "on_completed" : false,
+        "status" : null,
+        "child" : null
+      }
+    } ]
+  }
+}

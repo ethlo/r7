@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml: DatabindException: Invalid duration format: '['. Supported formats: 10ms, 5s, 2m, 1h, 3d\n at [No location information] (through reference chain: com.ethlo.r7.status.SimpleMetricsFactory$Config[\"interval\"])\n"
+}

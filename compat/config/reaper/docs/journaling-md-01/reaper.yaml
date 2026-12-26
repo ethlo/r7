@@ -1,0 +1,5 @@
+journal_dir: /journals
+ttl: 7d
+# Delete as soon as the tailer is done with a segment (and it is an hour old), not after 7 days
+tailers:
+  - /checkpoints/tailer

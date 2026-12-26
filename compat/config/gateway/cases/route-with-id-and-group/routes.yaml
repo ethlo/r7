@@ -1,0 +1,6 @@
+routes:
+  - id: a
+    group: b
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
