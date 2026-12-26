@@ -103,7 +103,7 @@ public final class SidecarConfigCases
             result.put("valid", false);
             result.put("error", e.getMessage());
         }
-        return (PRETTY.writeValueAsString(result) + "\n").replace(caseDir.toString(), "<case>");
+        return GoldenFiles.replacePath(PRETTY.writeValueAsString(result) + "\n", caseDir, "<case>");
     }
 
     public String checkDocsCaseNames()

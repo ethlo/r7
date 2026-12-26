@@ -111,7 +111,7 @@ never seen the directory makes of it in one pass.
 | --- | --- |
 | `expected.jsonl` | The JSON lines the tailer writes without bodies (`json.bodies: none`), in order |
 | `expected-with-bodies.jsonl` | The same with bodies inline (`json.bodies: inline`) |
-| `expected-report.json` | Exchanges the tailer gave up on (`incomplete`, with the reason) and the damage it reported (`integrity`: kind, segment, offset, sizes, reason), in order |
+| `expected-report.json` | What the tailer reported besides the lines, in order: under `incomplete`, exchanges it ended incomplete or abandoned (with the reason), ends and bodies with no start (orphaned), and body checksum mismatches; under `integrity`, the damage it found (kind, segment, offset, sizes, reason) |
 
 The JSON lines compare byte for byte. The segments carry the time they were written, so they are
 inputs: `-Dr7.compat.journal.generate=true` writes new ones (and then the expected files must be

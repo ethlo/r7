@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import java.util.zip.CRC32C;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -88,11 +89,20 @@ class JournalCompatTest
     }
 
     @Test
-    void generate() throws IOException
+    void thereAreGoldenJournals()
+    {
+        assertThat(cases()).as("golden journals; generate them with -D" + GENERATE_PROPERTY + "=true").isNotEmpty();
+    }
+
+    /**
+     * Before any case is read, so that a run with both this and {@code r7.compat.write} writes
+     * the expected results from the new segments.
+     */
+    @BeforeAll
+    static void generate() throws IOException
     {
         if (!Boolean.getBoolean(GENERATE_PROPERTY))
         {
-            assertThat(cases()).as("golden journals; generate them with -D" + GENERATE_PROPERTY + "=true").isNotEmpty();
             return;
         }
         final Path plain = writeJournal("codec0", 0);
@@ -150,9 +160,34 @@ class JournalCompatTest
             }
 
             @Override
-            public void onIncomplete(final JournalExchange exchange, final ExchangeCompletionListener.IncompleteReason reason)
+            public void onIncompleteEnd(final JournalExchange exchange, final ExchangeCompletionListener.IncompleteReason reason)
             {
-                incomplete.addObject().put("request_id", exchange.getRequestId()).put("reason", reason.name());
+                incomplete.addObject().put("event", "incomplete_end").put("request_id", exchange.getRequestId()).put("reason", reason.name());
+            }
+
+            @Override
+            public void onAbandoned(final JournalExchange exchange, final ExchangeCompletionListener.IncompleteReason reason)
+            {
+                incomplete.addObject().put("event", "abandoned").put("request_id", exchange.getRequestId()).put("reason", reason.name());
+            }
+
+            @Override
+            public void onOrphanedEnd(final String requestId)
+            {
+                incomplete.addObject().put("event", "orphaned_end").put("request_id", requestId);
+            }
+
+            @Override
+            public void onOrphanedBody(final String requestId, final ExchangeCompletionListener.BodyKind kind)
+            {
+                incomplete.addObject().put("event", "orphaned_body").put("request_id", requestId).put("kind", kind.name());
+            }
+
+            @Override
+            public void onChecksumMismatch(final JournalExchange exchange, final ExchangeCompletionListener.BodyKind kind, final BodyChecksum journaled, final BodyChecksum observed)
+            {
+                incomplete.addObject().put("event", "checksum_mismatch").put("request_id", exchange.getRequestId()).put("kind", kind.name())
+                        .put("journaled", journaled.toString()).put("observed", observed.toString());
             }
         };
         final JournalIntegrityListener recorder = new JournalIntegrityListener()
