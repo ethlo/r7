@@ -9,8 +9,8 @@ import java.math.RoundingMode;
 import java.net.InetAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -27,10 +27,12 @@ import com.ethlo.r7.journal.api.JournalLevel;
 import com.ethlo.r7.tailer.json.BodyFiles;
 import com.ethlo.r7.time.ClockSource;
 import com.ethlo.r7.util.GatewayUtils;
+import com.ethlo.r7.util.IpAddresses;
 import com.ethlo.time.ITU;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.StreamWriteFeature;
+import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.json.JsonWriteFeature;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -107,7 +109,9 @@ public class JsonLinesWriter implements ExchangeCompletionListener
         this.out = out;
         this.bodies = bodies;
         this.bodyFiles = bodyFiles;
-        final JsonMapper mapper = JsonMapper.builder()
+        // No root value separator: Jackson writes a space before every root value after the
+        // first, which put one at the start of every line but the first.
+        final JsonMapper mapper = JsonMapper.builder(JsonFactory.builder().rootValueSeparator((String) null).build())
                 .disable(StreamWriteFeature.AUTO_CLOSE_TARGET)
                 .configure(JsonWriteFeature.WRITE_NUMBERS_AS_STRINGS, false) // Ensure numbers stay as numbers
                 .changeDefaultPropertyInclusion(inclusion -> inclusion.withValueInclusion(JsonInclude.Include.ALWAYS))
@@ -482,7 +486,7 @@ public class JsonLinesWriter implements ExchangeCompletionListener
             generator.writeStringProperty("end", timestamp(exchange.getClientEndTs()));
             writeDuration("duration", exchange.getDurationNanos());
         }
-        writeString("remote_address", Optional.ofNullable(exchange.remoteAddress()).map(InetAddress::getHostAddress).orElse(null));
+        writeString("remote_address", Optional.ofNullable(exchange.remoteAddress()).map(IpAddresses::format).orElse(null));
         writeString("remote_address_source", Optional.ofNullable(exchange.getRemoteAddressSource()).map(Enum::toString).orElse(null));
         writeIdentity(attributes);
 
@@ -559,7 +563,7 @@ public class JsonLinesWriter implements ExchangeCompletionListener
         writeChecksums(exchange.getJournaledResponseChecksum(), exchange.getObservedResponseChecksum());
         generator.writeEndObject();
 
-        final Map<String, List<String>> otherAttributes = new HashMap<>(GatewayUtils.toMap(attributes));
+        final Map<String, List<String>> otherAttributes = new LinkedHashMap<>(GatewayUtils.toMap(attributes));
         otherAttributes.remove(ROUTE_ID_ATTRIBUTE);
         otherAttributes.remove(UPSTREAM_TARGET_ATTRIBUTE);
         IDENTITY_FIELDS.forEach(field -> otherAttributes.remove(IDENTITY_ATTRIBUTE_PREFIX + field));

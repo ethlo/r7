@@ -169,11 +169,4 @@ to imitate: Jackson exception names and Java type names in binding errors
 `line -1, column -1` locations, Java `toString()` forms in the management view (`destination`,
 the upstream node's `summary`) and ISO-8601 durations such as `PT30S`. Among the vectors, Java's
 address parser accepts `10.0.0/8` as `10.0.0.0/8` and reads `::ffff:10.0.0.1/128` as IPv4, and
-a path with invalid UTF-8 (`/a%FF`) is decoded to U+FFFD and forwarded as `/a%EF%BF%BD`. In the
-JSON lines, headers come in `HashMap` order rather than as sent, every line after the first starts
-with a space (Jackson's root value separator), and IPv6 addresses are written uncompressed
-(`2001:db8:0:0:0:0:0:1`). These are fixed in Java first, so that the message becomes the contract, and the files here are regenerated with the fix.
-
-The HTTP scripts record one more as the Java gateway answers today, to be fixed in Java first
-too: an upstream body shorter than its `Content-Length` gets Helidon's own `500` rather than the
-upstream's head followed by the truncation (`upstream-short-body`).
+a path with invalid UTF-8 (`/a%FF`) is decoded to U+FFFD and forwarded as `/a%EF%BF%BD`. These are fixed in Java first, so that the message becomes the contract, and the files here are regenerated with the fix.
