@@ -1,7 +1,9 @@
 package com.ethlo.r7.util;
 
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -13,10 +15,22 @@ import com.ethlo.r7.validation.ValidationResult;
 public class ValidatorUtils
 {
     private final ValidationResult result;
+    private final Set<String> sensitive = new HashSet<>();
 
     public ValidatorUtils(final ValidationResult result)
     {
         this.result = result;
+    }
+
+    /**
+     * Marks settings whose value a message never repeats: a secret, or a pattern that matches
+     * one. Config errors reach stderr and the logs, and a value often comes from an environment
+     * variable that holds a credential.
+     */
+    public ValidatorUtils sensitive(final String... properties)
+    {
+        this.sensitive.addAll(List.of(properties));
+        return this;
     }
 
     public ValidatorUtils ifValid(final Runnable block)
@@ -72,7 +86,7 @@ public class ValidatorUtils
 
     public void invalid(String property, Object value, String message)
     {
-        result.addError(property, value == null || REDACTED.equals(value) ? message : message + ", got " + quoted(value));
+        result.addError(property, value == null || REDACTED.equals(value) || this.sensitive.contains(property) ? message : message + ", got " + quoted(value));
     }
 
     public ValidatorUtils requirePositive(String property, Integer value)
@@ -280,7 +294,11 @@ public class ValidatorUtils
             }
             catch (final PatternSyntaxException e)
             {
-                result.addError(property, "'" + expression + "' is not a valid regular expression: " + e.getDescription());
+                // The parser's description can quote the pattern (a property or group name), so a
+                // sensitive pattern gets none of it
+                result.addError(property, this.sensitive.contains(property)
+                        ? "the pattern is not a valid regular expression"
+                        : "'" + expression + "' is not a valid regular expression: " + e.getDescription());
             }
         }
         return this;

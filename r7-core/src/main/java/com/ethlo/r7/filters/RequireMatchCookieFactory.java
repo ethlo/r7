@@ -71,7 +71,7 @@ public final class RequireMatchCookieFactory implements GatewayFilterFactory<Req
         @Override
         public void validate(final ValidationResult result)
         {
-            final ValidatorUtils validator = new ValidatorUtils(result);
+            final ValidatorUtils validator = new ValidatorUtils(result).sensitive("regexp");
             validator.required("name", this.name())
                     .requiredRegexp("regexp", regexp());
         }

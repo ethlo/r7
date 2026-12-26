@@ -52,7 +52,7 @@ public final class InjectBasicAuthFactory implements GatewayFilterFactory<Inject
         @Override
         public void validate(final ValidationResult result)
         {
-            new ValidatorUtils(result)
+            new ValidatorUtils(result).sensitive("password")
                     .required("username", this.username())
                     .required("password", this.password());
         }

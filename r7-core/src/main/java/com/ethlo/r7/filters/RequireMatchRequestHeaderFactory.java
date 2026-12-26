@@ -71,7 +71,7 @@ public final class RequireMatchRequestHeaderFactory implements GatewayFilterFact
         @Override
         public void validate(final ValidationResult result)
         {
-            new ValidatorUtils(result)
+            new ValidatorUtils(result).sensitive("regexp")
                     .notBlank("name", this.name())
                     .requiredRegexp("regexp", this.regexp());
         }
