@@ -85,6 +85,13 @@ pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
                     .value_pointer(position)
                     .err()
                     .unwrap_or_else(|| alias_problem(&chars, mark.index(), position))
+            } else if let Some(tag) = e
+                .info()
+                .contains("invalid UTF-8 codepoint")
+                .then(|| escaped_tag_problem(&chars, mark.index(), position))
+                .flatten()
+            {
+                tag
             } else {
                 problem(position, format!("invalid YAML: {}", e.info()))
             }
@@ -92,7 +99,7 @@ pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
         if let Some(found) = &pending {
             let position = position_of(&span);
             let found_at = found.position.unwrap_or(position);
-            if let Some(tag) = event_tag_problem(&event, position)
+            if let Some(tag) = event_tag_problem(&event, position, &chars, span.start.index())
                 && position <= found_at
             {
                 return Err(tag);
@@ -108,7 +115,7 @@ pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
             Err(Stop::Shape(problem)) => pending = Some(problem),
         }
     }
-    if let Some(found) = pending {
+    if let Some(found) = pending.or(builder.number_problem) {
         return Err(found);
     }
     Ok(Document {
@@ -128,10 +135,12 @@ enum Stop {
 }
 
 /// The refusal of the tag on `event`, if it has one Java does not read.
-fn event_tag_problem(event: &Event, position: Position) -> Option<ConfigProblem> {
+fn event_tag_problem(event: &Event, position: Position, chars: &[char], index: usize) -> Option<ConfigProblem> {
     match event {
-        Event::Scalar(_, _, _, tag) => tag_problem(tag.as_deref(), true, position),
-        Event::MappingStart(_, tag) | Event::SequenceStart(_, tag) => tag_problem(tag.as_deref(), false, position),
+        Event::Scalar(_, _, _, tag) => tag_problem(tag.as_deref(), true, position, chars, index),
+        Event::MappingStart(_, tag) | Event::SequenceStart(_, tag) => {
+            tag_problem(tag.as_deref(), false, position, chars, index)
+        }
         _ => None,
     }
 }
@@ -211,6 +220,8 @@ struct Builder {
     documents: usize,
     positions: HashMap<String, Position>,
     key_positions: HashMap<String, Position>,
+    /// The first number too long to read, refused only if nothing else is wrong.
+    number_problem: Option<ConfigProblem>,
 }
 
 impl Builder {
@@ -224,7 +235,7 @@ impl Builder {
                     ..
                 }) = self.stack.last_mut()
                 {
-                    if let Some(problem) = tag_problem(tag.as_deref(), true, position) {
+                    if let Some(problem) = tag_problem(tag.as_deref(), true, position, chars, span.start.index()) {
                         return Err(Stop::Now(problem));
                     }
                     let child = format!("{pointer}/{}", escape(&value));
@@ -238,24 +249,28 @@ impl Builder {
                 } else {
                     position
                 };
-                if let Some(problem) = tag_problem(tag.as_deref(), true, position) {
+                if let Some(problem) = tag_problem(tag.as_deref(), true, position, chars, span.start.index()) {
                     return Err(Stop::Now(problem));
                 }
                 let pointer = self.value_pointer(at).map_err(Stop::Shape)?;
                 self.positions.entry(pointer).or_insert(at);
                 let node = scalar(&value, style, tag.as_deref());
+                // Java counts the sign too, and refuses the number only when nothing else is
+                // wrong: its limits are checked as values are read, after the passes that find
+                // syntax errors, tags, aliases and second documents
                 if matches!(node, Node::Int(_) | Node::Long(_) | Node::BigInt(_))
-                    && value.trim_start_matches('-').len() > MAX_NUMBER_LENGTH
+                    && value.chars().count() > MAX_NUMBER_LENGTH
+                    && self.number_problem.is_none()
                 {
-                    return Err(Stop::Now(problem(
+                    self.number_problem = Some(problem(
                         position,
                         format!("invalid YAML: a number longer than {MAX_NUMBER_LENGTH} characters"),
-                    )));
+                    ));
                 }
                 self.add(node);
             }
             Event::MappingStart(_, ref tag) | Event::SequenceStart(_, ref tag) => {
-                if let Some(problem) = tag_problem(tag.as_deref(), false, position) {
+                if let Some(problem) = tag_problem(tag.as_deref(), false, position, chars, span.start.index()) {
                     return Err(Stop::Now(problem));
                 }
                 if let Some(Frame::Map { key: None, .. }) = self.stack.last() {
@@ -340,10 +355,25 @@ fn scalar(value: &str, style: ScalarStyle, tag: Option<&Tag>) -> Node {
 }
 
 /// The refusal of a tag the Java loader does not read, or `None` for `!!str` on a scalar and the
-/// non-specific `!`.
-fn tag_problem(tag: Option<&Tag>, scalar: bool, position: Position) -> Option<ConfigProblem> {
+/// non-specific `!`. `index` is the parser's character index of the node, where its anchor or
+/// tag is written.
+fn tag_problem(
+    tag: Option<&Tag>,
+    scalar: bool,
+    position: Position,
+    chars: &[char],
+    index: usize,
+) -> Option<ConfigProblem> {
     let tag = tag?;
-    let full = format!("{}{}", tag.handle, tag.suffix);
+    // The parser decodes a %-escape in a tag as a character of its own rather than as a byte of
+    // UTF-8, so `!a%C3%A9` would read as `!a쎩` where Java names `!aé`
+    let full = match written_tag(chars, index) {
+        Some(WrittenTag::Verbatim(text)) if text.contains('%') => percent_decoded(&text),
+        Some(WrittenTag::Shorthand(suffix)) if suffix.contains('%') => {
+            format!("{}{}", tag.handle, percent_decoded(&suffix))
+        }
+        _ => format!("{}{}", tag.handle, tag.suffix),
+    };
     if full == "!" || (scalar && full == "tag:yaml.org,2002:str") {
         return None;
     }
@@ -354,6 +384,103 @@ fn tag_problem(tag: Option<&Tag>, scalar: bool, position: Position) -> Option<Co
         position,
         format!("{shorthand} is a YAML tag, which r7 does not read; write the value without it"),
     ))
+}
+
+/// The refusal of a tag whose %-escapes the parser could not decode (it reads three- and
+/// four-byte UTF-8 escapes as characters of their own), where Java decodes them: the tag the
+/// error at `index` is in, at its start.
+fn escaped_tag_problem(chars: &[char], index: usize, position: Position) -> Option<ConfigProblem> {
+    let index = index.min(chars.len());
+    let start = chars[..index]
+        .iter()
+        .rposition(|c| is_yaml_blank(*c))
+        .map_or(0, |b| b + 1);
+    let Some(WrittenTag::Shorthand(suffix)) = written_tag(chars, start) else {
+        return None;
+    };
+    let decoded = percent_decoded(&suffix);
+    if decoded.contains('\u{FFFD}') {
+        return None;
+    }
+    let handle_end = chars[start..]
+        .iter()
+        .position(|c| is_yaml_blank(*c))
+        .map_or(chars.len(), |e| start + e);
+    let handle: String = {
+        let written = &chars[start..handle_end];
+        let last = written.iter().rposition(|c| *c == '!')?;
+        written[..=last].iter().collect()
+    };
+    let shorthand = format!("{handle}{decoded}");
+    let column = position.column.checked_sub(u32::try_from(index - start).ok()?)?;
+    Some(problem(
+        Position {
+            line: position.line,
+            column,
+        },
+        format!("{shorthand} is a YAML tag, which r7 does not read; write the value without it"),
+    ))
+}
+
+enum WrittenTag {
+    /// `!<tag:example.com,2026:x>`: the text between the brackets.
+    Verbatim(String),
+    /// `!x`, `!!x` or `!e!x`: the text after the handle.
+    Shorthand(String),
+}
+
+/// The tag as written at `index`, past the node's anchor if it has one.
+fn written_tag(chars: &[char], index: usize) -> Option<WrittenTag> {
+    let mut rest = chars.get(index..)?;
+    if rest.first() == Some(&'&') {
+        let name = rest.iter().position(|c| is_yaml_blank(*c)).unwrap_or(rest.len());
+        rest = &rest[name..];
+        let blanks = rest.iter().position(|c| !is_yaml_blank(*c)).unwrap_or(rest.len());
+        rest = &rest[blanks..];
+    }
+    if rest.first() != Some(&'!') {
+        return None;
+    }
+    if rest.get(1) == Some(&'<') {
+        let end = rest.iter().position(|c| *c == '>')?;
+        return Some(WrittenTag::Verbatim(rest[2..end].iter().collect()));
+    }
+    let end = rest
+        .iter()
+        .position(|c| is_yaml_blank(*c) || matches!(c, ',' | '[' | ']' | '{' | '}'))
+        .unwrap_or(rest.len());
+    let token = &rest[..end];
+    let handle = token.iter().rposition(|c| *c == '!')?;
+    Some(WrittenTag::Shorthand(token[handle + 1..].iter().collect()))
+}
+
+fn is_yaml_blank(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\r' | '\n' | '\u{FEFF}')
+}
+
+/// `text` with its %-escapes decoded as bytes of UTF-8, as snakeyaml-engine decodes a tag.
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let escaped = if bytes[i] == b'%' {
+            text.get(i + 1..i + 3).and_then(|hex| u8::from_str_radix(hex, 16).ok())
+        } else {
+            None
+        };
+        match escaped {
+            Some(byte) => {
+                out.push(byte);
+                i += 3;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// YAML 1.2's JSON schema, as snakeyaml-engine's `JsonScalarResolver` applies it to an untagged
