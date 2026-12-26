@@ -756,6 +756,14 @@ public record ServerConfig(
          */
         private static String decodeForAdvice(final String name)
         {
+            // URLDecoder refuses the whole name for a malformed escape anywhere in it
+            for (int i = name.indexOf('%'); i >= 0; i = name.indexOf('%', i + 1))
+            {
+                if (i + 2 >= name.length() || !HexFormat.isHexDigit(name.charAt(i + 1)) || !HexFormat.isHexDigit(name.charAt(i + 2)))
+                {
+                    return name;
+                }
+            }
             final StringBuilder out = new StringBuilder(name.length());
             final ByteArrayOutputStream run = new ByteArrayOutputStream();
             int i = 0;
@@ -769,10 +777,6 @@ public record ServerConfig(
                 run.reset();
                 while (i < name.length() && name.charAt(i) == '%')
                 {
-                    if (i + 2 >= name.length() || !HexFormat.isHexDigit(name.charAt(i + 1)) || !HexFormat.isHexDigit(name.charAt(i + 2)))
-                    {
-                        return name;
-                    }
                     run.write(HexFormat.fromHexDigits(name, i + 1, i + 3));
                     i += 3;
                 }
