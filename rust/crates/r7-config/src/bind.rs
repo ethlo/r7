@@ -29,6 +29,103 @@ pub fn bind<T: DeserializeOwned>(node: &Node) -> Result<T, ConfigError> {
     .map_err(|e| ConfigError::new(vec![e.0]))
 }
 
+/// Binds `node`, a value read on its own (a filter's or a predicate's settings), to `T`; a
+/// refusal names the path within it after `prefix`, as Java's `ConfigMessages.problemOf` joins
+/// them.
+pub fn bind_value<T: DeserializeOwned>(node: &Node, prefix: Option<&str>) -> Result<T, ConfigProblem> {
+    T::deserialize(NodeDeserializer {
+        node,
+        root: node,
+        steps: Vec::new(),
+    })
+    .map_err(|e| {
+        let mut problem = e.0;
+        problem.path = Some(join(prefix, problem.path.as_deref().unwrap_or_default()));
+        problem
+    })
+}
+
+fn join(prefix: Option<&str>, path: &str) -> String {
+    match prefix {
+        None | Some("") => path.to_owned(),
+        Some(prefix) if path.is_empty() => prefix.to_owned(),
+        Some(prefix) if path.starts_with('[') => format!("{prefix}{path}"),
+        Some(prefix) => format!("{prefix}.{path}"),
+    }
+}
+
+/// The key a whole number too large for `i64` is passed under when a [`Node`] is rebuilt from a
+/// tree, which serde otherwise has no value for.
+const BIG_INT_KEY: &str = "\u{0}r7::BigInt";
+
+/// A value kept as the tree it was written as, for settings read later by whatever they name: a
+/// filter's settings, a predicate's.
+impl<'de> serde::Deserialize<'de> for Node {
+    fn deserialize<D: de::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct NodeVisitor;
+
+        impl<'de> Visitor<'de> for NodeVisitor {
+            type Value = Node;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("any value")
+            }
+
+            fn visit_unit<E>(self) -> Result<Node, E> {
+                Ok(Node::Null)
+            }
+
+            fn visit_none<E>(self) -> Result<Node, E> {
+                Ok(Node::Null)
+            }
+
+            fn visit_bool<E>(self, v: bool) -> Result<Node, E> {
+                Ok(Node::Bool(v))
+            }
+
+            fn visit_i32<E>(self, v: i32) -> Result<Node, E> {
+                Ok(Node::Int(v))
+            }
+
+            fn visit_i64<E>(self, v: i64) -> Result<Node, E> {
+                Ok(i32::try_from(v).map_or(Node::Long(v), Node::Int))
+            }
+
+            fn visit_str<E>(self, v: &str) -> Result<Node, E> {
+                Ok(Node::Str(v.to_owned()))
+            }
+
+            fn visit_string<E>(self, v: String) -> Result<Node, E> {
+                Ok(Node::Str(v))
+            }
+
+            fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Node, A::Error> {
+                let mut items = Vec::new();
+                while let Some(item) = seq.next_element()? {
+                    items.push(item);
+                }
+                Ok(Node::Seq(items))
+            }
+
+            fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Node, A::Error> {
+                let mut entries: Vec<(String, Node)> = Vec::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    let value: Node = map.next_value()?;
+                    if key == BIG_INT_KEY
+                        && let Node::Str(digits) = value
+                    {
+                        return Ok(Node::BigInt(digits));
+                    }
+                    entries.push((key, value));
+                }
+                Ok(Node::Map(entries))
+            }
+        }
+
+        deserializer.deserialize_newtype_struct("r7::Node", NodeVisitor)
+    }
+}
+
 /// A refusal while binding: one problem, with the path it happened at once it is known.
 #[derive(Debug)]
 pub struct BindError(ConfigProblem);
@@ -421,6 +518,17 @@ impl<'de, 'a> de::Deserializer<'de> for NodeDeserializer<'a> {
             DURATION => self.duration()?,
             DATA_SIZE => self.data_size()?,
             HTTP_STATUS => self.http_status()?,
+            "r7::Node" => {
+                return match self.node {
+                    Node::BigInt(digits) => visitor
+                        .visit_map(de::value::MapDeserializer::new(std::iter::once((
+                            BIG_INT_KEY,
+                            digits.as_str(),
+                        ))))
+                        .map_err(|e: BindError| self.place(e)),
+                    _ => self.deserialize_any(visitor),
+                };
+            }
             _ => return visitor.visit_newtype_struct(self),
         };
         visitor.visit_u128(value).map_err(|e| self.place(e))
@@ -495,10 +603,18 @@ impl<'de, 'a> de::Deserializer<'de> for NodeDeserializer<'a> {
     /// A constant by its name as the file must write it, never by a number.
     fn deserialize_enum<V: Visitor<'de>>(
         self,
-        _name: &'static str,
+        name: &'static str,
         variants: &'static [&'static str],
         visitor: V,
     ) -> Result<V::Value, BindError> {
+        if name == ROUTE_ENTRY {
+            // As Java's RouteEntryDeserializer: a group when it names `group`, else a route
+            let names_group = matches!(self.node, Node::Map(entries) if entries.iter().any(|(k, _)| k == "group"));
+            return visitor.visit_enum(EntryAccess {
+                variant: if names_group { "group" } else { "route" },
+                de: self,
+            });
+        }
         match self.node {
             Node::Str(s) if variants.contains(&s.as_str()) => visitor
                 .visit_enum(s.as_str().into_deserializer())
@@ -513,6 +629,49 @@ impl<'de, 'a> de::Deserializer<'de> for NodeDeserializer<'a> {
 
     fn deserialize_ignored_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, BindError> {
         visitor.visit_unit()
+    }
+}
+
+/// The serde name of an entry of `routes`, bound as its `group` or `route` variant by the keys
+/// it names.
+pub const ROUTE_ENTRY: &str = "r7::RouteEntry";
+
+struct EntryAccess<'a> {
+    variant: &'static str,
+    de: NodeDeserializer<'a>,
+}
+
+impl<'de, 'a> de::EnumAccess<'de> for EntryAccess<'a> {
+    type Error = BindError;
+    type Variant = NodeDeserializer<'a>;
+
+    fn variant_seed<S: DeserializeSeed<'de>>(self, seed: S) -> Result<(S::Value, Self::Variant), BindError> {
+        let variant = seed.deserialize(self.variant.into_deserializer())?;
+        Ok((variant, self.de))
+    }
+}
+
+impl<'de> de::VariantAccess<'de> for NodeDeserializer<'_> {
+    type Error = BindError;
+
+    fn unit_variant(self) -> Result<(), BindError> {
+        Ok(())
+    }
+
+    fn newtype_variant_seed<S: DeserializeSeed<'de>>(self, seed: S) -> Result<S::Value, BindError> {
+        seed.deserialize(self)
+    }
+
+    fn tuple_variant<V: Visitor<'de>>(self, _len: usize, visitor: V) -> Result<V::Value, BindError> {
+        de::Deserializer::deserialize_seq(self, visitor)
+    }
+
+    fn struct_variant<V: Visitor<'de>>(
+        self,
+        fields: &'static [&'static str],
+        visitor: V,
+    ) -> Result<V::Value, BindError> {
+        de::Deserializer::deserialize_struct(self, "", fields, visitor)
     }
 }
 
@@ -571,6 +730,30 @@ impl<'de, 'p, 'a> de::MapAccess<'de> for MapAccess<'p, 'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_is_kept_as_the_tree_it_was_written_as() {
+        let text = "z: [1, 5000000000, 99999999999999999999, -99999999999999999999]\na: {b: true, c: ~, d: x}\n";
+        let tree = crate::yaml::parse(text).unwrap().root.unwrap();
+        let kept: Node = bind(&tree).unwrap();
+        assert_eq!(kept, tree);
+    }
+
+    #[test]
+    fn a_value_read_on_its_own_is_placed_after_its_prefix() {
+        #[derive(serde::Deserialize, Debug)]
+        #[allow(dead_code)]
+        struct Settings {
+            names: Vec<String>,
+            count: Option<i32>,
+        }
+        let tree = crate::yaml::parse("names: [a, [b]]\n").unwrap().root.unwrap();
+        let problem = bind_value::<Settings>(&tree, Some("routes.api.filters[0].X")).unwrap_err();
+        assert_eq!(problem.path.as_deref(), Some("routes.api.filters[0].X.names[1]"));
+        let tree = crate::yaml::parse("count: x\n").unwrap().root.unwrap();
+        let problem = bind_value::<Settings>(&tree, None).unwrap_err();
+        assert_eq!(problem.path.as_deref(), Some("count"));
+    }
 
     #[test]
     fn decimals_as_java_reads_them() {

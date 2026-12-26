@@ -1,0 +1,18 @@
+[package]
+name = "r7-core"
+description = "r7's engine: the routes.yaml model, predicates and filters, and building routes from them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+r7-config = { path = "../r7-config" }
+fancy-regex = "0.22.0"
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
