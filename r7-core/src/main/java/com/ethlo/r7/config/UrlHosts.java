@@ -33,4 +33,26 @@ public final class UrlHosts
         }
         return null;
     }
+
+    /**
+     * The URL with any user info in its authority shown as {@code ******}, read as text so that a
+     * URL {@link java.net.URI} refuses is covered too. The last {@code @} before the path ends
+     * it, so no part of a password containing {@code @} shows.
+     */
+    public static String redacted(final String url)
+    {
+        final int scheme = url.indexOf("://");
+        if (scheme < 0)
+        {
+            return url;
+        }
+        final int start = scheme + 3;
+        int end = start;
+        while (end < url.length() && "/?#".indexOf(url.charAt(end)) < 0)
+        {
+            end++;
+        }
+        final int at = url.lastIndexOf('@', end - 1);
+        return at < start ? url : url.substring(0, start) + "******" + url.substring(at);
+    }
 }
