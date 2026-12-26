@@ -1,0 +1,39 @@
+name: Rust
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+# Nothing by default: each job grants only the permissions it needs.
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Format, lint and test (rust/)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # rustup on the runner installs the toolchain rust/rust-toolchain.toml pins,
+      # with clippy and rustfmt, on the first cargo call.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      # The tests read the golden files in compat/ that the Java build writes.
+      - name: Test
+        run: cargo test --locked
