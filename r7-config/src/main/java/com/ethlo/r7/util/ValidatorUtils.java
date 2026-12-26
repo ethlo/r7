@@ -284,8 +284,11 @@ public class ValidatorUtils
             }
             catch (final PatternSyntaxException e)
             {
-                result.addError(property, (this.sensitive.contains(property) ? "the pattern" : "'" + expression + "'")
-                        + " is not a valid regular expression: " + e.getDescription());
+                // The parser's description can quote the pattern (a property or group name), so a
+                // sensitive pattern gets none of it
+                result.addError(property, this.sensitive.contains(property)
+                        ? "the pattern is not a valid regular expression"
+                        : "'" + expression + "' is not a valid regular expression: " + e.getDescription());
             }
         }
         return this;

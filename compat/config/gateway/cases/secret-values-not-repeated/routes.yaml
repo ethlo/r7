@@ -21,3 +21,9 @@ routes:
       - InjectBasicAuth:
           username: svc
           password: [hunter2]
+      - RequireMatchRequestHeader:
+          name: X-Key
+          regexp: '\p{hunter2}'
+      - RequireMatchQueryParameter:
+          name: key
+          regexp: '(?<hunter2>a)(?<hunter2>b)'
