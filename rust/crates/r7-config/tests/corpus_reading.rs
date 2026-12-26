@@ -49,7 +49,7 @@ fn expected(case: &str) -> Vec<String> {
 
 #[test]
 fn refusals_while_reading_match_java() {
-    for case in ["yaml-alias", "yaml-two-documents", "env-variable-missing"] {
+    for case in ["yaml-alias", "yaml-two-documents", "yaml-tag", "env-variable-missing"] {
         assert_eq!(read(case), expected(case), "{case}");
     }
 }
@@ -74,7 +74,10 @@ fn every_routes_file_of_the_corpus_reads() {
                 continue;
             };
             let java_refused_reading = std::fs::read_to_string(case.join("expected.json")).is_ok_and(|e| {
-                e.contains("invalid YAML") || e.contains("is an alias") || e.contains("second YAML document")
+                e.contains("invalid YAML")
+                    || e.contains("is an alias")
+                    || e.contains("is a YAML tag")
+                    || e.contains("second YAML document")
             });
             if parse(&text).is_err() != java_refused_reading {
                 refused.push(case.display().to_string());
