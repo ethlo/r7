@@ -137,7 +137,7 @@ final class HelidonGatewayExchange extends BlockingServerExchange
     @Override
     protected void writeHead(final int status, final GatewayHeaders headers)
     {
-        this.res.status(status);
+        this.res.status(HelidonStatuses.of(status));
         // Added, not set: a name that repeats (Set-Cookie above all) must keep every line.
         headers.forEach(this.res.headers(), (h, name, value) -> h.add(HeaderNames.create(name), value));
     }
