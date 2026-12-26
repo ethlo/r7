@@ -55,9 +55,47 @@ fn join(prefix: Option<&str>, path: &str) -> String {
     }
 }
 
-/// The key a whole number too large for `i64` is passed under when a [`Node`] is rebuilt from a
-/// tree, which serde otherwise has no value for.
-const BIG_INT_KEY: &str = "\u{0}r7::BigInt";
+/// The variant a whole number too large for `i64` is passed as when a [`Node`] is rebuilt from a
+/// tree, which serde otherwise has no value for. An enum, not a map key, so no mapping a file
+/// holds can be read as one.
+const BIG_INT_VARIANT: &str = "r7::BigInt";
+
+/// A big whole number's digits, offered to [`Node`]'s visitor as the variant above.
+struct BigIntAccess<'a>(&'a str);
+
+impl<'de> de::EnumAccess<'de> for BigIntAccess<'_> {
+    type Error = BindError;
+    type Variant = Self;
+
+    fn variant_seed<V: de::DeserializeSeed<'de>>(self, seed: V) -> Result<(V::Value, Self), BindError> {
+        let variant = seed.deserialize(BIG_INT_VARIANT.into_deserializer())?;
+        Ok((variant, self))
+    }
+}
+
+impl<'de> de::VariantAccess<'de> for BigIntAccess<'_> {
+    type Error = BindError;
+
+    fn unit_variant(self) -> Result<(), BindError> {
+        Err(de::Error::custom("a big whole number has digits"))
+    }
+
+    fn newtype_variant_seed<T: de::DeserializeSeed<'de>>(self, seed: T) -> Result<T::Value, BindError> {
+        seed.deserialize(self.0.into_deserializer())
+    }
+
+    fn tuple_variant<V: Visitor<'de>>(self, _len: usize, _visitor: V) -> Result<V::Value, BindError> {
+        Err(de::Error::custom("a big whole number has digits"))
+    }
+
+    fn struct_variant<V: Visitor<'de>>(
+        self,
+        _fields: &'static [&'static str],
+        _visitor: V,
+    ) -> Result<V::Value, BindError> {
+        Err(de::Error::custom("a big whole number has digits"))
+    }
+}
 
 /// A value kept as the tree it was written as, for settings read later by whatever they name: a
 /// filter's settings, a predicate's.
@@ -112,14 +150,21 @@ impl<'de> serde::Deserialize<'de> for Node {
                 let mut entries: Vec<(String, Node)> = Vec::new();
                 while let Some(key) = map.next_key::<String>()? {
                     let value: Node = map.next_value()?;
-                    if key == BIG_INT_KEY
-                        && let Node::Str(digits) = value
-                    {
-                        return Ok(Node::BigInt(digits));
-                    }
                     entries.push((key, value));
                 }
                 Ok(Node::Map(entries))
+            }
+
+            fn visit_enum<A: de::EnumAccess<'de>>(self, data: A) -> Result<Node, A::Error> {
+                let (variant, value): (String, _) = data.variant()?;
+                if variant != BIG_INT_VARIANT {
+                    return Err(de::Error::unknown_variant(&variant, &[BIG_INT_VARIANT]));
+                }
+                de::VariantAccess::newtype_variant::<String>(value).map(Node::BigInt)
+            }
+
+            fn visit_newtype_struct<D: de::Deserializer<'de>>(self, deserializer: D) -> Result<Node, D::Error> {
+                deserializer.deserialize_any(self)
             }
         }
 
@@ -511,10 +556,7 @@ impl<'de, 'a> de::Deserializer<'de> for NodeDeserializer<'a> {
             "r7::Node" => {
                 return match self.node {
                     Node::BigInt(digits) => visitor
-                        .visit_map(de::value::MapDeserializer::new(std::iter::once((
-                            BIG_INT_KEY,
-                            digits.as_str(),
-                        ))))
+                        .visit_enum(BigIntAccess(digits))
                         .map_err(|e: BindError| self.place(e)),
                     _ => self.deserialize_any(visitor),
                 };
@@ -606,8 +648,9 @@ impl<'de, 'a> de::Deserializer<'de> for NodeDeserializer<'a> {
             });
         }
         match self.node {
-            Node::Str(s) if variants.contains(&s.as_str()) => visitor
-                .visit_enum(s.as_str().into_deserializer())
+            // Jackson tries the name again with `String.trim()`
+            Node::Str(s) if variants.contains(&java_trim(s)) => visitor
+                .visit_enum(java_trim(s).into_deserializer())
                 .map_err(|e: BindError| self.place(e)),
             _ => Err(self.mismatch(&format!("one of {}", variants.join(", ")))),
         }
@@ -758,6 +801,31 @@ mod tests {
         let tree = crate::yaml::parse("count: x\n").unwrap().root.unwrap();
         let problem = bind_value::<Settings>(&tree, None).unwrap_err();
         assert_eq!(problem.path.as_deref(), Some("count"));
+    }
+
+    #[test]
+    fn a_mapping_is_never_read_as_a_big_number() {
+        let text = "a: {\"\\0r7::BigInt\": \"12\", b: 1}\nc: 99999999999999999999\n";
+        let tree = crate::yaml::parse(text).unwrap().root.unwrap();
+        let kept: Node = bind(&tree).unwrap();
+        assert_eq!(kept, tree);
+    }
+
+    #[test]
+    fn an_enum_name_is_trimmed_as_jackson_trims_it() {
+        #[derive(serde::Deserialize, Debug, PartialEq)]
+        #[allow(clippy::upper_case_acronyms)]
+        enum Level {
+            FULL,
+        }
+        #[derive(serde::Deserialize, Debug)]
+        struct Settings {
+            v: Level,
+        }
+        let tree = crate::yaml::parse("v: ' FULL '\n").unwrap().root.unwrap();
+        assert_eq!(bind_value::<Settings>(&tree, None).unwrap().v, Level::FULL);
+        let tree = crate::yaml::parse("v: full\n").unwrap().root.unwrap();
+        assert!(bind_value::<Settings>(&tree, None).is_err());
     }
 
     #[test]

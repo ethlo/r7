@@ -139,7 +139,7 @@ class YamlBindingVectorsTest
             "2147483647", "2147483648", "9223372036854775808", "''", "' '", "null", "~", "", "abc", "'a b'",
             "5s", "'5s'", "5", "1500ms", "8kb", "8KB", "8192", "none", "NONE", "None", "metadata", "full", "round_robin", "ROUND_ROBIN", "random",
             "200", "'404'", "99", "600", "[]", "[a, b]", "[1, '2', x]", "{}", "{a: b}", "{a: 1, b: [c]}", "{name: x, count: '2'}", "{name: x, size: 2}",
-            "[{name: x}, {count: 3}]");
+            "[{name: x}, {count: 3}]", "' FULL '", "' metadata '", "'falſe'", "'TRUE '");
 
     @Test
     void yamlBinding(@TempDir final Path dir) throws IOException

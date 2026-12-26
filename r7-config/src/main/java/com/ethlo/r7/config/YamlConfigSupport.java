@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -797,8 +798,9 @@ public final class YamlConfigSupport
             case VALUE_FALSE -> Boolean.FALSE;
             case VALUE_STRING ->
             {
-                final String text = parser.getString().strip();
-                yield text.equalsIgnoreCase("true") ? Boolean.TRUE : text.equalsIgnoreCase("false") ? Boolean.FALSE : null;
+                // In ASCII: equalsIgnoreCase also folds U+017F (long s), so 'falſe' was false
+                final String text = parser.getString().strip().toLowerCase(Locale.ROOT);
+                yield text.equals("true") ? Boolean.TRUE : text.equals("false") ? Boolean.FALSE : null;
             }
             default -> null;
         };
