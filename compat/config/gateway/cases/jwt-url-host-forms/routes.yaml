@@ -1,0 +1,24 @@
+routes:
+  - id: jwt
+    match:
+      - PathPrefix: {prefix: /api}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    filters:
+      - JwtAuth:
+          audience: api
+          issuers:
+            - issuer: https://auth.example.com/realms/a
+              jwks_url: "https://[fe80::1%eth0]/certs"
+            - issuer: https://auth.example.com/realms/b
+              jwks_url: http://123/certs
+            - issuer: https://[fe80::1%eth0]/realms/c
+            - issuer: https://auth.example.com/realms/d
+              jwks_url: https://svc:pw@auth.example.com/certs
+            - issuer: https://svc:pw@auth.example.com/realms/e
+            - issuer: https://auth.example.com/realms/f
+              jwks_url: "https://******@auth.example.com/certs"
+            - issuer: https://auth.example.com/realms/g
+              jwks_url: //svc:pw@auth.example.com/certs
+            - issuer: //svc:pw@auth.example.com/realms/h

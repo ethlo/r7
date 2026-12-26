@@ -29,6 +29,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.ethlo.r7.config.ConfigMessages;
+import com.ethlo.r7.config.UrlHosts;
 import com.ethlo.r7.api.Claims;
 import com.ethlo.r7.api.ClientRequestGatewayExchange;
 import com.ethlo.r7.api.ClientRequestGatewayFilter;
@@ -356,8 +357,8 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
                 }
                 else if (!isDerivableIssuer(entry.issuer))
                 {
-                    validator.invalid(property + ".issuer", entry.issuer,
-                            "Must be an https URL (http only for a loopback host) with a host and no query or fragment for jwks_url to be derived from it; otherwise set jwks_url");
+                    validator.invalid(property + ".issuer", UrlHosts.redacted(entry.issuer),
+                            "Must be an https URL (http only for a loopback host) with a host and no user info, query or fragment for jwks_url to be derived from it; otherwise set jwks_url");
                 }
             }
         }
@@ -388,7 +389,7 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
             try
             {
                 final URI uri = URI.create(issuer);
-                return uri.getHost() != null && isSecureScheme(uri.getScheme(), uri.getHost())
+                return uri.getHost() != null && uri.getRawUserInfo() == null && UrlHosts.problem(uri.getHost()) == null && isSecureScheme(uri.getScheme(), uri.getHost())
                         && uri.getRawQuery() == null && uri.getRawFragment() == null;
             }
             catch (final IllegalArgumentException e)
@@ -403,6 +404,11 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
          */
         private static boolean validateHttpUrl(final ValidatorUtils validator, final String property, final String value)
         {
+            if (UrlHosts.hasUserInfo(value))
+            {
+                validator.invalid(property, UrlHosts.redacted(value), "Must not hold user info (user:password@)");
+                return false;
+            }
             final URI uri;
             try
             {
@@ -423,6 +429,12 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
             if (uri.getHost() == null)
             {
                 validator.invalid(property, value, "Must contain a valid host");
+                return false;
+            }
+            final String hostProblem = UrlHosts.problem(uri.getHost());
+            if (hostProblem != null)
+            {
+                validator.invalid(property, value, Character.toUpperCase(hostProblem.charAt(0)) + hostProblem.substring(1));
                 return false;
             }
             if (!isSecureScheme(scheme, uri.getHost()))

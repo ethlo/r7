@@ -1,0 +1,14 @@
+storage:
+  journal_security:
+    fingerprint_key: compat-fingerprint-key-of-at-least-32-characters
+    safe_query_parameters:
+      - p%61ge
+      - caf%C3%A9
+      - a+b%20c
+      - x%ED%A0%80
+      - y%C0%AF
+      - z%E2%82
+      - w%zz%41
+      - v%41%
+      - u%４１%41
+      - t%ED%A0%80a%zz

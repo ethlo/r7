@@ -1,8 +1,11 @@
 package com.ethlo.r7.server.config;
 
-import java.net.URLDecoder;
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -736,24 +739,57 @@ public record ServerConfig(
                 }
                 else if (PERCENT_ESCAPE.matcher(name).find())
                 {
-                    result.addError(field, "'" + name + "' contains a percent-escape, but names are matched after decoding; write '"
-                            + decodeForAdvice(name) + "' instead");
+                    final String decoded = decodeForAdvice(name);
+                    result.addError(field, "'" + name + "' contains a percent-escape, but names are matched after decoding; "
+                            + (decoded != null ? "write '" + decoded + "' instead" : "its escapes are not UTF-8, so no name matches it"));
                 }
             }
         }
 
         private static final Pattern PERCENT_ESCAPE = Pattern.compile("%[0-9A-Fa-f]{2}");
 
+        /**
+         * The name as {@code URLDecoder} decodes it, with {@code +} kept, or the name itself where
+         * that refuses it (a {@code %} without two ASCII hex digits). Null where the escaped bytes
+         * are not UTF-8: {@code URLDecoder} puts in U+FFFD, in a count of its own, and no request
+         * carries such a name.
+         */
         private static String decodeForAdvice(final String name)
         {
-            try
+            // URLDecoder refuses the whole name for a malformed escape anywhere in it
+            for (int i = name.indexOf('%'); i >= 0; i = name.indexOf('%', i + 1))
             {
-                return URLDecoder.decode(name.replace("+", "%2B"), StandardCharsets.UTF_8);
+                if (i + 2 >= name.length() || !HexFormat.isHexDigit(name.charAt(i + 1)) || !HexFormat.isHexDigit(name.charAt(i + 2)))
+                {
+                    return name;
+                }
             }
-            catch (final IllegalArgumentException e)
+            final StringBuilder out = new StringBuilder(name.length());
+            final ByteArrayOutputStream run = new ByteArrayOutputStream();
+            int i = 0;
+            while (i < name.length())
             {
-                return name;
+                if (name.charAt(i) != '%')
+                {
+                    out.append(name.charAt(i++));
+                    continue;
+                }
+                run.reset();
+                while (i < name.length() && name.charAt(i) == '%')
+                {
+                    run.write(HexFormat.fromHexDigits(name, i + 1, i + 3));
+                    i += 3;
+                }
+                try
+                {
+                    out.append(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(run.toByteArray())));
+                }
+                catch (final CharacterCodingException e)
+                {
+                    return null;
+                }
             }
+            return out.toString();
         }
 
         /**

@@ -190,7 +190,7 @@ Defines the physical endpoints requests will be routed to. The upstream must con
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `url` | String | Yes | The fully qualified URL (must begin with `http://` or `https://`). For `https`, the certificate chain is checked against the JVM trust store and the certificate must name the target's host. |
+| `url` | String | Yes | The fully qualified URL (must begin with `http://` or `https://`). The host is a name starting with a letter, an IPv4 address written as four numbers, or a bracketed IPv6 address without a zone: a bare number such as `123` or `0x7f` is refused, since the system resolver reads it as an IPv4 address. User info (`user:password@`) is refused, and not repeated in the message: r7 never sends it, so set credentials with `InjectBasicAuth`. For `https`, the certificate chain is checked against the JVM trust store and the certificate must name the target's host. |
 
 ### Health Check (`health_check`)
 
@@ -789,7 +789,7 @@ Verifies a `Bearer` JWT against the signing keys of its issuer, and short-circui
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `issuer` | String | One of `issuer` or `issuers` | The `iss` a token must carry, for a single issuer. |
-| `jwks_url` | String | With `issuer` | The JWKS endpoint the issuer's signing keys are fetched from. Must be `https`; plain `http` is accepted only for a loopback host (`localhost`, `127.0.0.1`, `[::1]`), since whoever can alter the keys in transit can sign in as anyone. |
+| `jwks_url` | String | With `issuer` | The JWKS endpoint the issuer's signing keys are fetched from. Must be `https`; plain `http` is accepted only for a loopback host (`localhost`, `127.0.0.1`, `[::1]`), since whoever can alter the keys in transit can sign in as anyone. Its host follows the same rules as a target `url`. |
 | `issuers` | List | One of `issuer` or `issuers` | The issuers whose tokens are accepted, each with its own keys, in place of `issuer` and `jwks_url`. Each entry has an `issuer` and an optional `jwks_url`; see [several issuers](#several-issuers). |
 | `audience` | String | Yes | A value the token's `aud` must contain. |
 | `username_claim` | String | No | The claim journaled as the caller's username. Defaults to `preferred_username`. |
