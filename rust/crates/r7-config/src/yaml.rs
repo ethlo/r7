@@ -391,28 +391,53 @@ fn tag_problem(
 /// error at `index` is in, at its start.
 fn escaped_tag_problem(chars: &[char], index: usize, position: Position) -> Option<ConfigProblem> {
     let index = index.min(chars.len());
-    let start = chars[..index]
-        .iter()
-        .rposition(|c| is_yaml_blank(*c))
-        .map_or(0, |b| b + 1);
-    let Some(WrittenTag::Shorthand(suffix)) = written_tag(chars, start) else {
-        return None;
+    let before = &chars[..index];
+    // A verbatim tag may hold flow indicators; a shorthand one starts after a blank or one of them
+    let verbatim = before
+        .windows(2)
+        .rposition(|w| w == ['!', '<'])
+        .filter(|at| !before[*at..].contains(&'>'));
+    let start = verbatim.unwrap_or_else(|| {
+        before
+            .iter()
+            .rposition(|c| is_yaml_blank(*c) || matches!(c, '[' | '{' | ','))
+            .map_or(0, |b| b + 1)
+    });
+    let shorthand = match written_tag(chars, start)? {
+        WrittenTag::Verbatim(text) => {
+            let full = percent_decoded(&text);
+            full.strip_prefix("tag:yaml.org,2002:")
+                .map_or_else(|| full.clone(), |name| format!("!!{name}"))
+        }
+        WrittenTag::Shorthand(suffix) => {
+            let written: String = chars[start..]
+                .iter()
+                .take_while(|c| **c == '!' || !is_tag_end(**c))
+                .collect();
+            let handle_end = written.rfind('!')? + 1;
+            // A handle a %TAG directive declares is shown as written, not resolved
+            format!("{}{}", &written[..handle_end], percent_decoded(&suffix))
+        }
     };
-    let decoded = percent_decoded(&suffix);
-    if decoded.contains('\u{FFFD}') {
+    if shorthand.contains('\u{FFFD}') {
         return None;
     }
-    let handle_end = chars[start..]
+    // Java places a node, and so its tag, where its anchor is written
+    let blanks = chars[..start]
         .iter()
-        .position(|c| is_yaml_blank(*c))
-        .map_or(chars.len(), |e| start + e);
-    let handle: String = {
-        let written = &chars[start..handle_end];
-        let last = written.iter().rposition(|c| *c == '!')?;
-        written[..=last].iter().collect()
+        .rev()
+        .take_while(|c| matches!(c, ' ' | '\t'))
+        .count();
+    let anchor = chars[..start - blanks]
+        .iter()
+        .rposition(|c| is_tag_end(*c))
+        .map_or(0, |b| b + 1);
+    let node = if blanks > 0 && chars.get(anchor) == Some(&'&') {
+        anchor
+    } else {
+        start
     };
-    let shorthand = format!("{handle}{decoded}");
-    let column = position.column.checked_sub(u32::try_from(index - start).ok()?)?;
+    let column = position.column.checked_sub(u32::try_from(index - node).ok()?)?;
     Some(problem(
         Position {
             line: position.line,
@@ -445,13 +470,15 @@ fn written_tag(chars: &[char], index: usize) -> Option<WrittenTag> {
         let end = rest.iter().position(|c| *c == '>')?;
         return Some(WrittenTag::Verbatim(rest[2..end].iter().collect()));
     }
-    let end = rest
-        .iter()
-        .position(|c| is_yaml_blank(*c) || matches!(c, ',' | '[' | ']' | '{' | '}'))
-        .unwrap_or(rest.len());
+    let end = rest.iter().position(|c| is_tag_end(*c)).unwrap_or(rest.len());
     let token = &rest[..end];
     let handle = token.iter().rposition(|c| *c == '!')?;
     Some(WrittenTag::Shorthand(token[handle + 1..].iter().collect()))
+}
+
+/// Where a shorthand tag ends: a blank, or a flow indicator, which a tag character cannot be.
+fn is_tag_end(c: char) -> bool {
+    is_yaml_blank(c) || matches!(c, ',' | '[' | ']' | '{' | '}')
 }
 
 fn is_yaml_blank(c: char) -> bool {
