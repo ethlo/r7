@@ -151,10 +151,13 @@ class HelidonHttp2Test
     {
         final HttpClient client = client();
         client.send(get(this.withHttp2, "/warmup"), HttpResponse.BodyHandlers.ofString());
-        // Not a response of the gateway's own (Níma answered 500): the stream is reset, and the
-        // connection's other streams carry on.
+        // Not a response of the gateway's own (Níma answered 500): this stream alone is reset,
+        // with INTERNAL_ERROR, which the client reports as such (a closed connection reads as
+        // an end of stream or a GOAWAY instead), and the connection's other streams carry on.
         assertThatThrownBy(() -> client.send(get(this.withHttp2, "/broken"), HttpResponse.BodyHandlers.ofString()))
-                .isInstanceOf(IOException.class);
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("RST_STREAM")
+                .hasMessageContaining("Internal error");
         final HttpResponse<String> after = client.send(get(this.withHttp2, "/after"), HttpResponse.BodyHandlers.ofString());
         assertThat(after.version()).isEqualTo(HttpClient.Version.HTTP_2);
         assertThat(after.body()).isEqualTo("GET 0");
