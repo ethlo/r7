@@ -1041,7 +1041,7 @@
     "error" : "t.yaml:1:4: !!float is a YAML tag, which r7 does not read; write the value without it\nt.yaml: 1 error"
   }, {
     "yaml" : "a: !!binary a",
-    "error" : "t.yaml:1:14: invalid YAML: Unexpected end of base64-encoded String: base64 variant 'MIME' expects padding (one or more '=' characters) at the end. This Base64Variant might have been incorrectly configured\nt.yaml: 1 error"
+    "error" : "t.yaml:1:4: !!binary is a YAML tag, which r7 does not read; write the value without it\nt.yaml: 1 error"
   }, {
     "yaml" : "a: !!map {b: 1}",
     "error" : "t.yaml:1:4: !!map is a YAML tag, which r7 does not read; write the value without it\nt.yaml: 1 error"
@@ -1070,6 +1070,89 @@
   }, {
     "yaml" : "a: !!str [1]",
     "error" : "t.yaml:1:4: !!str is a YAML tag, which r7 does not read; write the value without it\nt.yaml: 1 error"
+  }, {
+    "yaml" : "!custom a: 1",
+    "error" : "t.yaml:1:1: !custom is a YAML tag, which r7 does not read; write the value without it\nt.yaml: 1 error"
+  }, {
+    "yaml" : "!!str a: 1",
+    "tree" : {
+      "map" : {
+        "a" : {
+          "int" : "1"
+        }
+      }
+    },
+    "positions" : {
+      "" : "1:1",
+      "/a" : "1:10"
+    },
+    "key_positions" : {
+      "/a" : "1:1"
+    }
+  }, {
+    "yaml" : "a: 1\n!!str b: 2",
+    "tree" : {
+      "map" : {
+        "a" : {
+          "int" : "1"
+        },
+        "b" : {
+          "int" : "2"
+        }
+      }
+    },
+    "positions" : {
+      "" : "1:1",
+      "/a" : "1:4",
+      "/b" : "2:10"
+    },
+    "key_positions" : {
+      "/a" : "1:1",
+      "/b" : "2:1"
+    }
+  }, {
+    "yaml" : "a: 1\n!custom b: 2",
+    "error" : "t.yaml:2:1: !custom is a YAML tag, which r7 does not read; write the value without it\nt.yaml: 1 error"
+  }, {
+    "yaml" : "a:\n  !custom b: 1",
+    "error" : "t.yaml:2:3: !custom is a YAML tag, which r7 does not read; write the value without it\nt.yaml: 1 error"
+  }, {
+    "yaml" : "- !!int 5: x",
+    "error" : "t.yaml:1:3: !!int is a YAML tag, which r7 does not read; write the value without it\nt.yaml: 1 error"
+  }, {
+    "yaml" : "{!custom a: 1}",
+    "error" : "t.yaml:1:2: !custom is a YAML tag, which r7 does not read; write the value without it\nt.yaml: 1 error"
+  }, {
+    "yaml" : "!custom\na: 1",
+    "error" : "t.yaml:1:1: !custom is a YAML tag, which r7 does not read; write the value without it\nt.yaml: 1 error"
+  }, {
+    "yaml" : "! a: 1",
+    "tree" : {
+      "map" : {
+        "a" : {
+          "int" : "1"
+        }
+      }
+    },
+    "positions" : {
+      "" : "1:1",
+      "/a" : "1:6"
+    },
+    "key_positions" : {
+      "/a" : "1:1"
+    }
+  }, {
+    "yaml" : "﻿a: *missing",
+    "error" : "t.yaml:1:4: *missing is an alias, which r7 does not read; write the value out in full\nt.yaml: 1 error"
+  }, {
+    "yaml" : "a: 1\rb: *missing",
+    "error" : "t.yaml:2:4: *missing is an alias, which r7 does not read; write the value out in full\nt.yaml: 1 error"
+  }, {
+    "yaml" : "a: 1\n--- !custom\nb: 2\n",
+    "error" : "t.yaml:2:5: !custom is a YAML tag, which r7 does not read; write the value without it\nt.yaml: 1 error"
+  }, {
+    "yaml" : "a: 1\n--- *x\n",
+    "error" : "t.yaml:2:5: a second YAML document starts here; a config file holds one\nt.yaml: 1 error"
   }, {
     "yaml" : "a: \"line\\nbreak\\t\\u00e6\"",
     "tree" : {
