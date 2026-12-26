@@ -107,7 +107,9 @@ pub fn parse_literal(text: &str) -> Option<IpAddr> {
     text.parse().ok()
 }
 
-fn is_dotted_quad(value: &str) -> bool {
+/// Whether `value` is four decimal numbers from 0 to 255 joined by dots, none with a leading
+/// zero (which some resolvers read as octal).
+pub fn is_dotted_quad(value: &str) -> bool {
     let octets: Vec<&str> = value.split('.').collect();
     octets.len() == 4
         && octets.iter().all(|octet| {

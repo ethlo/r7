@@ -185,7 +185,8 @@ fn server(authority: &str) -> Result<Option<(String, Option<u32>)>, String> {
 
 /// Java's `UrlHosts.problem`: what is wrong with a host for a URL r7 connects to, or `None`. An
 /// IPv6 zone names an interface on one machine; a name whose only label starts with a digit, such
-/// as `123` or `0x7f`, is read by the system resolver as an IPv4 address.
+/// as `123` or `0x7f`, is read by the system resolver as an IPv4 address; and numbers that are not
+/// a strict dotted quad, such as `010.0.0.1`, are read differently by different resolvers.
 pub fn host_problem(host: &str) -> Option<&'static str> {
     if host.starts_with('[') {
         return host
@@ -194,9 +195,14 @@ pub fn host_problem(host: &str) -> Option<&'static str> {
     }
     // A trailing dot is the DNS root, not a second label
     let name = host.strip_suffix('.').unwrap_or(host);
-    let bare_number = !is_ipv4_quad(name) && !name.contains('.') && name.starts_with(|c: char| c.is_ascii_digit());
-    bare_number
-        .then_some("must have a host that is a name starting with a letter, or an IPv4 address written as four numbers")
+    let numbers = !name.is_empty()
+        && name
+            .split('.')
+            .all(|l| !l.is_empty() && l.bytes().all(|b| b.is_ascii_digit()));
+    let bare_number = !name.contains('.') && name.starts_with(|c: char| c.is_ascii_digit());
+    (!r7_config::cidr::is_dotted_quad(name) && (numbers || bare_number)).then_some(
+        "must have a host that is a name starting with a letter, or an IPv4 address written as four numbers from 0 to 255",
+    )
 }
 
 /// Java's `UrlHosts.hasUserInfo`: whether the URL's authority holds an `@`, read as text so a
@@ -232,14 +238,6 @@ fn user_info_end(url: &str) -> Option<usize> {
 }
 
 /// Java's `[0-9]{1,3}(\.[0-9]{1,3}){3}`: four runs of one to three digits, any value.
-fn is_ipv4_quad(host: &str) -> bool {
-    let parts: Vec<&str> = host.split('.').collect();
-    parts.len() == 4
-        && parts
-            .iter()
-            .all(|p| (1..=3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
-}
-
 fn port_of(text: &str) -> Result<Option<u32>, String> {
     if text.is_empty() {
         return Ok(None);

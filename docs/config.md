@@ -190,7 +190,7 @@ Defines the physical endpoints requests will be routed to. The upstream must con
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `url` | String | Yes | The fully qualified URL (must begin with `http://` or `https://`). The host is a name starting with a letter, an IPv4 address written as four numbers, or a bracketed IPv6 address without a zone: a bare number such as `123` or `0x7f` is refused, since the system resolver reads it as an IPv4 address. User info (`user:password@`) is refused, and not repeated in the message: r7 never sends it, so set credentials with `InjectBasicAuth`. For `https`, the certificate chain is checked against the JVM trust store and the certificate must name the target's host. |
+| `url` | String | Yes | The fully qualified URL (must begin with `http://` or `https://`). The host is a name starting with a letter, an IPv4 address written as four numbers from 0 to 255 without leading zeros, or a bracketed IPv6 address without a zone: a bare number such as `123` or `0x7f`, and `010.0.0.1`, are refused, since resolvers read them as IPv4 addresses in different ways. A port is 1 to 65535. The URL holds no query or fragment (each request carries the client's query) and is ASCII: percent-encode other characters in the path. Its path is prepended to every forwarded request path. User info (`user:password@`) is refused, and not repeated in the message: r7 never sends it, so set credentials with `InjectBasicAuth`. For `https`, the certificate chain is checked against the JVM trust store and the certificate must name the target's host. |
 
 ### Health Check (`health_check`)
 
