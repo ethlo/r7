@@ -5,7 +5,7 @@ routes:
           prefix: /
     upstream:
       targets:
-        - url: http://user:secret@127.0.0.1:9
+        - url: http://127.0.0.1:9
     filters:
       - InjectBasicAuth:
           username: svc
