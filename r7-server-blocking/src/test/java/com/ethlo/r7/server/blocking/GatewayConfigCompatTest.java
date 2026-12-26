@@ -231,7 +231,8 @@ class GatewayConfigCompatTest
             {
                 if (Files.exists(dir.resolve(name)))
                 {
-                    inputs.put(name, GoldenFiles.readString(dir.resolve(name)));
+                    // Replacement characters, for a case of a file that is not UTF-8
+                    inputs.put(name, new String(GoldenFiles.readBytes(dir.resolve(name)), StandardCharsets.UTF_8));
                 }
             }
             cases.add(new Case(dir, inputs));

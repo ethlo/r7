@@ -10,9 +10,15 @@ const VALIDATE_ONLY: &str = "--validate-only";
 const USAGE_ERROR: u8 = 2;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Lossy, as Java decodes them: an argument that is not UTF-8 still gets the usage text
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
     if args.len() == 1 && args[0] == VALIDATE_ONLY {
-        let env = |name: &str| std::env::var(name).ok();
+        // Lossy, as Java decodes the environment: a file named by a value that is not UTF-8 is
+        // then not found and refused, never taken for an unset variable
+        let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
         let outcome = check::run(&env, &env);
         print!("{}", outcome.out);
         eprint!("{}", outcome.err);

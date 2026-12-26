@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use r7_config::ConfigError;
 use r7_config::server;
-use r7_core::{build, view};
+use r7_core::{build, check, view};
 use serde_json::Value;
 
 /// Where a regular expression's refusal stops being the same: the rest is the engine's own
@@ -84,16 +84,16 @@ fn routes_yaml_as_java_builds_it() {
         let mut env = base.clone();
         env.insert("COMPAT_CASE_DIR".to_owned(), case_dir.clone());
         let lookup = |name: &str| env.get(name).cloned();
-        let text = std::fs::read_to_string(dir.join("routes.yaml")).unwrap();
         let file = Path::new(&case_dir).join("routes.yaml");
+        let text = check::decode(&file, std::fs::read(&file).unwrap());
         let name = dir.file_name().unwrap().to_string_lossy().into_owned();
         let want: Vec<String> = stderr
             .lines()
             .filter(|l| l.starts_with("<case>/routes.yaml"))
             .map(comparable)
             .collect();
-        let built = build::load(&file, &text, &lookup)
-            .and_then(|_| build::build_from(&file, &text, &lookup))
+        let built = text
+            .and_then(|text| build::load(&file, &text, &lookup).and_then(|_| build::build_from(&file, &text, &lookup)))
             .map_err(|e| lines(&e, &case_dir));
         checked += 1;
         if let (Ok(snapshot), Some(want)) = (&built, expected["effective"].as_object()) {

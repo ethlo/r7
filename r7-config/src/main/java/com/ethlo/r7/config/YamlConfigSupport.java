@@ -2,6 +2,7 @@ package com.ethlo.r7.config;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.CharacterCodingException;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -155,6 +156,11 @@ public final class YamlConfigSupport
         try
         {
             contents = Files.readString(yamlFile);
+        }
+        catch (final CharacterCodingException e)
+        {
+            // As the routes file: a malformed file is refused as a problem in it, not a stack trace
+            throw new ConfigurationException("is not valid UTF-8").in(yamlFile, null);
         }
         catch (IOException e)
         {

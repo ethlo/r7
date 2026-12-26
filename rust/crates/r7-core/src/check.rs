@@ -115,7 +115,16 @@ fn require_routes_file(routes: &Path) -> Result<(), Failure> {
 }
 
 fn read(file: &Path) -> Result<String, Failure> {
-    std::fs::read_to_string(file).map_err(|e| Failure::Message(format!("cannot read {}: {e}", file.display())))
+    let bytes = std::fs::read(file).map_err(|e| Failure::Message(format!("cannot read {}: {e}", file.display())))?;
+    decode(file, bytes).map_err(Failure::Config)
+}
+
+/// Java's `ConfigurationManager.decode`: strict UTF-8, a malformed file refused as a problem in
+/// it rather than read with replacement characters.
+pub fn decode(file: &Path, bytes: Vec<u8>) -> Result<String, ConfigError> {
+    String::from_utf8(bytes).map_err(|_| {
+        ConfigError::new(vec![r7_config::ConfigProblem::new(None, "is not valid UTF-8")]).in_file(file, |_| None)
+    })
 }
 
 fn absolute(path: &Path) -> String {
