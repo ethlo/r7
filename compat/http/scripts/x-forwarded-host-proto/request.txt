@@ -1,0 +1,8 @@
+GET /echo/who HTTP/1.1\r\n
+Host: api.example.com\r\n
+X-Forwarded-Host: evil.example.com\r\n
+X-Forwarded-Proto: https\r\n
+X-Forwarded-Port: 443\r\n
+X-Forwarded-Prefix: /evil\r\n
+Connection: close\r\n
+\r\n

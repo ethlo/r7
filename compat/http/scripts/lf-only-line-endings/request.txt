@@ -1,0 +1,4 @@
+GET /echo/items HTTP/1.1\n
+Host: api.example.com\n
+Connection: close\n
+\n

@@ -15,7 +15,6 @@ public record RouteConfigDto(
         int order,
         MatchDto match,
         JournalDto journal,
-        String destination,
         UpstreamDto upstream,
         List<FilterDto> filters,
         @JsonProperty("filter_nodes")

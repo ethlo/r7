@@ -1,0 +1,10 @@
+GET /echo/items?a=1&b=two HTTP/1.1\r\n
+Host: 127.0.0.1:<upstream-port>\r\n
+Accept: application/json\r\n
+User-Agent: compat/1.0\r\n
+X-Forwarded-For: 127.0.0.1\r\n
+X-Forwarded-Host: api.example.com\r\n
+X-Forwarded-Proto: http\r\n
+X-Forwarded-Server: api.example.com\r\n
+X-Forwarded-Port: 80\r\n
+\r\n
