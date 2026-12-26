@@ -151,7 +151,7 @@ public final class R7Helidon
                 case Http2Config http2 -> new Http2ConnectionProvider().create(DATA_SOCKET, http2, configs);
                 default -> throw new IllegalStateException("No selector for " + protocol.type());
             };
-            selectors.add(new CountingSelector(selector, gateway.statistics()));
+            selectors.add(new CountingSelector(selector, gateway.statistics(), protocol instanceof Http1Config));
         }
         return selectors;
     }

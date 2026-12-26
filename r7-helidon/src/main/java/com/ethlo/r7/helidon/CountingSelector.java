@@ -1,5 +1,6 @@
 package com.ethlo.r7.helidon;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Set;
 
@@ -20,13 +21,21 @@ import io.helidon.webserver.spi.ServerConnectionSelector;
  */
 final class CountingSelector implements ServerConnectionSelector
 {
+    private static final byte[] HTTP2_PREFACE_START = "PRI * HTTP/2.0".getBytes(StandardCharsets.US_ASCII);
+
     private final ServerConnectionSelector delegate;
     private final ListenerStatistics statistics;
+    private final boolean fallback;
 
-    CountingSelector(final ServerConnectionSelector delegate, final ListenerStatistics statistics)
+    /**
+     * @param fallback whether this selector takes every connection the others would refuse, as
+     *                 the HTTP/1 selector must (see {@link #supports(BufferData)})
+     */
+    CountingSelector(final ServerConnectionSelector delegate, final ListenerStatistics statistics, final boolean fallback)
     {
         this.delegate = delegate;
         this.statistics = statistics;
+        this.fallback = fallback;
     }
 
     @Override
@@ -35,10 +44,41 @@ final class CountingSelector implements ServerConnectionSelector
         return this.delegate.bytesToIdentifyConnection();
     }
 
+    /**
+     * Helidon's HTTP/1 selector claims a connection only when its first line ends in
+     * {@code HTTP/1.1} and CRLF. With more than one selector - and a listener given selectors has
+     * its own derived ones too - a connection no selector claims is closed without a word: an
+     * HTTP/1.0 request, an unknown version, a request line ended by a bare LF. As the fallback,
+     * the HTTP/1 selector takes those as well, so that its parser answers them (505 for HTTP/1.0,
+     * 400 for the rest), as it does on a listener with one selector. An HTTP/2 preface stays
+     * HTTP/2's.
+     */
     @Override
     public Support supports(final BufferData data)
     {
-        return this.delegate.supports(data);
+        final Support support = this.delegate.supports(data);
+        if (support != Support.UNSUPPORTED || !this.fallback)
+        {
+            return support;
+        }
+        data.rewind();
+        return startsWith(data, HTTP2_PREFACE_START) ? Support.UNSUPPORTED : Support.SUPPORTED;
+    }
+
+    private static boolean startsWith(final BufferData data, final byte[] prefix)
+    {
+        if (data.available() < prefix.length)
+        {
+            return false;
+        }
+        for (final byte b : prefix)
+        {
+            if (data.read() != (b & 0xff))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
