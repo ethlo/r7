@@ -292,7 +292,8 @@ public final class ConfigMessages
      */
     public static String plainNumber(final double value)
     {
-        return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
+        // NaN and the infinities have no decimal form; no config file writes them
+        return Double.isFinite(value) ? BigDecimal.valueOf(value).stripTrailingZeros().toPlainString() : Double.toString(value);
     }
 
     /**

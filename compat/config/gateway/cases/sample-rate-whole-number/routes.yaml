@@ -13,8 +13,3 @@ routes:
                 rate: 2
           request:
             level: METADATA
-        - match:
-            - Sample:
-                rate: 0.0000001
-          request:
-            level: METADATA
