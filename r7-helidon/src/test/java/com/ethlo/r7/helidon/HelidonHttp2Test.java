@@ -1,6 +1,7 @@
 package com.ethlo.r7.helidon;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -46,6 +47,12 @@ class HelidonHttp2Test
             ScriptedUpstream.Request request;
             while ((request = c.readRequest()) != null)
             {
+                if (request.requestLine().contains(" /broken "))
+                {
+                    // A body that fails before its first byte: a chunk size with a sign.
+                    c.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n+5\r\nhello\r\n0\r\n\r\n");
+                    return;
+                }
                 final String body = request.method() + " " + request.body().length;
                 c.write("HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nKeep-Alive: timeout=5\r\nContent-Length: " + body.length() + "\r\n\r\n" + body);
             }
@@ -137,6 +144,23 @@ class HelidonHttp2Test
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(), HttpResponse.BodyHandlers.ofString());
         assertThat(post.version()).isEqualTo(HttpClient.Version.HTTP_2);
         assertThat(post.body()).isEqualTo("POST 100000");
+    }
+
+    @Test
+    void anUpstreamBodyThatFailsBeforeItsFirstByteResetsTheStream() throws Exception
+    {
+        final HttpClient client = client();
+        client.send(get(this.withHttp2, "/warmup"), HttpResponse.BodyHandlers.ofString());
+        // Not a response of the gateway's own (Níma answered 500): this stream alone is reset,
+        // with INTERNAL_ERROR, which the client reports as such (a closed connection reads as
+        // an end of stream or a GOAWAY instead), and the connection's other streams carry on.
+        assertThatThrownBy(() -> client.send(get(this.withHttp2, "/broken"), HttpResponse.BodyHandlers.ofString()))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("RST_STREAM")
+                .hasMessageContaining("Internal error");
+        final HttpResponse<String> after = client.send(get(this.withHttp2, "/after"), HttpResponse.BodyHandlers.ofString());
+        assertThat(after.version()).isEqualTo(HttpClient.Version.HTTP_2);
+        assertThat(after.body()).isEqualTo("GET 0");
     }
 
     @Test

@@ -277,28 +277,35 @@ public abstract class UpstreamConformanceKit
     @Test
     void aShortContentLengthBodyNeverLooksComplete() throws Exception
     {
-        assertIncompleteThenNextIsClean("shortbody");
+        assertIncompleteThenNextIsClean("shortbody", true);
     }
 
     @Test
     void aMalformedChunkSizeNeverLooksComplete() throws Exception
     {
-        assertIncompleteThenNextIsClean("signedchunk");
+        assertIncompleteThenNextIsClean("signedchunk", false);
     }
 
     @Test
     void aChunkLongerThanItsSizeNeverLooksComplete() throws Exception
     {
-        assertIncompleteThenNextIsClean("longchunk");
+        assertIncompleteThenNextIsClean("longchunk", true);
     }
 
-    private void assertIncompleteThenNextIsClean(final String name) throws Exception
+    /**
+     * @param relayed whether the upstream sends body bytes before its framing fails: then they,
+     *                and the head before them, must reach the client before the connection drops
+     */
+    private void assertIncompleteThenNextIsClean(final String name, final boolean relayed) throws Exception
     {
         final Response first = get(name);
-        // An error of the gateway's own is fine (a server that buffered the head can still turn
-        // it into one); what must not happen is the upstream's broken body arriving as a whole.
-        assertThat(first.status >= 500 || !first.complete)
-                .as("a response the upstream framed wrongly reached the client as complete: %s", first)
+        // What must not happen is the upstream's broken body arriving as a whole, or a 500 that
+        // reads as a complete answer of the gateway's (Níma sent one of its own while what was
+        // relayed sat in its buffer). The client sees the head it was promised and then the
+        // truncation, or a 502 from a server that could still take the head back; a body that
+        // failed before its first byte may instead end in a connection dropped before any answer.
+        assertThat(first.status == 502 || (first.status == 200 && !first.complete) || (!relayed && first.status == -1))
+                .as("a response the upstream framed wrongly reached the client as complete, or as the gateway's own failure: %s", first)
                 .isTrue();
         final Response second = get(name);
         assertThat(second.status).isEqualTo(200);

@@ -41,7 +41,7 @@ public final class RemoteAddrFactory implements GatewayPredicateFactory<RemoteAd
         @Override
         public void validate(final ValidationResult result)
         {
-            final ValidatorUtils validator = new ValidatorUtils(result).required("source", this.source());
+            new ValidatorUtils(result).required("source", this.source());
 
             if (this.source() != null)
             {
@@ -51,7 +51,8 @@ public final class RemoteAddrFactory implements GatewayPredicateFactory<RemoteAd
                 }
                 catch (final IllegalArgumentException e)
                 {
-                    validator.invalid("source", this.source(), "Invalid IP or CIDR notation");
+                    // The parser's message says what is wrong and, where it can, what to write
+                    result.addError("source", e.getMessage());
                 }
             }
         }

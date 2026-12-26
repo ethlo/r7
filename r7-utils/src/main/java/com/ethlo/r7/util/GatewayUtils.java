@@ -1,7 +1,7 @@
 package com.ethlo.r7.util;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -16,7 +16,7 @@ public class GatewayUtils
             return Map.of();
         }
 
-        final Map<String, List<String>> map = new HashMap<>();
+        final Map<String, List<String>> map = new LinkedHashMap<>();
         attributes.forEach((name, value) ->
                 {
                     map.compute(name, (k, values) -> {

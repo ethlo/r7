@@ -40,6 +40,7 @@ import com.ethlo.r7.upstream.Tunnel;
 import com.ethlo.r7.upstream.UpstreamRelay;
 import com.ethlo.r7.util.ImmutableGatewayRequest;
 import com.ethlo.r7.util.ImmutableGatewayResponse;
+import com.ethlo.r7.util.IpAddresses;
 import com.ethlo.r7.util.MutableFastGatewayHeaders;
 
 /**
@@ -706,7 +707,7 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
     public String forwardedFor()
     {
         final InetSocketAddress peer = peerAddress();
-        return upstreamRequest().remoteAddress() != null && peer != null ? peer.getAddress().getHostAddress() : "unknown";
+        return upstreamRequest().remoteAddress() != null && peer != null ? IpAddresses.format(peer.getAddress()) : "unknown";
     }
 
     @Override

@@ -30,7 +30,9 @@ import com.ethlo.r7.status.ManagementEndpoint;
 import com.ethlo.r7.status.VersionProvider;
 import com.ethlo.r7.util.SystemUtil;
 import io.helidon.http.HeaderNames;
-import io.helidon.http.Status;
+import io.helidon.http.http2.Http2ErrorCode;
+import io.helidon.http.http2.Http2Exception;
+import io.helidon.webserver.CloseConnectionException;
 import io.helidon.webserver.ProtocolConfigs;
 import io.helidon.webserver.WebServer;
 import io.helidon.webserver.http1.Http1Config;
@@ -112,7 +114,7 @@ public final class R7Helidon
                 // Refused as the body arrives, before r7 sees the request; BlockingGateway holds a
                 // server without this setting (a servlet container) to the same limit.
                 .maxPayloadSize(limits.maxEntitySize().bytes())
-                .routing(routing -> routing.any((req, res) -> gateway.handle(new HelidonGatewayExchange(gateway.pipeline(), req, res))))
+                .routing(routing -> routing.any((req, res) -> serve(gateway, req, res)))
                 // The management port: its own listener, with its own connection cap and idle
                 // timeout - it shares the process's descriptors with the data plane, and a client
                 // holding connections open must not starve the latter.
@@ -134,6 +136,28 @@ public final class R7Helidon
         logger.info("🚀 ethlo r7 Gateway - version {}, started in {}ms", VersionProvider.getVersion(), SystemUtil.getUptime().toMillis());
         logger.info("Gateway listening on {}:{}, management on {}:{}", core.host(), this.server.port(),
                 management.host(), this.server.port(MANAGEMENT_SOCKET));
+    }
+
+    /**
+     * One data-plane request. A response abandoned part-way must end without looking complete,
+     * and Níma does that quietly only for its own CloseConnectionException: on HTTP/1 it drops
+     * the connection, on HTTP/2 it resets the stream, with the code of an Http2Exception cause.
+     * Any other exception from a handler whose response has not reached the wire yet gets Níma's
+     * own 500, which reads as a complete answer of the gateway's: that was the case for an
+     * upstream body that failed before r7 had relayed a byte of it.
+     */
+    private static void serve(final BlockingGateway gateway, final ServerRequest req, final ServerResponse res)
+    {
+        try
+        {
+            gateway.handle(new HelidonGatewayExchange(gateway.pipeline(), req, res));
+        }
+        catch (final BlockingGateway.ResponseAbortedException e)
+        {
+            throw new CloseConnectionException(e.getMessage(), req.prologue().protocolVersion().startsWith("2")
+                    ? new Http2Exception(Http2ErrorCode.INTERNAL, e.getMessage(), e)
+                    : e);
+        }
     }
 
     /**
@@ -205,7 +229,7 @@ public final class R7Helidon
     {
         final ManagementEndpoint.Response response = endpoint.handle(req.prologue().method().text(), req.path().path(),
                 req.headers().first(HeaderNames.HOST).orElse(null), req.headers().first(HeaderNames.ACCEPT).orElse(null));
-        res.status(Status.create(response.status()));
+        res.status(HelidonStatuses.of(response.status()));
         for (final Map.Entry<String, String> header : response.headers().entrySet())
         {
             res.header(HeaderNames.create(header.getKey()), header.getValue());

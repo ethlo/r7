@@ -103,4 +103,20 @@ class CidrRangeTest
         assertThatIllegalArgumentException().isThrownBy(() -> CidrRange.parse("   "));
         assertThatIllegalArgumentException().isThrownBy(() -> CidrRange.parse(null));
     }
+
+    @Test
+    void anIpv4AddressMustBeFourDecimalNumbers()
+    {
+        assertThatIllegalArgumentException().isThrownBy(() -> CidrRange.parse("10.0.0/8")).withMessageContaining("four numbers");
+        assertThatIllegalArgumentException().isThrownBy(() -> CidrRange.parse("10.1")).withMessageContaining("four numbers");
+        assertThatIllegalArgumentException().isThrownBy(() -> CidrRange.parse("010.0.0.1")).withMessageContaining("four numbers");
+        assertThatIllegalArgumentException().isThrownBy(() -> CidrRange.parse("10.0.0.256/32")).withMessageContaining("four numbers");
+        assertThat(CidrRange.parse("0.0.0.0/0")).isNotNull();
+    }
+
+    @Test
+    void anIpv4MappedAddressIsWrittenAsIpv4()
+    {
+        assertThatIllegalArgumentException().isThrownBy(() -> CidrRange.parse("::ffff:10.0.0.1/128")).withMessageContaining("write the IPv4 address, 10.0.0.1");
+    }
 }
