@@ -1,0 +1,13 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix: {prefix: /api}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    filters:
+      - JwtAuth:
+          issuer: https://auth.example.com/realms/tenant-a
+          jwks_url: https://auth.example.com/realms/tenant-a/protocol/openid-connect/certs
+          audience: api
+          jwks_cache_duration: 30s

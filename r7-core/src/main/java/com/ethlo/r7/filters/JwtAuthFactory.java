@@ -28,6 +28,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.ethlo.r7.config.ConfigMessages;
 import com.ethlo.r7.api.Claims;
 import com.ethlo.r7.api.ClientRequestGatewayExchange;
 import com.ethlo.r7.api.ClientRequestGatewayFilter;
@@ -300,7 +301,7 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
             if (this.jwksCacheDuration != null && this.jwksCacheDuration.compareTo(MIN_JWKS_CACHE_DURATION) < 0)
             {
                 validator.invalid("jwks_cache_duration", this.jwksCacheDuration,
-                        "Must be at least " + MIN_JWKS_CACHE_DURATION + ", or the keys are fetched again on practically every request");
+                        "Must be at least " + ConfigMessages.quote(MIN_JWKS_CACHE_DURATION) + ", or the keys are fetched again on practically every request");
             }
             final Set<String> targets = new HashSet<>();
             this.forwardClaimsAsHeaders().forEach((claim, header) ->

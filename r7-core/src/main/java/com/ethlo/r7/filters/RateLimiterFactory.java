@@ -167,8 +167,8 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                         catch (final ArithmeticException e)
                         {
                             result.addError(
-                                    "refill_tokens/refill_period",
-                                    "Tokens * Period product is too large, causing overflow. Reduce one or both values."
+                                    "refill_period",
+                                    "must be at most 292 years, the longest period counted in nanoseconds"
                             );
                         }
                         catch (final IllegalArgumentException e)
@@ -178,8 +178,8 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                             if (e.getMessage() != null && e.getMessage().contains("highest supported rate"))
                             {
                                 result.addError(
-                                        "refill_tokens/refill_period",
-                                        "Rate exceeds the maximum supported limit of 1 token per nanosecond."
+                                        "refill_period",
+                                        "refill_tokens per refill_period must be at most 1 token per nanosecond"
                                 );
                             }
                             else

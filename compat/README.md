@@ -183,3 +183,7 @@ the fixed form becomes the contract, and the files here are regenerated with the
   two filters is refused rather than keeping the first, an empty entry (`-` alone) in `routes`,
   `filters` or `upstream.targets` is refused at its line, and the predicates of one `match` entry
   are built, shown and reported in the order they are written.
+- Filter messages name settings and durations as the file writes them: `same_site` (not
+  `sameSite`), `must be at least 1m` (not `PT1M`), a RateLimiter refill problem under
+  `refill_period` (not a path `refill_tokens/refill_period` no line can be found for), and a
+  BasicAuth realm's characters by code point.
