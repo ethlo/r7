@@ -54,6 +54,16 @@ fn java_escape(letter: char, in_class: bool) -> bool {
     ANYWHERE.contains(letter) || (!in_class && OUTSIDE_ONLY.contains(letter))
 }
 
+/// What Java's `x` flag skips as blank: ASCII white space only.
+fn java_blank(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\u{B}' | '\u{C}' | '\r')
+}
+
+/// Where Java ends a `#` comment: at `\n` with `d` on, else at any line terminator.
+fn line_end(c: char, unix_lines: bool) -> bool {
+    c == '\n' || (!unix_lines && matches!(c, '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'))
+}
+
 fn for_the_engine(expression: &str) -> Result<String, String> {
     let chars: Vec<char> = expression.chars().collect();
     let name_ok = |name: &[char]| {
@@ -66,9 +76,26 @@ fn for_the_engine(expression: &str) -> Result<String, String> {
     };
     let mut out = String::with_capacity(expression.len());
     let mut class_depth = 0usize;
-    // Whether `x` (comments) is on, and what it was outside each open group
+    // Whether `x` (comments) and `d` (only `\n` ends a line) are on, and what they were outside
+    // each open group
     let mut comments = false;
-    let mut outer: Vec<bool> = Vec::new();
+    let mut unix_lines = false;
+    let mut outer: Vec<(bool, bool)> = Vec::new();
+    // Java's `peekPastWhitespace`: from `j`, past blanks and `#` comments while comments are on
+    let past_blanks = |mut j: usize, comments: bool, unix_lines: bool| -> usize {
+        while comments && j < chars.len() {
+            if java_blank(chars[j]) {
+                j += 1;
+            } else if chars[j] == '#' {
+                j = (j..chars.len())
+                    .find(|&k| line_end(chars[k], unix_lines))
+                    .unwrap_or(chars.len());
+            } else {
+                break;
+            }
+        }
+        j
+    };
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
@@ -111,87 +138,111 @@ fn for_the_engine(expression: &str) -> Result<String, String> {
                 }
                 None => {}
             },
-            // Java reads a comment inside a class too
-            // Left out: the engine keeps `#` and blanks inside a class as characters
+            // Java reads a comment inside a class too. It ends at a line end, which stays: a
+            // blank, or a character in its own right
             '#' if comments => {
                 i = (i..chars.len())
-                    .find(|&j| chars[j] == '\n')
-                    .map_or(chars.len(), |j| j + 1);
+                    .find(|&j| line_end(chars[j], unix_lines))
+                    .unwrap_or(chars.len());
                 continue;
             }
-            ' ' | '\t' | '\n' | '\u{B}' | '\u{C}' | '\r' if comments && class_depth > 0 => {
+            // Left out: the engine keeps `#` and blanks inside a class as characters
+            c if comments && class_depth > 0 && java_blank(c) => {
+                i += 1;
+                continue;
+            }
+            // Java skips only ASCII blanks; the engine would skip these too
+            c if comments && c.is_whitespace() && !java_blank(c) => {
+                out.push_str(&format!("\\x{{{:X}}}", u32::from(c)));
                 i += 1;
                 continue;
             }
             '[' => class_depth += 1,
             ']' if class_depth > 0 => class_depth -= 1,
             '(' if class_depth == 0 => {
-                if chars.get(i + 1) == Some(&'?') {
-                    match chars.get(i + 2) {
-                        // Python's named groups, and conditionals, which the engine reads
-                        Some('P' | '(') => return Err(format!("Unknown inline modifier near index {}", i + 2)),
+                // With comments on, Java reads `( ?i)` as `(?i)`
+                let question = past_blanks(i + 1, comments, unix_lines);
+                if chars.get(question) == Some(&'?') {
+                    let k = question + 1;
+                    match chars.get(k) {
+                        Some('$' | '@') => return Err(format!("Unknown group type near index {k}")),
                         Some('<')
-                            if !matches!(chars.get(i + 3), Some('=' | '!')) && !name_at(i + 3).is_some_and(name_ok) =>
+                            if !matches!(chars.get(k + 1), Some('=' | '!')) && !name_at(k + 1).is_some_and(name_ok) =>
                         {
                             return Err(format!(
                                 "capturing group name does not start with a Latin letter near index {}",
-                                i + 3
+                                k + 1
                             ));
+                        }
+                        Some(':' | '=' | '!' | '>' | '<') => {
+                            outer.push((comments, unix_lines));
+                            out.push_str("(?");
+                            i = k;
+                            continue;
                         }
                         _ => {}
                     }
-                    // Inline flags: `(?x)` holds to the end of the group it is in, `(?x:...)` inside
-                    let flags_end = (i + 2..chars.len()).find(|&j| !chars[j].is_ascii_alphabetic() && chars[j] != '-');
-                    if let Some(end) = flags_end.filter(|&j| matches!(chars[j], ')' | ':')) {
-                        let flags: String = chars[i + 2..end].iter().collect();
-                        // Java's flags, and a second `-`, which Java refuses
-                        if let Some(bad) = flags
-                            .char_indices()
-                            .find(|&(at, f)| !JAVA_FLAGS.contains(f) || (f == '-' && flags[..at].contains('-')))
-                        {
-                            return Err(format!("Unknown inline modifier near index {}", i + 2 + bad.0));
+                    // Inline flags, Java's `addFlag`: `(?x)` holds to the end of the group it is
+                    // in, `(?x:...)` inside. Once `x` is on, blanks and comments between the
+                    // flags are skipped, from the flag that turns it on
+                    let (mut now, mut unix_now) = (comments, unix_lines);
+                    let (mut on, mut off) = (String::new(), String::new());
+                    let mut negative = false;
+                    let mut j = past_blanks(k, now, unix_now);
+                    let end = loop {
+                        match chars.get(j) {
+                            Some(&end @ (')' | ':')) => break end,
+                            Some('-') if !negative => negative = true,
+                            Some(&f) if f != '-' && JAVA_FLAGS.contains(f) => {
+                                if negative {
+                                    off.push(f)
+                                } else {
+                                    on.push(f)
+                                }
+                                match f {
+                                    'x' => now = !negative,
+                                    'd' => unix_now = !negative,
+                                    _ => {}
+                                }
+                            }
+                            // Any other character, a second `-`, or the end
+                            _ => return Err(format!("Unknown inline modifier near index {j}")),
                         }
-                        let (on, off) = flags.split_once('-').unwrap_or((&flags, ""));
-                        let mut now = comments;
-                        if on.contains('x') {
-                            now = true;
-                        }
-                        if off.contains('x') {
-                            now = false;
-                        }
-                        if chars[end] == ':' {
-                            outer.push(comments);
-                        }
-                        comments = now;
-                        // The engine reads `i`, `m`, `s` and `x` as Java does. `d` (only `\n` ends a
-                        // line) is the engine's way already; `u` and `U` (Unicode case and classes)
-                        // and `c` (canonical equivalence) have no engine flag and are left out.
-                        let kept = |set: &str| -> String { set.chars().filter(|f| "imsx".contains(*f)).collect() };
-                        let (on, off) = (kept(on), kept(off));
-                        let mut flags = on;
-                        if !off.is_empty() {
-                            flags.push('-');
-                            flags.push_str(&off);
-                        }
-                        if chars[end] == ':' {
-                            out.push_str(&format!("(?{flags}:"));
-                        } else if flags.is_empty() {
-                            // Still a group to the engine, so the tokens on either side stay apart
-                            // (`\1(?d)0` is not `\10`) and a quantifier after it is refused as Java
-                            // refuses it: a flag the group sets already
-                            out.push_str(if now { "(?x)" } else { "(?-x)" });
-                        } else {
-                            out.push_str(&format!("(?{flags})"));
-                        }
-                        i = end + 1;
-                        continue;
+                        j = past_blanks(j + 1, now, unix_now);
+                    };
+                    if end == ':' {
+                        outer.push((comments, unix_lines));
                     }
+                    comments = now;
+                    unix_lines = unix_now;
+                    // The engine reads `i`, `m`, `s` and `x` as Java does. `d` (only `\n` ends a
+                    // line) is the engine's way already; `u` and `U` (Unicode case and classes)
+                    // and `c` (canonical equivalence) have no engine flag and are left out.
+                    let kept = |set: &str| -> String { set.chars().filter(|f| "imsx".contains(*f)).collect() };
+                    let (on, off) = (kept(&on), kept(&off));
+                    let mut flags = on;
+                    if !off.is_empty() {
+                        flags.push('-');
+                        flags.push_str(&off);
+                    }
+                    if end == ':' {
+                        out.push_str(&format!("(?{flags}:"));
+                    } else if flags.is_empty() {
+                        // Still a group to the engine, so the tokens on either side stay apart
+                        // (`\1(?d)0` is not `\10`) and a quantifier after it is refused as Java
+                        // refuses it: a flag the group sets already
+                        out.push_str(if now { "(?x)" } else { "(?-x)" });
+                    } else {
+                        out.push_str(&format!("(?{flags})"));
+                    }
+                    i = j + 1;
+                    continue;
                 }
-                outer.push(comments);
+                outer.push((comments, unix_lines));
             }
             ')' if class_depth == 0 => {
                 if let Some(was) = outer.pop() {
-                    comments = was;
+                    (comments, unix_lines) = was;
                 }
             }
             _ => {}
@@ -269,6 +320,62 @@ mod tests {
         let regex = compile("^(?x)[a ]$").unwrap();
         assert!(!regex.is_match(" ").unwrap());
         assert!(compile("(a)?(?(1)b|c)").is_err());
+    }
+
+    /// What Java's `Pattern.compile` says of each, from a probe on JDK 27.
+    #[test]
+    fn flag_lists_are_read_as_java_reads_them() {
+        let unknown = |at: usize| Err::<(), String>(format!("Unknown inline modifier near index {at}"));
+        for (pattern, java) in [
+            ("(?x d:a)", Ok(())),
+            ("(?x)(?d i)a", Ok(())),
+            ("(?x)(? i)a", Ok(())),
+            ("(?d x)a", unknown(3)),
+            ("(?x-x d)a", unknown(5)),
+            ("(?x#c\nd)a", Ok(())),
+            ("(?x\ti)a", Ok(())),
+            ("(?x d -i:a)", Ok(())),
+            ("(?x- i)a", Ok(())),
+            ("(?x)(?-x d)a", unknown(8)),
+            ("(?x d", unknown(5)),
+            ("(?x #c)a", unknown(8)),
+            ("(?x)(?#c)a", unknown(10)),
+            ("(?#c)a", unknown(2)),
+            ("(?x)( ?i)a", Ok(())),
+            ("(?x d\n:a)", Ok(())),
+            ("(?x z)a", unknown(4)),
+            ("(?x d- -i)a", unknown(7)),
+            ("(?x-  i)a", Ok(())),
+            ("(?i", unknown(3)),
+            ("(?P<id>a)", unknown(2)),
+            ("(?$a)", Err("Unknown group type near index 2".to_owned())),
+            ("(?@a)", Err("Unknown group type near index 2".to_owned())),
+            ("(?x)(? =a)", unknown(7)),
+        ] {
+            assert_eq!(for_the_engine(pattern).map(|_| ()), java, "{pattern:?}");
+        }
+    }
+
+    /// Java ends a comment at any line terminator unless `d` is on, and skips only ASCII blanks.
+    #[test]
+    fn comments_end_where_java_ends_them() {
+        assert!(compile("(?x)a#c\rb(").is_err());
+        assert!(compile("(?xd)a#c\rb(").is_ok());
+        assert!(compile("(?x)(?d)#c\r(").is_ok());
+        assert!(compile("(?x)(?-d)#c\r(").is_err());
+        assert!(compile("a(?x: #c\n)b(").is_err());
+        assert!(compile("(?x)[a#c\r]").is_ok());
+        for pattern in ["^(?x)a#c\u{2028}b$", "^(?x)a\u{2028}b$"] {
+            let regex = compile(pattern).unwrap();
+            assert!(
+                regex.is_match("a\u{2028}b").unwrap() && !regex.is_match("ab").unwrap(),
+                "{pattern:?}"
+            );
+        }
+        let regex = compile("^(?x)a\u{A0}b$").unwrap();
+        assert!(regex.is_match("a\u{A0}b").unwrap() && !regex.is_match("ab").unwrap());
+        let regex = compile("^(?x)( ?:a)( ?=b)b$").unwrap();
+        assert!(regex.is_match("ab").unwrap());
     }
 
     #[test]

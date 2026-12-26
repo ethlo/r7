@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use r7_config::safe_headers::{SAFE_REQUEST_HEADERS, SAFE_RESPONSE_HEADERS};
+use r7_config::safe_headers::{HeaderNameSet, SAFE_REQUEST_HEADERS, SAFE_RESPONSE_HEADERS};
 use serde_json::Value;
 
 #[test]
@@ -20,4 +20,13 @@ fn the_lists_are_java_s() {
         ours.sort_unstable();
         assert_eq!(ours, java, "{key}");
     }
+}
+
+#[test]
+fn every_name_is_compared_without_case() {
+    let set = HeaderNameSet::resolve(&["Content-Type"], ["X-Extra"], []);
+    assert!(set.contains("content-type") && set.contains("CONTENT-TYPE"));
+    assert!(set.contains("x-extra"));
+    let replaced = HeaderNameSet::resolve(&["accept"], [], ["X-Only"]);
+    assert!(replaced.contains("x-only") && !replaced.contains("accept"));
 }

@@ -121,7 +121,8 @@ class CompatVectorsTest
                 "http://api.example.com/ü", "ftp://api.example.com", "api.example.com", "//api.example.com", "http:/api.example.com",
                 "http://", "http:///x", "http://user:pw@api.example.com", "", " http://api.example.com", "http://api.example.com/\\x",
                 "http://300.1.1.1", "http://10.0.0.256", "http://1.2.3", "http://0.0.0.0", "http://api.example.com:065", "http://api.example.com:-1",
-                "http://ex%41mple.com", "  ", "http://api.example.com/x?"))
+                "http://ex%41mple.com", "  ", "http://api.example.com/x?", "http://[::ffff:192.168.001.1]/x", "http://[::ffff:192.168.1.1]/x",
+                "http://[::ffff:192.168.1.256]/x", "http://[::1.2.3.0004]/x", "http://[64:ff9b::192.0.2.33]:8080"))
         {
             final ObjectNode c = targets.addObject().put("url", url);
             final ValidationResult result = new ValidationResult();

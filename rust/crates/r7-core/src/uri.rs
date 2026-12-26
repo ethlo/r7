@@ -143,7 +143,7 @@ fn server(authority: &str) -> Result<Option<(String, Option<u32>)>, String> {
         };
         // A zone (scope id) after `%`: ASCII letters, digits, `_` and `.`
         let (address, zone) = literal.split_once('%').map_or((literal, None), |(a, z)| (a, Some(z)));
-        if address.parse::<std::net::Ipv6Addr>().is_err() {
+        if !is_ipv6(address) {
             return Err("Malformed IPv6 address".to_owned());
         }
         match zone {
@@ -183,15 +183,42 @@ fn server(authority: &str) -> Result<Option<(String, Option<u32>)>, String> {
     Ok(Some((host.to_owned(), port)))
 }
 
+/// Whether `address` is an IPv6 address as Java's `URI` reads one: its IPv4 part, if any, may
+/// write a number with leading zeros (`192.168.001.1`), which `UrlHosts.problem` then refuses.
+fn is_ipv6(address: &str) -> bool {
+    let Some((head, tail)) = address.rsplit_once(':').filter(|(_, tail)| tail.contains('.')) else {
+        return address.parse::<std::net::Ipv6Addr>().is_ok();
+    };
+    let numbers: Vec<Option<u8>> = tail
+        .split('.')
+        .map(|n| {
+            (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| n.parse::<u8>().ok())
+                .flatten()
+        })
+        .collect();
+    if numbers.len() != 4 || numbers.iter().any(Option::is_none) {
+        return false;
+    }
+    let quad: Vec<String> = numbers.into_iter().flatten().map(|n| n.to_string()).collect();
+    format!("{head}:{}", quad.join("."))
+        .parse::<std::net::Ipv6Addr>()
+        .is_ok()
+}
+
 /// Java's `UrlHosts.problem`: what is wrong with a host for a URL r7 connects to, or `None`. An
 /// IPv6 zone names an interface on one machine; a name whose only label starts with a digit, such
 /// as `123` or `0x7f`, is read by the system resolver as an IPv4 address; and numbers that are not
 /// a strict dotted quad, such as `010.0.0.1`, are read differently by different resolvers.
 pub fn host_problem(host: &str) -> Option<&'static str> {
-    if host.starts_with('[') {
-        return host
-            .contains('%')
-            .then_some("must not name an IPv6 zone (such as %eth0)");
+    if let Some(address) = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+        if address.contains('%') {
+            return Some("must not name an IPv6 zone (such as %eth0)");
+        }
+        let tail = address.rsplit_once(':').map_or(address, |(_, tail)| tail);
+        return (tail.contains('.') && !r7_config::cidr::is_dotted_quad(tail)).then_some(
+            "must write the IPv4 part of an IPv6 address as four numbers from 0 to 255, without leading zeros",
+        );
     }
     // A trailing dot is the DNS root, not a second label
     let name = host.strip_suffix('.').unwrap_or(host);
