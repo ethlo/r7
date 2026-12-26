@@ -2204,7 +2204,7 @@
 <li>Invalid regular expressions or malformed CIDR blocks.</li>
 <li>Cyclic/recursive <code>fallback</code> routing loops.</li>
 <li>Unresolvable environment variables without default values.</li>
-<li>Duplicate ids. Route ids and group ids share one namespace, so <code>gateway.route.group</code> and <code>fallback.route_id</code> always name one thing: <code>[routes.a] id is not unique: group and route ids share one namespace</code>.</li>
+<li>Duplicate ids. Route ids and group ids share one namespace, so <code>gateway.route.group</code> and <code>fallback.route_id</code> always name one thing: <code>routes.yaml:12:5: routes[1].id: 'a' is not unique: group and route ids share one namespace</code>, at the later declaration.</li>
 <li>An entry of <code>routes</code> that is neither a route nor a group: <code>needs 'id' for a route, or 'group' for a group of routes</code>; one with both, a group inside a group, or a route with <code>routes</code> is refused by name too.</li>
 <li>A <code>null</code> that would remove an inherited value (<code>upstream: null</code>, <code>targets: null</code>, <code>filters: null</code>): <code>null cannot remove an inherited upstream; leave the key out to inherit it.</code></li>
 <li>A journal rule that cannot be honoured, such as one that changes a request level that can be <code>FULL</code> after its body has streamed (see <a href="#journal-rules-on_request-on_response">Journal Rules</a>).</li>
@@ -4414,8 +4414,12 @@
 <p>A valid configuration prints one line on stdout and exits <code>0</code>:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="True-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>routes.yaml OK, with the built-in server defaults (no server.yaml)
 </span></code></pre></div>
-<p>An invalid one prints the errors startup would, prefixed with the file, on stderr and exits <code>1</code>:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="True-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>routes.yaml: [routes.api] id is not unique
+<p>An invalid one prints the errors startup would on stderr, one per line, and exits <code>1</code>. Each line
+is <code>file:line:column: path: message</code>, the form editors and terminals jump to; the path names routes
+and groups by their id and every other list entry by its index. A last line counts the errors:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="True-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>routes.yaml:11:7: routes.api.filters[0].AddRequestHeader.name: 'name' is required
+</span><span id="True-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>routes.yaml:11:7: routes.api.filters[0].AddRequestHeader.value: 'value' is required
+</span><span id="True-16-3"><a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a>routes.yaml: 2 errors
 </span></code></pre></div>
 <p>Any other argument exits <code>2</code>. Extension jars in the plugins directory (<code>plugins/</code> in the working directory, <code>R7_PLUGINS_DIR</code> to change it, <code>/app/plugins</code> in the image) are loaded as at startup, so mount them for the check too, or their filters are reported as unknown. The check reads the environment as startup does: every <code>${VAR}</code> without a default must be set, and so must <code>R7_FINGERPRINT_KEY</code> when there is no <code>server.yaml</code>. A CI job without production secrets sets placeholders; the check verifies their form, not their value.</p>
 <h3 id="server-configuration-server">Server Configuration (<code>server</code>)</h3>

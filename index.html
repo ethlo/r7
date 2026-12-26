@@ -1064,11 +1064,12 @@ so record them only on routes whose payloads you may keep.</p>
 <h3 id="a-config-that-is-checked-before-it-serves">A config that is checked before it serves</h3>
 <p>A typo in a gateway config usually shows up as a silent misroute in production. r7 refuses to
 start instead, and tells you exactly what is wrong:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="True-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>Unknown filter: 'AddResponseHeadr'. Did you mean 'AddResponseHeader'? Available filters are: …
+<div class="language-text highlight"><pre><span></span><code><span id="True-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>routes.yaml:14:9: routes.api.filters[0].AddResponseHeadr: unknown filter: 'AddResponseHeadr'. Did you mean 'AddResponseHeader'? Available filters are: …
+</span><span id="True-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>routes.yaml: 1 error
 </span></code></pre></div>
 <p>Unknown keys, invalid regular expressions, duplicate route ids, fallback loops and missing
-environment variables are all caught at startup. A misspelled option or broken YAML is reported
-with its line and column. Edit <code>routes.yaml</code> while r7 runs and it reloads on its own; an edit
+environment variables are all caught at startup. Every error names its file, line and column and
+the route, filter and option it is in. Edit <code>routes.yaml</code> while r7 runs and it reloads on its own; an edit
 that does not validate is rejected, and the routes you had keep serving traffic. In CI,
 <code>--validate-only</code> runs the same checks and exits <code>1</code> with the same messages, without starting
 anything (<a href="config/#checking-a-configuration-before-it-ships">checking a configuration</a>).</p>
