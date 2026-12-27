@@ -521,3 +521,54 @@ fn an_exchange_cut_off_in_a_filter_is_recorded_by_the_response_rules() {
         "recorded: {events:?}"
     );
 }
+
+fn runtime(routes: &str) -> Result<r7_server::runtime::Runtime, String> {
+    let snapshot = r7_core::build::build_from("routes.yaml".as_ref(), routes, &env).expect("routes.yaml");
+    let server = config(&std::env::temp_dir().join("r7-gateway-journal-unopened"));
+    r7_server::runtime::Runtime::new(&server, &snapshot, None)
+}
+
+/// A route whose rules can only cap a body or say NONE again journals nothing, and needs no
+/// journal.
+#[test]
+fn rules_that_raise_no_level_leave_a_route_silent() {
+    let routes = |level: &str| {
+        format!(
+            "routes:\n{}",
+            route(
+                "a",
+                1,
+                &format!(
+                    "    journal:\n      on_request:\n        - match: [Method: {{include: [GET]}}]\n          request: {{level: {level}, truncate_body_at: 1KB}}\n"
+                )
+            )
+        )
+    };
+    let silent = runtime(&routes("NONE")).expect("needs no journal");
+    assert!(silent.routes.list[0].journal.is_none());
+    assert!(
+        runtime(&routes("METADATA"))
+            .err()
+            .expect("refused")
+            .contains("is journaled")
+    );
+}
+
+/// Routes that inherit a rule share it, and with it the count of its failures.
+#[test]
+fn an_inherited_rule_is_compiled_once() {
+    let gateway = start(
+        "inherited",
+        &format!(
+            "journal:\n  on_request:\n    - match: [Method: {{include: [GET]}}]\n      request: {{level: METADATA}}\nroutes:\n{}{}",
+            route("a", 1, ""),
+            route("b", 1, "")
+        ),
+    );
+    let rule = |route: usize| {
+        let policy = gateway.gateway.current().routes.list[route].journal.clone();
+        policy.expect("journaled").on_request[0].clone()
+    };
+    assert!(Arc::ptr_eq(&rule(0), &rule(1)));
+    gateway.stop();
+}

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -69,6 +70,13 @@ class ForeignHttpJournalTest
                     unplaced.add(exchange);
                 }
             }
+        }
+
+        // Reads on from the first's checkpoint, which has it start at the oldest exchange without
+        // an end, and gives up on every such exchange at once
+        try (ScriptJournal journal = new ScriptJournal(dir.resolve("journals"), this.tmp, Duration.ofNanos(1)))
+        {
+            unplaced.addAll(journal.next());
         }
 
         final Map<String, DynamicTest> tests = new LinkedHashMap<>();

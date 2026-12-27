@@ -43,6 +43,14 @@ final class ScriptJournal implements AutoCloseable
 
     ScriptJournal(final Path journals, final Path checkpoints) throws IOException
     {
+        this(journals, checkpoints, Duration.ofDays(1));
+    }
+
+    /**
+     * @param maxAge how long an exchange may be without its end before a tick reports it abandoned
+     */
+    ScriptJournal(final Path journals, final Path checkpoints, final Duration maxAge) throws IOException
+    {
         final JsonLinesWriter json = new JsonLinesWriter(this.lines, true);
         final ExchangeCompletionListener exchanges = new ExchangeCompletionListener()
         {
@@ -108,7 +116,7 @@ final class ScriptJournal implements AutoCloseable
                 report("segment_quarantined " + reason);
             }
         };
-        this.tailer = new R7Tailer(journals, checkpoints, exchanges, integrity, ReassemblyOptions.DEFAULTS.withMaxAge(Duration.ofDays(1)));
+        this.tailer = new R7Tailer(journals, checkpoints, exchanges, integrity, ReassemblyOptions.DEFAULTS.withMaxAge(maxAge));
     }
 
     private void report(final String event)

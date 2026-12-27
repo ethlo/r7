@@ -812,15 +812,19 @@ fn dropping_the_last_handle_closes_the_shard() {
 }
 
 fn one_entry(dir: &Path) -> Result<(), r7_journal::JournalError> {
-    let shard = Shard::open(&ShardConfig {
+    let shard = open(dir)?;
+    shard.append(b"entry", b"")?;
+    Ok(shard.close()?)
+}
+
+fn open(dir: &Path) -> std::io::Result<Shard> {
+    Shard::open(&ShardConfig {
         dir: dir.to_path_buf(),
         shard: 0,
         segment_size: 64 * 1024,
         pre_fault: false,
         compression_level: 1,
-    })?;
-    shard.append(b"entry", b"")?;
-    Ok(shard.close()?)
+    })
 }
 
 /// The number in `shard-<shard>-<opened>-<number>-...`: the tailer keys its checkpoints by it.
@@ -856,10 +860,10 @@ fn segments_are_never_numbered_twice() {
 /// A journal that cannot make segments says so when it opens, instead of waiting for one.
 #[test]
 fn a_journal_that_cannot_create_segments_fails() {
-    let not_a_directory = temp_dir("no-segments").join("file");
-    fs::write(&not_a_directory, "not a directory").expect("written");
-    assert!(matches!(
-        one_entry(&not_a_directory),
-        Err(r7_journal::JournalError::Io(_))
-    ));
+    let dir = temp_dir("no-segments");
+    // In the way of the marker that a segment's number is recorded in before the file is made
+    fs::create_dir(dir.join("shard-0.seq.tmp")).expect("created");
+    assert!(open(&dir).is_err());
+    fs::remove_dir(dir.join("shard-0.seq.tmp")).expect("removed");
+    open(&dir).expect("opens").close().expect("closed");
 }
