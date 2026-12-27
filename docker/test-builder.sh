@@ -54,5 +54,5 @@ expect() {
 expect 404
 expect 200 -H 'X-Key: mine'
 expect 403 -H 'X-Key: stolen'
-docker run --rm "$name" tail --validate-only
-echo "ok: it is the tailer too"
+# It is the tailer too, and does all else that the published image does
+"$(dirname "$0")/test-image.sh" "$name"
