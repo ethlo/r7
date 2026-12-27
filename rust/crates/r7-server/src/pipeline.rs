@@ -468,7 +468,10 @@ impl Exchange {
             self.response.remove("Transfer-Encoding");
         }
         let journal = self.finished();
-        let route = (self.response_route.clone()).filter(|route| !route.completed.is_empty() || journal.is_some());
+        // An upstream's body behind a 205 is read by `Completing` too, so that its connection can be
+        // used again
+        let watched = journal.is_some() || hidden && self.relayed;
+        let route = (self.response_route.clone()).filter(|route| watched || !route.completed.is_empty());
         if (head || bodiless) && !self.relayed || hidden && route.is_none() {
             // An upstream's body is still read to its end; r7's own is not sent
             body = body::empty();
@@ -1863,7 +1866,7 @@ async fn exchange_with(
                 && outcome.get() == ClientFailure::None;
             if !again {
                 if outcome.get() == ClientFailure::None {
-                    target.failed(&ex.request_id, upstream::reason(error.error()));
+                    target.failed(&ex.request_id, upstream::Reason(error.error()));
                 }
                 return Attempt::Failed(failure(outcome, deadline));
             }
@@ -1909,7 +1912,7 @@ async fn exchange_with(
                 Ok(Ok(response)) => response,
                 Ok(Err(error)) => {
                     if outcome.get() == ClientFailure::None {
-                        target.failed(&ex.request_id, upstream::reason(&error));
+                        target.failed(&ex.request_id, upstream::Reason(&error));
                     }
                     return Attempt::Failed(failure(outcome, deadline));
                 }
