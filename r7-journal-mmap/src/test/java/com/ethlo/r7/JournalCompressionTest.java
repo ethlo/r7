@@ -324,7 +324,7 @@ class JournalCompressionTest
         final EntryRef last = entries.getLast();
         assertThat(last.batchSize()).as("the last batch").isEqualTo(30);
 
-        final byte[] active = Files.readAllBytes(sealed);
+        final byte[] active = R7fTestFraming.withoutSeal(Files.readAllBytes(sealed));
         Arrays.fill(active, last.offset(), last.offset() + Integer.BYTES, (byte) 0);
         final String[] parts = sealed.getFileName().toString().replace(R7fConstants.R7F_FILE_EXTENSION, "").split("-");
         Files.delete(sealed);

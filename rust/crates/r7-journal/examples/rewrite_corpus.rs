@@ -36,11 +36,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })?;
         let mut entries = 0;
         for segment in r7_journal::sealed_segments(&Path::new(corpus).join(case).join("segments"))? {
-            let (_, scan) = r7_journal::read_segment(&segment)?;
-            if !scan.integrity.is_empty() {
-                return Err(format!("{}: {:?}", segment.display(), scan.integrity).into());
+            let read = r7_journal::read_segment(&segment)?;
+            if !read.scan.integrity.is_empty() {
+                return Err(format!("{}: {:?}", segment.display(), read.scan.integrity).into());
             }
-            for entry in scan.records.iter().flat_map(|r| &r.entries) {
+            for entry in read.records.iter().flat_map(|r| &r.entries) {
                 shard.append(&entry.fb, &entry.raw)?;
                 entries += 1;
             }

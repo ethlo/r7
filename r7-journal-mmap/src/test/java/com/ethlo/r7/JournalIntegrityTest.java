@@ -684,7 +684,7 @@ class JournalIntegrityTest
         // And not yet sealed: a live segment has no seal record, and one that has is read as
         // sealed whatever its name.
         final byte[] active = new byte[SEGMENT_SIZE];
-        System.arraycopy(complete, 0, active, 0, complete.length);
+        System.arraycopy(R7fTestFraming.withoutSeal(complete.clone()), 0, active, 0, complete.length);
         java.util.Arrays.fill(active, last.offset(), last.offset() + Integer.BYTES, (byte) 0);
         java.util.Arrays.fill(active, R7fConstants.PREAMBLE_OFF_SEAL_MAGIC, R7fConstants.PREAMBLE_OFF_SEAL_MAGIC + Integer.BYTES, (byte) 0);
 
@@ -890,7 +890,7 @@ class JournalIntegrityTest
         // A real preamble, so the file is unmistakably a stamped segment, followed by bytes
         // that carry no magic anywhere.
         final byte[] damaged = new byte[SEGMENT_SIZE];
-        System.arraycopy(sealedBytes, 0, damaged, 0, R7fConstants.PREAMBLE_SIZE);
+        System.arraycopy(R7fTestFraming.withoutSeal(sealedBytes), 0, damaged, 0, R7fConstants.PREAMBLE_SIZE);
         java.util.Arrays.fill(damaged, R7fConstants.PREAMBLE_SIZE, R7fConstants.PREAMBLE_SIZE + 512, (byte) 0xFF);
 
         final Path activePath = journalDir.resolve(activeNameFor(sealed));
@@ -996,7 +996,7 @@ class JournalIntegrityTest
         // The segment as the writer would have left it: everything in place, the final
         // entry's magic not yet stamped.
         final byte[] active = new byte[SEGMENT_SIZE];
-        System.arraycopy(complete, 0, active, 0, complete.length);
+        System.arraycopy(R7fTestFraming.withoutSeal(complete.clone()), 0, active, 0, complete.length);
         java.util.Arrays.fill(active, last.offset(), last.offset() + Integer.BYTES, (byte) 0);
 
         final Path activePath = journalDir.resolve(activeNameFor(sealed));
@@ -1025,6 +1025,45 @@ class JournalIntegrityTest
                 .as("nothing was lost, so nothing may be reported missing. sink: %s", sink)
                 .isZero();
         assertThat(sink.corruptRegions).isEmpty();
+    }
+
+    /**
+     * A writer that sealed a segment and stopped before the rename left the seal record as its
+     * own account of what it wrote. Recovery keeps it: rescanning would replace that account with
+     * what survived, and the reader could no longer see entries a lost page took with it.
+     */
+    @Test
+    void recoveryKeepsTheSealOfASegmentSealedBeforeItsRename() throws IOException
+    {
+        writeExchanges(6);
+        final Path sealed = onlySealedSegment();
+        final byte[] complete = Files.readAllBytes(sealed);
+        final List<EntryRef> entries = entriesOf(sealed);
+        final EntryRef cutAt = entries.get(entries.size() - 2);
+
+        // Sealed, the last two entries' page never reached the device, and no rename.
+        final byte[] active = new byte[SEGMENT_SIZE];
+        System.arraycopy(complete, 0, active, 0, cutAt.offset());
+        final Path activePath = journalDir.resolve(activeNameFor(sealed));
+        Files.delete(sealed);
+        Files.write(activePath, active);
+
+        final CollectingSink recovery = new CollectingSink();
+        R7fRecoveryManager.cleanAndRecover(journalDir, recovery);
+        assertThat(recovery.quarantined).isEmpty();
+
+        final ByteBuffer before = ByteBuffer.wrap(complete).order(ByteOrder.BIG_ENDIAN);
+        final ByteBuffer after = ByteBuffer.wrap(Files.readAllBytes(onlySealedSegment())).order(ByteOrder.BIG_ENDIAN);
+        assertThat(after.getLong(R7fConstants.PREAMBLE_OFF_ENTRY_COUNT))
+                .as("the writer's count stays")
+                .isEqualTo(before.getLong(R7fConstants.PREAMBLE_OFF_ENTRY_COUNT));
+        assertThat(after.getLong(R7fConstants.PREAMBLE_OFF_DATA_END))
+                .isEqualTo(before.getLong(R7fConstants.PREAMBLE_OFF_DATA_END));
+
+        final CollectingSink sink = tail();
+        assertThat(sink.missingEntries)
+                .as("the lost entries are reported against the kept seal. sink: %s", sink)
+                .isEqualTo(2L);
     }
 
     /**

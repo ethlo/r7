@@ -6,14 +6,15 @@
 //! would fault it. A file that is not a readable segment is set aside as `.corrupt`, never
 //! deleted, unless every byte of it is zero.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io;
+use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
 use crate::format::{
     self, ACTIVE_EXTENSION, CORRUPT_EXTENSION, PREAMBLE_SIZE, Preamble, PreambleError, SEALED_EXTENSION, Seal,
 };
-use crate::reader::{self, Fragments, Integrity};
+use crate::reader::{self, Fragments, Integrity, Tail};
 use crate::segment::stamp_seal;
 
 /// What recovery did, for the caller to report.
@@ -68,24 +69,46 @@ impl From<io::Error> for Unreadable {
     }
 }
 
-fn recover_file(file: &Path, name: &str, events: &mut Vec<Event>) -> Result<(), Unreadable> {
-    let bytes = fs::read(file)?;
-    if bytes.is_empty() {
+/// Whether `[from, to)` of `file` is all zero, read a block at a time.
+fn all_zero(file: &File, from: u64, to: u64) -> io::Result<bool> {
+    Ok(last_content_end(file, from, to)? == from)
+}
+
+/// One past the last non-zero byte in `[from, to)`, or `from` when there is none. Read
+/// backwards a block at a time: past a clean stop the answer is near the start of the range.
+fn last_content_end(file: &File, from: u64, to: u64) -> io::Result<u64> {
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut end = to;
+    while end > from {
+        let start = end.saturating_sub(buf.len() as u64).max(from);
+        let piece = &mut buf[..(end - start) as usize];
+        file.read_exact_at(piece, start)?;
+        if let Some(i) = piece.iter().rposition(|&b| b != 0) {
+            return Ok(start + i as u64 + 1);
+        }
+        end = start;
+    }
+    Ok(from)
+}
+
+fn recover_file(path: &Path, name: &str, events: &mut Vec<Event>) -> Result<(), Unreadable> {
+    let file = File::open(path)?;
+    let size = file.metadata()?.len();
+    if size == 0 {
         // Created and never sized: there are no bytes to have lost
-        fs::remove_file(file)?;
+        fs::remove_file(path)?;
         return Ok(());
     }
-    let preamble = match Preamble::parse(&bytes) {
+    let mut head = vec![0u8; size.min(PREAMBLE_SIZE) as usize];
+    file.read_exact_at(&mut head, 0)?;
+    let preamble = match Preamble::parse(&head) {
         Ok(p) => p,
         Err(PreambleError::TooShort) => {
-            return Err(Unreadable(format!(
-                "file is shorter than the preamble ({} bytes)",
-                bytes.len()
-            )));
+            return Err(Unreadable(format!("file is shorter than the preamble ({size} bytes)")));
         }
-        Err(PreambleError::Unwritten) if bytes.iter().all(|&b| b == 0) => {
+        Err(PreambleError::Unwritten) if all_zero(&file, 0, size)? => {
             // A warmed segment no writer took
-            fs::remove_file(file)?;
+            fs::remove_file(path)?;
             return Ok(());
         }
         Err(PreambleError::Unwritten) => {
@@ -109,22 +132,35 @@ fn recover_file(file: &Path, name: &str, events: &mut Vec<Event>) -> Result<(), 
         Err(PreambleError::BlockSize(b)) => return Err(Unreadable(format!("invalid block size {b}"))),
         Err(PreambleError::Codec(c)) => return Err(Unreadable(format!("unsupported codec {c}"))),
     };
-    let fragments = Fragments::new(&bytes, bytes.len() as u64, preamble.block_size, preamble.codec);
-    let scan = reader::scan(&fragments);
+    let sealed = name.replace(ACTIVE_EXTENSION, SEALED_EXTENSION);
+    if let Some(seal) = preamble.seal {
+        // Its writer sealed it and stopped before the rename. The seal is the writer's own
+        // account, the proof of what it wrote: kept as it is, for the reader to check against
+        fs::rename(path, path.with_file_name(&sealed))?;
+        events.push(Event::Recovered {
+            segment: sealed,
+            data_end: seal.data_end,
+            discarded_bytes: 0,
+            records: seal.entry_count,
+        });
+        return Ok(());
+    }
+    let fragments = Fragments::new(&file, size, preamble.block_size, preamble.codec);
+    let scan = reader::scan(&fragments, Tail::Uncommitted, |_| {});
     for event in &scan.integrity {
         events.push(Event::Integrity {
             segment: name.to_string(),
             event: event.clone(),
         });
     }
-    let records = scan.entry_count();
+    let records = scan.entry_count;
     if records == 0 {
-        if bytes[PREAMBLE_SIZE as usize..].iter().any(|&b| b != 0) {
+        if !all_zero(&file, PREAMBLE_SIZE, size)? {
             return Err(Unreadable(
                 "segment holds data after the preamble but no entry could be read from it".into(),
             ));
         }
-        fs::remove_file(file)?;
+        fs::remove_file(path)?;
         return Ok(());
     }
     let seal = Seal {
@@ -137,20 +173,14 @@ fn recover_file(file: &Path, name: &str, events: &mut Vec<Event>) -> Result<(), 
             0
         },
     };
-    stamp_seal(&OpenOptions::new().write(true).open(file)?, &seal)?;
-    let sealed = name.replace(ACTIVE_EXTENSION, SEALED_EXTENSION);
-    fs::rename(file, file.with_file_name(&sealed))?;
+    stamp_seal(&OpenOptions::new().write(true).open(path)?, &seal)?;
+    fs::rename(path, path.with_file_name(&sealed))?;
     // Only content counts as discarded: the zero tail of the pre-allocation is not, and what a
     // regression left behind was kept on purpose
-    let content_end = bytes
-        .iter()
-        .rposition(|&b| b != 0)
-        .map_or(0, |i| i as u64 + 1)
-        .max(scan.data_end);
     let discarded = if scan.stopped_on_regression {
         0
     } else {
-        content_end - scan.data_end
+        last_content_end(&file, scan.data_end, size)? - scan.data_end
     };
     events.push(Event::Recovered {
         segment: sealed,
@@ -162,21 +192,23 @@ fn recover_file(file: &Path, name: &str, events: &mut Vec<Event>) -> Result<(), 
 }
 
 /// A `.corrupt` name not already taken: an earlier quarantined copy is never overwritten.
-fn quarantine_path(file: &Path) -> PathBuf {
+fn quarantine_path(file: &Path) -> Option<PathBuf> {
     let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-    let first = file.with_file_name(format!("{name}{CORRUPT_EXTENSION}"));
-    if !first.exists() {
-        return first;
-    }
-    (2..1000)
-        .map(|n| file.with_file_name(format!("{name}{CORRUPT_EXTENSION}.{n}")))
+    std::iter::once(format!("{name}{CORRUPT_EXTENSION}"))
+        .chain((2..1000).map(|n| format!("{name}{CORRUPT_EXTENSION}.{n}")))
+        .map(|candidate| file.with_file_name(candidate))
         .find(|p| !p.exists())
-        .unwrap_or(first)
 }
 
 fn quarantine(file: &Path, name: &str, reason: String, events: &mut Vec<Event>) {
-    let target = quarantine_path(file);
-    match fs::rename(file, &target) {
+    let Some(target) = quarantine_path(file) else {
+        eprintln!(
+            "r7: unable to quarantine unreadable segment {name}: every .corrupt name for it is taken; leaving it in place ({reason})"
+        );
+        return;
+    };
+    // A hard link fails rather than replace a file that appeared in between
+    match fs::hard_link(file, &target).and_then(|()| fs::remove_file(file)) {
         Ok(()) => {
             eprintln!(
                 "r7: quarantined unreadable segment {name} as {}: {reason}",

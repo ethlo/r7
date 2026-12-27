@@ -16,3 +16,6 @@ rustix = { version = "1", features = ["fs"] }
 [lints]
 workspace = true
 
+
+[dev-dependencies]
+zstd = { version = "0.13", default-features = false }

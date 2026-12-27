@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use r7_journal::format::{self, Preamble, SEAL_FLAG_RETAIN};
-use r7_journal::reader::{Fragments, Read};
+use r7_journal::reader::{Fragments, Read, Tail};
 use r7_journal::recovery::{self, Event};
 use r7_journal::segment::{Provider, Segment};
 use r7_journal::{Integrity, Shard, ShardConfig};
@@ -81,7 +81,11 @@ fn read_back(dir: &Path) -> (Entries, usize) {
     let segments = r7_journal::sealed_segments(dir).expect("listed");
     let mut entries = Vec::new();
     for path in &segments {
-        let (preamble, scan) = r7_journal::read_segment(path).expect("readable");
+        let r7_journal::SegmentRead {
+            preamble,
+            records,
+            scan,
+        } = r7_journal::read_segment(path).expect("readable");
         assert!(scan.integrity.is_empty(), "{}: {:?}", path.display(), scan.integrity);
         let seal = preamble.seal.expect("sealed");
         assert_eq!(
@@ -91,10 +95,9 @@ fn read_back(dir: &Path) -> (Entries, usize) {
                 seal.data_end,
                 seal.flags
             ),
-            (scan.entry_count(), scan.entry_count(), scan.data_end, 0)
+            (scan.entry_count, scan.entry_count, scan.data_end, 0)
         );
-        let sequences: Vec<u32> = scan
-            .records
+        let sequences: Vec<u32> = records
             .iter()
             .flat_map(|r| r.entries.iter().map(|e| e.sequence))
             .collect();
@@ -103,7 +106,7 @@ fn read_back(dir: &Path) -> (Entries, usize) {
             (1..=sequences.len() as u32).collect::<Vec<_>>(),
             "Sequences start at 1 in every segment"
         );
-        entries.extend(scan.records.into_iter().flat_map(|r| r.entries).map(|e| (e.fb, e.raw)));
+        entries.extend(records.into_iter().flat_map(|r| r.entries).map(|e| (e.fb, e.raw)));
     }
     (entries, segments.len())
 }
@@ -117,7 +120,7 @@ fn uncompressed_entries_read_back_as_written_across_rotations() {
     assert!(segments > 2, "{segments} segments");
     for path in r7_journal::sealed_segments(&dir).expect("listed") {
         assert_eq!(
-            r7_journal::read_segment(&path).expect("readable").0.codec,
+            r7_journal::read_segment(&path).expect("readable").preamble.codec,
             format::CODEC_NONE
         );
     }
@@ -152,8 +155,12 @@ fn small_entries_share_a_batch_until_the_stage_fills() {
     let (path, _) = shard.active().expect("active");
     let bytes = fs::read(&path).expect("read");
     let p = Preamble::parse(&bytes).expect("preamble");
-    let scan = r7_journal::reader::scan(&Fragments::new(&bytes, bytes.len() as u64, p.block_size, p.codec));
-    let batches: Vec<usize> = scan.records.iter().map(|r| r.entries.len()).collect();
+    let mut batches = Vec::new();
+    r7_journal::reader::scan(
+        &Fragments::new(bytes.as_slice(), bytes.len() as u64, p.block_size, p.codec),
+        Tail::Uncommitted,
+        |r| batches.push(r.entries.len()),
+    );
     assert_eq!(batches, vec![32, 32, 32, 4]);
     shard.close().expect("closed");
 }
@@ -226,15 +233,15 @@ fn the_golden_journals_read_as_the_java_reader_read_them() {
     for case in ["codec0", "codec2"] {
         let mut count = 0;
         for path in r7_journal::sealed_segments(&corpus(case)).expect("listed") {
-            let (preamble, scan) = r7_journal::read_segment(&path).expect("readable");
+            let r7_journal::SegmentRead { preamble, scan, .. } = r7_journal::read_segment(&path).expect("readable");
             assert!(scan.integrity.is_empty(), "{case}: {:?}", scan.integrity);
-            assert_eq!(preamble.seal.expect("sealed").entry_count, scan.entry_count());
-            count += scan.entry_count();
+            assert_eq!(preamble.seal.expect("sealed").entry_count, scan.entry_count);
+            count += scan.entry_count;
         }
         assert_eq!(count, 289, "{case}");
     }
     let first = |case: &str| r7_journal::sealed_segments(&corpus(case)).expect("listed").remove(0);
-    let (_, crc) = r7_journal::read_segment(&first("damaged-crc")).expect("readable");
+    let crc = r7_journal::read_segment(&first("damaged-crc")).expect("readable").scan;
     assert_eq!(
         crc.integrity,
         vec![
@@ -250,7 +257,9 @@ fn the_golden_journals_read_as_the_java_reader_read_them() {
             },
         ]
     );
-    let (_, zeroed) = r7_journal::read_segment(&first("damaged-zeroed-block")).expect("readable");
+    let zeroed = r7_journal::read_segment(&first("damaged-zeroed-block"))
+        .expect("readable")
+        .scan;
     assert_eq!(
         zeroed.integrity,
         vec![
@@ -266,6 +275,135 @@ fn the_golden_journals_read_as_the_java_reader_read_them() {
             },
         ]
     );
+}
+
+/// The damage the Java tailer reported in the golden journals, as the seal record and the end
+/// of the data show it.
+#[test]
+fn a_sealed_segment_reports_damage_at_its_end_and_against_its_seal_as_the_java_reader_did() {
+    let first = |case: &str| r7_journal::sealed_segments(&corpus(case)).expect("listed").remove(0);
+    let truncated = r7_journal::read_segment(&first("damaged-truncated"))
+        .expect("readable")
+        .scan;
+    assert_eq!(
+        truncated.integrity,
+        vec![
+            Integrity::CorruptRegion {
+                offset: 40960,
+                bytes_skipped: 217571,
+                reason: "declared data end lies outside the file".into()
+            },
+            Integrity::CorruptRegion {
+                offset: 36544,
+                bytes_skipped: 4416,
+                reason: "fragment runs past the end of the data".into()
+            },
+            Integrity::EntriesMissing {
+                offset: 0,
+                expected: 35,
+                found: 213
+            },
+        ]
+    );
+    let unsealed = r7_journal::read_segment(&first("damaged-no-seal"))
+        .expect("readable")
+        .scan;
+    assert_eq!(
+        unsealed.integrity,
+        vec![
+            Integrity::CorruptRegion {
+                offset: 258531,
+                bytes_skipped: 3613,
+                reason: "unwritten region in a sealed segment".into()
+            },
+            Integrity::CorruptRegion {
+                offset: 0,
+                bytes_skipped: 0,
+                reason: "sealed segment carries no seal record".into()
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_batch_with_a_negative_length_is_damage_not_a_panic() {
+    let dir = temp_dir("negative-length");
+    let shard = Shard::open(&ShardConfig {
+        dir: dir.clone(),
+        shard: 0,
+        segment_size: 1 << 20,
+        pre_fault: false,
+        compression_level: 1,
+    })
+    .expect("shard opens");
+    shard.close().expect("closed");
+    // A batch whose one entry declares FBLen -1, compressed and framed correctly
+    let mut plain = Vec::new();
+    plain.extend_from_slice(&1u32.to_be_bytes());
+    plain.extend_from_slice(&u32::MAX.to_be_bytes());
+    plain.extend_from_slice(&0u32.to_be_bytes());
+    let frame = zstd::bulk::compress(&plain, 1).expect("compressed");
+    let mut content = Vec::new();
+    content.extend_from_slice(&(plain.len() as u32).to_be_bytes());
+    content.extend_from_slice(&1u32.to_be_bytes());
+    content.extend_from_slice(&frame);
+    let warmed = Provider::new(&dir, 1, 1 << 20, false)
+        .expect("provider")
+        .create()
+        .expect("created");
+    let mut segment =
+        Segment::start(warmed, 1 << 20, format::DEFAULT_BLOCK_SIZE, format::CODEC_ZSTD_BATCH).expect("started");
+    segment.place(&content, 1).expect("placed");
+    let bytes = fs::read(segment.path()).expect("read");
+    let fragments = Fragments::new(bytes.as_slice(), bytes.len() as u64, BLOCK, format::CODEC_ZSTD_BATCH);
+    assert!(
+        matches!(fragments.read(1024), Read::Damaged { problem, .. } if problem.starts_with("inconsistent lengths in batch entry 0"))
+    );
+}
+
+#[test]
+fn recovery_keeps_the_seal_of_a_segment_sealed_before_its_rename() {
+    let dir = temp_dir("recovery-sealed");
+    let (path, end) = unsealed(&dir, &[b"one", b"two"]);
+    // The writer sealed it saying three entries, the last page of which never reached the
+    // device, and stopped before the rename
+    let seal = format::Seal {
+        entry_count: 3,
+        last_sequence: 3,
+        data_end: end + 40,
+        flags: 0,
+    };
+    r7_journal::segment::stamp_seal(&fs::OpenOptions::new().write(true).open(&path).expect("open"), &seal)
+        .expect("sealed");
+    let events = recovery::recover(&dir).expect("recovered");
+    let Event::Recovered { segment, records, .. } = &events[0] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(*records, 3);
+    let read = r7_journal::read_segment(&dir.join(segment)).expect("readable");
+    assert_eq!(read.preamble.seal, Some(seal), "the writer's own account stays");
+    assert_eq!(
+        read.scan.integrity.last(),
+        Some(&Integrity::EntriesMissing {
+            offset: 0,
+            expected: 3,
+            found: 4
+        })
+    );
+}
+
+#[test]
+fn quarantine_never_replaces_an_earlier_quarantined_copy() {
+    let dir = temp_dir("quarantine-exhausted");
+    let file = dir.join("shard-0-1-1.flux");
+    fs::write(&file, b"short").expect("written");
+    fs::write(dir.join("shard-0-1-1.flux.corrupt"), b"first").expect("written");
+    for n in 2..1000 {
+        fs::write(dir.join(format!("shard-0-1-1.flux.corrupt.{n}")), b"earlier").expect("written");
+    }
+    assert!(recovery::recover(&dir).expect("ran").is_empty());
+    assert_eq!(fs::read(&file).expect("left in place"), b"short");
+    assert_eq!(fs::read(dir.join("shard-0-1-1.flux.corrupt")).expect("kept"), b"first");
 }
 
 /// A segment written and never sealed, as a stop leaves it.
@@ -317,13 +455,14 @@ fn recovery_seals_at_the_last_valid_entry_and_counts_only_content_as_discarded()
         (1, end, 12, 3),
         "{events:?}"
     );
-    let (preamble, scan) = r7_journal::read_segment(&dir.join(segment)).expect("sealed");
+    let r7_journal::SegmentRead { preamble, records, .. } =
+        r7_journal::read_segment(&dir.join(segment)).expect("sealed");
     let seal = preamble.seal.expect("seal record");
     assert_eq!(
         (seal.entry_count, seal.last_sequence, seal.data_end, seal.flags),
         (3, 3, end, 0)
     );
-    assert_eq!(scan.records[1].entries[0].fb, big);
+    assert_eq!(records[1].entries[0].fb, big);
     assert_eq!(
         fs::metadata(dir.join(segment)).expect("meta").len(),
         256 * 1024,
@@ -440,7 +579,11 @@ fn a_regression_stops_recovery_and_marks_the_segment_retain() {
         }
     }));
     let sealed = r7_journal::sealed_segments(&dir).expect("listed").remove(0);
-    let seal = r7_journal::read_segment(&sealed).expect("read").0.seal.expect("sealed");
+    let seal = r7_journal::read_segment(&sealed)
+        .expect("read")
+        .preamble
+        .seal
+        .expect("sealed");
     assert_eq!(
         (seal.entry_count, seal.data_end, seal.flags),
         (2, third, SEAL_FLAG_RETAIN)
@@ -477,14 +620,13 @@ fn a_fragment_forged_inside_a_payload_is_never_read_as_framing() {
         .write_all_at(&[0xFF], 1024 + 16 + 100)
         .expect("damaged");
     let bytes = fs::read(&path).expect("read");
-    let fragments = Fragments::new(&bytes, bytes.len() as u64, BLOCK, format::CODEC_NONE);
+    let fragments = Fragments::new(bytes.as_slice(), bytes.len() as u64, BLOCK, format::CODEC_NONE);
     assert!(matches!(fragments.read(1024), Read::Damaged { .. }));
-    let scan = r7_journal::reader::scan(&fragments);
-    let delivered: Vec<&[u8]> = scan
-        .records
-        .iter()
-        .flat_map(|r| r.entries.iter().map(|e| e.fb.as_slice()))
-        .collect();
+    let mut delivered: Vec<Vec<u8>> = Vec::new();
+    r7_journal::reader::scan(&fragments, Tail::Uncommitted, |r| {
+        delivered.extend(r.entries.into_iter().map(|e| e.fb))
+    });
+    let delivered: Vec<&[u8]> = delivered.iter().map(Vec::as_slice).collect();
     assert!(!delivered.contains(&&b"FORGED"[..]), "a forged entry was delivered");
     assert_eq!(delivered.last().copied(), Some(&b"and another"[..]));
     assert!(delivered.contains(&&b"after the boundary"[..]));

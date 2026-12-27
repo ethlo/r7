@@ -15,20 +15,66 @@ pub use shard::{JournalError, Shard, ShardConfig};
 use std::io;
 use std::path::Path;
 
-/// A segment file read whole, up to its Data End when sealed: its preamble and what a scan
-/// found in it.
-pub fn read_segment(path: &Path) -> io::Result<(format::Preamble, Scan)> {
-    let bytes = std::fs::read(path)?;
-    let preamble = format::Preamble::parse(&bytes)
+/// A sealed segment read as the tailer reads one: up to its Data End, damage at the end
+/// reported, and the seal record checked against what was decoded.
+pub struct SegmentRead {
+    pub preamble: format::Preamble,
+    pub records: Vec<Record>,
+    pub scan: Scan,
+}
+
+pub fn read_segment(path: &Path) -> io::Result<SegmentRead> {
+    let file = std::fs::File::open(path)?;
+    let size = reader::Source::len(&file);
+    let mut head = vec![0; size.min(format::PREAMBLE_SIZE) as usize];
+    reader::Source::read_at(&file, &mut head, 0)?;
+    let preamble = format::Preamble::parse(&head)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {e}", path.display())))?;
-    let limit = preamble.seal.map_or(bytes.len() as u64, |s| s.data_end);
-    let scan = reader::scan(&reader::Fragments::new(
-        &bytes,
-        limit,
-        preamble.block_size,
-        preamble.codec,
-    ));
-    Ok((preamble, scan))
+    let mut integrity = Vec::new();
+    let limit = match preamble.seal {
+        Some(seal) if seal.data_end < format::PREAMBLE_SIZE || seal.data_end > size => {
+            // Lost after it was sealed: nothing inside the file could show it
+            integrity.push(Integrity::CorruptRegion {
+                offset: seal.data_end.min(size),
+                bytes_skipped: seal.data_end.saturating_sub(size),
+                reason: "declared data end lies outside the file".into(),
+            });
+            size
+        }
+        Some(seal) => seal.data_end,
+        None => size,
+    };
+    let mut records = Vec::new();
+    let fragments = reader::Fragments::new(&file, limit, preamble.block_size, preamble.codec);
+    let mut scan = reader::scan(&fragments, reader::Tail::Final, |record| records.push(record));
+    integrity.append(&mut scan.integrity);
+    match preamble.seal {
+        None => integrity.push(Integrity::CorruptRegion {
+            offset: 0,
+            bytes_skipped: 0,
+            reason: "sealed segment carries no seal record".into(),
+        }),
+        Some(seal) if seal.last_sequence > scan.last_sequence => integrity.push(Integrity::EntriesMissing {
+            offset: 0,
+            expected: scan.last_sequence.wrapping_add(1),
+            found: seal.last_sequence.wrapping_add(1),
+        }),
+        Some(seal) if seal.last_sequence < scan.last_sequence => integrity.push(Integrity::CorruptRegion {
+            offset: 0,
+            bytes_skipped: 0,
+            reason: format!(
+                "seal record says last entry #{} but #{} was decoded",
+                seal.last_sequence, scan.last_sequence
+            ),
+        }),
+        Some(_) => {}
+    }
+    scan.integrity = integrity;
+    Ok(SegmentRead {
+        preamble,
+        records,
+        scan,
+    })
 }
 
 /// The sealed segments of `dir`, oldest first: by shard, then by segment number.
