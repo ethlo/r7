@@ -151,9 +151,6 @@ impl Segment {
 /// What a tick did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tick {
-    pub bytes_read: u64,
-    pub entries_missing: u64,
-    pub corrupt_regions: u64,
     /// The consumer refused an exchange: another tick at once would only be refused again.
     pub stalled: bool,
 }
@@ -450,8 +447,6 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             let again = self.pass(segment, file, size, limit, &preamble, passed.position, expected, active);
             passed = Passed {
                 next_sequence: again.next_sequence.or(passed.next_sequence),
-                missing: passed.missing + again.missing,
-                corrupt: passed.corrupt + again.corrupt,
                 undelivered: passed.undelivered + again.undelivered,
                 ..again
             };
@@ -461,15 +456,12 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         {
             self.integrity.damaged_while_written(&segment.name, *offset, problem);
         }
-        tick.bytes_read += passed.position.saturating_sub(from);
-        tick.entries_missing += passed.missing;
-        tick.corrupt_regions += passed.corrupt;
         tick.stalled |= passed.stalled;
 
         let next_sequence = passed.next_sequence.unwrap_or(checkpoint.next_sequence);
         let finished = !active && passed.failure.is_none() && passed.position == limit;
         let offset = if finished {
-            tick.entries_missing += self.check_against_seal(segment, &preamble, next_sequence);
+            self.check_against_seal(segment, &preamble, next_sequence);
             let kept_back = preamble.seal.is_some_and(|s| s.flags & format::SEAL_FLAG_RETAIN != 0);
             if passed.undelivered > 0 || kept_back {
                 // Recovery hides what it could not place past the data end, so reading what is
@@ -526,25 +518,21 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         )
     }
 
-    /// Compares the last entry read with the last the seal record says was written. Returns how many
-    /// are missing.
-    fn check_against_seal(&mut self, segment: &Segment, preamble: &Preamble, next_sequence: i64) -> u64 {
+    /// Compares the last entry read with the last the seal record says was written.
+    fn check_against_seal(&mut self, segment: &Segment, preamble: &Preamble, next_sequence: i64) {
         let Some(seal) = preamble.seal else {
             self.integrity
                 .corrupt_region(&segment.name, 0, 0, "sealed segment carries no seal record");
-            return 0;
+            return;
         };
         let recorded = i64::from(seal.last_sequence as i32);
         let read = next_sequence - 1;
         if read < recorded {
             self.integrity.entries_missing(&segment.name, 0, read + 1, recorded + 1);
-            return (recorded - read) as u64;
-        }
-        if read > recorded {
+        } else if read > recorded {
             let reason = format!("seal record says last entry #{recorded} but #{read} was decoded");
             self.integrity.corrupt_region(&segment.name, 0, 0, &reason);
         }
-        0
     }
 
     fn quarantine(&mut self, key: &str, name: &str, reason: &str) {
