@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use r7_config::cidr::CidrRange;
 use r7_config::server::ServerConfig;
-use r7_core::build::{BuiltRoute, Snapshot};
+use r7_core::build::{BuiltRoute, Level, Snapshot};
 use r7_core::routes::TargetStateOverride;
 
 use crate::filters::RtFilter;
+use crate::health::HealthSpec;
 use crate::matching::{Cond, OverBudget, RequestView};
 use crate::remote::RemoteAddressResolver;
 use crate::upstream::{Options, Upstream};
@@ -126,13 +127,30 @@ fn contains(list: &[Arc<RtFilter>], filter: &Arc<RtFilter>) -> bool {
     list.iter().any(|f| Arc::ptr_eq(f, filter))
 }
 
+/// `DefaultGatewayRoute.upstreamKey`: what identifies a route's upstream within one loaded
+/// configuration. Group and route ids are one namespace.
+pub fn upstream_key(built: &BuiltRoute) -> String {
+    match built.upstream_level {
+        Level::Root => "root".to_owned(),
+        Level::Group => format!("group:{}", built.group.as_deref().unwrap_or_default()),
+        Level::Route => format!("route:{}", built.id),
+    }
+}
+
 impl Routes {
     pub fn build(snapshot: &Snapshot, settings: &Settings) -> Result<Self, String> {
         let mut root: Option<Vec<Arc<RtFilter>>> = None;
         let mut groups: HashMap<String, Vec<Arc<RtFilter>>> = HashMap::new();
+        let mut upstreams: HashMap<String, Arc<Upstream>> = HashMap::new();
         let mut list = Vec::new();
         for built in &snapshot.routes {
-            list.push(Arc::new(Self::route(built, settings, &mut root, &mut groups)?));
+            list.push(Arc::new(Self::route(
+                built,
+                settings,
+                &mut root,
+                &mut groups,
+                &mut upstreams,
+            )?));
         }
         let by_id: HashMap<String, Arc<Route>> = list.iter().map(|r| (r.id.clone(), r.clone())).collect();
         let mut fallbacks = HashMap::new();
@@ -152,6 +170,7 @@ impl Routes {
         settings: &Settings,
         root: &mut Option<Vec<Arc<RtFilter>>>,
         groups: &mut HashMap<String, Vec<Arc<RtFilter>>>,
+        upstreams: &mut HashMap<String, Arc<Upstream>>,
     ) -> Result<Route, String> {
         let in_route = |e: String| format!("route '{}': {e}", built.id);
         let own_match = Arc::new(Cond::build(&built.own_match).map_err(in_route)?);
@@ -185,8 +204,12 @@ impl Routes {
             _ => filters.extend(build(&built.filters[root_end..group_end])?),
         }
         filters.extend(build(&built.filters[group_end..])?);
+        let key = upstream_key(built);
         let upstream = match &built.upstream {
             None => None,
+            // Routes with one key inherit every upstream key from the same declarations: one
+            // pool, one queue, one round robin and one target state for all of them
+            Some(_) if upstreams.contains_key(&key) => upstreams.get(&key).cloned(),
             Some(config) => {
                 let urls: Vec<String> = config
                     .targets
@@ -209,17 +232,27 @@ impl Routes {
                     max_request_time: settings.max_request_time,
                     preserve_host: config.preserve_host.unwrap_or(false),
                 };
-                let force_down = match config.health_check.as_ref().map(|h| h.r#override) {
-                    None => false,
-                    Some(Some(TargetStateOverride::ForceDown)) => true,
-                    Some(Some(TargetStateOverride::ForceUp)) => false,
-                    Some(_) => {
-                        return Err(in_route(
-                            "active health checks do not run in the Rust gateway yet".to_owned(),
-                        ));
-                    }
+                let (force_down, health) = match &config.health_check {
+                    None => (false, None),
+                    Some(check) => match check.r#override {
+                        Some(TargetStateOverride::ForceDown) => (true, None),
+                        Some(TargetStateOverride::ForceUp) => (false, None),
+                        _ => (
+                            false,
+                            Some(HealthSpec {
+                                path: check.path().to_owned(),
+                                interval: check.interval(),
+                                rise: check.rise(),
+                                fall: check.fall(),
+                            }),
+                        ),
+                    },
                 };
-                Some(Arc::new(Upstream::new(options, &urls, !force_down).map_err(in_route)?))
+                let mut upstream = Upstream::new(options, &urls, !force_down).map_err(in_route)?;
+                upstream.health = health;
+                let shared = Arc::new(upstream);
+                upstreams.insert(key, shared.clone());
+                Some(shared)
             }
         };
         let fallback = built
@@ -303,13 +336,47 @@ impl Routes {
 pub struct Runtime {
     pub settings: Settings,
     pub routes: Routes,
+    /// The health monitors of these routes' upstreams, stopped with the runtime
+    monitors: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 impl Runtime {
     pub fn new(config: &ServerConfig, snapshot: &Snapshot) -> Result<Self, String> {
         let settings = Settings::of(config)?;
         let routes = Routes::build(snapshot, &settings)?;
-        Ok(Self { settings, routes })
+        Ok(Self {
+            settings,
+            routes,
+            monitors: std::sync::Mutex::new(Vec::new()),
+        })
+    }
+
+    /// Starts the health monitor of every upstream that has one, once per shared upstream.
+    /// Called when the routes start being served; needs a Tokio runtime.
+    pub fn start_health_checks(&self) {
+        let mut started: Vec<*const Upstream> = Vec::new();
+        let Ok(mut monitors) = self.monitors.lock() else {
+            return;
+        };
+        for route in &self.routes.list {
+            let Some(upstream) = &route.upstream else { continue };
+            let Some(spec) = upstream.health.clone() else { continue };
+            if started.contains(&Arc::as_ptr(upstream)) {
+                continue;
+            }
+            started.push(Arc::as_ptr(upstream));
+            monitors.push(crate::health::start(upstream.clone(), spec));
+        }
+    }
+}
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        if let Ok(monitors) = self.monitors.lock() {
+            for monitor in monitors.iter() {
+                monitor.abort();
+            }
+        }
     }
 }
 

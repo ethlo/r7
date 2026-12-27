@@ -719,6 +719,16 @@ impl HealthCheckConfig {
                 "Health check path must begin with a forward slash '/'",
             );
         }
+        if let Some(path) = &self.path
+            && path.starts_with("//")
+        {
+            // Resolved against the target's URL, "//host/x" would probe another host
+            v.invalid_text(
+                "path",
+                Some(path),
+                "Health check path must not begin with '//', which names a host rather than a path",
+            );
+        }
         if let Some(interval) = self.interval
             && interval.0.is_zero()
         {

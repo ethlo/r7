@@ -206,6 +206,8 @@ pub struct Upstream {
     all: Vec<Arc<Target>>,
     up: RwLock<Vec<Arc<Target>>>,
     next: AtomicUsize,
+    /// Active health checks, when `health_check` names no `override`
+    pub health: Option<crate::health::HealthSpec>,
 }
 
 impl Upstream {
@@ -220,6 +222,7 @@ impl Upstream {
             all,
             up: RwLock::new(up),
             next: AtomicUsize::new(0),
+            health: None,
         })
     }
 

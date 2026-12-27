@@ -4,6 +4,7 @@
 pub mod body;
 pub mod filters;
 pub mod headers;
+pub mod health;
 pub mod ids;
 pub mod matching;
 pub mod params;

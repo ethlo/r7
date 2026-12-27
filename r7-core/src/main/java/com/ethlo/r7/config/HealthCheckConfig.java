@@ -47,6 +47,11 @@ public record HealthCheckConfig(
         {
             validator.invalid("path", this.path, "Health check path must begin with a forward slash '/'");
         }
+        else if (this.path != null && this.path.startsWith("//"))
+        {
+            // Resolved against the target's URL, "//host/x" would probe another host
+            validator.invalid("path", this.path, "Health check path must not begin with '//', which names a host rather than a path");
+        }
 
         if (this.interval != null && (this.interval.isNegative() || this.interval.isZero()))
         {

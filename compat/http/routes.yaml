@@ -372,3 +372,19 @@ routes:
     upstream:
       targets:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}/c
+  # One upstream for both routes (docs/config.md, Shared upstreams): the round robin carries on
+  # from one route to the other.
+  - group: shared
+    match:
+      - PathPrefix: { prefix: /shared/ }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}/a
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}/b
+    routes:
+      - id: shared-one
+        match:
+          - PathPrefix: { prefix: /shared/one }
+      - id: shared-two
+        match:
+          - PathPrefix: { prefix: /shared/two }
