@@ -118,7 +118,7 @@ never seen the directory makes of it in one pass.
 
 The JSON lines compare byte for byte. The segments carry the time they were written, so they are
 inputs: `-Dr7.compat.journal.generate=true` writes new ones (and then the expected files must be
-regenerated too).
+regenerated too). The Rust tailer does the same in `rust/crates/r7-tailer/tests/corpus.rs`.
 
 Journals another writer makes of the same entries are read the same way. The Rust writer writes
 the entries of `codec0` and `codec2` again (`cargo run -p r7-journal --example rewrite_corpus --
