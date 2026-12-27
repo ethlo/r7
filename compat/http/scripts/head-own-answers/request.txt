@@ -1,0 +1,13 @@
+HEAD /nowhere HTTP/1.1\r\n
+Host: api.example.com\r\n
+\r\n
+HEAD /maintenance HTTP/1.1\r\n
+Host: api.example.com\r\n
+\r\n
+HEAD /f/away/x HTTP/1.1\r\n
+Host: api.example.com\r\n
+\r\n
+HEAD /echo/after HTTP/1.1\r\n
+Host: api.example.com\r\n
+Connection: close\r\n
+\r\n

@@ -400,9 +400,15 @@ public final class UpstreamRelay
             response.headers().add(head.relayed.get(i), head.relayed.get(i + 1));
         }
 
-        final boolean noBody = "HEAD".equalsIgnoreCase(exchange.forwardMethod()) || head.status == 204 || head.status == 304;
+        final boolean headRequest = "HEAD".equalsIgnoreCase(exchange.forwardMethod());
+        final boolean noBody = headRequest || head.status == 204 || head.status == 304;
         if (noBody)
         {
+            if (headRequest && head.status != 204 && head.status != 304 && head.contentLength >= 0)
+            {
+                // What a GET would have sent, which is often what a HEAD is asked for
+                response.headers().set("Content-Length", Long.toString(head.contentLength));
+            }
             exchange.onUpstreamResponseEnd();
             commitToClient(exchange, false);
             return !head.close;

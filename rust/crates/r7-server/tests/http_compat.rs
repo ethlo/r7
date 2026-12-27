@@ -681,9 +681,13 @@ fn loosen(bytes: &[u8], head_request: bool, requests: bool) -> Vec<u8> {
             .split(|&b| b == b'\n')
             .map(|l| l.strip_suffix(b"\r").unwrap_or(l));
         let start = lines.next().unwrap_or_default();
+        let tells_length = head_request && !requests;
         let framing = |l: &[u8], name: &[u8]| l.len() > name.len() && l[..name.len()].eq_ignore_ascii_case(name);
         let mut fields: Vec<Vec<u8>> = lines
-            .filter(|l| !framing(l, b"date:") && !framing(l, b"content-length:") && !framing(l, b"transfer-encoding:"))
+            .filter(|l| !framing(l, b"date:"))
+            // On an answer to HEAD the length frames nothing: it is what the client asked about
+            .filter(|l| tells_length || !framing(l, b"content-length:"))
+            .filter(|l| !framing(l, b"transfer-encoding:"))
             .map(|l| {
                 let colon = l.iter().position(|&b| b == b':').unwrap_or(l.len());
                 let mut field = l[..colon].to_ascii_lowercase();

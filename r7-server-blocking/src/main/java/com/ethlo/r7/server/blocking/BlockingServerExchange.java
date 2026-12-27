@@ -349,36 +349,51 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
     @Override
     protected void sendBody(final ByteBuffer body)
     {
+        if (isHead())
+        {
+            clientResponse().headers().set("Content-Length", Integer.toString(body.remaining()));
+        }
         commit();
         if (isResponseUnrecorded())
         {
             sendUnrecorded();
             return;
         }
-        if (forbidsBody(clientResponse()))
-        {
-            // A response filter gave r7's own answer a status that carries no body (SetStatus 204)
-            writeHead();
-            try
-            {
-                sendNoBody();
-            }
-            catch (final IOException e)
-            {
-                throw new java.io.UncheckedIOException(e);
-            }
-            return;
-        }
+        // A response filter gave r7's own answer a status that carries no body (SetStatus 204)
+        final boolean bodiless = forbidsBody(clientResponse());
+        sendWhole(body, bodiless || isHead());
+    }
+
+    /**
+     * Whether the client sees only the head of the answer: the body's length is on it, as on the
+     * answer to a GET (RFC 9110 §9.3.2), and the body is not sent.
+     */
+    private boolean isHead()
+    {
+        return "HEAD".equalsIgnoreCase(this.method);
+    }
+
+    /**
+     * Writes the head, and one of r7's own bodies unless this response has none.
+     */
+    private void sendWhole(final ByteBuffer body, final boolean bodiless)
+    {
         writeHead();
-        final byte[] bytes = new byte[body.remaining()];
-        body.duplicate().get(bytes);
-        if (this.responseTee != null && bytes.length > 0)
-        {
-            this.responseTee.accept(ByteBuffer.wrap(bytes));
-        }
-        this.responseBodyBytes += bytes.length;
         try
         {
+            if (bodiless)
+            {
+                sendNoBody();
+                return;
+            }
+            final byte[] bytes = new byte[body.remaining()];
+            body.duplicate().get(bytes);
+            // An unrecorded response has no tee: its journal is gone
+            if (this.responseTee != null && bytes.length > 0)
+            {
+                this.responseTee.accept(ByteBuffer.wrap(bytes));
+            }
+            this.responseBodyBytes += bytes.length;
             send(bytes);
         }
         catch (final IOException e)
@@ -697,18 +712,11 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
      */
     private void sendUnrecorded()
     {
-        writeHead();
-        final byte[] bytes = new byte[ErrorMessages.RESPONSE_UNRECORDED.remaining()];
-        ErrorMessages.RESPONSE_UNRECORDED.duplicate().get(bytes);
-        this.responseBodyBytes += bytes.length;
-        try
+        if (isHead())
         {
-            send(bytes);
+            clientResponse().headers().set("Content-Length", Integer.toString(ErrorMessages.RESPONSE_UNRECORDED.remaining()));
         }
-        catch (final IOException e)
-        {
-            throw new java.io.UncheckedIOException(e);
-        }
+        sendWhole(ErrorMessages.RESPONSE_UNRECORDED, isHead());
     }
 
     private void writeHead()
@@ -819,7 +827,7 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
             sendUnrecorded();
             return body ? OutputStream.nullOutputStream() : null;
         }
-        if (body && forbidsBody(clientResponse()))
+        if (forbidsBody(clientResponse()) && body)
         {
             // A response filter gave the client a status that carries no body (SetStatus 204):
             // the head goes out without the upstream's framing, and the upstream body is still
