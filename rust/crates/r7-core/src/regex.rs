@@ -24,10 +24,23 @@ pub fn required_regexp(v: &mut Validation, field: &str, expression: Option<&str>
     }
 }
 
+/// How often one match may backtrack before it is given up on. A pattern without look-around and
+/// back-references never does: it runs in time linear in its input. For the others this is a few
+/// milliseconds, which every request on the same worker waits for, and several times what one that
+/// is not super-linear takes on the largest header.
+const BACKTRACK_LIMIT: usize = 250_000;
+
+fn build(pattern: &str) -> Result<fancy_regex::Regex, String> {
+    fancy_regex::RegexBuilder::new(pattern)
+        .backtrack_limit(BACKTRACK_LIMIT)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
 /// The compiled pattern, or the engine's description of why it is refused.
 pub fn compile(expression: &str) -> Result<fancy_regex::Regex, String> {
     let (translated, _) = for_the_engine(expression)?;
-    let regex = fancy_regex::Regex::new(&translated).map_err(|e| e.to_string())?;
+    let regex = build(&translated)?;
     // Java refuses a group name used twice; the engine takes the last
     let mut names = std::collections::HashSet::new();
     if let Some(name) = regex.capture_names().flatten().find(|name| !names.insert(*name)) {
@@ -42,7 +55,7 @@ pub fn whole_input(expression: &str) -> Result<fancy_regex::Regex, String> {
     compile(expression)?;
     let (translated, comment_open) = for_the_engine(expression)?;
     let close = if comment_open { "\n" } else { "" };
-    fancy_regex::Regex::new(&format!("\\A(?:{translated}{close})\\z")).map_err(|e| e.to_string())
+    build(&format!("\\A(?:{translated}{close})\\z"))
 }
 
 /// The pattern as the engine reads it, or Java's refusal. Java's `\Q...\E` quoting, which the
@@ -293,6 +306,19 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_match_that_backtracks_without_end_is_given_up_on() {
+        let matched = |pattern: &str, input: &str| whole_input(pattern).expect("a pattern").is_match(input);
+        let long = "a".repeat(60_000);
+        assert!(matched("(?:(?=a)a+)+b", &long).is_err());
+        // Linear, whatever it looks like
+        assert_eq!(matched("(a+)+b", &long).ok(), Some(false));
+        // Look-around and a back-reference that are not super-linear have room
+        let pairs = "ab".repeat(30_000);
+        assert_eq!(matched("(?!/admin)(?:(?!--).)*", &pairs).ok(), Some(true));
+        assert_eq!(matched("(ab)(?:\\1)*", &pairs).ok(), Some(true));
+    }
 
     #[test]
     fn whole_input_matches_as_java_matches() {
