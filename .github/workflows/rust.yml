@@ -68,7 +68,7 @@ jobs:
 
       - name: Read them with the Java tailer
         run: |
-          ./mvnw -B -q install -DskipTests -pl r7-helidon -am
+          ./mvnw -B -q install -DskipTests -pl r7-helidon,r7-tailer -am
           ./mvnw -B test -pl r7-tailer -Dtest=JournalCompatTest -Dsurefire.failIfNoSpecifiedTests=false \
             "-Dr7.compat.journal.foreign=$RUNNER_TEMP/rust-journals"
 
