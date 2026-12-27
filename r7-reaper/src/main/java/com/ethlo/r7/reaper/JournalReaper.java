@@ -9,7 +9,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -66,6 +68,9 @@ public final class JournalReaper
     private final Duration minAge;
     private boolean warnedMissingProgress;
 
+    /** The names already reported as telling no age, so that each is told once and not in every sweep. */
+    private final Set<String> warnedAgeless = new HashSet<>();
+
     public JournalReaper(final Path journalDir, final Duration ttl)
     {
         this(journalDir, ttl, List.of(), Duration.ZERO);
@@ -104,22 +109,34 @@ public final class JournalReaper
         final Instant earlyCutoff = now.minus(minAge);
         final List<TailerProgress> progress = readProgress();
         int deleted = 0;
+        final Set<String> ageless = new HashSet<>();
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(journalDir, this::isReapable))
         {
             for (final Path path : stream)
             {
-                if (isExpired(path, cutoff))
+                final Instant timestamp = segmentTimestamp(path);
+                if (timestamp == null)
                 {
-                    deleteQuietly(path, "older than " + ttl);
-                    deleted++;
+                    final String name = path.getFileName().toString();
+                    ageless.add(name);
+                    if (!warnedAgeless.contains(name))
+                    {
+                        logger.warn("Could not determine an age for {} from its filename; leaving it alone", name);
+                    }
                 }
-                else if (progress != null && isExpired(path, earlyCutoff) && allDoneWith(progress, path))
+                else if (timestamp.isBefore(cutoff))
                 {
-                    deleteQuietly(path, "every tailer is done with it");
-                    deleted++;
+                    deleted += delete(path, "older than " + ttl) ? 1 : 0;
+                }
+                else if (progress != null && timestamp.isBefore(earlyCutoff) && allDoneWith(progress, path))
+                {
+                    deleted += delete(path, "every tailer is done with it") ? 1 : 0;
                 }
             }
         }
+        // Only the ones still there, so the set cannot grow for ever
+        warnedAgeless.clear();
+        warnedAgeless.addAll(ageless);
         return deleted;
     }
 
@@ -198,12 +215,6 @@ public final class JournalReaper
         return name.endsWith(R7fFileNaming.SEALED_FILE_EXTENSION) || QUARANTINE_SUFFIX.matcher(name).find();
     }
 
-    private boolean isExpired(final Path path, final Instant cutoff)
-    {
-        final Instant timestamp = segmentTimestamp(path);
-        return timestamp != null && timestamp.isBefore(cutoff);
-    }
-
     /**
      * Segments are named {@code shard-<shardId>-<createdEpochMillis>-<segmentSequence>} while
      * active, with {@code -<firstEventEpochMillis>-<lastEventEpochMillis>} appended once
@@ -246,26 +257,29 @@ public final class JournalReaper
         }
         catch (final NumberFormatException e)
         {
-            // Fall through - logged below, treated as unparsable either way.
+            // Fall through - treated as unparsable either way.
         }
-
-        logger.warn("Could not determine an age for {} from its filename; leaving it alone", path.getFileName());
         return null;
     }
 
-    private void deleteQuietly(final Path path, final String why)
+    /**
+     * @return whether the file is gone; one that could not be deleted is left for the next sweep
+     */
+    private boolean delete(final Path path, final String why)
     {
         try
         {
             Files.delete(path);
             logger.info("Reaped {} ({})", path.getFileName(), why);
+            return true;
         }
         catch (final FileSystemException e)
         {
             // Most likely a concurrent tailer or another process still holding the file
             // open/mapped on a platform where that blocks deletion. Leave it for the next
             // sweep rather than treating this as fatal.
-            logger.warn("Could not reap {} this sweep, will retry: {}", path.getFileName(), e.getMessage());
+            logger.warn("Could not reap {} this sweep, will retry: {}", path.getFileName(), e.toString());
+            return false;
         }
         catch (final IOException e)
         {
