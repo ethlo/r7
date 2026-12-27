@@ -594,17 +594,36 @@ fn java_trim(text: &str) -> &str {
     text.trim_matches(|c: char| c <= ' ')
 }
 
-/// `String.valueOf` of the number Gson read (`ToNumberPolicy.LONG_OR_DOUBLE`)
+/// `String.valueOf` of the number Gson read (`ToNumberPolicy.LONG_OR_DOUBLE`): a long as
+/// written, a double as `Double.toString` writes it
 fn java_number_text(number: &Number) -> String {
-    if let Some(i) = number.as_i64() {
-        return i.to_string();
+    match number.as_i64() {
+        Some(i) => i.to_string(),
+        None => java_double_text(number.as_f64().unwrap_or(0.0)),
     }
-    let f = number.as_f64().unwrap_or(0.0);
-    if f.is_finite() && f == f.trunc() && f.abs() < 1e7 {
-        format!("{f:.1}")
+}
+
+/// `Double.toString`: the shortest digits that read back as the same double (as Rust's), in
+/// plain notation from 10^-3 up to 10^7 and computerized scientific notation outside it, with
+/// at least one digit after the point either way (`1.0`, `1.5`, `1.0E7`, `1.5E-4`)
+fn java_double_text(f: f64) -> String {
+    let magnitude = f.abs();
+    if f == 0.0 || (1e-3..1e7).contains(&magnitude) {
+        let plain = format!("{f}");
+        return if plain.contains('.') {
+            plain
+        } else {
+            format!("{plain}.0")
+        };
+    }
+    let scientific = format!("{f:e}");
+    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+    let mantissa = if mantissa.contains('.') {
+        mantissa.to_owned()
     } else {
-        format!("{f:E}")
-    }
+        format!("{mantissa}.0")
+    };
+    format!("{mantissa}E{exponent}")
 }
 
 /// A NumericDate as nimbus reads it: `Number.longValue()` seconds, times 1000 as Java wraps it
@@ -625,8 +644,9 @@ fn now_millis() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
-/// Whether one of the matching keys verifies the signature. As in nimbus, a matching EC key on
-/// another curve than the algorithm's ends the search.
+/// Whether one of the matching keys verifies the signature. A key that cannot verify this
+/// algorithm (an EC key on another curve, one whose point did not load) is passed over, so a
+/// token without `kid` still finds its key among several.
 fn verified(header: &Header, keys: &[Arc<KeySet>], input: &[u8], signature: &[u8]) -> bool {
     if header.crit {
         return false;
@@ -646,11 +666,8 @@ fn verified(header: &Header, keys: &[Arc<KeySet>], input: &[u8], signature: &[u8
                     }
                 }
                 Material::Ec { curve, key } => {
-                    if header.alg.curve() != Some(*curve) {
-                        return false;
-                    }
-                    let Some(key) = key else {
-                        return false;
+                    let Some(key) = key.as_ref().filter(|_| header.alg.curve() == Some(*curve)) else {
+                        continue;
                     };
                     if signature.len() == 2 * curve.field_bytes() && key.verify_sig(input, signature).is_ok() {
                         return true;

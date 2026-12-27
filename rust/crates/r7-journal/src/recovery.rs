@@ -178,15 +178,16 @@ fn recover_file(path: &Path, name: &str, events: &mut Vec<Event>) -> Result<(), 
             0
         },
     };
-    stamp_seal(&OpenOptions::new().write(true).open(path)?, &seal)?;
-    fs::rename(path, path.with_file_name(&sealed))?;
     // Only content counts as discarded: the zero tail of the pre-allocation is not, and what a
-    // regression left behind was kept on purpose
+    // regression left behind was kept on purpose. Read before the seal goes on: a file whose
+    // rest cannot be read is quarantined as it was, not sealed short of it
     let discarded = if scan.stopped_on_regression {
         0
     } else {
         last_content_end(&file, scan.data_end, size)? - scan.data_end
     };
+    stamp_seal(&OpenOptions::new().write(true).open(path)?, &seal)?;
+    fs::rename(path, path.with_file_name(&sealed))?;
     events.push(Event::Recovered {
         segment: sealed,
         data_end: scan.data_end,
