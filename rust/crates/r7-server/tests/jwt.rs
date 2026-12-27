@@ -250,10 +250,10 @@ async fn a_missing_non_bearer_or_repeated_authorization_is_challenged() {
 }
 
 #[tokio::test]
-async fn keys_that_cannot_be_had_are_503_after_one_retry() {
+async fn keys_that_cannot_be_had_are_503() {
     let f = fixture_with(vec![Err("connect timed out".to_owned())], Vec::new());
     assert!(matches!(verdict(&f.auth, &token(claims())).await, Verdict::Unavailable));
-    assert_eq!(f.fetches.load(Ordering::SeqCst), 2);
+    assert_eq!(f.fetches.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

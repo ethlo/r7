@@ -18,17 +18,17 @@ const BEARER: &str = "Bearer ";
 pub const CHALLENGE: &str = "Bearer";
 pub const CHALLENGE_INVALID_TOKEN: &str = "Bearer error=\"invalid_token\"";
 
-/// How long a request waits for another's key fetch (nimbus `cacheRefreshTimeout`, 30 s in Java)
-const REFRESH_WAIT: Duration = Duration::from_secs(30);
-const MAX_REFRESH_AHEAD: Duration = Duration::from_secs(30);
-/// nimbus `RateLimitedJWKSetSource`: a window opens at a fetch and allows one more within it
+/// r7's key fetching policy (docs/config.md, JwtAuth): keys are refreshed in the background
+/// in the last tenth of `jwks_cache_duration`; a token naming a key id the held keys lack
+/// fetches them again at most twice per window; a fetch gets 2 s to connect and 5 s in all,
+/// reads at most 512 KiB and follows at most 5 redirects within one scheme.
+const REFRESH_AHEAD_DIVISOR: u32 = 10;
 const RATE_LIMIT_WINDOW: Duration = Duration::from_secs(30);
-/// nimbus `DefaultResourceRetriever` defaults
-const FETCH_CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
-const FETCH_READ_TIMEOUT: Duration = Duration::from_millis(500);
-const FETCH_SIZE_LIMIT: usize = 50 * 1024;
-/// `HttpURLConnection` follows at most this many redirects, never from one scheme to another
-const MAX_REDIRECTS: usize = 20;
+const RATE_LIMIT_FETCHES: u32 = 2;
+const FETCH_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
+const FETCH_SIZE_LIMIT: usize = 512 * 1024;
+const MAX_REDIRECTS: usize = 5;
 const DROP_WARNING_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,8 +162,8 @@ pub struct KeySet {
 }
 
 impl KeySet {
-    /// nimbus `JWKSet.parse`: a key of a type it does not know is skipped; any other bad key
-    /// spoils the whole set.
+    /// RFC 7517 section 5: a key of a type r7 does not know, missing a member or out of range
+    /// is ignored and the rest of the set used. A set with keys but none usable is an error.
     pub fn parse(text: &str) -> Result<Self, String> {
         let Value::Object(json) = parse_json(text)? else {
             return Err("not a JSON object".to_owned());
@@ -172,15 +172,23 @@ impl KeySet {
             return Err("Missing required \"keys\" member".to_owned());
         };
         let mut keys = Vec::new();
+        let mut problems = Vec::new();
         for (index, entry) in entries.iter().enumerate() {
-            let Value::Object(entry) = entry else {
-                return Err("The \"keys\" JSON array must contain JSON objects only".to_owned());
+            let parsed = match entry {
+                Value::Object(entry) => Jwk::parse(entry),
+                _ => Err("not a JSON object".to_owned()),
             };
-            match Jwk::parse(entry) {
+            match parsed {
                 Ok(Some(key)) => keys.push(key),
                 Ok(None) => {}
-                Err(e) => return Err(format!("Invalid JWK at position {index}: {e}")),
+                Err(e) => problems.push(format!("key {index}: {e}")),
             }
+        }
+        if keys.is_empty() && !problems.is_empty() {
+            return Err(format!("no usable key ({})", problems.join("; ")));
+        }
+        if !problems.is_empty() {
+            eprintln!("JwtAuth: keys left out of the fetched set: {}", problems.join("; "));
         }
         Ok(Self { keys })
     }
@@ -831,8 +839,8 @@ struct Cached {
     expires: Instant,
 }
 
-/// One issuer's keys: nimbus's refresh-ahead cache over a rate-limited, retrying fetch, read
-/// as Java's `KnownKeysFirst` reads it.
+/// One issuer's keys: cached for `jwks_cache_duration`, refreshed in the background before
+/// they expire, fetched again (rate limited) for a key id they lack.
 pub struct KeySource {
     fetch: Fetcher,
     ttl: Duration,
@@ -863,11 +871,10 @@ impl KeySource {
     }
 
     pub fn with_fetcher(fetch: Fetcher, ttl: Duration) -> Self {
-        let half = ttl / 2;
         Self {
             fetch,
             ttl,
-            refresh_ahead: MAX_REFRESH_AHEAD.min(half).max(Duration::from_millis(1)),
+            refresh_ahead: (ttl / REFRESH_AHEAD_DIVISOR).max(Duration::from_millis(1)),
             cache: Mutex::new(None),
             loading: tokio::sync::Mutex::new(()),
             rate: Mutex::new((None, 0)),
@@ -892,8 +899,8 @@ impl KeySource {
         }
     }
 
-    /// nimbus `getJWKSet(noRefresh)`: the cached keys, loaded when there are none or they
-    /// expired, with a background refresh shortly before they do
+    /// The cached keys, loaded when there are none or they expired, with a background refresh
+    /// shortly before they do
     pub async fn held(self: &Arc<Self>) -> Result<Arc<KeySet>, Unavailable> {
         let now = Instant::now();
         match self.cached() {
@@ -917,7 +924,8 @@ impl KeySource {
     async fn load(&self, replacing: Replacing, now: Instant) -> Result<Arc<KeySet>, Unavailable> {
         let _guard = match self.loading.try_lock() {
             Ok(guard) => guard,
-            Err(_) => tokio::time::timeout(REFRESH_WAIT, self.loading.lock())
+            // A fetch takes at most FETCH_TIMEOUT per hop; waiting longer helps no one
+            Err(_) => tokio::time::timeout(FETCH_TIMEOUT, self.loading.lock())
                 .await
                 .map_err(|_| Unavailable)?,
         };
@@ -937,12 +945,13 @@ impl KeySource {
         if !self.rate_permits(Instant::now()) {
             return Err(Unavailable);
         }
-        // Retried once, whatever went wrong
-        let set = match self.fetch_once().await {
-            Ok(set) => set,
-            Err(_) => self.fetch_once().await.map_err(|_| Unavailable)?,
+        let keys = match self.fetch_once().await {
+            Ok(set) => Arc::new(set),
+            Err(e) => {
+                eprintln!("JwtAuth: keys not fetched: {e}");
+                return Err(Unavailable);
+            }
         };
-        let keys = Arc::new(set);
         if let Ok(mut cache) = self.cache.lock() {
             *cache = Some(Cached {
                 keys: keys.clone(),
@@ -970,16 +979,22 @@ impl KeySource {
                 true
             }
             _ => {
-                *rate = (Some(now + RATE_LIMIT_WINDOW), 1);
+                *rate = (Some(now + RATE_LIMIT_WINDOW), RATE_LIMIT_FETCHES - 1);
                 true
             }
         }
     }
 }
 
-/// `DefaultResourceRetriever`: a GET, 500 ms to connect and per read, at most 50 KiB, a 2xx
-/// status, redirects followed within the same scheme
+/// A GET for the key set: a 2xx status, redirects followed within the same scheme, the limits
+/// above.
 async fn fetch(url: &str) -> Result<String, String> {
+    tokio::time::timeout(FETCH_TIMEOUT, fetch_following(url))
+        .await
+        .map_err(|_| "timed out".to_owned())?
+}
+
+async fn fetch_following(url: &str) -> Result<String, String> {
     use http_body_util::BodyExt;
     let mut url = url.to_owned();
     for _ in 0..=MAX_REDIRECTS {
@@ -992,12 +1007,12 @@ async fn fetch(url: &str) -> Result<String, String> {
             (p, None) => p.clone(),
         };
         let options = crate::upstream::Options {
-            read_timeout: FETCH_READ_TIMEOUT,
+            read_timeout: FETCH_TIMEOUT,
             connect_timeout: FETCH_CONNECT_TIMEOUT,
-            idle_ttl: FETCH_READ_TIMEOUT,
+            idle_ttl: FETCH_TIMEOUT,
             max_connections_per_target: 1,
             max_queue_per_target: 0,
-            max_request_time: FETCH_CONNECT_TIMEOUT,
+            max_request_time: FETCH_TIMEOUT,
             preserve_host: false,
         };
         let deadline = Instant::now() + FETCH_CONNECT_TIMEOUT;
@@ -1010,10 +1025,7 @@ async fn fetch(url: &str) -> Result<String, String> {
             .header(http::header::ACCEPT, "application/json, application/jwk-set+json")
             .body(crate::body::empty())
             .map_err(|e| e.to_string())?;
-        let response = tokio::time::timeout(FETCH_READ_TIMEOUT, conn.sender.send_request(request))
-            .await
-            .map_err(|_| "Read timed out".to_owned())?
-            .map_err(|e| e.to_string())?;
+        let response = conn.sender.send_request(request).await.map_err(|e| e.to_string())?;
         let status = response.status().as_u16();
         if matches!(status, 301 | 302 | 303 | 307 | 308)
             && let Some(location) = response
@@ -1031,17 +1043,14 @@ async fn fetch(url: &str) -> Result<String, String> {
         let mut body = response.into_body();
         let mut bytes = Vec::new();
         loop {
-            let frame = tokio::time::timeout(FETCH_READ_TIMEOUT, body.frame())
-                .await
-                .map_err(|_| "Read timed out".to_owned())?;
-            match frame {
+            match body.frame().await {
                 None => break,
                 Some(Err(e)) => return Err(e.to_string()),
                 Some(Ok(frame)) => {
                     if let Ok(data) = frame.into_data() {
                         bytes.extend_from_slice(&data);
                         if bytes.len() > FETCH_SIZE_LIMIT {
-                            return Err(format!("Exceeded configured input limit of {FETCH_SIZE_LIMIT} bytes"));
+                            return Err(format!("larger than {FETCH_SIZE_LIMIT} bytes"));
                         }
                     }
                 }
@@ -1121,11 +1130,13 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_key_type_is_skipped_and_a_bad_known_one_spoils_the_set() {
+    fn unusable_keys_are_skipped_and_a_set_of_only_unusable_ones_is_refused() {
         assert_eq!(KeySet::parse(r#"{"keys":[{"kty":"XYZ"}]}"#).unwrap().keys.len(), 0);
         assert!(KeySet::parse(r#"{"keys":[{"kty":"RSA","n":"AQAB"}]}"#).is_err());
         assert!(KeySet::parse(r#"{"keys":[{"kty":"EC","crv":"P-256","x":"AQ","y":"AQ"}]}"#).is_err());
         assert!(KeySet::parse(r#"{"keys":[{"kty":"RSA","n":"AQAB","e":"AQAB","key_ops":["fly"]}]}"#).is_err());
         assert!(KeySet::parse(r#"{"nokeys":[]}"#).is_err());
+        let mixed = r#"{"keys":[{"kty":"RSA","n":"AQAB"},{"kty":"oct","k":"AQ"},"x"]}"#;
+        assert_eq!(KeySet::parse(mixed).unwrap().keys.len(), 1, "the usable key is kept");
     }
 }
