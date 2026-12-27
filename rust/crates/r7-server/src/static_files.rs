@@ -352,9 +352,10 @@ fn serve_file(
     // Opened before anything is answered, HEAD included (Java checks isReadable here, then
     // opens the file before the head goes out)
     let opened = std::fs::File::open(file).map_err(|e| denied_at(e, file))?;
-    // Java reads the times without following a link, and the size through it
-    let own = std::fs::symlink_metadata(file).map_err(|e| denied_at(e, file))?;
-    let size = std::fs::metadata(file).map_err(|e| denied_at(e, file))?.len();
+    // Size and time from the open handle, so they describe the file served even if the path is
+    // replaced (an atomic rename, a swapped link) in between
+    let own = opened.metadata().map_err(|e| denied_at(e, file))?;
+    let size = own.len();
     let modified = own
         .modified()
         .ok()
@@ -515,6 +516,12 @@ pub fn content_type(file: &Path) -> &'static str {
 }
 
 pub fn with_trailing_slash(target: &str) -> String {
+    // A path sent as //docs would make Location: //docs/, which a browser reads as the host
+    // "docs": the redirect keeps exactly one leading slash, on this origin
+    let mut target = target;
+    while target.starts_with("//") {
+        target = &target[1..];
+    }
     match target.find('?') {
         None => format!("{target}/"),
         Some(q) => format!("{}/{}", &target[..q], &target[q..]),
@@ -612,7 +619,7 @@ pub fn parse_http_date(text: &str) -> Option<i64> {
     }
     let offset = match zone {
         "GMT" => 0,
-        z if z.len() == 5 && (z.starts_with('+') || z.starts_with('-')) => {
+        z if z.len() == 5 && z.is_ascii() && (z.starts_with('+') || z.starts_with('-')) => {
             let hours = i64::from(number(&z[1..3])?);
             let minutes = i64::from(number(&z[3..5])?);
             let sign = if z.starts_with('-') { -1 } else { 1 };
@@ -713,6 +720,18 @@ pub fn epoch_seconds(time: SystemTime) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_directory_redirect_stays_on_this_origin() {
+        assert_eq!(with_trailing_slash("/docs?a=1"), "/docs/?a=1");
+        assert_eq!(with_trailing_slash("//docs"), "/docs/");
+        assert_eq!(with_trailing_slash("///evil.example/x?y"), "/evil.example/x/?y");
+    }
+
+    #[test]
+    fn a_zone_that_is_not_ascii_is_no_date() {
+        assert_eq!(parse_http_date("Thu, 01 Jan 2026 00:00:00 +1\u{e9}1"), None);
+    }
 
     #[test]
     fn hidden_segments_but_not_well_known() {

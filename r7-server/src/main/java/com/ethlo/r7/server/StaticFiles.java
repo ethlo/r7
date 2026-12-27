@@ -522,7 +522,15 @@ public final class StaticFiles
 
     public static String withTrailingSlash(final String target)
     {
-        final int query = target.indexOf('?');
-        return query < 0 ? target + "/" : target.substring(0, query) + "/" + target.substring(query);
+        // A path the client sent as //docs would make Location: //docs/, which a browser reads
+        // as the host "docs": the redirect keeps exactly one leading slash, on this origin
+        int start = 0;
+        while (start + 1 < target.length() && target.charAt(start) == '/' && target.charAt(start + 1) == '/')
+        {
+            start++;
+        }
+        final String path = target.substring(start);
+        final int query = path.indexOf('?');
+        return query < 0 ? path + "/" : path.substring(0, query) + "/" + path.substring(query);
     }
 }

@@ -193,6 +193,12 @@ async fn refused_tokens() {
         now() + 60
     );
     assert_invalid(&sign(json!({"alg": "RS256", "kid": "k1"}), &twice)).await;
+    // A JWT never has an unencoded payload (RFC 7797 section 7)
+    assert_invalid(&sign(
+        json!({"alg": "RS256", "kid": "k1", "b64": false}),
+        &claims().to_string(),
+    ))
+    .await;
     // Tampered
     let good = token(claims());
     let (rest, _) = good.rsplit_once('.').unwrap();
@@ -355,7 +361,7 @@ async fn identity_provider(body: String) -> String {
 }
 
 #[tokio::test]
-async fn keys_are_fetched_over_http_following_a_redirect() {
+async fn keys_are_fetched_over_loopback_http_which_follows_no_redirect() {
     let base = identity_provider(jwks("k1")).await;
     let settings = |url: String| Settings {
         issuers: vec![(ISSUER.to_owned(), url)],
@@ -366,10 +372,16 @@ async fn keys_are_fetched_over_http_following_a_redirect() {
         forward_credentials: false,
         forward_claims_as_headers: Vec::new(),
     };
-    let found = JwtAuth::new(settings(format!("{base}/old")));
+    let found = JwtAuth::new(settings(format!("{base}/certs")));
     assert!(matches!(
         verdict(&found, &token(claims())).await,
         Verdict::Accepted { .. }
+    ));
+    // A redirect from plain http could lead off the host in cleartext
+    let redirected = JwtAuth::new(settings(format!("{base}/old")));
+    assert!(matches!(
+        verdict(&redirected, &token(claims())).await,
+        Verdict::Unavailable
     ));
     let missing = JwtAuth::new(settings(format!("{base}/nothing")));
     assert!(matches!(

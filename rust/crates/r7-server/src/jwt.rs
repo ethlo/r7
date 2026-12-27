@@ -140,6 +140,8 @@ pub struct Jwk {
     usage: Option<String>,
     alg: Option<String>,
     x5t_s256: Option<String>,
+    /// `key_ops` allows `verify` (RFC 7517 section 4.3); true when the key names none
+    verifies: bool,
     material: Material,
 }
 
@@ -225,17 +227,18 @@ impl Jwk {
         let usage = optional_string(json, "use")?;
         let alg = optional_string(json, "alg")?;
         let x5t_s256 = optional_string(json, "x5t#S256")?;
-        match json.get("key_ops") {
-            None | Some(Value::Null) => {}
+        let verifies = match json.get("key_ops") {
+            None | Some(Value::Null) => true,
             Some(Value::Array(ops)) => {
                 for op in ops {
                     if !op.as_str().is_some_and(|op| KEY_OPERATIONS.contains(&op)) {
                         return Err("Invalid JWK operation".to_owned());
                     }
                 }
+                ops.iter().any(|op| op.as_str() == Some("verify"))
             }
             Some(_) => return Err("Unexpected type of JSON object member key_ops".to_owned()),
-        }
+        };
         let material = match kty.as_str() {
             "RSA" => Material::Rsa {
                 n: strip_leading_zeros(required_bytes(json, "n")?),
@@ -275,6 +278,7 @@ impl Jwk {
             usage,
             alg,
             x5t_s256,
+            verifies,
             material,
         }))
     }
@@ -287,6 +291,7 @@ impl Jwk {
             Material::Other => false,
         };
         type_matches
+            && self.verifies
             && header.kid.as_ref().is_none_or(|kid| self.kid.as_ref() == Some(kid))
             && self.usage.as_deref().is_none_or(|usage| usage == "sig")
             && self.alg.as_deref().is_none_or(|alg| alg == header.alg.name())
@@ -449,7 +454,7 @@ impl JwtAuth {
             return Verdict::Unauthorized(CHALLENGE);
         }
         let token = java_trim(&value[BEARER.len()..]);
-        match self.verify(token, now_millis()).await {
+        match self.verify(token).await {
             Ok(claims) => {
                 let username = claims
                     .string(&self.username_claim)
@@ -466,7 +471,7 @@ impl JwtAuth {
         }
     }
 
-    async fn verify(&self, token: &str, now_ms: i64) -> Result<Claims, Refusal> {
+    async fn verify(&self, token: &str) -> Result<Claims, Refusal> {
         // SignedJWT.parse, then the issuer picks the keys, before anything is verified
         let parsed = Parsed::of(token).ok_or(Refusal::Invalid)?;
         let issuer = match parsed.claims.get("iss") {
@@ -488,7 +493,8 @@ impl JwtAuth {
         if !verified(header, &keys, parsed.signing_input.as_bytes(), &parsed.signature) {
             return Err(Refusal::Invalid);
         }
-        self.claims_pass(&parsed.claims, issuer, now_ms)?;
+        // The time is read now, after the keys: a fetch that took a while must not stretch exp
+        self.claims_pass(&parsed.claims, issuer, now_millis())?;
         // The claims verifier asks only that the names be present: "exp": null would never
         // expire, and "sub": null names nobody
         let subject = match parsed.claims.get("sub") {
@@ -687,7 +693,8 @@ impl Parsed {
             Some(Value::Array(names)) if names.iter().all(Value::is_string) => true,
             Some(_) => return None,
         };
-        if !matches!(header.get("b64"), None | Some(Value::Null) | Some(Value::Bool(_))) {
+        // A JWT never has an unencoded payload (RFC 7797 section 7): b64 may only say true
+        if !matches!(header.get("b64"), None | Some(Value::Null) | Some(Value::Bool(true))) {
             return None;
         }
         let Value::Object(claims) = parse_json(std::str::from_utf8(&base64url(body)?).ok()?).ok()? else {
@@ -1061,31 +1068,53 @@ async fn fetch_following(url: &str) -> Result<String, String> {
     Err("too many redirects".to_owned())
 }
 
-/// A redirect's next URL, only within the same scheme
+/// A redirect's next URL: `Location` resolved against the current URL (RFC 3986), followed only
+/// from `https` to `https`. A plain `http` key URL, allowed for a loopback host only, follows no
+/// redirect, since one could lead off the host in cleartext.
 fn resolve(current: &str, location: &str, secure: bool) -> Result<String, String> {
-    let lower = location.to_ascii_lowercase();
-    let next = if lower.starts_with("http://") || lower.starts_with("https://") {
-        location.to_owned()
-    } else if location.starts_with('/') && !location.starts_with("//") {
-        let uri = r7_core::uri::parse(current)?;
-        let scheme = if secure { "https" } else { "http" };
-        let host = uri.host.ok_or("no host")?;
-        match uri.port {
-            Some(port) => format!("{scheme}://{host}:{port}{location}"),
-            None => format!("{scheme}://{host}{location}"),
-        }
-    } else {
-        return Err(format!("redirect to {location} not followed"));
-    };
-    if lower.starts_with("https://") != secure && (lower.starts_with("http://") || lower.starts_with("https://")) {
+    if !secure {
+        return Err(format!("redirect to {location} from a plain http key URL not followed"));
+    }
+    let next = url::Url::parse(current)
+        .and_then(|base| base.join(location))
+        .map_err(|e| format!("redirect to {location}: {e}"))?;
+    if next.scheme() != "https" {
         return Err("redirect to another scheme not followed".to_owned());
     }
-    Ok(next)
+    Ok(next.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redirects_resolve_relative_references_and_stay_on_https() {
+        let base = "https://auth.example.com/realms/tenant-a/certs";
+        assert_eq!(
+            resolve(base, "keys", true).unwrap(),
+            "https://auth.example.com/realms/tenant-a/keys"
+        );
+        assert_eq!(
+            resolve(base, "../keys", true).unwrap(),
+            "https://auth.example.com/realms/keys"
+        );
+        assert_eq!(
+            resolve(base, "//keys.example.com/k", true).unwrap(),
+            "https://keys.example.com/k"
+        );
+        assert_eq!(resolve(base, "/k?v=2", true).unwrap(), "https://auth.example.com/k?v=2");
+        assert!(resolve(base, "http://auth.example.com/k", true).is_err());
+        assert!(resolve("http://127.0.0.1:8080/certs", "/keys", false).is_err());
+    }
+
+    #[test]
+    fn a_key_whose_operations_leave_out_verify_matches_nothing() {
+        let set = KeySet::parse(r#"{"keys":[{"kty":"oct","k":"AQ","key_ops":["encrypt"]}]}"#).unwrap();
+        assert!(!set.keys[0].verifies);
+        let set = KeySet::parse(r#"{"keys":[{"kty":"oct","k":"AQ","key_ops":["sign","verify"]}]}"#).unwrap();
+        assert!(set.keys[0].verifies);
+    }
 
     #[test]
     fn base64url_reads_with_and_without_padding() {

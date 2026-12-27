@@ -99,16 +99,20 @@ impl StateStore for Buckets {
 }
 
 impl ShrinkableKeyedStateStore<String> for Buckets {
+    /// Drops refilled buckets from the one used longest ago, stopping at the first that has not
+    /// refilled: work in proportion to what is dropped, never a scan of every bucket. A refilled
+    /// bucket used more recently waits for a later sweep.
     fn retain_recent(&self, drop_below: Nanos) {
         let mut lru = self.lru();
         let Lru { by_key, order, .. } = &mut *lru;
-        by_key.retain(|_, (tat, place)| {
-            let keep = *tat >= drop_below;
-            if !keep {
-                order.remove(place);
+        while let Some(entry) = order.first_entry() {
+            match by_key.get(entry.get()) {
+                Some((tat, _)) if *tat >= drop_below => break,
+                _ => {
+                    by_key.remove(&entry.remove());
+                }
             }
-            keep
-        });
+        }
     }
 
     fn len(&self) -> usize {

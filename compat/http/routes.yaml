@@ -463,6 +463,15 @@ routes:
       - StaticContent:
           directories: ["${COMPAT_STATIC_DIR}/main", "${COMPAT_STATIC_DIR}/lower"]
 
+  - id: static-sniffable
+    match:
+      - PathPrefix: { prefix: /static-sniffable }
+    filters:
+      - StripPathPrefix: { parts: 1 }
+      - StaticContent:
+          directories: ["${COMPAT_STATIC_DIR}/main"]
+      - RemoveResponseHeader: { name: X-Content-Type-Options }
+
   - id: static-spa
     match:
       - PathPrefix: { prefix: /spa-app }

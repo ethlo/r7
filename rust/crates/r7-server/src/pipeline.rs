@@ -113,6 +113,8 @@ pub struct Exchange {
     /// Tokens left in the client's bucket after the last `RateLimiter` took one
     /// What each `RateLimiter` that ran left in its bucket, by its filter's address
     rate_remaining: Vec<(usize, i64)>,
+    /// StaticContent answered: its headers (nosniff included) are the response filters' to change
+    served_static: bool,
     /// The bucket key an authentication filter set for this client (`RATE_LIMIT_KEY`)
     rate_limit_key: Option<String>,
     /// How long a WebSocket tunnel may carry nothing either way (`server.idle_timeout`)
@@ -212,6 +214,7 @@ impl Exchange {
             upgraded: false,
             own_answer: false,
             rate_remaining: Vec::new(),
+            served_static: false,
             rate_limit_key: None,
             idle_timeout: std::time::Duration::from_secs(30),
             short: None,
@@ -254,7 +257,8 @@ impl Exchange {
                 _ => {}
             }
         }
-        if self.short.is_some() && !self.response.contains(X_CONTENT_TYPE_OPTIONS) {
+        // Static content sets nosniff itself, before the response filters, which may remove it
+        if self.short.is_some() && !self.served_static && !self.response.contains(X_CONTENT_TYPE_OPTIONS) {
             self.response.set(X_CONTENT_TYPE_OPTIONS, NOSNIFF);
         }
     }
@@ -1137,6 +1141,7 @@ async fn serve_static(
         headers: Vec::new(),
         body: Vec::new(),
     });
+    ex.served_static = true;
     ex.status = answer.status;
     for (name, value) in answer.headers {
         ex.response.set(name, value);
