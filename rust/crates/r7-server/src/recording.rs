@@ -56,8 +56,8 @@ fn lock(dir: &std::path::Path) -> Result<std::fs::File, String> {
         )),
         // A file system without locks, as some network ones are
         Err(e) => {
-            eprintln!(
-                "r7: the journal in {} cannot be locked ({e}): make sure no other gateway uses it",
+            tracing::error!(
+                "the journal in {} cannot be locked ({e}): make sure no other gateway uses it",
                 dir.display()
             );
             Ok(held)
@@ -80,11 +80,11 @@ impl Journaling {
                     records,
                     discarded_bytes,
                     ..
-                } => eprintln!(
-                    "r7: recovered journal segment {segment}: {records} entries, {discarded_bytes} bytes discarded"
+                } => tracing::info!(
+                    "recovered journal segment {segment}: {records} entries, {discarded_bytes} bytes discarded"
                 ),
                 recovery::Event::Integrity { segment, event } => {
-                    eprintln!("r7: journal segment {segment} is damaged: {event:?}");
+                    tracing::error!("journal segment {segment} is damaged: {event:?}");
                 }
                 // Reported where it happened
                 recovery::Event::Quarantined { .. } => {}

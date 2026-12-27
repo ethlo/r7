@@ -272,7 +272,7 @@ impl<F: Format> RollingFiles<F> {
                 continue;
             }
             if whole < size {
-                eprintln!(
+                tracing::info!(
                     "Cut a torn last record ({} bytes) off {name}; it is written again",
                     size - whole
                 );

@@ -128,7 +128,7 @@ fn lines(warc: &File, name: &str) -> io::Result<Vec<Vec<u8>>> {
             }
         } else if is_response {
             let Some(status) = status(&line(&mut record)?) else {
-                eprintln!("The response at offset {offset} of {name} is not indexed: it has no status line");
+                tracing::warn!("The response at offset {offset} of {name} is not indexed: it has no status line");
                 continue;
             };
             let head = self::fields(&mut record)?;

@@ -233,7 +233,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         let after = orphans(&self.reassembler);
         if after != before {
             // After a hard kill of the gateway or this tailer it is the only trace of what was lost
-            eprintln!(
+            tracing::error!(
                 "{} exchange end(s) and {} body piece(s) came with no start event: those exchanges are lost. \
                  Expected when starting mid-stream, suspicious otherwise",
                 after.0 - before.0,
@@ -407,7 +407,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             }
         };
         if was_quarantined {
-            eprintln!("Segment {} can be read now; reading it", segment.name);
+            tracing::info!("Segment {} can be read now; reading it", segment.name);
             self.checkpoints.insert(segment.key.clone(), Checkpoint::START);
         }
         let active = segment.is_active(&preamble);
@@ -464,7 +464,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             if passed.undelivered > 0 || kept_back {
                 // Recovery hides what it could not place past the data end, so reading what is
                 // before it says nothing about it
-                eprintln!(
+                tracing::error!(
                     "Segment {} holds readable entries that were not delivered; it will not be deleted. \
                      Inspect it, and remove it by hand once they are accounted for",
                     segment.name
@@ -564,7 +564,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             let ids = &resume.request_ids;
             let rebuilt = ids.iter().filter(|id| self.reassembler.is_open(id)).count();
             if rebuilt < ids.len() {
-                eprintln!(
+                tracing::error!(
                     "Could not rebuild {} exchange(s) that were open at the last checkpoint of shard {shard}: segment {} \
                      or a later one is gone or unreadable. They are lost",
                     ids.len() - rebuilt,
@@ -741,7 +741,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
                 },
             };
             if !understood {
-                eprintln!("Ignoring the checkpoint {key}={value}, which cannot be read");
+                tracing::warn!("Ignoring the checkpoint {key}={value}, which cannot be read");
             }
         }
         for (shard, request_ids) in ids {
@@ -749,7 +749,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
                 Some(from) => {
                     self.owed.insert(shard, Resume { from, request_ids });
                 }
-                None => eprintln!(
+                None => tracing::warn!(
                     "Ignoring the open exchanges of shard {shard}: the checkpoint file does not say where they began"
                 ),
             }
@@ -758,7 +758,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         self.saved_open = self.owed.clone();
         self.saved_at = Some(Instant::now());
         let open: usize = self.owed.values().map(|r| r.request_ids.len()).sum();
-        eprintln!(
+        tracing::info!(
             "Carrying on from {} checkpoint(s) in {}, with {open} exchange(s) open",
             self.checkpoints.len(),
             self.checkpoint_file.display()
@@ -791,7 +791,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
                 true
             }
             Err(e) => {
-                eprintln!("Could not save {}: {e}", self.checkpoint_file.display());
+                tracing::error!("Could not save {}: {e}", self.checkpoint_file.display());
                 false
             }
         }

@@ -563,7 +563,7 @@ impl Exchange {
     /// r7's own 500 where an extension, or r7 itself, panicked: in a filter stage, or while the
     /// response was being finalised, so nothing of that response is kept.
     fn failed(&mut self) -> Response<RtBody> {
-        eprintln!("Request {}: failed unexpectedly", self.request_id);
+        tracing::error!("Request {}: failed unexpectedly", self.request_id);
         self.discard_response();
         self.own_answer = true;
         self.upstream_failed = false;
@@ -1517,7 +1517,7 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
     }
     Next::Done(match &route.upstream {
         None => {
-            eprintln!(
+            tracing::error!(
                 "route '{}' has no upstream and no filter answered the request",
                 route.id
             );

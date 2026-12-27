@@ -69,7 +69,7 @@ pub fn load_optional<T: DeserializeOwned + Default>(
     let text = match std::fs::read(&file) {
         Ok(bytes) => Some(decode(&file, bytes)?),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            eprintln!("There is no {}; running on the built-in defaults", file.display());
+            tracing::info!("There is no {}; running on the built-in defaults", file.display());
             None
         }
         Err(e) => return Err(ConfigError::message(format!("cannot read {}: {e}", file.display()))),

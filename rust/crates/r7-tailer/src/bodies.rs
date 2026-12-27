@@ -139,7 +139,7 @@ impl Format for Bodies {
                 .and_then(|mut body| io::copy(&mut body, &mut io::sink()))
                 .is_err()
             {
-                eprintln!("The body at offset {offset} cannot be read; keeping those before it");
+                tracing::error!("The body at offset {offset} cannot be read; keeping those before it");
                 break;
             }
             end = offset + length;

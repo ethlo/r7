@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
-use r7_config::tailer;
+use r7_config::{logging, tailer};
 use r7_tailer::app;
 use r7_tailer::tailer::Stop;
 use signal_hook::consts::{SIGINT, SIGTERM};
@@ -29,6 +29,7 @@ fn main() -> ExitCode {
 fn run() -> Result<i32, String> {
     // Lossy: a file named by a value that is not UTF-8 is then not found
     let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
+    logging::start(&env)?;
     let config = tailer::find(&env).map_err(|e| e.to_string())?;
 
     // Before anything is opened: a signal nobody waits for ends the process at once

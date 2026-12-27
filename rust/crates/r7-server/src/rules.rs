@@ -214,8 +214,8 @@ impl Rule {
                 self.errors.fetch_add(1, Relaxed);
                 // Later failures only count: a failing rule on a hot route must not flood the log
                 if !self.warned.swap(true, Relaxed) {
-                    eprintln!(
-                        "WARN Journal rule {} could not be evaluated and did not fire; further failures of it are only counted",
+                    tracing::warn!(
+                        "Journal rule {} could not be evaluated and did not fire; further failures of it are only counted",
                         self.path
                     );
                 }

@@ -94,7 +94,7 @@ impl Management {
     pub fn render(&self) {
         let rendering = std::panic::AssertUnwindSafe(|| self.renew());
         if std::panic::catch_unwind(rendering).is_err() {
-            eprintln!("could not render the management port's status");
+            tracing::error!("could not render the management port's status");
         }
     }
 
@@ -238,7 +238,7 @@ pub fn start(
             let _ = started.send(());
             match tokio::net::TcpListener::from_std(listener) {
                 Ok(listener) => management.clone().serve(listener).await,
-                Err(e) => eprintln!("the management port failed: {e}"),
+                Err(e) => tracing::error!("the management port failed: {e}"),
             }
         };
         tokio.block_on(serving);

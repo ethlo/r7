@@ -95,7 +95,7 @@ impl Lines {
             if written.is_ok() || may_be_out {
                 files.commit(stored);
             } else if let Err(e) = files.take_back(&stored) {
-                eprintln!(
+                tracing::error!(
                     "Could not take back the bodies of exchange {} after its line failed; it is tried again before \
                      anything else is stored: {e}",
                     exchange.request_id
@@ -120,7 +120,7 @@ struct Occurrences(u64);
 impl Occurrences {
     fn tell(&mut self, message: fmt::Arguments<'_>) {
         if self.0 == 0 {
-            eprintln!("{message}. Further ones are not logged.");
+            tracing::warn!("{message}. Further ones are not logged.");
         }
         self.0 += 1;
     }
@@ -236,7 +236,7 @@ impl ExchangeListener for Outputs {
             match &line {
                 Err(LineFailed { may_be_out: false, .. }) => {
                     if let Err(e) = warc.take_back(&written) {
-                        eprintln!(
+                        tracing::error!(
                             "Could not take back the WARC records of exchange {} after its line failed; it is tried \
                              again before anything else is written: {e}",
                             exchange.request_id
@@ -298,7 +298,7 @@ impl ExchangeListener for Outputs {
         journaled: Checksum,
         observed: Checksum,
     ) -> Result<(), Refusal> {
-        eprintln!(
+        tracing::error!(
             "The {} body of exchange {} is not the one the gateway saw: recorded {journaled}, read {observed}",
             kind.name(),
             exchange.request_id

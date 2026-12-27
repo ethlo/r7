@@ -506,7 +506,7 @@ impl Format for Warc {
             let after = offset + frame.len() as u64;
             let Ok(ends_group) = ends_group(frame) else {
                 // Nothing from here on can be trusted
-                eprintln!("The record at offset {offset} cannot be read; keeping those before it");
+                tracing::error!("The record at offset {offset} cannot be read; keeping those before it");
                 break;
             };
             if first.is_none() {

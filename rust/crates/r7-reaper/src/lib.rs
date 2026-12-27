@@ -41,7 +41,7 @@ impl Reaper {
     pub fn sweep(&mut self, now: i64) -> io::Result<usize> {
         let entries = match std::fs::read_dir(&self.journal_dir) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                eprintln!("There is no journal directory {} (yet)", self.journal_dir.display());
+                tracing::info!("There is no journal directory {} (yet)", self.journal_dir.display());
                 return Ok(0);
             }
             entries => entries?,
@@ -59,7 +59,7 @@ impl Reaper {
             };
             let Some(segment) = SegmentName::parse(stem) else {
                 if self.unknown.insert(name.to_owned()) {
-                    eprintln!("The name of {name} does not say how old it is; leaving it alone");
+                    tracing::warn!("The name of {name} does not say how old it is; leaving it alone");
                 }
                 continue;
             };
@@ -80,11 +80,11 @@ impl Reaper {
             };
             match std::fs::remove_file(&path) {
                 Ok(()) => {
-                    eprintln!("Deleted {name}: {why}");
+                    tracing::info!("Deleted {name}: {why}");
                     deleted += 1;
                 }
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => eprintln!("Could not delete {name}, trying again in the next sweep: {e}"),
+                Err(e) => tracing::error!("Could not delete {name}, trying again in the next sweep: {e}"),
             }
         }
         Ok(deleted)
@@ -103,7 +103,7 @@ impl Reaper {
                 Err(e) => {
                     if !self.warned_of_progress {
                         self.warned_of_progress = true;
-                        eprintln!("{}; deleting by age only until there is one", unreadable(tailer, &e));
+                        tracing::warn!("{}; deleting by age only until there is one", unreadable(tailer, &e));
                     }
                     return None;
                 }

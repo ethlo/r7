@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use r7_config::logging;
 use r7_config::reaper::{self, ReaperConfig};
 use r7_reaper::Reaper;
 use signal_hook::consts::{SIGINT, SIGTERM};
@@ -21,7 +22,7 @@ fn main() -> ExitCode {
     }
     // Lossy: a file named by a value that is not UTF-8 is then not found
     let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
-    match reaper::find(&env) {
+    match logging::start(&env).and_then(|()| reaper::find(&env).map_err(|e| e.to_string())) {
         Ok(config) => run(&config),
         Err(e) => {
             eprintln!("{e}");
@@ -31,14 +32,14 @@ fn main() -> ExitCode {
 }
 
 fn run(config: &ReaperConfig) -> ! {
-    eprintln!("{}", describe(config));
+    tracing::info!("{}", describe(config));
     let mut reaper = Reaper::new(config);
     loop {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         match reaper.sweep(i64::try_from(now.as_millis()).unwrap_or(i64::MAX)) {
             Ok(0) => {}
-            Ok(deleted) => eprintln!("Deleted {deleted} segments from {}", config.journal_dir()),
-            Err(e) => eprintln!("Could not read {}: {e}", config.journal_dir()),
+            Ok(deleted) => tracing::info!("Deleted {deleted} segments from {}", config.journal_dir()),
+            Err(e) => tracing::error!("Could not read {}: {e}", config.journal_dir()),
         }
         std::thread::sleep(config.poll_interval());
     }

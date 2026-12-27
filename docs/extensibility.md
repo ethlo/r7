@@ -443,7 +443,8 @@ declares where it may be used in `LEVELS` and reports its health in `status()`.
 
 The gateway serves many requests on each thread. `await` a call to another service; put work that
 blocks or keeps a core busy in `tokio::task::spawn_blocking`. A filter that panics costs that one
-request, which is answered with 500 and journaled.
+request, which is answered with 500 and journaled. Log with `r7::tracing::warn!("…")`; `R7_LOG`
+sets what is logged, as `info` (the default) or by crate, `info,block_token=debug`.
 
 ### Building the image
 

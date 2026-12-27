@@ -10,6 +10,8 @@ publish.workspace = true
 
 [dependencies]
 http = "1"
+r7-config = { path = "../r7-config" }
+tracing.workspace = true
 r7-core = { path = "../r7-core" }
 r7-server = { path = "../r7-server" }
 tokio = { version = "1.55", features = ["net", "rt", "signal"] }
