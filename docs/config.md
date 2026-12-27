@@ -204,7 +204,7 @@ Configures background probes to automatically evict and restore nodes.
 | `fall` | Integer | `2` | Consecutive failures required to evict a healthy node. |
 | `override` | Enum | `NONE` | **Warning:** `FORCE_DOWN` evicts the target regardless of probe success. `FORCE_UP` routes to the target regardless of probe failure. |
 
-The monitor starts when the routes are loaded, not with a route's first request, so a dead target is found before traffic reaches it. Targets start out healthy; the first probe runs one `interval` after loading, and a target is evicted after `fall` failed probes. A hot reload starts monitors for the new routes and stops the previous ones, so health state starts over.
+The monitor starts when the routes are loaded, not with a route's first request, so a dead target is found before traffic reaches it. Targets start out healthy; the first probe goes out at once and then every `interval`, a probe is a `GET` of `path` on the target's host and port (it replaces the target URL's own path) that must answer `200` within 2 seconds, and a target is evicted after `fall` failed probes in a row. A hot reload starts monitors for the new routes and stops the previous ones, so health state starts over.
 
 ### Timeouts (`timeouts`)
 

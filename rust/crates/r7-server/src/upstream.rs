@@ -152,7 +152,19 @@ impl Target {
     }
 
     pub async fn connect(&self, options: &Options, deadline: Instant) -> Result<Conn, ConnectError> {
-        let remaining = deadline.saturating_duration_since(Instant::now());
+        self.connect_with(options, deadline, crate::tls::connector()).await
+    }
+
+    /// A new connection, through `tls` for an `https` target. The connect timeout covers the
+    /// TLS handshake; a target that does not finish it in time counts as unreachable.
+    pub async fn connect_with(
+        &self,
+        options: &Options,
+        deadline: Instant,
+        tls: &tokio_rustls::TlsConnector,
+    ) -> Result<Conn, ConnectError> {
+        let started = Instant::now();
+        let remaining = deadline.saturating_duration_since(started);
         if remaining < Duration::from_millis(1) {
             return Err(ConnectError::Failed);
         }
@@ -165,20 +177,15 @@ impl Target {
             Ok(Ok(stream)) => stream,
         };
         let _ = stream.set_nodelay(true);
-        let handshake = hyper::client::conn::http1::Builder::new()
-            .title_case_headers(true)
-            .max_headers(MAX_HEADER_COUNT)
-            // The whole response head within MAX_HEAD_BYTES, as Java's upstream client holds it
-            .max_buf_size(MAX_HEAD_BYTES)
-            .handshake(TokioIo::new(stream));
-        let (sender, connection) = match handshake.await {
-            Ok(parts) => parts,
-            Err(e) => return Err(ConnectError::Other(e.to_string())),
-        };
-        tokio::spawn(async move {
-            let _ = connection.with_upgrades().await;
-        });
-        Ok(Conn { sender, reused: false })
+        if !self.address.secure {
+            return start(TokioIo::new(stream)).await;
+        }
+        let left = limit.saturating_sub(started.elapsed());
+        match timeout(left, crate::tls::handshake(tls, host, stream)).await {
+            Err(_) => Err(ConnectError::Failed),
+            Ok(Err(e)) => Err(ConnectError::Other(e.to_string())),
+            Ok(Ok(stream)) => start(TokioIo::new(stream)).await,
+        }
     }
 
     /// Back to the pool, or closed when the pool is full.
@@ -200,12 +207,36 @@ impl Target {
     }
 }
 
+/// hyper's HTTP/1.1 client on a connected (and, for `https`, TLS) stream, its connection driven
+/// by a task of its own.
+async fn start<T>(io: T) -> Result<Conn, ConnectError>
+where
+    T: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
+{
+    let handshake = hyper::client::conn::http1::Builder::new()
+        .title_case_headers(true)
+        .max_headers(MAX_HEADER_COUNT)
+        // The whole response head within MAX_HEAD_BYTES, as Java's upstream client holds it
+        .max_buf_size(MAX_HEAD_BYTES)
+        .handshake(io);
+    let (sender, connection) = match handshake.await {
+        Ok(parts) => parts,
+        Err(e) => return Err(ConnectError::Other(e.to_string())),
+    };
+    tokio::spawn(async move {
+        let _ = connection.with_upgrades().await;
+    });
+    Ok(Conn { sender, reused: false })
+}
+
 /// A route's targets, those up taking requests in turn.
 pub struct Upstream {
     pub options: Options,
     all: Vec<Arc<Target>>,
     up: RwLock<Vec<Arc<Target>>>,
     next: AtomicUsize,
+    /// Active health checks, when `health_check` names no `override`
+    pub health: Option<crate::health::HealthSpec>,
 }
 
 impl Upstream {
@@ -220,6 +251,7 @@ impl Upstream {
             all,
             up: RwLock::new(up),
             next: AtomicUsize::new(0),
+            health: None,
         })
     }
 

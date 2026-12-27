@@ -466,7 +466,7 @@ const MINIMUM_EXPIRY_MILLIS: i64 = 30_000;
 impl RateLimiter {
     /// Java's `maxBucketTTL()`: as written, else long enough to refill a full bucket, at least
     /// 30 s; absent where that cannot be worked out.
-    fn max_bucket_ttl(&self) -> Option<Duration> {
+    pub fn max_bucket_ttl(&self) -> Option<Duration> {
         if let Some(ttl) = self.max_bucket_ttl {
             return Some(ttl.0);
         }

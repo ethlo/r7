@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -871,7 +872,8 @@ public final class GatewayPipeline
         final Set<URI> targets = route.uri().stream()
                 .map(String::toString)
                 .map(URI::create)
-                .collect(Collectors.toSet());
+                // Declared order, so round robin starts with the first target listed
+                .collect(Collectors.toCollection(LinkedHashSet::new));
 
         final HealthCheckConfig healthCheck = route.routeDefinition().upstream().healthCheck();
         if (healthCheck != null)

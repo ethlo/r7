@@ -372,3 +372,58 @@ routes:
     upstream:
       targets:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}/c
+  # One upstream for both routes (docs/config.md, Shared upstreams): the round robin carries on
+  # from one route to the other.
+  - group: shared
+    match:
+      - PathPrefix: { prefix: /shared/ }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}/a
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}/b
+    routes:
+      - id: shared-one
+        match:
+          - PathPrefix: { prefix: /shared/one }
+      - id: shared-two
+        match:
+          - PathPrefix: { prefix: /shared/two }
+
+  - id: f-rate-limit
+    match:
+      - PathPrefix: { prefix: /f/limited }
+    filters:
+      - RateLimiter: { capacity: 1, refill_tokens: 1, refill_period: 1h }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-breaker
+    match:
+      - PathPrefix: { prefix: /f/breaker }
+    filters:
+      - CircuitBreaker: { failure_threshold: 1, cooldown_period: 1h }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-breaker-no-content
+    match:
+      - PathPrefix: { prefix: /f/no-content-breaker }
+    filters:
+      - CircuitBreaker: { failure_threshold: 1, cooldown_period: 1h }
+      - SetStatus: { status: 204 }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-basic-auth
+    match:
+      - PathPrefix: { prefix: /f/members }
+    filters:
+      - BasicAuth:
+          realm: Members
+          users: ["alice:$2y$04$AsEmuDaPRbhrusg7umS7.uTETPid/I.NLn1aoR7Q2absOf0.cY1WS"]
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}

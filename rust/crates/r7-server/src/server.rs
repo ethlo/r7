@@ -27,6 +27,7 @@ const HYPER_MAX_HEADERS: usize = 1000;
 /// Accepts connections, at most `max_connections` at once: past that, new ones wait in the
 /// backlog. A failed accept, such as running out of file descriptors, is retried.
 pub async fn serve(listener: TcpListener, runtime: Arc<Runtime>) -> std::io::Result<()> {
+    runtime.start_health_checks();
     let open = Arc::new(Semaphore::new(
         runtime.settings.max_connections.clamp(1, Semaphore::MAX_PERMITS),
     ));
