@@ -273,7 +273,8 @@ final class FragmentReader
                 damaged("inconsistent lengths in batch entry " + i + " (fbLen=" + fbLen + ", rawLen=" + rawLen + ")");
                 return false;
             }
-            if (i > 0 && entrySequence != previous + 1)
+            // Nothing follows the highest one: no segment holds that many
+            if (i > 0 && (entrySequence != previous + 1 || entrySequence <= 0))
             {
                 damaged("batch entry " + i + " has Sequence " + entrySequence + " after " + previous);
                 return false;

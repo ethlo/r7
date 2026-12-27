@@ -139,6 +139,58 @@ class JournalCompressionTest
     }
 
     /**
+     * An entry larger than a stage waits for both stages to be empty. Small entries that come
+     * meanwhile must not refill them ahead of it, or it could wait for ever.
+     */
+    @Test
+    void smallEntriesWaitBehindALargeOne() throws Exception
+    {
+        try (R7fJournal journal = journal(journalDir, 1))
+        {
+            final Thread large = Thread.ofPlatform().unstarted(() -> writeRequest(journal, "large", 7, "v".repeat(6000)));
+            final Thread small = Thread.ofPlatform().unstarted(() -> writeRequest(journal, "late", 1, "small"));
+            // The writer thread places a batch inside the journal's monitor, so it is busy with
+            // the first entry's stage for as long as this holds it
+            synchronized (journal)
+            {
+                writeRequest(journal, "first", 1, "small");
+                large.start();
+                awaitWaiting(large);
+                small.start();
+                awaitWaiting(small);
+            }
+            large.join();
+            small.join();
+        }
+        final List<EntryRef> entries = R7fTestFraming.entriesOf(onlySealedSegment(journalDir));
+        assertThat(entries).extracting(e -> e.fbLen() > R7fJournalTestAccess.stageSize())
+                .as("the large entry is placed before the small one that came after it")
+                .containsExactly(false, true, false);
+    }
+
+    /** Until the thread waits inside the journal, or is through it. */
+    private static void awaitWaiting(final Thread thread) throws InterruptedException
+    {
+        final long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (thread.getState() != Thread.State.WAITING && thread.getState() != Thread.State.TERMINATED)
+        {
+            assertThat(System.nanoTime()).as("%s", thread.getState()).isLessThan(deadline);
+            Thread.sleep(1);
+        }
+    }
+
+    private static void writeRequest(final R7fJournal journal, final String id, final int headerCount, final String value)
+    {
+        final MutableFastGatewayHeaders headers = new MutableFastGatewayHeaders();
+        for (int h = 0; h < headerCount; h++)
+        {
+            headers.set("x-header-" + h, value);
+        }
+        journal.clientRequest(JournalLevel.HEADERS, id, ByteBuffer.wrap("GET / HTTP/1.1".getBytes(StandardCharsets.ISO_8859_1)),
+                headers, InetAddress.getLoopbackAddress(), IpSource.SOCKET);
+    }
+
+    /**
      * Rotation restarts the Sequence, so the writer stamps a batch's Sequences only once it
      * knows which segment the batch lands in. Every segment starts at 1 and runs without a gap,
      * and nothing is lost across the rotations.
@@ -324,7 +376,7 @@ class JournalCompressionTest
         final EntryRef last = entries.getLast();
         assertThat(last.batchSize()).as("the last batch").isEqualTo(30);
 
-        final byte[] active = Files.readAllBytes(sealed);
+        final byte[] active = R7fTestFraming.withoutSeal(Files.readAllBytes(sealed));
         Arrays.fill(active, last.offset(), last.offset() + Integer.BYTES, (byte) 0);
         final String[] parts = sealed.getFileName().toString().replace(R7fConstants.R7F_FILE_EXTENSION, "").split("-");
         Files.delete(sealed);

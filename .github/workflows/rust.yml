@@ -37,3 +37,36 @@ jobs:
       # The tests read the golden files in compat/ that the Java build writes.
       - name: Test
         run: cargo test --locked
+
+  # Milestone 4's gate: the Java tailer reads journals the Rust writer made exactly as it reads
+  # the Java writer's. The golden entries are written again through the Rust writer, then
+  # JournalCompatTest reads them and compares with the lines it expects of the Java cases.
+  java-reads-rust-journals:
+    name: Java tailer reads Rust journals
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 27
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '27'
+          cache: maven
+
+      - name: Install the pinned toolchain
+        working-directory: rust
+        run: rustup toolchain install
+
+      - name: Write the golden entries with the Rust writer
+        working-directory: rust
+        run: cargo run --locked -p r7-journal --example rewrite_corpus -- ../compat/journal "$RUNNER_TEMP/rust-journals"
+
+      - name: Read them with the Java tailer
+        run: |
+          ./mvnw -B -q install -DskipTests -pl r7-tailer -am
+          ./mvnw -B test -pl r7-tailer -Dtest=JournalCompatTest -Dsurefire.failIfNoSpecifiedTests=false \
+            "-Dr7.compat.journal.foreign=$RUNNER_TEMP/rust-journals"
