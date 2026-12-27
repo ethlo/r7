@@ -436,6 +436,9 @@ one the struct does not have, and an `Err` from `new` refuse the configuration w
 the file. Declare the crate's dependency on r7 as `r7 = { git = "https://github.com/ethlo/r7" }`;
 the builder uses its own version of r7 for it, whatever the branch or tag.
 
+`register` only names what the crate adds. It runs at every start of the program, `r7 tail` and
+`--validate-only` included, so anything that needs a setting or a file belongs in `new`.
+
 A condition implements `Predicate`, or `ResponsePredicate` for the journal's `on_response` rules,
 and is registered with `gateway.predicate::<HasHeader>()` or `gateway.response_predicate::<…>()`.
 Values go from one stage or filter to the next in `exchange.attachments()`, by their type. A filter
