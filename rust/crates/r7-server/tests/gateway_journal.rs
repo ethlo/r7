@@ -5,9 +5,10 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use r7_journal::Journal;
+use r7_journal::shard::{BACKLOG, STAGE_SIZE};
 use r7_journal_fbs as fbs;
 use r7_server::recording::Journaling;
 use r7_server::reload::Gateway;
@@ -29,14 +30,22 @@ fn env(name: &str) -> Option<String> {
 }
 
 fn config(dir: &std::path::Path) -> r7_config::server::ServerConfig {
+    configured(dir, "shard_size: 64KB\n  compression: none")
+}
+
+fn configured(dir: &std::path::Path, storage: &str) -> r7_config::server::ServerConfig {
     let server = format!(
-        "storage:\n  work_dir: {}\n  shard_count: 1\n  shard_size: 64KB\n  pre_fault: false\n  compression: none\n",
+        "storage:\n  work_dir: {}\n  shard_count: 1\n  pre_fault: false\n  {storage}\n",
         dir.display()
     );
     r7_config::server::load("server.yaml".as_ref(), Some(&server), &env).expect("server.yaml")
 }
 
 fn start(name: &str, routes: &str) -> Running {
+    start_with(name, routes, config)
+}
+
+fn start_with(name: &str, routes: &str, config: fn(&std::path::Path) -> r7_config::server::ServerConfig) -> Running {
     let dir = std::env::temp_dir().join(format!("r7-gateway-journal-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let config = config(&dir);
@@ -387,6 +396,93 @@ fn stopping_answers_what_it_can_and_records_the_rest() {
             "end 502 in=0 out=0 asked=true answered=false ended=false [gateway.route.id=slow gateway.target]",
         ]
     );
+}
+
+fn compressed(dir: &std::path::Path) -> r7_config::server::ServerConfig {
+    configured(dir, "shard_size: 4MB\n  compression: zstd")
+}
+
+/// Gives the journal so much to write that it holds back whoever asks, as long as its disk is
+/// stalled.
+fn fill_backlog(gateway: &Running) {
+    let shard = &gateway.journal.shards()[0];
+    while shard.backlog() < BACKLOG {
+        gateway
+            .journal
+            .response_body("filler", &[b'f'; STAGE_SIZE])
+            .expect("staged");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_large_body_waits_for_a_slow_journal_piece_by_piece() {
+    let length = 40 * STAGE_SIZE;
+    let routes = format!(
+        "routes:\n  - id: own\n    match:\n      - PathPrefix: {{prefix: /own}}\n    filters:\n      - ReturnResponse: {{status: 200, body: {}}}\n{FULL}",
+        "x".repeat(length)
+    );
+    let gateway = start_with("large-slow", &routes, compressed);
+    let shard = &gateway.journal.shards()[0];
+    std::thread::scope(|scope| {
+        let disk = shard.stall();
+        let answer = scope.spawn(|| gateway.get("/own/a"));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while shard.backlog() < BACKLOG {
+            assert!(Instant::now() < deadline, "the body is journaled as it is sent");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(shard.backlog() <= BACKLOG + 2, "{} stages wait", shard.backlog());
+        drop(disk);
+        assert_eq!(answer.join().expect("no panic"), (200, "x".repeat(length)));
+    });
+    let events = gateway.stop();
+    let journaled: usize = events
+        .iter()
+        .filter_map(|e| e.strip_prefix("response body "))
+        .map(str::len)
+        .sum();
+    assert_eq!(journaled, length);
+}
+
+#[test]
+fn a_request_cut_off_while_the_journal_holds_it_back_is_on_record() {
+    let (port, asked) = upstream(|_, stream| respond(stream, "200 OK", "hello"));
+    let gateway = start_with(
+        "held-back",
+        &format!("routes:\n{}", route("metadata", port, METADATA)),
+        compressed,
+    );
+    let journal = gateway.journal.clone();
+    let shard = &journal.shards()[0];
+    let disk = shard.stall();
+    fill_backlog(&gateway);
+    let mut client = gateway.connect();
+    write!(
+        client,
+        "GET /metadata/a HTTP/1.1\r\nHost: api.example.com\r\nConnection: close\r\n\r\n"
+    )
+    .expect("sent");
+    client
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .expect("a timeout");
+    assert!(client.read(&mut [0]).is_err(), "it is held back");
+    gateway.gateway.stop();
+    while !gateway.serving.is_finished() {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    drop(disk);
+    let events: Vec<String> = gateway.stop().into_iter().filter(|e| !e.contains("ffff")).collect();
+    assert_eq!(
+        events,
+        [
+            "client< HTTP/1.1 502 Bad Gateway",
+            "client> GET /metadata/a HTTP/1.1",
+            "end 502 in=0 out=0 asked=false answered=false ended=false [gateway.route.id=metadata]",
+        ]
+    );
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
 }
 
 /// As Java's `JournalStoppedTest`.

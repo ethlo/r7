@@ -2,12 +2,14 @@
 //! (`compression: none`) or in zstd batches by a writer thread (`compression: zstd`,
 //! r7-journal-mmap/README.md §4.0).
 
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
+use std::task::{Context, Poll, Waker};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -21,6 +23,8 @@ pub const STAGE_SIZE: usize = 32 * 1024;
 /// Largest body entry a compressed journal writes: half a stage, less room for the entry's own
 /// framing and request id, so a piece always fits a stage beside the small entries around it.
 pub const BODY_PIECE: usize = STAGE_SIZE / 2 - 512;
+/// Stages that may wait for the writer before [`Shard::poll_ready`] holds writers back.
+pub const BACKLOG: usize = 2;
 /// How long an entry waits in a stage that is not full before the writer places it anyway.
 pub const FLUSH_INTERVAL: Duration = Duration::from_millis(10);
 /// How long closing waits for the writer thread to place what is staged.
@@ -69,6 +73,14 @@ impl From<io::Error> for JournalError {
     }
 }
 
+fn require_fits_a_segment(content: u64, segment_size: u64) -> Result<(), JournalError> {
+    let block = u64::from(DEFAULT_BLOCK_SIZE);
+    if format::entry_end(format::entry_start(PREAMBLE_SIZE, block), content, block) > segment_size {
+        return Err(JournalError::TooLarge(content));
+    }
+    Ok(())
+}
+
 /// The segment side of a shard: whoever holds it places records.
 struct Writer {
     segment: Option<Segment>,
@@ -95,14 +107,6 @@ impl Writer {
         result
     }
 
-    fn require_fits_a_segment(&self, content: u64) -> Result<(), JournalError> {
-        let block = u64::from(DEFAULT_BLOCK_SIZE);
-        if format::entry_end(format::entry_start(PREAMBLE_SIZE, block), content, block) > self.segment_size {
-            return Err(JournalError::TooLarge(content));
-        }
-        Ok(())
-    }
-
     /// Rotates when `content` bytes do not fit the rest of the active segment.
     fn ensure_capacity(&mut self, content: u64) -> Result<&mut Segment, JournalError> {
         if self.closed {
@@ -111,7 +115,7 @@ impl Writer {
         if let Some(cause) = &self.failed {
             return Err(JournalError::Failed(cause.clone()));
         }
-        self.require_fits_a_segment(content)?;
+        require_fits_a_segment(content, self.segment_size)?;
         let ready = self.ready(content);
         self.stop_on_error(ready)?;
         Ok(self.segment.as_mut().expect("just ensured"))
@@ -274,7 +278,6 @@ struct Stage {
     plain: Vec<u8>,
     offsets: Vec<usize>,
     first_staged: Instant,
-    full: bool,
 }
 
 impl Stage {
@@ -283,7 +286,6 @@ impl Stage {
             plain: Vec::with_capacity(STAGE_SIZE),
             offsets: Vec::new(),
             first_staged: Instant::now(),
-            full: false,
         }
     }
 
@@ -299,7 +301,6 @@ impl Stage {
     fn clear(&mut self) {
         self.plain.clear();
         self.offsets.clear();
-        self.full = false;
     }
 }
 
@@ -312,25 +313,71 @@ fn push_entry(out: &mut Vec<u8>, fb: &[u8], raw: &[u8]) {
     out.extend_from_slice(raw);
 }
 
+/// Entries on their way to the writer thread. Adding one never waits, so a thread that serves
+/// many exchanges is not held up by a slow disk; [`Shard::poll_ready`] is what bounds them.
 struct Batching {
     filling: Stage,
-    spare: Option<Stage>,
+    /// Full stages, oldest first.
+    waiting: VecDeque<Stage>,
+    /// Emptied stages, to fill again.
+    spare: Vec<Stage>,
+    /// Whether the writer has a stage out.
+    placing: bool,
     placed: u64,
     flush_requested: u64,
-    /// True while an entry larger than a stage waits to be placed on its own. Nothing is staged
-    /// meanwhile: it waits for both stages to be empty, and a steady stream of small entries
-    /// would refill one before the other came back, for ever. One such entry at a time, so that
-    /// a stream of large ones does not shut the small ones out either.
-    draining: bool,
     stopping: bool,
     failure: Option<Arc<str>>,
     flush_interval: Duration,
+    /// Whom to wake once the writer catches up, by the number its [`Waiting`] has.
+    held_back: HashMap<u64, Waker>,
+    last_waiting: u64,
+}
+
+impl Batching {
+    /// Moves what is being filled to the end of the queue.
+    fn queue_filling(&mut self) {
+        if self.filling.count() > 0 {
+            let fresh = self.spare.pop().unwrap_or_else(Stage::new);
+            self.waiting.push_back(std::mem::replace(&mut self.filling, fresh));
+        }
+    }
+
+    /// Stages not placed yet, among them the one being filled.
+    fn outstanding(&self) -> u64 {
+        self.waiting.len() as u64 + u64::from(self.placing) + u64::from(self.filling.count() > 0)
+    }
+
+    /// Whom to wake with [`wake`] once the lock is let go: waking one can drop another's
+    /// [`Waiting`], which takes it.
+    #[must_use]
+    fn let_go(&mut self) -> HashMap<u64, Waker> {
+        std::mem::take(&mut self.held_back)
+    }
+}
+
+fn wake(held_back: HashMap<u64, Waker>) {
+    held_back.into_values().for_each(Waker::wake);
+}
+
+/// Whoever asks [`Shard::poll_ready`], from one asking to the next. Dropped, it is not waited for
+/// any more: a client that gives up while the disk hangs leaves nothing behind.
+#[derive(Default)]
+pub struct Waiting(Option<(Weak<Inner>, u64)>);
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        let Some((shard, number)) = self.0.take() else { return };
+        if let Some(batcher) = shard.upgrade().as_ref().and_then(|inner| inner.batcher.as_ref()) {
+            let waker = lock(&batcher.state).held_back.remove(&number);
+            drop(waker);
+        }
+    }
 }
 
 struct Batcher {
     state: Mutex<Batching>,
     work: Condvar,
-    stage_free: Condvar,
+    batch_placed: Condvar,
     writer_done: Mutex<bool>,
     writer_done_signal: Condvar,
 }
@@ -339,6 +386,7 @@ struct Inner {
     shard: u32,
     writer: Mutex<Writer>,
     batcher: Option<Batcher>,
+    segment_size: u64,
     body_piece: usize,
     bytes_placed: AtomicU64,
 }
@@ -377,12 +425,14 @@ impl Drop for Owned {
 impl Inner {
     fn close(&self) -> io::Result<()> {
         if let Some(batcher) = &self.batcher {
-            {
+            let held_back = {
                 let mut state = lock(&batcher.state);
                 state.stopping = true;
                 batcher.work.notify_all();
-                batcher.stage_free.notify_all();
-            }
+                batcher.batch_placed.notify_all();
+                state.let_go()
+            };
+            wake(held_back);
             let done = lock(&batcher.writer_done);
             let (done, _) = batcher
                 .writer_done_signal
@@ -432,16 +482,19 @@ impl Shard {
         let batcher = (level > 0).then(|| Batcher {
             state: Mutex::new(Batching {
                 filling: Stage::new(),
-                spare: Some(Stage::new()),
+                waiting: VecDeque::new(),
+                spare: Vec::new(),
+                placing: false,
                 placed: 0,
                 flush_requested: 0,
-                draining: false,
                 stopping: false,
                 failure: None,
                 flush_interval: FLUSH_INTERVAL,
+                held_back: HashMap::new(),
+                last_waiting: 0,
             }),
             work: Condvar::new(),
-            stage_free: Condvar::new(),
+            batch_placed: Condvar::new(),
             // Until the thread starts
             writer_done: Mutex::new(true),
             writer_done_signal: Condvar::new(),
@@ -450,6 +503,7 @@ impl Shard {
             shard: config.shard,
             writer: Mutex::new(writer),
             batcher,
+            segment_size,
             // Uncompressed, a large entry costs the other writers no more than the copy, so it is
             // only cut to fit a segment
             body_piece: if level > 0 {
@@ -517,71 +571,41 @@ impl Shard {
             return Ok(length);
         };
         if length > STAGE_SIZE {
-            return self.write_alone(batcher, fb, raw, length);
+            let batch = BATCH_HEADER_SIZE + format::compress_bound(length);
+            require_fits_a_segment(batch as u64, self.inner.segment_size)?;
         }
         let mut state = lock(&batcher.state);
-        loop {
-            require_open(&state)?;
-            if state.draining {
-                state = batcher.stage_free.wait(state).unwrap_or_else(|p| p.into_inner());
-                continue;
-            }
-            let stage = &mut state.filling;
-            // Once marked full nobody else gets in, so small entries cannot keep a larger one
-            // waiting for ever
-            if !stage.full && STAGE_SIZE - stage.plain.len() >= length {
-                if stage.count() == 0 {
-                    stage.first_staged = Instant::now();
-                    batcher.work.notify_one();
-                }
-                stage.add(fb, raw);
-                return Ok(length);
-            }
-            stage.full = true;
+        require_open(&state)?;
+        // An entry larger than a stage is a batch of its own
+        if state.filling.count() > 0 && STAGE_SIZE.saturating_sub(state.filling.plain.len()) < length {
+            state.queue_filling();
             batcher.work.notify_one();
-            state = batcher.stage_free.wait(state).unwrap_or_else(|p| p.into_inner());
         }
+        if state.filling.count() == 0 {
+            state.filling.first_staged = Instant::now();
+            batcher.work.notify_one();
+        }
+        state.filling.add(fb, raw);
+        Ok(length)
     }
 
-    /// An entry larger than a stage: a batch of its own, placed by this thread once everything
-    /// staged before it is placed.
-    fn write_alone(&self, batcher: &Batcher, fb: &[u8], raw: &[u8], length: usize) -> Result<usize, JournalError> {
-        lock(&self.inner.writer).require_fits_a_segment((BATCH_HEADER_SIZE + format::compress_bound(length)) as u64)?;
-        let mut plain = Vec::with_capacity(length);
-        push_entry(&mut plain, fb, raw);
+    /// Ready when the writer keeps up, or when the shard has stopped and will say so itself. An
+    /// exchange waits for this before it adds what it can wait with: its first record and each
+    /// piece of a body. The records that end it are added regardless.
+    pub fn poll_ready(&self, cx: &mut Context<'_>, waiting: &mut Waiting) -> Poll<()> {
+        let Some(batcher) = &self.inner.batcher else {
+            return Poll::Ready(());
+        };
         let mut state = lock(&batcher.state);
-        while state.draining {
-            require_open(&state)?;
-            state = batcher.stage_free.wait(state).unwrap_or_else(|p| p.into_inner());
+        if state.waiting.len() < BACKLOG || require_open(&state).is_err() {
+            return Poll::Ready(());
         }
-        // Left set by an early return below: the shard is closed or has failed, and refuses
-        // every later entry anyway
-        state.draining = true;
-        loop {
-            require_open(&state)?;
-            if state.filling.count() == 0 && state.spare.is_some() {
-                break;
-            }
-            if state.filling.count() > 0 {
-                state.filling.full = true;
-                batcher.work.notify_one();
-            }
-            state = batcher.stage_free.wait(state).unwrap_or_else(|p| p.into_inner());
-        }
-        let placed = lock(&self.inner.writer).place_batch(&mut plain, &[0]);
-        state.draining = false;
-        // Whoever held back for this entry, small or another as large
-        batcher.stage_free.notify_all();
-        match placed {
-            Ok(taken) => {
-                self.inner.bytes_placed.fetch_add(taken, Ordering::Relaxed);
-                Ok(length)
-            }
-            Err(e) => {
-                fail(&mut state, batcher, self.inner.shard, &e.to_string(), 0);
-                Err(e)
-            }
-        }
+        let (_, number) = waiting.0.get_or_insert_with(|| {
+            state.last_waiting += 1;
+            (Arc::downgrade(&self.inner.0), state.last_waiting)
+        });
+        state.held_back.insert(*number, cx.waker().clone());
+        Poll::Pending
     }
 
     /// Places everything staged before this call.
@@ -591,15 +615,12 @@ impl Shard {
         };
         let mut state = lock(&batcher.state);
         require_open(&state)?;
-        if state.filling.count() == 0 && state.spare.is_some() {
-            return Ok(());
-        }
-        let target = state.placed + u64::from(state.spare.is_none()) + u64::from(state.filling.count() > 0);
-        state.flush_requested = target;
+        let target = state.placed + state.outstanding();
+        state.flush_requested = state.flush_requested.max(target);
         batcher.work.notify_one();
         while state.placed < target {
             require_open(&state)?;
-            state = batcher.stage_free.wait(state).unwrap_or_else(|p| p.into_inner());
+            state = batcher.batch_placed.wait(state).unwrap_or_else(|p| p.into_inner());
         }
         Ok(())
     }
@@ -610,6 +631,17 @@ impl Shard {
         if let Some(batcher) = &self.inner.batcher {
             lock(&batcher.state).flush_interval = Duration::from_secs(1 << 30);
         }
+    }
+
+    /// For tests: a disk that takes nothing until what this returns is dropped.
+    pub fn stall(&self) -> impl Drop + '_ {
+        lock(&self.inner.writer)
+    }
+
+    /// Stages waiting for the writer, for tests.
+    pub fn backlog(&self) -> usize {
+        let batcher = self.inner.batcher.as_ref();
+        batcher.map_or(0, |b| lock(&b.state).waiting.len())
     }
 
     /// Places what is staged, seals the active segment and stops. Later entries are refused.
@@ -639,43 +671,50 @@ fn require_open(state: &Batching) -> Result<(), JournalError> {
 fn fail(state: &mut Batching, batcher: &Batcher, shard: u32, cause: &str, lost: usize) {
     state.failure = Some(Arc::from(cause));
     state.filling.clear();
+    state.waiting.clear();
     eprintln!(
         "Journal shard {shard} stopped: {cause}. {lost} staged entr{} could not be placed and {} lost; the shard refuses entries from now on.",
         if lost == 1 { "y" } else { "ies" },
         if lost == 1 { "is" } else { "are" }
     );
     batcher.work.notify_all();
-    batcher.stage_free.notify_all();
+    batcher.batch_placed.notify_all();
 }
 
-/// The writer thread of a compressed shard: swaps a stage out when it is full, flushed, past
-/// the flush interval or the shard is stopping, and places it as one batch.
+/// The writer thread of a compressed shard: takes stages in turn, the one being filled when it
+/// is flushed, past the flush interval or the shard is stopping, and places each as one batch.
 fn run_writer(inner: &Inner) {
     let batcher = inner.batcher.as_ref().expect("a compressed shard");
     let mut state = lock(&batcher.state);
     while state.failure.is_none() {
-        let due = state.filling.count() > 0
-            && (state.filling.full
-                || state.stopping
-                || state.placed < state.flush_requested
-                || state.filling.first_staged.elapsed() >= state.flush_interval);
-        if due {
-            let fresh = state.spare.take().expect("the writer holds the only stage out");
-            let mut stage = std::mem::replace(&mut state.filling, fresh);
-            batcher.stage_free.notify_all();
+        let due = state.stopping
+            || state.placed < state.flush_requested
+            || state.filling.first_staged.elapsed() >= state.flush_interval;
+        if state.waiting.is_empty() && due {
+            state.queue_filling();
+        }
+        if let Some(mut stage) = state.waiting.pop_front() {
+            state.placing = true;
+            let caught_up = state.waiting.len() < BACKLOG;
+            let held_back = if caught_up { state.let_go() } else { HashMap::new() };
             drop(state);
+            wake(held_back);
             let placed = lock(&inner.writer).place_batch(&mut stage.plain, &stage.offsets);
             state = lock(&batcher.state);
+            state.placing = false;
             match placed {
                 Ok(taken) => {
                     inner.bytes_placed.fetch_add(taken, Ordering::Relaxed);
                     stage.clear();
-                    state.spare = Some(stage);
+                    if state.spare.len() <= BACKLOG && stage.plain.capacity() == STAGE_SIZE {
+                        state.spare.push(stage);
+                    }
                     state.placed += 1;
-                    batcher.stage_free.notify_all();
+                    batcher.batch_placed.notify_all();
                 }
                 Err(e) => {
-                    let lost = stage.count() + state.filling.count();
+                    let staged = state.waiting.iter().map(Stage::count).sum::<usize>();
+                    let lost = stage.count() + staged + state.filling.count();
                     fail(&mut state, batcher, inner.shard, &e.to_string(), lost);
                     break;
                 }
@@ -695,7 +734,9 @@ fn run_writer(inner: &Inner) {
                 .0;
         }
     }
+    let held_back = state.let_go();
     drop(state);
+    wake(held_back);
     *lock(&batcher.writer_done) = true;
     batcher.writer_done_signal.notify_all();
 }
@@ -713,11 +754,11 @@ mod tests {
         }
     }
 
-    /// An entry larger than a stage waits for both stages to be empty. Small entries that come
-    /// meanwhile must not refill them ahead of it, or it could wait for ever.
+    /// While a disk hangs, an append still returns at once, whatever its size, and it is
+    /// `poll_ready` that holds back; what was added is then placed in order.
     #[test]
-    fn small_entries_wait_behind_a_large_one() {
-        let dir = std::env::temp_dir().join(format!("r7-journal-large-first-{}", std::process::id()));
+    fn a_slow_disk_holds_back_who_asks_and_blocks_nobody() {
+        let dir = std::env::temp_dir().join(format!("r7-journal-slow-disk-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         crate::segment::create_directories(&dir).expect("temp dir");
         let shard = Shard::open(&ShardConfig {
@@ -728,36 +769,54 @@ mod tests {
             compression_level: 1,
         })
         .expect("shard opens");
-        let batcher = shard.inner.batcher.as_ref().expect("compressed");
-        // As while the writer thread is placing the other stage
-        let being_placed = lock(&batcher.state).spare.take().expect("idle");
-
-        let large = shard.clone();
-        let large = thread::spawn(move || large.append(&vec![b'l'; STAGE_SIZE + 1], b""));
-        wait_until("the large entry reserves the stages", || lock(&batcher.state).draining);
-        let small = shard.clone();
-        let small = thread::spawn(move || small.append(b"small", b""));
-        thread::sleep(Duration::from_millis(50));
-        assert!(
-            !small.is_finished(),
-            "the small entry was staged ahead of the large one"
-        );
-        assert_eq!(lock(&batcher.state).filling.count(), 0);
-
-        lock(&batcher.state).spare = Some(being_placed);
-        batcher.stage_free.notify_all();
-        large.join().expect("no panic").expect("large placed");
-        small.join().expect("no panic").expect("small staged");
+        let woken = Arc::new(Woken::default());
+        let waker = Waker::from(woken.clone());
+        let mut cx = Context::from_waker(&waker);
+        // As while the writer thread waits for the disk
+        let disk = lock(&shard.inner.writer);
+        let mut added = Vec::new();
+        let mut add = |first: u8, length: usize| {
+            shard.append(&vec![first; length], b"").expect("staged");
+            added.push(first);
+        };
+        add(b'f', STAGE_SIZE + 1);
+        let state = || lock(&shard.inner.batcher.as_ref().expect("compressed").state);
+        wait_until("the writer has a stage out", || state().placing);
+        let mut waiting = Waiting::default();
+        while shard.poll_ready(&mut cx, &mut waiting).is_ready() {
+            add(b's', STAGE_SIZE / 2);
+            assert!(state().waiting.len() <= BACKLOG, "never held back");
+        }
+        assert!(shard.poll_ready(&mut cx, &mut waiting).is_pending());
+        let mut gives_up = Waiting::default();
+        assert!(shard.poll_ready(&mut cx, &mut gives_up).is_pending());
+        assert_eq!(state().held_back.len(), 2, "each once, however often it asks");
+        drop(gives_up);
+        assert_eq!(state().held_back.len(), 1, "who gives up is forgotten");
+        add(b'l', STAGE_SIZE + 1);
+        add(b'e', 10);
+        assert!(!woken.0.load(Ordering::Relaxed));
+        drop(disk);
+        wait_until("woken once the disk goes on", || woken.0.load(Ordering::Relaxed));
+        assert!(shard.poll_ready(&mut cx, &mut waiting).is_ready());
         shard.close().expect("closed");
 
-        let segments = crate::sealed_segments(&dir).expect("listed");
-        assert_eq!(segments.len(), 1);
-        let first: Vec<u8> = crate::read_segment(&segments[0])
-            .expect("readable")
-            .records
+        let placed: Vec<u8> = crate::sealed_segments(&dir)
+            .expect("listed")
             .iter()
-            .flat_map(|r| r.entries.iter().map(|e| e.fb[0]))
+            .flat_map(|s| crate::read_segment(s).expect("readable").records)
+            .flat_map(|r| r.entries.iter().map(|e| e.fb[0]).collect::<Vec<_>>())
             .collect();
-        assert_eq!(first, b"ls");
+        assert_eq!(placed, added);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[derive(Default)]
+    struct Woken(std::sync::atomic::AtomicBool);
+
+    impl std::task::Wake for Woken {
+        fn wake(self: Arc<Self>) {
+            self.0.store(true, Ordering::Relaxed);
+        }
     }
 }

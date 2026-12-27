@@ -4,13 +4,14 @@
 
 use std::pin::Pin;
 use std::sync::Arc;
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use bytes::Bytes;
 use hyper::body::{Body, Frame, SizeHint};
+use r7_journal::Waiting;
 
-use crate::body::{BoxError, RtBody};
+use crate::body::{BoxError, RtBody, with_rest};
 use crate::breaker::{Mark, Outcome, OutcomeKind};
 use crate::filters::RtFilter;
 use crate::recording::Finished;
@@ -97,9 +98,12 @@ impl Completion {
 pub struct Completing {
     inner: RtBody,
     record: Option<Completion>,
+    waiting: Waiting,
     /// The response carries no body on the wire (`HEAD`, `1xx`, `204`, `304`), so hyper drops
     /// it unread: that is the exchange delivered, not a client gone
     bodiless: bool,
+    /// What was read of the body and is more than the journal takes at once
+    rest: Bytes,
 }
 
 impl Completing {
@@ -107,7 +111,9 @@ impl Completing {
         RtBody::new(Self {
             inner,
             record: Some(record),
+            waiting: Waiting::default(),
             bodiless,
+            rest: Bytes::new(),
         })
     }
 
@@ -120,7 +126,7 @@ impl Completing {
 
 impl Drop for Completing {
     fn drop(&mut self) {
-        if self.inner.is_end_stream() {
+        if self.is_end_stream() {
             self.end(Ending::Delivered);
         } else if self.bodiless {
             // The client gets no body, but the upstream may still be sending one (a response
@@ -132,7 +138,9 @@ impl Drop for Completing {
                     let rest = Completing {
                         inner: std::mem::replace(&mut self.inner, crate::body::empty()),
                         record: Some(record),
+                        waiting: Waiting::default(),
                         bodiless: false,
+                        rest: std::mem::take(&mut self.rest),
                     };
                     handle.spawn(async move { drain(RtBody::new(rest)).await });
                 }
@@ -161,33 +169,52 @@ impl Body for Completing {
     type Error = BoxError;
 
     fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
-        let polled = Pin::new(&mut self.inner).poll_frame(cx);
-        match &polled {
-            Poll::Ready(None) => self.end(Ending::Delivered),
-            Poll::Ready(Some(Err(_))) => self.end(Ending::BodyFailed),
-            Poll::Ready(Some(Ok(frame))) => {
-                if let Some(data) = frame.data_ref()
-                    && let Some(record) = &mut self.record
-                    && let Some(journal) = &record.journal
-                    && !journal.recorder().response_body(data)
-                {
+        let this = &mut *self;
+        if let Some(journal) = this.record.as_ref().and_then(|r| r.journal.as_ref()) {
+            ready!(journal.recorder().poll_ready(cx, &mut this.waiting));
+        }
+        if this.rest.is_empty() {
+            match ready!(Pin::new(&mut this.inner).poll_frame(cx)) {
+                None => {
+                    this.end(Ending::Delivered);
+                    return Poll::Ready(None);
+                }
+                Some(Err(e)) => {
+                    this.end(Ending::BodyFailed);
+                    return Poll::Ready(Some(Err(e)));
+                }
+                Some(Ok(frame)) => match frame.into_data() {
+                    Ok(data) => this.rest = data,
+                    Err(trailers) => return Poll::Ready(Some(Ok(trailers))),
+                },
+            }
+        }
+        let data = match &mut this.record {
+            Some(Completion {
+                journal: Some(journal),
+                own_answer,
+                ..
+            }) => {
+                let data = journal.recorder().next_of_response(&mut this.rest);
+                if !journal.recorder().response_body(&data) {
                     // Not the upstream's failure: the client gets no more than was recorded
-                    record.own_answer = true;
-                    self.end(Ending::BodyFailed);
+                    *own_answer = true;
+                    this.end(Ending::BodyFailed);
                     return Poll::Ready(Some(Err("response body not journaled".into())));
                 }
+                data
             }
-            Poll::Pending => {}
-        }
-        polled
+            _ => std::mem::take(&mut this.rest),
+        };
+        Poll::Ready(Some(Ok(Frame::data(data))))
     }
 
     fn is_end_stream(&self) -> bool {
-        self.inner.is_end_stream()
+        self.rest.is_empty() && self.inner.is_end_stream()
     }
 
     fn size_hint(&self) -> SizeHint {
-        self.inner.size_hint()
+        with_rest(&self.inner.size_hint(), &self.rest)
     }
 }
 

@@ -13,6 +13,7 @@ use http_body::{Body, Frame, SizeHint};
 use http_body_util::BodyExt;
 use http_body_util::combinators::BoxBody;
 use hyper::body::Incoming;
+use r7_journal::Waiting;
 use tokio::time::{Instant, Sleep};
 
 use crate::recording::Recorder;
@@ -119,6 +120,9 @@ pub struct ClientBody {
     read: u64,
     outcome: ClientOutcome,
     recorder: Option<Recorder>,
+    waiting: Waiting,
+    /// What was read of the body and is more than the journal takes at once
+    rest: Bytes,
 }
 
 impl ClientBody {
@@ -129,6 +133,8 @@ impl ClientBody {
             read: 0,
             outcome,
             recorder,
+            waiting: Waiting::default(),
+            rest: Bytes::new(),
         }
     }
 }
@@ -139,50 +145,72 @@ impl Body for ClientBody {
 
     fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
         let this = &mut *self;
-        match ready!(Pin::new(&mut this.inner).poll_frame(cx)) {
-            None => {
-                this.outcome.mark_sent();
-                Poll::Ready(None)
-            }
-            Some(Err(e)) => {
-                this.outcome.set(ClientFailure::Bad);
-                Poll::Ready(Some(Err(e.into())))
-            }
-            Some(Ok(frame)) => {
-                let Ok(data) = frame.into_data() else {
-                    // Trailers are not relayed
+        if let Some(recorder) = &this.recorder {
+            ready!(recorder.poll_ready(cx, &mut this.waiting));
+        }
+        if this.rest.is_empty() {
+            match ready!(Pin::new(&mut this.inner).poll_frame(cx)) {
+                None => {
                     this.outcome.mark_sent();
                     return Poll::Ready(None);
-                };
-                this.read += data.len() as u64;
-                if let Some(recorder) = &this.recorder {
-                    recorder.count_request_body(data.len());
                 }
-                if this.read > this.limit {
-                    this.outcome.set(ClientFailure::TooLarge);
-                    return Poll::Ready(Some(Err(Box::new(ClientBodyError("request body too large")))));
+                Some(Err(e)) => {
+                    this.outcome.set(ClientFailure::Bad);
+                    return Poll::Ready(Some(Err(e.into())));
                 }
-                if let Some(recorder) = &this.recorder
-                    && !recorder.request_body(&data)
-                {
+                Some(Ok(frame)) => {
+                    let Ok(data) = frame.into_data() else {
+                        // Trailers are not relayed
+                        this.outcome.mark_sent();
+                        return Poll::Ready(None);
+                    };
+                    this.read += data.len() as u64;
+                    if let Some(recorder) = &this.recorder {
+                        recorder.count_request_body(data.len());
+                    }
+                    if this.read > this.limit {
+                        this.outcome.set(ClientFailure::TooLarge);
+                        return Poll::Ready(Some(Err(Box::new(ClientBodyError("request body too large")))));
+                    }
+                    this.rest = data;
+                }
+            }
+        }
+        let data = match &this.recorder {
+            None => std::mem::take(&mut this.rest),
+            Some(recorder) => {
+                let data = recorder.next_of_request(&mut this.rest);
+                if !recorder.request_body(&data) {
                     this.outcome.set(ClientFailure::Unrecorded);
                     return Poll::Ready(Some(Err(Box::new(ClientBodyError("request body not journaled")))));
                 }
-                if this.inner.is_end_stream() {
-                    this.outcome.mark_sent();
-                }
-                Poll::Ready(Some(Ok(Frame::data(data))))
+                data
             }
+        };
+        if this.is_end_stream() {
+            this.outcome.mark_sent();
         }
+        Poll::Ready(Some(Ok(Frame::data(data))))
     }
 
     fn is_end_stream(&self) -> bool {
-        self.inner.is_end_stream()
+        self.rest.is_empty() && self.inner.is_end_stream()
     }
 
     fn size_hint(&self) -> SizeHint {
-        self.inner.size_hint()
+        with_rest(&self.inner.size_hint(), &self.rest)
     }
+}
+
+/// The size of a body of which `rest` was read and has not been passed on.
+pub fn with_rest(unread: &SizeHint, rest: &Bytes) -> SizeHint {
+    let rest = rest.len() as u64;
+    let mut size = SizeHint::new();
+    if let Some(upper) = unread.upper() {
+        size.set_upper(upper + rest);
+    }
+    size.set_lower(unread.lower() + rest);
+    size
 }
 
 #[derive(Debug)]

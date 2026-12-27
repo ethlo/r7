@@ -6,13 +6,15 @@ use std::cell::Cell;
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::task::{Context, Poll};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use bytes::Bytes;
 use r7_config::server::{Environment, ServerConfig};
 use r7_core::predicates::UnroutedReason;
 use r7_core::redaction::{Fingerprint, QueryNames};
 use r7_journal::events::{Checksum, End, IpSource};
-use r7_journal::{Journal, JournalConfig, recovery};
+use r7_journal::{Journal, JournalConfig, Waiting, recovery};
 
 use crate::headers::Headers;
 use crate::journaling::{Attributes, ExchangeJournal, JournalSecurity, Policy, journal_text};
@@ -144,6 +146,27 @@ impl Recorder {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// Ready when the journal can take more of this exchange: waited for before its request is
+    /// recorded and before each piece of a body is read, so that a slow disk holds back the
+    /// exchanges it is to record and not the thread they are served on.
+    pub fn poll_ready(&self, cx: &mut Context<'_>, waiting: &mut Waiting) -> Poll<()> {
+        self.state().journal.poll_ready(cx, waiting)
+    }
+
+    /// Takes from `body` as much of the request body as may be journaled at once.
+    pub fn next_of_request(&self, body: &mut Bytes) -> Bytes {
+        let state = self.state();
+        let piece = state.journal.body_piece(state.journal.request_level());
+        body.split_to(piece.min(body.len()))
+    }
+
+    /// As [`Self::next_of_request`], for the response body.
+    pub fn next_of_response(&self, body: &mut Bytes) -> Bytes {
+        let state = self.state();
+        let piece = state.journal.body_piece(state.journal.response_level());
+        body.split_to(piece.min(body.len()))
+    }
+
     /// Counts a piece of the request body.
     pub fn count_request_body(&self, length: usize) {
         self.state().request_body_bytes += length as u64;
@@ -167,6 +190,8 @@ impl Recorder {
 /// What the pipeline gathers about a journaled exchange while it runs.
 pub struct Recording {
     pub recorder: Recorder,
+    /// The client's request line, until the request is on record
+    asked: Option<Vec<u8>>,
     pub attributes: Attributes,
     /// The exchange's journal draw: `NaN` until a `Sample` asks
     draw: f64,
@@ -190,6 +215,7 @@ impl Recording {
         request_id: &str,
         route: (&str, Option<&str>),
         unrouted: Option<UnroutedReason>,
+        request_line: Vec<u8>,
     ) -> Recording {
         let journal = ExchangeJournal::new(
             journaling.journal.clone(),
@@ -205,6 +231,7 @@ impl Recording {
                 recorded: false,
                 ended: false,
             }))),
+            asked: Some(request_line),
             attributes: Attributes::default(),
             draw: f64::NAN,
             unrouted,
@@ -240,8 +267,12 @@ impl Recording {
         state.journal.can_record()
     }
 
-    /// Records the request as the client sent it; false when it had to be written and was not.
-    pub fn client_request(&self, line: &[u8], headers: &Headers, remote: Option<&remote::RemoteInfo>) -> bool {
+    /// Records the request as the client sent it, the first time it is called; false when it had
+    /// to be written and was not.
+    pub fn client_request(&mut self, headers: &Headers, remote: Option<&remote::RemoteInfo>) -> bool {
+        let Some(line) = self.asked.take() else {
+            return true;
+        };
         let address = match remote.and_then(|r| r.address) {
             Some(IpAddr::V4(ip)) => ip.octets().to_vec(),
             Some(IpAddr::V6(ip)) => ip.octets().to_vec(),
@@ -254,8 +285,8 @@ impl Recording {
             Some(remote::IpSource::Unknown) | None => IpSource::Unknown,
         };
         let mut state = self.recorder.state();
-        state.journal.client_request(line, headers, &address, source);
-        !state.journal.write_failed()
+        state.journal.client_request(&line, headers, &address, source);
+        !state.journal.write_failed() && state.journal.can_record()
     }
 }
 

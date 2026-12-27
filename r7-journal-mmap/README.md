@@ -186,6 +186,10 @@ With compression, a request thread that finds both of its shard's stages full wa
 writer thread hands one back. That wait is the journal's backpressure: the request is slowed,
 never dropped, and nothing is written past what the writer can place.
 
+The Rust gateway serves many exchanges on one thread, which must not wait. It lets two more full
+stages queue, and then holds back the exchanges alone: before their request is recorded and
+before each piece of a body. The records that end an exchange are taken regardless.
+
 ---
 
 ## 5.2 Backpressure Triggers
@@ -269,7 +273,8 @@ If the process crashes:
 * last partial entry MAY be lost
 * with compression, entries staged and not yet placed are lost: at most two stages per
   shard, 64 KB of plain entries, which at low traffic is the last 10 ms of entries. A graceful
-  shutdown places them first
+  shutdown places them first. The Rust gateway may have two more, and the last records of the
+  exchanges that ended while the writer was behind
 * recovery is deterministic via CRC + sequential scan
 
 ---

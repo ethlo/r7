@@ -150,7 +150,10 @@ pub struct HeaderNameSet(HashSet<String>);
 
 impl HeaderNameSet {
     pub fn contains(&self, name: &str) -> bool {
-        self.0.contains(&name.to_ascii_lowercase())
+        if name.bytes().any(|b| b.is_ascii_uppercase()) {
+            return self.0.contains(&name.to_ascii_lowercase());
+        }
+        self.0.contains(name)
     }
 
     /// Java's `JournalSecurity.resolve`: `overrides` when any, otherwise `base` and `additional`.
