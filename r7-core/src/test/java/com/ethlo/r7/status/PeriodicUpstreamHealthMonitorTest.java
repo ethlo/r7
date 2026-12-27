@@ -74,4 +74,63 @@ class PeriodicUpstreamHealthMonitorTest
             }
         }
     }
+
+    /**
+     * A target that sends its head and then stalls its body fails its probe at the probe's
+     * deadline, and is probed again after that: it is not held in flight for ever.
+     */
+    @Test
+    void aTargetThatStallsItsBodyIsProbedAgainAfterTheDeadline() throws Exception
+    {
+        final AtomicInteger accepted = new AtomicInteger();
+        final List<Socket> held = new CopyOnWriteArrayList<>();
+        try (ServerSocket server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress()))
+        {
+            final Thread acceptor = Thread.ofVirtual().start(() ->
+            {
+                try
+                {
+                    while (true)
+                    {
+                        final Socket socket = server.accept();
+                        held.add(socket);
+                        accepted.incrementAndGet();
+                        socket.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nok".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                        socket.getOutputStream().flush();
+                    }
+                }
+                catch (final Exception ignored)
+                {
+                    // closed
+                }
+            });
+            final URI target = URI.create("http://127.0.0.1:" + server.getLocalPort());
+            final UpstreamTargetObserver observer = new UpstreamTargetObserver()
+            {
+                @Override
+                public void onTargetUp(final URI uri)
+                {
+                }
+
+                @Override
+                public void onTargetDown(final URI uri)
+                {
+                }
+            };
+            final PeriodicUpstreamHealthMonitor monitor = new PeriodicUpstreamHealthMonitor(Set.of(target), observer,
+                    new HealthCheckConfig("/health", Duration.ofMillis(10), 3, 2, null));
+            monitor.start(new GatewayScheduler(1));
+            Thread.sleep(3_000);
+            monitor.stop();
+            assertThat(accepted.get()).as("one probe per deadline").isEqualTo(2);
+            acceptor.interrupt();
+        }
+        finally
+        {
+            for (final Socket socket : held)
+            {
+                socket.close();
+            }
+        }
+    }
 }

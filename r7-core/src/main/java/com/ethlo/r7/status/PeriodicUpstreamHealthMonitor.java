@@ -8,7 +8,9 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 import com.ethlo.r7.GatewayScheduler;
 import com.ethlo.r7.config.HealthCheckConfig;
@@ -32,6 +34,8 @@ public final class PeriodicUpstreamHealthMonitor implements UpstreamHealthMonito
      * Targets whose probe has not finished: a target that stalls is not probed again until it
      * answers or times out, so a short interval cannot pile up connections to it.
      */
+    private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(2);
+
     private final Set<URI> inFlight = ConcurrentHashMap.newKeySet();
 
     public PeriodicUpstreamHealthMonitor(final Set<URI> targets, final UpstreamTargetObserver targetObserver, final HealthCheckConfig config)
@@ -103,15 +107,31 @@ public final class PeriodicUpstreamHealthMonitor implements UpstreamHealthMonito
 
             final HttpRequest request = HttpRequest.newBuilder()
                     .uri(target.resolve(safePath))
-                    .timeout(Duration.ofSeconds(2))
+                    .timeout(PROBE_TIMEOUT)
                     .GET()
                     .build();
 
-            this.httpClient.sendAsync(request, HttpResponse.BodyHandlers.discarding())
+            // The request timeout covers the head only (on JDKs before 26), so the whole probe,
+            // body included, gets its own deadline: a target that stalls its body is a failed
+            // probe, not one that holds the target in flight for ever
+            final CompletableFuture<HttpResponse<Void>> probe = this.httpClient.sendAsync(request, HttpResponse.BodyHandlers.discarding());
+            probe.orTimeout(PROBE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
                     .whenComplete((res, ex) ->
                     {
-                        this.inFlight.remove(target);
-                        this.processProbeResult(target, ex == null && res.statusCode() == 200);
+                        if (ex != null)
+                        {
+                            probe.cancel(true);
+                        }
+                        try
+                        {
+                            this.processProbeResult(target, ex == null && res.statusCode() == 200);
+                        }
+                        finally
+                        {
+                            // Only once its result is recorded, so a newer probe's result never
+                            // lands before an older one's
+                            this.inFlight.remove(target);
+                        }
                     });
         }
     }
