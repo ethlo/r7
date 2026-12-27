@@ -59,6 +59,12 @@ import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.KeySourceException;
+import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.JWKSelector;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.source.JWKSetBasedJWKSource;
+import com.nimbusds.jose.jwk.source.JWKSetCacheRefreshEvaluator;
+import com.nimbusds.jose.jwk.source.JWKSetSource;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
 import com.nimbusds.jose.proc.BadJOSEException;
@@ -169,11 +175,50 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
         // Shortly before the cache expires, the next request starts a refresh on a background
         // thread and is itself still answered from the cached keys.
         final long refreshAheadMillis = Math.max(1, Math.min(MAX_REFRESH_AHEAD.toMillis(), cacheDuration.toMillis() / 2));
-        return JWKSourceBuilder.<SecurityContext>create(jwksUrl)
+        final JWKSource<SecurityContext> built = JWKSourceBuilder.<SecurityContext>create(jwksUrl)
                 .cache(cacheDuration.toMillis(), Duration.ofSeconds(30).toMillis())
                 .refreshAheadCache(refreshAheadMillis, null, REFRESH_EXECUTOR, false, null, false)
                 .retrying(true)
                 .build();
+        return new KnownKeysFirst<>(((JWKSetBasedJWKSource<SecurityContext>) built).getJWKSetSource());
+    }
+
+    /**
+     * The keys for a token: those already held, or, for a key id none of them has, the keys
+     * fetched again. Keys that cannot be had at all are the gateway's problem (a
+     * {@link KeySourceException}, answered 503). A fetch for a key id the held keys lack is
+     * another matter: it is rate limited, so a stream of tokens naming made-up key ids cannot
+     * make every request fetch, and when that fetch is refused or fails the token simply names
+     * no key the gateway knows and is refused as invalid, not answered as an outage.
+     */
+    static final class KnownKeysFirst<C extends SecurityContext> implements JWKSource<C>
+    {
+        private final JWKSetSource<C> source;
+
+        KnownKeysFirst(final JWKSetSource<C> source)
+        {
+            this.source = source;
+        }
+
+        @Override
+        public List<JWK> get(final JWKSelector selector, final C context) throws KeySourceException
+        {
+            final long now = System.currentTimeMillis();
+            final JWKSet held = this.source.getJWKSet(JWKSetCacheRefreshEvaluator.noRefresh(), now, context);
+            final List<JWK> selected = selector.select(held);
+            if (!selected.isEmpty())
+            {
+                return selected;
+            }
+            try
+            {
+                return selector.select(this.source.getJWKSet(JWKSetCacheRefreshEvaluator.referenceComparison(held), now, context));
+            }
+            catch (final KeySourceException e)
+            {
+                return List.of();
+            }
+        }
     }
 
     private static ConfigurableJWTProcessor<SecurityContext> buildJwtProcessor(final Config config, final String issuer, final JWKSource<SecurityContext> jwkSource)
@@ -594,6 +639,13 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
             catch (final BadJOSEException | JOSEException e)
             {
                 // No reason given: which check failed is what someone probing with forged tokens wants to learn.
+                this.rejectUnauthorized(exchange, CHALLENGE_INVALID_TOKEN);
+                return;
+            }
+            // The claims verifier asks only that the names be present: "exp": null would never
+            // expire, and "sub": null names nobody.
+            if (verified.getExpirationTime() == null || verified.getSubject() == null)
+            {
                 this.rejectUnauthorized(exchange, CHALLENGE_INVALID_TOKEN);
                 return;
             }
