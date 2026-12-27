@@ -1,0 +1,39 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "f-rewrite-value",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/f/lang/x",
+    "query" : "lang=fp:ZyGmuT5d050&lang=fp:Rn9e1mXh75E",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "Connection" : [ "close" ]
+    },
+    "header_bytes" : 82,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 400,
+    "reason" : "Bad Request",
+    "headers" : {
+      "Content-Type" : [ "text/plain; charset=utf-8" ],
+      "X-Content-Type-Options" : [ "nosniff" ]
+    },
+    "header_bytes" : 90,
+    "body_bytes" : 69,
+    "body" : "UXVlcnkgcGFyYW1ldGVyIG5lZWRlZCB0byByZXdyaXRlIHRoZSByZXF1ZXN0IGlzIG1pc3Npbmcgb3IgYW1iaWd1b3Vz",
+    "checksum" : "crc32c:c25ae993"
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "RewritePath" ]
+  }
+} ]

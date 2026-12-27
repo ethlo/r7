@@ -1,0 +1,60 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "limited",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "POST",
+    "path" : "/limited",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "Connection" : [ "close" ],
+      "Transfer-Encoding" : [ "chunked" ]
+    },
+    "header_bytes" : 96,
+    "body_bytes" : 1280,
+    "body_truncated" : true,
+    "body" : "eHh4eHh4eHg=",
+    "checksum" : "crc32c:51c4f849"
+  },
+  "upstream_request" : {
+    "level" : "FULL",
+    "method" : "POST",
+    "path" : "/limited",
+    "protocol" : "HTTP/1.1",
+    "targets" : [ "http://127.0.0.1:<upstream-port>" ],
+    "headers" : {
+      "Host" : [ "127.0.0.1:<upstream-port>" ],
+      "X-Forwarded-For" : [ "127.0.0.1" ],
+      "X-Forwarded-Host" : [ "api.example.com" ],
+      "X-Forwarded-Proto" : [ "http" ],
+      "X-Forwarded-Server" : [ "fp:gcwQl_GuOEA" ],
+      "X-Forwarded-Port" : [ "80" ],
+      "Transfer-Encoding" : [ "chunked" ]
+    }
+  },
+  "upstream_response" : {
+    "level" : "NONE",
+    "start" : "<time>"
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 413,
+    "reason" : "Content Too Large",
+    "headers" : {
+      "Content-Type" : [ "text/plain; charset=utf-8" ],
+      "X-Content-Type-Options" : [ "nosniff" ]
+    },
+    "header_bytes" : 90,
+    "body_bytes" : 22,
+    "body_truncated" : true,
+    "body" : "Ug==",
+    "checksum" : "crc32c:e263f975"
+  }
+} ]

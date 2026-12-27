@@ -1,0 +1,444 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "static-files",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/static-files/style.css",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "If-None-Match" : [ "\"x\", \"10-6955b900\"" ]
+    },
+    "header_bytes" : 98,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 304,
+    "reason" : "Not Modified",
+    "headers" : {
+      "X-Content-Type-Options" : [ "nosniff" ],
+      "Content-Type" : [ "text/css" ],
+      "ETag" : [ "\"10-6955b900\"" ],
+      "Last-Modified" : [ "Thu, 1 Jan 2026 00:00:00 GMT" ],
+      "Accept-Ranges" : [ "bytes" ]
+    },
+    "header_bytes" : 161,
+    "body_bytes" : 0
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "StaticContent" ]
+  }
+}, {
+  "request_id" : "<request-id>",
+  "route_id" : "static-files",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/static-files/style.css",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "If-None-Match" : [ "W/\"10-6955b900\"" ]
+    },
+    "header_bytes" : 95,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 304,
+    "reason" : "Not Modified",
+    "headers" : {
+      "X-Content-Type-Options" : [ "nosniff" ],
+      "Content-Type" : [ "text/css" ],
+      "ETag" : [ "\"10-6955b900\"" ],
+      "Last-Modified" : [ "Thu, 1 Jan 2026 00:00:00 GMT" ],
+      "Accept-Ranges" : [ "bytes" ]
+    },
+    "header_bytes" : 161,
+    "body_bytes" : 0
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "StaticContent" ]
+  }
+}, {
+  "request_id" : "<request-id>",
+  "route_id" : "static-files",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/static-files/style.css",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "If-Modified-Since" : [ "Thu, 1 Jan 2026 00:00:00 GMT" ]
+    },
+    "header_bytes" : 112,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 304,
+    "reason" : "Not Modified",
+    "headers" : {
+      "X-Content-Type-Options" : [ "nosniff" ],
+      "Content-Type" : [ "text/css" ],
+      "ETag" : [ "\"10-6955b900\"" ],
+      "Last-Modified" : [ "Thu, 1 Jan 2026 00:00:00 GMT" ],
+      "Accept-Ranges" : [ "bytes" ]
+    },
+    "header_bytes" : 161,
+    "body_bytes" : 0
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "StaticContent" ]
+  }
+}, {
+  "request_id" : "<request-id>",
+  "route_id" : "static-files",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/static-files/style.css",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "If-Modified-Since" : [ "Wed, 31 Dec 2025 23:59:59 GMT" ]
+    },
+    "header_bytes" : 113,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 200,
+    "reason" : "OK",
+    "headers" : {
+      "X-Content-Type-Options" : [ "nosniff" ],
+      "Content-Type" : [ "text/css" ],
+      "ETag" : [ "\"10-6955b900\"" ],
+      "Last-Modified" : [ "Thu, 1 Jan 2026 00:00:00 GMT" ],
+      "Accept-Ranges" : [ "bytes" ],
+      "Content-Length" : [ "16" ]
+    },
+    "header_bytes" : 181,
+    "body_bytes" : 16,
+    "body" : "Ym9keXtjb2xvcjpyZWR9Cg==",
+    "checksum" : "crc32c:d4d0e2ad"
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "StaticContent" ]
+  }
+}, {
+  "request_id" : "<request-id>",
+  "route_id" : "static-files",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/static-files/style.css",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "If-Modified-Since" : [ "not a date" ]
+    },
+    "header_bytes" : 94,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 200,
+    "reason" : "OK",
+    "headers" : {
+      "X-Content-Type-Options" : [ "nosniff" ],
+      "Content-Type" : [ "text/css" ],
+      "ETag" : [ "\"10-6955b900\"" ],
+      "Last-Modified" : [ "Thu, 1 Jan 2026 00:00:00 GMT" ],
+      "Accept-Ranges" : [ "bytes" ],
+      "Content-Length" : [ "16" ]
+    },
+    "header_bytes" : 181,
+    "body_bytes" : 16,
+    "body" : "Ym9keXtjb2xvcjpyZWR9Cg==",
+    "checksum" : "crc32c:d4d0e2ad"
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "StaticContent" ]
+  }
+}, {
+  "request_id" : "<request-id>",
+  "route_id" : "static-files",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/static-files/style.css",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "Range" : [ "bytes=0-3" ]
+    },
+    "header_bytes" : 81,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 206,
+    "reason" : "Partial Content",
+    "headers" : {
+      "X-Content-Type-Options" : [ "nosniff" ],
+      "Content-Type" : [ "text/css" ],
+      "ETag" : [ "\"10-6955b900\"" ],
+      "Last-Modified" : [ "Thu, 1 Jan 2026 00:00:00 GMT" ],
+      "Accept-Ranges" : [ "bytes" ],
+      "Content-Range" : [ "bytes 0-3/16" ],
+      "Content-Length" : [ "4" ]
+    },
+    "header_bytes" : 209,
+    "body_bytes" : 4,
+    "body" : "Ym9keQ==",
+    "checksum" : "crc32c:263fc950"
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "StaticContent" ]
+  }
+}, {
+  "request_id" : "<request-id>",
+  "route_id" : "static-files",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/static-files/style.css",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "Range" : [ "bytes=-4" ]
+    },
+    "header_bytes" : 80,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 206,
+    "reason" : "Partial Content",
+    "headers" : {
+      "X-Content-Type-Options" : [ "nosniff" ],
+      "Content-Type" : [ "text/css" ],
+      "ETag" : [ "\"10-6955b900\"" ],
+      "Last-Modified" : [ "Thu, 1 Jan 2026 00:00:00 GMT" ],
+      "Accept-Ranges" : [ "bytes" ],
+      "Content-Range" : [ "bytes 12-15/16" ],
+      "Content-Length" : [ "4" ]
+    },
+    "header_bytes" : 211,
+    "body_bytes" : 4,
+    "body" : "ZWR9Cg==",
+    "checksum" : "crc32c:3efb829b"
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "StaticContent" ]
+  }
+}, {
+  "request_id" : "<request-id>",
+  "route_id" : "static-files",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/static-files/style.css",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "Range" : [ "bytes=99-" ]
+    },
+    "header_bytes" : 81,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 416,
+    "reason" : "Range Not Satisfiable",
+    "headers" : {
+      "X-Content-Type-Options" : [ "nosniff" ],
+      "Content-Type" : [ "text/css" ],
+      "ETag" : [ "\"10-6955b900\"" ],
+      "Last-Modified" : [ "Thu, 1 Jan 2026 00:00:00 GMT" ],
+      "Accept-Ranges" : [ "bytes" ],
+      "Content-Range" : [ "bytes */16" ]
+    },
+    "header_bytes" : 188,
+    "body_bytes" : 0
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "StaticContent" ]
+  }
+}, {
+  "request_id" : "<request-id>",
+  "route_id" : "static-files",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/static-files/style.css",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "Range" : [ "bytes=0-1,4-5" ]
+    },
+    "header_bytes" : 85,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 200,
+    "reason" : "OK",
+    "headers" : {
+      "X-Content-Type-Options" : [ "nosniff" ],
+      "Content-Type" : [ "text/css" ],
+      "ETag" : [ "\"10-6955b900\"" ],
+      "Last-Modified" : [ "Thu, 1 Jan 2026 00:00:00 GMT" ],
+      "Accept-Ranges" : [ "bytes" ],
+      "Content-Length" : [ "16" ]
+    },
+    "header_bytes" : 181,
+    "body_bytes" : 16,
+    "body" : "Ym9keXtjb2xvcjpyZWR9Cg==",
+    "checksum" : "crc32c:d4d0e2ad"
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "StaticContent" ]
+  }
+}, {
+  "request_id" : "<request-id>",
+  "route_id" : "static-files",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/static-files/style.css",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "If-Range" : [ "\"other\"" ],
+      "Range" : [ "bytes=0-3" ]
+    },
+    "header_bytes" : 100,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 200,
+    "reason" : "OK",
+    "headers" : {
+      "X-Content-Type-Options" : [ "nosniff" ],
+      "Content-Type" : [ "text/css" ],
+      "ETag" : [ "\"10-6955b900\"" ],
+      "Last-Modified" : [ "Thu, 1 Jan 2026 00:00:00 GMT" ],
+      "Accept-Ranges" : [ "bytes" ],
+      "Content-Length" : [ "16" ]
+    },
+    "header_bytes" : 181,
+    "body_bytes" : 16,
+    "body" : "Ym9keXtjb2xvcjpyZWR9Cg==",
+    "checksum" : "crc32c:d4d0e2ad"
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "StaticContent" ]
+  }
+}, {
+  "request_id" : "<request-id>",
+  "route_id" : "static-files",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "HEAD",
+    "path" : "/static-files/style.css",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "Range" : [ "bytes=2-5" ],
+      "Connection" : [ "close" ]
+    },
+    "header_bytes" : 101,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 206,
+    "reason" : "Partial Content",
+    "headers" : {
+      "X-Content-Type-Options" : [ "nosniff" ],
+      "Content-Type" : [ "text/css" ],
+      "ETag" : [ "\"10-6955b900\"" ],
+      "Last-Modified" : [ "Thu, 1 Jan 2026 00:00:00 GMT" ],
+      "Accept-Ranges" : [ "bytes" ],
+      "Content-Range" : [ "bytes 2-5/16" ],
+      "Content-Length" : [ "4" ]
+    },
+    "header_bytes" : 209,
+    "body_bytes" : 0
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "StaticContent" ]
+  }
+} ]

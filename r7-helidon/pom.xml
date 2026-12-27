@@ -149,6 +149,13 @@
             <type>test-jar</type>
             <scope>test</scope>
         </dependency>
+        <!-- HttpCompatTest reads what the gateway journaled as the tailer reads it -->
+        <dependency>
+            <groupId>com.ethlo.r7</groupId>
+            <artifactId>r7-tailer-json</artifactId>
+            <version>1.0-SNAPSHOT</version>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.testcontainers</groupId>
             <artifactId>testcontainers</artifactId>

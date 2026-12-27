@@ -2,6 +2,9 @@
 //! runs them against the Java one: the same client, the same recording upstream, the same
 //! normalising. Every script must match its expected files.
 //!
+//! What the gateway journals of them is compared by Java's `ForeignHttpJournalTest`, from the
+//! directory `R7_COMPAT_JOURNALS` names.
+//!
 //! `R7_COMPAT_SHOW=1` prints what differs; `R7_COMPAT_ONLY=a,b` runs only the scripts named.
 
 use std::collections::{BTreeSet, HashMap};
@@ -12,6 +15,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use r7_server::recording::Journaling;
 use r7_server::runtime::Runtime;
 
 const DEFAULT_UPSTREAM_RESPONSE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok";
@@ -564,6 +568,18 @@ fn free_port() -> u16 {
 
 struct Gateway {
     port: u16,
+    gateway: Arc<r7_server::reload::Gateway>,
+    journal: Arc<r7_journal::Journal>,
+    serving: thread::JoinHandle<()>,
+}
+
+impl Gateway {
+    /// Stops it as the `r7` binary stops: every record ended, every segment sealed.
+    fn stop(self) {
+        self.gateway.stop();
+        self.serving.join().expect("the gateway stops");
+        self.journal.close().expect("the journal closes");
+    }
 }
 
 fn start_gateway(env: HashMap<String, String>, listener: std::net::TcpListener) -> Gateway {
@@ -573,11 +589,16 @@ fn start_gateway(env: HashMap<String, String>, listener: std::net::TcpListener) 
     let routes = std::fs::read_to_string(&routes_path).expect("routes.yaml");
     let server = std::fs::read_to_string(&server_path).expect("server.yaml");
     let lookup = |name: &str| env.get(name).cloned();
-    let runtime = Runtime::load((&routes_path, &routes), (&server_path, Some(&server)), &lookup)
-        .expect("the compat configuration loads");
+    let config = r7_config::server::load(&server_path, Some(&server), &lookup).expect("server.yaml loads");
+    let snapshot = r7_core::build::build_from(&routes_path, &routes, &lookup).expect("routes.yaml loads");
+    let journaling = Journaling::open(&config, &lookup).expect("the journal opens");
+    let journal = journaling.journal.clone();
+    let runtime = Runtime::new(&config, &snapshot, Some(journaling)).expect("the routes start");
+    let gateway = r7_server::reload::Gateway::new(runtime);
+    let served = gateway.clone();
     let port = listener.local_addr().expect("address").port();
     listener.set_nonblocking(true).expect("nonblocking");
-    thread::spawn(move || {
+    let serving = thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -585,10 +606,15 @@ fn start_gateway(env: HashMap<String, String>, listener: std::net::TcpListener) 
             .expect("tokio runtime");
         rt.block_on(async move {
             let listener = tokio::net::TcpListener::from_std(listener).expect("listener");
-            let _ = r7_server::server::serve(listener, Arc::new(runtime)).await;
+            let _ = r7_server::server::serve_gateway(listener, served).await;
         });
     });
-    Gateway { port }
+    Gateway {
+        port,
+        gateway,
+        journal,
+        serving,
+    }
 }
 
 /// The data of a chunked body, its framing and trailers left out.
@@ -818,8 +844,11 @@ fn compat_http_scripts() {
     let listener = std::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).expect("gateway listener");
     let gateway_port = listener.local_addr().expect("address").port();
     let work_dir = std::env::temp_dir().join(format!("r7-compat-{}", std::process::id()));
+    let keep = std::env::var_os("R7_COMPAT_JOURNALS").map(PathBuf::from);
     std::fs::create_dir_all(&work_dir).expect("work dir");
     let static_dir = work_dir.join("static");
+    let journals = keep.as_ref().unwrap_or(&work_dir).join("journals");
+    assert!(!journals.exists(), "{} holds journals already", journals.display());
     let _ = std::fs::remove_dir_all(&static_dir);
     copy_static(&compat_dir().join("static"), &static_dir);
     let env: HashMap<String, String> = [
@@ -827,7 +856,7 @@ fn compat_http_scripts() {
         ("COMPAT_MANAGEMENT_PORT", free_port().to_string()),
         ("COMPAT_UPSTREAM_PORT", upstream.port.to_string()),
         ("COMPAT_DEAD_PORT", free_port().to_string()),
-        ("COMPAT_WORK_DIR", work_dir.display().to_string()),
+        ("COMPAT_WORK_DIR", journals.display().to_string()),
         ("COMPAT_STATIC_DIR", static_dir.display().to_string()),
     ]
     .into_iter()
@@ -851,6 +880,8 @@ fn compat_http_scripts() {
         .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
         .filter_map(|l| l.split(':').next().map(|n| n.trim().to_owned()))
         .collect();
+    // For Java's reading of the journal: each script with the time it began
+    let mut ran = format!("gateway\t{}\nupstream\t{}\n", gateway.port, upstream.port);
     let mut passing = BTreeSet::new();
     let mut failing = Vec::new();
     let mut converged = Vec::new();
@@ -865,6 +896,11 @@ fn compat_http_scripts() {
             Err(_) => DEFAULT_UPSTREAM_RESPONSE.to_vec(),
         };
         upstream.expect(answer);
+        let began = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("a clock past 1970");
+        let compared = !divergent.contains(&name);
+        ran.push_str(&format!("{name}\t{}\t{compared}\n", began.as_nanos()));
         let response = send(gateway.port, &request);
         thread::sleep(SETTLE);
         let received = upstream.received(UPSTREAM_IDLE + Duration::from_millis(1000));
@@ -903,6 +939,10 @@ fn compat_http_scripts() {
         }
     }
 
+    gateway.stop();
+    if let Some(keep) = &keep {
+        std::fs::write(keep.join("scripts.tsv"), ran).expect("scripts.tsv");
+    }
     let _ = std::fs::remove_dir_all(&work_dir);
     assert!(
         failing.is_empty(),

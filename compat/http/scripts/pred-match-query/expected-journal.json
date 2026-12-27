@@ -1,0 +1,39 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "p-match-query",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/p/match-query",
+    "query" : "id=fp:sQJXcQMjG0Q&id=fp:un7XlVGuCTU",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "Connection" : [ "close" ]
+    },
+    "header_bytes" : 83,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 200,
+    "reason" : "OK",
+    "headers" : {
+      "Content-Type" : [ "text/plain; charset=utf-8" ],
+      "X-Content-Type-Options" : [ "nosniff" ]
+    },
+    "header_bytes" : 90,
+    "body_bytes" : 13,
+    "body" : "cC1tYXRjaC1xdWVyeQ==",
+    "checksum" : "crc32c:79d982f0"
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "ReturnResponse" ]
+  }
+} ]

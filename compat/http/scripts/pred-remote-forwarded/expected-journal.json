@@ -1,0 +1,39 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "p-remote",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "10.1.2.3",
+  "remote_address_source" : "X_FORWARDED_FOR",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/p/remote",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "Connection" : [ "close" ],
+      "X-Forwarded-For" : [ "10.1.2.3" ]
+    },
+    "header_bytes" : 95,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 200,
+    "reason" : "OK",
+    "headers" : {
+      "Content-Type" : [ "text/plain; charset=utf-8" ],
+      "X-Content-Type-Options" : [ "nosniff" ]
+    },
+    "header_bytes" : 90,
+    "body_bytes" : 8,
+    "body" : "cC1yZW1vdGU=",
+    "checksum" : "crc32c:26d2f199"
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "ReturnResponse" ]
+  }
+} ]
