@@ -403,7 +403,7 @@ public final class R7fJournal implements Journal
 
     /**
      * Writes {@code data} as body entries of at most {@link #BODY_PIECE} bytes each when the
-     * journal compresses.
+     * journal compresses, and of at most half a segment when it does not.
      * <p>
      * A reader already joins a body from every entry its request id has, in order, because
      * bodies arrive in whatever chunks the connection delivers. Capping the piece keeps every
@@ -414,8 +414,8 @@ public final class R7fJournal implements Journal
     private int writeBody(final byte type, final String reqId, final ByteBuffer data)
     {
         // Uncompressed, an entry is copied straight into the segment and its size costs the
-        // other writers nothing beyond the copy, so it stays whole
-        final int pieceSize = batcher != null ? BODY_PIECE : Integer.MAX_VALUE;
+        // other writers nothing beyond the copy, so it is only cut to fit a segment
+        final int pieceSize = batcher != null ? BODY_PIECE : (int) Math.min(Integer.MAX_VALUE, provider.getSegmentSizeBytes() / 2);
         int written = 0;
         while (data.hasRemaining())
         {
