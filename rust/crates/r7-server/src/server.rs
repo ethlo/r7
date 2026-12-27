@@ -187,11 +187,17 @@ async fn connection(gateway: Arc<Gateway>, stream: TcpStream, peer: SocketAddr, 
     // reload (each request takes the routes in service when it comes)
     let limits = gateway.current().settings.limits();
     let stopping = gateway.stopping();
-    serve_connection(stream, limits, stopping, move |mut request: Request<Incoming>| {
+    let peer = crate::remote::Peer::new(peer);
+    serve_connection(stream, limits, stopping, move |request: Request<Incoming>| {
         // Each request runs to its end on the routes in service when it came
         let rt = gateway.current();
-        request.extensions_mut().insert(slot.clone());
-        async move { pipeline::handle(&rt, request, peer).await }
+        // Only a request that asks to switch protocols can take the connection's place with it
+        let slot = request
+            .headers()
+            .contains_key(http::header::UPGRADE)
+            .then(|| slot.clone());
+        let peer = peer.clone();
+        async move { pipeline::handle(&rt, request, peer, slot).await }
     })
     .await;
 }
@@ -210,7 +216,6 @@ pub async fn serve_connection<F>(
     let mut builder = http1::Builder::new();
     builder
         .timer(TokioTimer::new())
-        .title_case_headers(true)
         .max_headers(HYPER_MAX_HEADERS.max(limits.max_header_count + 1))
         .max_buf_size((limits.max_head_bytes as usize).saturating_mul(4).max(64 * 1024))
         // With a timer, hyper reads heads under its own 30 s timeout unless told not to: the
@@ -233,23 +238,25 @@ pub async fn serve_connection<F>(
     let connection = builder
         .serve_connection(TokioIo::new(Watched::new(stream, activity.clone())), service)
         .with_upgrades();
-    tokio::pin!(connection, stopping);
+    // One timer for the connection's life, moved only when a clock must run out sooner
+    let clock = tokio::time::sleep(limits.idle_timeout);
+    tokio::pin!(connection, stopping, clock);
+    let limits = (limits.idle_timeout, limits.request_parse_timeout);
     let mut stopped = false;
     loop {
-        let wait = match activity.check(limits.idle_timeout, limits.request_parse_timeout) {
-            Ok(wait) => wait,
-            // Idle: nothing is lost by closing. A stalled head: dropped, as Java closes it.
-            Err(Expired::Idle) => {
-                connection.as_mut().graceful_shutdown();
-                let _ = connection.as_mut().await;
-                return;
-            }
-            Err(Expired::Head) => return,
-        };
         tokio::select! {
+            // The clocks after the connection, so that they see what it just read
+            biased;
             _ = connection.as_mut() => return,
-            () = tokio::time::sleep(wait) => {}
-            () = activity.head_begun() => {}
+            expired = std::future::poll_fn(|cx| activity.poll_expired(limits, clock.as_mut(), cx)) => match expired {
+                // Idle: nothing is lost by closing. A stalled head: dropped, as Java closes it.
+                Expired::Idle => {
+                    connection.as_mut().graceful_shutdown();
+                    let _ = connection.as_mut().await;
+                    return;
+                }
+                Expired::Head => return,
+            },
             () = stopping.as_mut(), if !stopped => {
                 stopped = true;
                 connection.as_mut().graceful_shutdown();
@@ -261,6 +268,83 @@ pub async fn serve_connection<F>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One connection served with these clocks, every request answered `ok`; ends when the
+    /// connection does.
+    async fn serve_one(idle: Duration, head: Duration) -> (SocketAddr, tokio::task::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let served = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let limits = Limits {
+                max_connections: 1,
+                idle_timeout: idle,
+                request_parse_timeout: head,
+                max_header_count: 100,
+                max_head_bytes: 8192,
+            };
+            serve_connection(stream, limits, std::future::pending(), |_| async {
+                (Response::new(crate::body::full(&b"ok"[..])), None)
+            })
+            .await;
+        });
+        (address, served)
+    }
+
+    /// Sends a whole request and reads its answer.
+    async fn ask(client: &mut TcpStream) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        client.write_all(b"GET / HTTP/1.1\r\nHost: a\r\n\r\n").await.unwrap();
+        let mut answer = Vec::new();
+        while !answer.ends_with(b"\r\n\r\nok") {
+            let mut buf = [0; 1024];
+            let n = client.read(&mut buf).await.unwrap();
+            assert!(n > 0, "closed before the answer: {}", String::from_utf8_lossy(&answer));
+            answer.extend_from_slice(&buf[..n]);
+        }
+    }
+
+    /// How long after `since` the server closed the connection; panics if it is still open
+    /// after `limit`.
+    async fn closed_after(client: &mut TcpStream, since: std::time::Instant, limit: Duration) -> Duration {
+        use tokio::io::AsyncReadExt;
+        let read = tokio::time::timeout(limit, client.read(&mut [0; 64])).await;
+        assert!(matches!(read, Ok(Ok(0) | Err(_))), "still open: {read:?}");
+        since.elapsed()
+    }
+
+    #[tokio::test]
+    async fn a_head_started_on_a_kept_alive_connection_runs_out_on_the_head_clock() {
+        use tokio::io::AsyncWriteExt;
+        let (idle, head) = (Duration::from_secs(10), Duration::from_millis(400));
+        let (address, served) = serve_one(idle, head).await;
+        let mut client = TcpStream::connect(address).await.unwrap();
+        ask(&mut client).await;
+        // Half a head, and then nothing: no more bytes arrive to wake the connection
+        client.write_all(b"GET / HTTP/1.1\r\nHost: a").await.unwrap();
+        let sent = std::time::Instant::now();
+        let after = closed_after(&mut client, sent, Duration::from_secs(5)).await;
+        assert!(after >= head - Duration::from_millis(50), "closed early: {after:?}");
+        served.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_request_moves_the_idle_clock_on_and_it_still_runs_out() {
+        let (idle, head) = (Duration::from_millis(1000), Duration::from_millis(300));
+        let (address, served) = serve_one(idle, head).await;
+        let mut client = TcpStream::connect(address).await.unwrap();
+        ask(&mut client).await;
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        // The idle clock now ends later than the timer set after the first answer
+        ask(&mut client).await;
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        // Past the first answer's deadline, and the connection is still there
+        ask(&mut client).await;
+        let last = std::time::Instant::now();
+        let after = closed_after(&mut client, last, Duration::from_secs(5)).await;
+        assert!(after >= idle - Duration::from_millis(50), "closed early: {after:?}");
+        served.await.unwrap();
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

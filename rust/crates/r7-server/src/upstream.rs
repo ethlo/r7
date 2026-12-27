@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
+use http::HeaderValue;
 use hyper::client::conn::http1::SendRequest;
 use hyper_util::rt::TokioIo;
 use tokio::net::TcpStream;
@@ -76,6 +77,21 @@ impl TargetAddress {
     }
 }
 
+/// A pooled connection and its slot, lent to an exchange until the response has all arrived.
+/// Released, the connection goes back to its pool; dropped, it closes. The slot comes back
+/// either way.
+pub struct Lease {
+    target: Arc<Target>,
+    sender: SendRequest<RtBody>,
+    _permit: OwnedSemaphorePermit,
+}
+
+impl Lease {
+    pub fn release(self) {
+        self.target.release(self.sender);
+    }
+}
+
 /// A pooled connection to a target: hyper's sender, its connection driven by its own task.
 pub struct Conn {
     pub sender: SendRequest<RtBody>,
@@ -85,6 +101,8 @@ pub struct Conn {
 pub struct Target {
     pub uri: String,
     pub address: TargetAddress,
+    /// `Host` as r7 sends it, made once; `None` for one that is not visible ASCII
+    host_value: Option<HeaderValue>,
     /// Idle connections, one pool per worker (see [`crate::workers`])
     idle: Box<[Mutex<IdlePool>]>,
     slots: Arc<Semaphore>,
@@ -103,9 +121,13 @@ pub enum ConnectError {
 
 impl Target {
     fn new(uri: &str, max_connections: usize, max_queue: usize) -> Result<Self, String> {
+        let address = TargetAddress::of(uri)?;
         Ok(Self {
             uri: uri.to_owned(),
-            address: TargetAddress::of(uri)?,
+            host_value: HeaderValue::from_str(&address.host_header)
+                .ok()
+                .filter(|v| v.to_str().is_ok()),
+            address,
             idle: (0..crate::workers::count())
                 .map(|_| Mutex::new(VecDeque::new()))
                 .collect(),
@@ -204,6 +226,16 @@ impl Target {
         }
     }
 
+    /// Lends `sender` to one exchange, with its slot: both come back when the lease is
+    /// released or dropped.
+    pub fn lease(self: &Arc<Self>, sender: SendRequest<RtBody>, permit: OwnedSemaphorePermit) -> Lease {
+        Lease {
+            target: self.clone(),
+            sender,
+            _permit: permit,
+        }
+    }
+
     /// Back to the pool, or closed when the pool is full.
     pub fn release(&self, sender: SendRequest<RtBody>) {
         if sender.is_closed() {
@@ -233,7 +265,6 @@ where
     T: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
 {
     let handshake = hyper::client::conn::http1::Builder::new()
-        .title_case_headers(true)
         .max_headers(MAX_HEADER_COUNT)
         // The whole response head within MAX_HEAD_BYTES, as Java's upstream client holds it
         .max_buf_size(MAX_HEAD_BYTES)
@@ -408,31 +439,33 @@ pub struct Forward<'a> {
     pub method: &'a str,
     pub target: &'a str,
     pub headers: &'a Headers,
-    pub forwarded_for: &'a str,
-    pub forwarded_proto: &'a str,
+    pub forwarded_for: &'a HeaderValue,
+    pub forwarded_proto: &'static str,
 }
 
 /// The headers r7 sends upstream (`Http1.requestHead`): the client's, less what r7 writes
 /// itself, then `Host`, the forwarding headers and the body's framing; `None` when the request
 /// cannot be written as HTTP/1.1, which the client hears as 400.
 pub fn request_headers(target: &Target, preserve_host: bool, f: &Forward<'_>) -> Option<Headers> {
+    use crate::headers::{
+        CONTENT_LENGTH, HOST, TRANSFER_ENCODING, X_FORWARDED_FOR, X_FORWARDED_HOST, X_FORWARDED_PORT,
+        X_FORWARDED_PROTO, X_FORWARDED_SERVER,
+    };
     if !is_field_value(f.target) || f.target.contains(' ') {
         return None;
     }
-    let mut out = Headers::new();
+    // The client's fields and at most six of r7's own
+    let mut out = Headers::with_capacity(f.headers.len() + 6);
     let original_host = f.headers.first("Host");
     let preserve = preserve_host && original_host.is_some();
     if preserve && original_host.is_some_and(|h| !is_field_value(h) || h.is_empty()) {
         return None;
     }
-    out.add(
-        "Host",
-        if preserve {
-            original_host.unwrap_or_default()
-        } else {
-            &target.address.host_header
-        },
-    );
+    match (preserve, &target.host_value) {
+        (false, Some(value)) => out.add_fixed(&HOST, value.clone()),
+        (false, None) => out.add_fixed_text(&HOST, target.address.host_header.clone()),
+        (true, _) => out.add_fixed_text(&HOST, original_host.unwrap_or_default().to_owned()),
+    }
     out.extend_from(f.headers, |name| {
         ![
             "Host",
@@ -444,32 +477,42 @@ pub fn request_headers(target: &Target, preserve_host: bool, f: &Forward<'_>) ->
         .iter()
         .any(|n| name.eq_ignore_ascii_case(n))
     });
-    let mut chain: Vec<&str> = f.headers.all("X-Forwarded-For").collect();
-    chain.push(f.forwarded_for);
-    out.add("X-Forwarded-For", chain.join(", "));
+    // A trusted proxy's chain, then this hop; most often this hop alone
+    let mut chain = String::new();
+    for value in f.headers.all("X-Forwarded-For") {
+        chain.push_str(value);
+        chain.push_str(", ");
+    }
+    if chain.is_empty() {
+        out.add_fixed(&X_FORWARDED_FOR, f.forwarded_for.clone());
+    } else {
+        chain.push_str(f.forwarded_for.to_str().unwrap_or_default());
+        out.add_fixed_text(&X_FORWARDED_FOR, chain);
+    }
     if !f.headers.contains("X-Forwarded-Host")
         && let Some(host) = original_host
     {
-        out.add("X-Forwarded-Host", host);
+        match f.headers.first_value("Host") {
+            Some(value) => out.add_fixed(&X_FORWARDED_HOST, value),
+            None => out.add_fixed_text(&X_FORWARDED_HOST, host.to_owned()),
+        }
     }
     let proto = f.headers.first("X-Forwarded-Proto");
     if proto.is_none() {
-        out.add("X-Forwarded-Proto", f.forwarded_proto);
+        out.add_fixed(&X_FORWARDED_PROTO, HeaderValue::from_static(f.forwarded_proto));
     }
     if !f.headers.contains("X-Forwarded-Server") {
-        out.add("X-Forwarded-Server", host_name_of(original_host));
+        out.add_fixed_text(&X_FORWARDED_SERVER, host_name_of(original_host).to_owned());
     }
     if !f.headers.contains("X-Forwarded-Port") {
-        out.add(
-            "X-Forwarded-Port",
-            port_of(original_host, proto.unwrap_or(f.forwarded_proto)).to_string(),
-        );
+        let port = port_of(original_host, proto.unwrap_or(f.forwarded_proto));
+        out.add_fixed(&X_FORWARDED_PORT, HeaderValue::from(port));
     }
     if f.headers.contains("Transfer-Encoding") {
-        out.add("Transfer-Encoding", "chunked");
+        out.add_fixed(&TRANSFER_ENCODING, HeaderValue::from_static("chunked"));
     } else if f.headers.contains("Content-Length") {
         let length = request_content_length(f.headers).ok()?;
-        out.add("Content-Length", length.to_string());
+        out.add_fixed(&CONTENT_LENGTH, HeaderValue::from(length));
     }
     Some(out)
 }
@@ -530,15 +573,27 @@ pub struct ResponseHead {
 
 /// The upstream's head as r7 relays it (`Http1.readResponseHead`): hop-by-hop headers and the
 /// ones its `Connection` names dropped; `Err` for a head r7 refuses.
-pub fn response_head(status: u16, headers: &http::HeaderMap) -> Result<ResponseHead, String> {
+pub fn response_head(status: u16, headers: http::HeaderMap) -> Result<ResponseHead, String> {
     let mut head = ResponseHead {
         status,
-        ..ResponseHead::default()
+        relayed: Headers::with_capacity(headers.len()),
+        content_length: None,
     };
     let mut tokens: Vec<String> = Vec::new();
     let mut length: i64 = -1;
     let mut chunked = false;
-    for (wire_name, wire_value) in headers {
+    // Taken whole: the names and values relayed move on, none copied
+    let mut fields = headers.into_iter().peekable();
+    let mut current: Option<http::HeaderName> = None;
+    while let Some((name, wire_value)) = fields.next() {
+        if name.is_some() {
+            current = name;
+        }
+        // A name's last value takes it over; one with more values to come gets a copy
+        let more = fields.peek().is_some_and(|(next, _)| next.is_none());
+        let Some(wire_name) = (if more { current.clone() } else { current.take() }) else {
+            continue;
+        };
         if wire_value
             .as_bytes()
             .iter()
@@ -548,10 +603,15 @@ pub fn response_head(status: u16, headers: &http::HeaderMap) -> Result<ResponseH
         }
         let name = wire_name.as_str();
         // Text only for the fields read here; the rest go on as they came
-        let value = if ["content-length", "transfer-encoding", "connection"].contains(&name) {
-            latin1(wire_value.as_bytes())
+        let value: std::borrow::Cow<'_, str> = if ["content-length", "transfer-encoding", "connection"].contains(&name)
+        {
+            match std::str::from_utf8(wire_value.as_bytes()) {
+                // ASCII reads the same as ISO-8859-1: no copy needed
+                Ok(text) if text.is_ascii() => text.into(),
+                _ => latin1(wire_value.as_bytes()).into(),
+            }
         } else {
-            String::new()
+            "".into()
         };
         if name.eq_ignore_ascii_case("Content-Length") {
             length = merge_content_length(length, &value)?;
@@ -566,7 +626,7 @@ pub fn response_head(status: u16, headers: &http::HeaderMap) -> Result<ResponseH
             tokens.extend(value.split(',').map(|t| t.trim_matches([' ', '\t']).to_owned()));
         }
         if !is_hop_by_hop(name) {
-            head.relayed.add_wire(wire_name.clone(), wire_value.clone());
+            head.relayed.add_wire(wire_name, wire_value);
         }
     }
     for token in tokens.iter().filter(|t| !t.is_empty()) {
