@@ -1,8 +1,10 @@
 package com.ethlo.r7.r7f;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -48,6 +50,27 @@ public final class JournalFiles
         return isPosix(directory)
                 ? Files.createDirectories(directory, PosixFilePermissions.asFileAttribute(DIRECTORY_PERMISSIONS))
                 : Files.createDirectories(directory);
+    }
+
+    /**
+     * Makes the names in {@code directory} durable, so that a file renamed there keeps its name
+     * after a power loss. Not every platform can open a directory for this (Windows cannot); there
+     * a rename is as durable as the file system makes it.
+     *
+     * @return false where the platform cannot do it
+     * @throws IOException when it can, and it failed: the names may not be durable
+     */
+    public static boolean forceDirectory(final Path directory) throws IOException
+    {
+        if (!isPosix(directory))
+        {
+            return false;
+        }
+        try (FileChannel channel = FileChannel.open(directory, StandardOpenOption.READ))
+        {
+            channel.force(true);
+        }
+        return true;
     }
 
     private static boolean isPosix(final Path path)

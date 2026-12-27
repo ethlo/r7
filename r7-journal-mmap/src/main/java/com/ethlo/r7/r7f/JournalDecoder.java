@@ -199,6 +199,7 @@ public final class JournalDecoder
         long missingEntries = 0;
         long undeliveredBytes = 0;
         int lastSequence = -1;
+        boolean stalled = false;
 
         // A damaged region in a sealed segment, open until the next entry is found or the data
         // ends. Resynchronising can take several steps — a hole, then the orphaned tail of the
@@ -396,6 +397,7 @@ public final class JournalDecoder
                                     + "it is accepted.",
                             sequence, startPos, sourceName, e.getCause());
                     integrity.onDeliveryStalled(sourceName, startPos, sequence, e.getCause());
+                    stalled = true;
                     stop = true;
                     break;
                 }
@@ -453,7 +455,7 @@ public final class JournalDecoder
             buffer.position(limit);
         }
 
-        return new DecodeStats(entries, corruptEntriesSkipped, bytesSkipped, missingEntries, undeliveredBytes, lastSequence);
+        return new DecodeStats(entries, corruptEntriesSkipped, bytesSkipped, missingEntries, undeliveredBytes, lastSequence, stalled);
     }
 
     public static InetAddress fromByteBuffer(final ByteBuffer buffer)
@@ -687,8 +689,9 @@ public final class JournalDecoder
      *                       which is about an exchange aged out of the reassembler. This is
      *                       about bytes in a segment, and the two are unrelated — which is
      *                       why this is not called "abandoned".
+     * @param stalled        whether the consumer refused an entry, which is offered again
      */
-    public record DecodeStats(long entries, long corruptEntriesSkipped, long bytesSkipped, long missingEntries, long undeliveredBytes, int lastSequence)
+    public record DecodeStats(long entries, long corruptEntriesSkipped, long bytesSkipped, long missingEntries, long undeliveredBytes, int lastSequence, boolean stalled)
     {
         public boolean isClean()
         {

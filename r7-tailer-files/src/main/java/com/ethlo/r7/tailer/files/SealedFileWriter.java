@@ -106,6 +106,8 @@ public final class SealedFileWriter implements AutoCloseable
     private long headerSize;
     private long openedAtMillis;
     private long pendingCut = -1;
+    /** A sealed file whose name a power loss could still take away. */
+    private boolean unforcedNames;
 
     public SealedFileWriter(final Path directory, final String filePrefix, final long maxFileSizeBytes, final long maxFileAgeMillis,
                             final Format format) throws IOException
@@ -259,6 +261,10 @@ public final class SealedFileWriter implements AutoCloseable
         {
             seal();
         }
+        else
+        {
+            forceNames();
+        }
     }
 
     @Override
@@ -341,6 +347,7 @@ public final class SealedFileWriter implements AutoCloseable
     {
         if (channel == null)
         {
+            forceNames();
             return;
         }
         completePendingCut();
@@ -361,7 +368,23 @@ public final class SealedFileWriter implements AutoCloseable
         Files.move(openPath, sealed, StandardCopyOption.ATOMIC_MOVE);
         openPath = null;
         closeQuietly();
+        unforcedNames = true;
         logger.info("Sealed {}", sealed.getFileName());
+        forceNames();
+    }
+
+    /**
+     * Makes the names of the sealed files, and of what {@link Format#sealing} put beside them,
+     * survive a power loss: the tailer's checkpoints, by which the reaper deletes the journal, are
+     * forced to disk on their own. A failure is reported by every roll and seal until it succeeds.
+     */
+    private void forceNames() throws IOException
+    {
+        if (unforcedNames)
+        {
+            JournalFiles.forceDirectory(directory);
+            unforcedNames = false;
+        }
     }
 
     private void sealLeftovers() throws IOException
@@ -400,6 +423,8 @@ public final class SealedFileWriter implements AutoCloseable
             format.sealing(leftover, sealed);
             Files.move(leftover, sealed, StandardCopyOption.ATOMIC_MOVE);
             logger.info("Sealed {}, left open by an earlier run", sealed.getFileName());
+            unforcedNames = true;
+            forceNames();
         }
     }
 }
