@@ -100,6 +100,9 @@ the tailer:
 
 The levels are `error`, `warn`, `info`, `debug` and `trace`. r7 itself uses the first three.
 
+Nothing waits for the log to be written: if standard error is stuck, up to 1024 messages wait, the next are left
+out, and a line says how many once it takes them again. The journal is not affected.
+
 ### Certificates of `https` upstreams
 
 The gateway trusts the public authorities in Mozilla's list, which is part of the program. If your upstreams have

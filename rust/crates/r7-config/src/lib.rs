@@ -7,6 +7,7 @@ pub mod cidr;
 pub mod human_units;
 pub mod interpolate;
 pub mod load;
+mod log_queue;
 pub mod logging;
 pub mod paced;
 pub mod problem;
