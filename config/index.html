@@ -2460,7 +2460,7 @@
 </tr>
 </tbody>
 </table>
-<p>The monitor starts when the routes are loaded, not with a route's first request, so a dead target is found before traffic reaches it. Targets start out healthy; the first probe runs one <code>interval</code> after loading, and a target is evicted after <code>fall</code> failed probes. A hot reload starts monitors for the new routes and stops the previous ones, so health state starts over.</p>
+<p>The monitor starts when the routes are loaded, not with a route's first request, so a dead target is found before traffic reaches it. Targets start out healthy; the first probe goes out at once and then every <code>interval</code>, a probe is a <code>GET</code> of <code>path</code> on the target's host and port (it replaces the target URL's own path) that must answer <code>200</code> within 2 seconds, and a target is evicted after <code>fall</code> failed probes in a row. A hot reload starts monitors for the new routes and stops the previous ones, so health state starts over.</p>
 <h3 id="timeouts-timeouts">Timeouts (<code>timeouts</code>)</h3>
 <table>
 <thead>
