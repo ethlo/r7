@@ -321,3 +321,7 @@ follows that, and the difference is listed here.
   like any other exchange. They were the server's `500`, and left no journal record.
 - `RewritePath` refuses a query value with a control character in it with `400`; it failed with
   the `500` above.
+- The index key of an address (`url-keys.json`) follows the Python `surt` module, which pywb looks
+  pages up with. Where jwarc differs from it the corpus has no value: an escape in a host is
+  decoded before the host is lowercased and split at its dots (`http://%45xample.com/` is
+  `com,example)/`; jwarc gives `com,Example)/`).

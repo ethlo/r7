@@ -435,3 +435,33 @@ fn an_index_is_made_for_a_file_sealed_after_a_crash_and_a_torn_one_is_made_again
     }
     assert!(!Path::new(&format!("{base}.cdxj.open")).exists());
 }
+
+#[test]
+fn a_response_without_a_status_line_is_archived_and_not_indexed() {
+    let dir = TempDir::new("no-status-line");
+    let options = WarcOptions {
+        level: 1,
+        bodies: true,
+        index: true,
+        remembered: NonZeroUsize::MIN,
+    };
+    let mut warc = WarcWriter::new(rollover(&dir), &options).expect("opened");
+    for (id, start_line) in [
+        ("a", "HTTP/1.1 200 OK"),
+        ("b", "not a status line"),
+        ("c", "HTTP/1.1 404 Not Found"),
+    ] {
+        let mut exchange = exchange(id, "");
+        exchange.client_response.start_line = Some(start_line.into());
+        let written = warc.write(&exchange).expect("written").expect("records");
+        warc.commit(written);
+    }
+    warc.close().expect("sealed");
+    assert!(holds(&dir, ".warc.zst").contains("not a status line"));
+    let index = std::fs::read_to_string(&common::segments(&dir, ".cdxj")[0]).expect("an index");
+    let status = |line: &str| {
+        let entry: Value = serde_json::from_str(&line[line.find('{').expect("JSON")..]).expect("JSON");
+        entry["status"].as_str().expect("a status").to_owned()
+    };
+    assert_eq!(index.lines().map(status).collect::<Vec<_>>(), ["200", "404"]);
+}
