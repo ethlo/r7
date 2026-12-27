@@ -303,9 +303,10 @@ fn highest_existing_sequence(dir: &Path, shard: u32) -> io::Result<u64> {
 /// without it. The caller holds the directory for this process.
 pub fn count(dir: &Path, shard: u32, sequence: u64) -> io::Result<()> {
     if read_persisted_sequence(&sequence_path(dir, shard))? < sequence {
-        persist_sequence(dir, shard, sequence)?;
+        return persist_sequence(dir, shard, sequence);
     }
-    Ok(())
+    // What it says may be from a write whose own sync failed
+    File::open(dir)?.sync_all()
 }
 
 fn read_persisted_sequence(path: &Path) -> io::Result<u64> {
