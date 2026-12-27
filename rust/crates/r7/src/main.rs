@@ -73,7 +73,16 @@ fn run() -> ExitCode {
             }
         };
         eprintln!("r7 gateway listening on {address}");
-        match r7_server::server::serve(listener, Arc::new(runtime)).await {
+        let gateway = r7_server::reload::Gateway::new(runtime);
+        let env: r7_server::reload::Env =
+            Arc::new(|name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned()));
+        let routes = r7_core::check::routes_file(&|name| env(name));
+        let _reload = r7_server::reload::watch(
+            gateway.clone(),
+            routes,
+            r7_server::reload::builder(loaded.server.clone(), env),
+        );
+        match r7_server::server::serve_gateway(listener, gateway).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("the listener failed: {e}");

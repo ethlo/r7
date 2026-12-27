@@ -12,6 +12,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::pipeline;
+use crate::reload::Gateway;
 use crate::runtime::Runtime;
 use crate::watch::{Activity, Expired, Tracked, Watched};
 
@@ -27,6 +28,13 @@ const HYPER_MAX_HEADERS: usize = 1000;
 /// Accepts connections, at most `max_connections` at once: past that, new ones wait in the
 /// backlog. A failed accept, such as running out of file descriptors, is retried.
 pub async fn serve(listener: TcpListener, runtime: Arc<Runtime>) -> std::io::Result<()> {
+    serve_gateway(listener, Gateway::shared(runtime)).await
+}
+
+/// As [`serve`], over routes a reload can replace. The listener's own settings (connections,
+/// timeouts) are those the gateway started with: server.yaml is not reloaded.
+pub async fn serve_gateway(listener: TcpListener, gateway: Arc<Gateway>) -> std::io::Result<()> {
+    let runtime = gateway.current();
     runtime.start_health_checks();
     let open = Arc::new(Semaphore::new(
         runtime.settings.max_connections.clamp(1, Semaphore::MAX_PERMITS),
@@ -42,12 +50,17 @@ pub async fn serve(listener: TcpListener, runtime: Arc<Runtime>) -> std::io::Res
                 continue;
             }
         };
-        let runtime = runtime.clone();
-        tokio::spawn(connection(runtime, stream, peer, ConnectionSlot(Arc::new(permit))));
+        tokio::spawn(connection(
+            gateway.clone(),
+            stream,
+            peer,
+            ConnectionSlot(Arc::new(permit)),
+        ));
     }
 }
 
-async fn connection(runtime: Arc<Runtime>, stream: TcpStream, peer: SocketAddr, slot: ConnectionSlot) {
+async fn connection(gateway: Arc<Gateway>, stream: TcpStream, peer: SocketAddr, slot: ConnectionSlot) {
+    let runtime = gateway.current();
     let _ = stream.set_nodelay(true);
     let settings = &runtime.settings;
     let (idle, head) = (settings.idle_timeout, settings.request_parse_timeout);
@@ -61,10 +74,10 @@ async fn connection(runtime: Arc<Runtime>, stream: TcpStream, peer: SocketAddr, 
         // watchdog below keeps both of r7's clocks
         .header_read_timeout(None);
     let activity = Activity::new();
-    let rt = runtime.clone();
     let watched = activity.clone();
     let service = service_fn(move |mut request: hyper::Request<hyper::body::Incoming>| {
-        let rt = rt.clone();
+        // Each request runs to its end on the routes in service when it came
+        let rt = gateway.current();
         let activity = watched.clone();
         request.extensions_mut().insert(slot.clone());
         activity.begin();

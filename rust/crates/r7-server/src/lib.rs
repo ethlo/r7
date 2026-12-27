@@ -15,6 +15,7 @@ pub mod params;
 pub mod paths;
 pub mod pipeline;
 pub mod ratelimit;
+pub mod reload;
 pub mod remote;
 pub mod runtime;
 pub mod sanitize;

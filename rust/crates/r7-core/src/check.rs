@@ -76,7 +76,7 @@ fn attempt(
     env: Environment,
     checking: &mut Option<String>,
 ) -> Result<(String, Loaded), Failure> {
-    let routes = PathBuf::from(files(ROUTES_VARIABLE).unwrap_or_else(|| DEFAULT_ROUTES_FILE.to_owned()));
+    let routes = routes_file(files);
     let server = server_file(files(SERVER_VARIABLE))?;
     require_routes_file(&routes)?;
     let server_exists = server.exists();
@@ -105,6 +105,11 @@ fn attempt(
             snapshot,
         },
     ))
+}
+
+/// The routes file: the one the variable names, else routes.yaml in the working directory.
+pub fn routes_file(files: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+    PathBuf::from(files(ROUTES_VARIABLE).unwrap_or_else(|| DEFAULT_ROUTES_FILE.to_owned()))
 }
 
 enum Failure {
