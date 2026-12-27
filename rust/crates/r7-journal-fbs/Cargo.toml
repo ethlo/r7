@@ -12,7 +12,7 @@ publish.workspace = true
 # workspace's unsafe_code = "forbid". Nothing here is written by hand except lib.rs.
 
 [dependencies]
-flatbuffers = "=25.2.10"
+flatbuffers = "=26.12.11"
 
 # Empty on purpose: the generated code keeps flatc's style and its unsafe accessors.
 [lints]
