@@ -508,7 +508,7 @@ impl Exchange {
     async fn open(
         &mut self,
         rt: &Runtime,
-        route: &Route,
+        route: &Arc<Route>,
         unrouted: Option<UnroutedReason>,
     ) -> Option<Response<RtBody>> {
         self.request_id = crate::ids::generate();
@@ -516,25 +516,40 @@ impl Exchange {
         let trusted = self.remote.as_ref().is_some_and(|r| r.trusted_peer);
         sanitize(&mut self.headers, trusted);
         let (policy, journaling) = (route.journal.as_ref()?, rt.journaling.as_ref()?);
+        let query = self.client_query.to_query_string();
+        let separator = if query.is_empty() { "" } else { "?" };
+        let line = format!("{} {}{separator}{query} HTTP/1.1", self.method, self.raw_path);
         let mut recording = Recording::new(
             journaling,
             policy,
             &self.request_id,
             (&route.id, route.group.as_deref()),
             unrouted,
+            text_bytes(&line),
         );
         if !recording.apply_rules(Stage::Request, self.client_view(), None) {
             return Some(self.send_own(503, JOURNAL_UNAVAILABLE));
         }
-        std::future::poll_fn(|cx| recording.recorder.poll_ready(cx)).await;
-        let query = self.client_query.to_query_string();
-        let separator = if query.is_empty() { "" } else { "?" };
-        let line = format!("{} {}{separator}{query} HTTP/1.1", self.method, self.raw_path);
-        if !recording.client_request(&text_bytes(&line), &self.client_headers, self.remote.as_ref()) {
-            return Some(self.send_own(503, JOURNAL_UNAVAILABLE));
-        }
+        // The exchange can be cut off while it waits, and is then to be on record as well
+        let recorder = recording.recorder.clone();
         self.recording = Some(recording);
-        None
+        self.response_route = Some(route.clone());
+        std::future::poll_fn(|cx| recorder.poll_ready(cx)).await;
+        self.response_route = None;
+        (!self.record_request()).then(|| self.send_own(503, JOURNAL_UNAVAILABLE))
+    }
+
+    /// Records what the client asked; false when it is to be recorded and cannot be, and nothing
+    /// more of the exchange is then.
+    fn record_request(&mut self) -> bool {
+        let Some(recording) = &mut self.recording else {
+            return true;
+        };
+        let recorded = recording.client_request(&self.client_headers, self.remote.as_ref());
+        if !recorded {
+            self.recording = None;
+        }
+        recorded
     }
 
     /// The target sent upstream: the path as changed by filters, or as received, and the query.
@@ -680,7 +695,7 @@ fn transfer_encoding_acceptable(headers: &Headers) -> bool {
 /// asked is on record, with the status Java's interrupted relay would have answered.
 impl Drop for Exchange {
     fn drop(&mut self) {
-        if self.recording.is_none() {
+        if !self.record_request() || self.recording.is_none() {
             return;
         }
         self.status = 502;

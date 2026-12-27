@@ -2,7 +2,7 @@
 //! (`compression: none`) or in zstd batches by a writer thread (`compression: zstd`,
 //! r7-journal-mmap/README.md §4.0).
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
@@ -328,8 +328,9 @@ struct Batching {
     stopping: bool,
     failure: Option<Arc<str>>,
     flush_interval: Duration,
-    /// Exchanges held back until the writer catches up.
-    held_back: Vec<Waker>,
+    /// Exchanges held back until the writer catches up, each once however often it asks: by what
+    /// tells one waker from another, its data and its vtable.
+    held_back: HashMap<(usize, usize), Waker>,
 }
 
 impl Batching {
@@ -347,7 +348,7 @@ impl Batching {
     }
 
     fn wake_held_back(&mut self) {
-        self.held_back.drain(..).for_each(Waker::wake);
+        self.held_back.drain().for_each(|(_, waker)| waker.wake());
     }
 }
 
@@ -466,7 +467,7 @@ impl Shard {
                 stopping: false,
                 failure: None,
                 flush_interval: FLUSH_INTERVAL,
-                held_back: Vec::new(),
+                held_back: HashMap::new(),
             }),
             work: Condvar::new(),
             batch_placed: Condvar::new(),
@@ -575,9 +576,9 @@ impl Shard {
         if state.waiting.len() < BACKLOG || require_open(&state).is_err() {
             return Poll::Ready(());
         }
-        if !state.held_back.iter().any(|w| w.will_wake(cx.waker())) {
-            state.held_back.push(cx.waker().clone());
-        }
+        let waker = cx.waker();
+        let key = (waker.data().addr(), std::ptr::from_ref(waker.vtable()).addr());
+        state.held_back.entry(key).or_insert_with(|| waker.clone());
         Poll::Pending
     }
 
@@ -604,6 +605,17 @@ impl Shard {
         if let Some(batcher) = &self.inner.batcher {
             lock(&batcher.state).flush_interval = Duration::from_secs(1 << 30);
         }
+    }
+
+    /// For tests: a disk that takes nothing until what this returns is dropped.
+    pub fn stall(&self) -> impl Drop + '_ {
+        lock(&self.inner.writer)
+    }
+
+    /// Stages waiting for the writer, for tests.
+    pub fn backlog(&self) -> usize {
+        let batcher = self.inner.batcher.as_ref();
+        batcher.map_or(0, |b| lock(&b.state).waiting.len())
     }
 
     /// Places what is staged, seals the active segment and stops. Later entries are refused.

@@ -12,6 +12,7 @@ use r7_core::build::JournalPolicy;
 use r7_core::redaction::{self, Fingerprint, QueryNames};
 use r7_journal::Journal;
 use r7_journal::events::{Checksum, End, IpSource, Level};
+use r7_journal::shard::STAGE_SIZE;
 
 use crate::headers::Headers;
 use crate::rules::{Outcome, Rule, RuleInput};
@@ -243,6 +244,12 @@ impl ExchangeJournal {
         } else {
             Poll::Ready(())
         }
+    }
+
+    /// How much of a body to journal before asking [`Self::poll_ready`] again: a stage of the
+    /// journal's, or any amount when bodies are not journaled.
+    pub fn body_piece(&self, level: Level) -> usize {
+        if level == Level::Full { STAGE_SIZE } else { usize::MAX }
     }
 
     /// Whether an entry of this exchange was refused.
