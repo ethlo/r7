@@ -1153,6 +1153,8 @@ the tailer:</p>
 </tbody>
 </table>
 <p>The levels are <code>error</code>, <code>warn</code>, <code>info</code>, <code>debug</code> and <code>trace</code>. r7 itself uses the first three.</p>
+<p>Nothing waits for the log to be written: if standard error is stuck, up to 1024 messages wait, the next are left
+out, and a line says how many once it takes them again. The journal is not affected.</p>
 <h3 id="certificates-of-https-upstreams">Certificates of <code>https</code> upstreams</h3>
 <p>The gateway trusts the public authorities in Mozilla's list, which is part of the program. If your upstreams have
 certificates from an authority of your own, name it:</p>
