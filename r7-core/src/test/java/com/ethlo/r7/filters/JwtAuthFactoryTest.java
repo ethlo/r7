@@ -50,6 +50,7 @@ import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
+import com.nimbusds.jose.jwk.source.RateLimitReachedException;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.JWTClaimsSet;
@@ -69,6 +70,7 @@ class JwtAuthFactoryTest
     private static final String INVALID_TOKEN = "Bearer error=\"invalid_token\"";
 
     private static RSAPrivateKey privateKey;
+    private static java.security.PublicKey publicKey;
     private static JWKSource<SecurityContext> keys;
     private static RSAPrivateKey otherPrivateKey;
     private static JWKSource<SecurityContext> otherKeys;
@@ -80,6 +82,7 @@ class JwtAuthFactoryTest
         generator.initialize(2048);
         final KeyPair keyPair = generator.generateKeyPair();
         privateKey = (RSAPrivateKey) keyPair.getPrivate();
+        publicKey = keyPair.getPublic();
         keys = new ImmutableJWKSet<>(new JWKSet(new RSAKey.Builder((RSAPublicKey) keyPair.getPublic()).keyID("k1").build()));
         // The same key id: a realm's keys are told apart by their issuer, never by a kid.
         final KeyPair otherKeyPair = generator.generateKeyPair();
@@ -578,6 +581,103 @@ class JwtAuthFactoryTest
         assertThat(errors(new JwtAuthFactory.Config("https://auth.example.com/keys", ISSUER, List.of(new JwtAuthFactory.TrustedIssuer(OTHER_ISSUER, null)),
                 AUDIENCE, null, null, null, null, null)))
                 .singleElement().asString().contains("not both");
+    }
+
+    @Test
+    void aTokenWhoseExpiryIsNullIsRefused() throws Exception
+    {
+        assertRefused(rawToken("{\"iss\":\"" + ISSUER + "\",\"aud\":\"" + AUDIENCE + "\",\"sub\":\"6f1c2d3e\",\"exp\":null}"));
+    }
+
+    @Test
+    void aTokenWhoseSubjectIsNullIsRefused() throws Exception
+    {
+        assertRefused(rawToken("{\"iss\":\"" + ISSUER + "\",\"aud\":\"" + AUDIENCE + "\",\"sub\":null,\"exp\":" + (Instant.now().getEpochSecond() + 60) + "}"));
+    }
+
+    @Test
+    void aTokenNamingAnUnknownKeyIsRefusedWhenTheKeysCannotBeFetchedAgain() throws Exception
+    {
+        // The held key is the signing key under another id; fetching again is refused (rate limited), as it is for
+        // most of a stream of tokens naming made-up key ids. That is an invalid token, not an outage.
+        final JWKSet held = new JWKSet(new RSAKey.Builder((RSAPublicKey) publicKey).keyID("k0").build());
+        final JwtAuthFactory.KnownKeysFirst<SecurityContext> source = new JwtAuthFactory.KnownKeysFirst<>(new FakeKeys(held, new RateLimitReachedException()));
+        final ClientRequestGatewayExchange exchange = exchange("Bearer " + token(claims().build()));
+
+        new JwtAuthFactory.GF(config(), JwtAuthFactory.buildJwtProcessors(config(), issuer -> source)).onClientRequest(exchange);
+
+        assertUnauthorized(exchange, INVALID_TOKEN);
+    }
+
+    @Test
+    void theHeldKeysAreUsedWithoutFetchingAgain() throws Exception
+    {
+        final JWKSet held = new JWKSet(new RSAKey.Builder((RSAPublicKey) publicKey).keyID("k1").build());
+        final FakeKeys keys = new FakeKeys(held, new RateLimitReachedException());
+        final ClientRequestGatewayExchange exchange = exchange("Bearer " + token(claims().build()));
+
+        new JwtAuthFactory.GF(config(), JwtAuthFactory.buildJwtProcessors(config(), issuer -> new JwtAuthFactory.KnownKeysFirst<>(keys))).onClientRequest(exchange);
+
+        verify(exchange, never()).shortCircuit(any());
+        assertThat(keys.refetches).isZero();
+    }
+
+    @Test
+    void keysThatCannotBeHadAtAllAre503() throws Exception
+    {
+        final JwtAuthFactory.KnownKeysFirst<SecurityContext> source = new JwtAuthFactory.KnownKeysFirst<>(new FakeKeys(null, null));
+        final ClientRequestGatewayExchange exchange = exchange("Bearer " + token(claims().build()));
+
+        new JwtAuthFactory.GF(config(), JwtAuthFactory.buildJwtProcessors(config(), issuer -> source)).onClientRequest(exchange);
+
+        final ArgumentCaptor<ShortCircuitGatewayResponse> captor = ArgumentCaptor.forClass(ShortCircuitGatewayResponse.class);
+        verify(exchange).shortCircuit(captor.capture());
+        assertThat(captor.getValue().status()).isEqualTo(HttpStatuses.SERVICE_UNAVAILABLE);
+    }
+
+    /**
+     * Holds the given keys (none: the first read fails) and answers a fetch for newer ones with
+     * the given failure.
+     */
+    private static final class FakeKeys implements com.nimbusds.jose.jwk.source.JWKSetSource<SecurityContext>
+    {
+        private final JWKSet held;
+        private final com.nimbusds.jose.KeySourceException refetchFailure;
+        int refetches;
+
+        FakeKeys(final JWKSet held, final com.nimbusds.jose.KeySourceException refetchFailure)
+        {
+            this.held = held;
+            this.refetchFailure = refetchFailure;
+        }
+
+        @Override
+        public JWKSet getJWKSet(final com.nimbusds.jose.jwk.source.JWKSetCacheRefreshEvaluator refreshEvaluator, final long currentTime, final SecurityContext context)
+                throws com.nimbusds.jose.KeySourceException
+        {
+            if (this.held == null)
+            {
+                throw new com.nimbusds.jose.jwk.source.JWKSetUnavailableException("Unable to refresh cache");
+            }
+            if (refreshEvaluator.requiresRefresh(this.held))
+            {
+                this.refetches++;
+                throw this.refetchFailure;
+            }
+            return this.held;
+        }
+
+        @Override
+        public void close()
+        {
+        }
+    }
+
+    private static String rawToken(final String payload) throws Exception
+    {
+        final com.nimbusds.jose.JWSObject jws = new com.nimbusds.jose.JWSObject(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("k1").type(JOSEObjectType.JWT).build(), new com.nimbusds.jose.Payload(payload));
+        jws.sign(new RSASSASigner(privateKey));
+        return jws.serialize();
     }
 
     private void assertRefused(final String token)

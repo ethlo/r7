@@ -809,9 +809,9 @@ filters:
         preferred_username: X-User-Name
 ```
 
-A token must be signed with an asymmetric algorithm (RS, PS or ES, 256 to 512 bits), carry `exp` and `sub`, and have the type `JWT`, `at+jwt` or none. The issuer and `audience` are required because an identity provider signs the tokens of all its clients with the same keys: without an audience, a token issued to any client of the realm would pass. Keycloak adds the client to `aud` only through an audience mapper on the client scope.
+A token must be signed with an asymmetric algorithm (RS, PS or ES, 256 to 512 bits), carry a numeric `exp` and a `sub` (neither may be null), and have the type `JWT`, `at+jwt` or none. The issuer and `audience` are required because an identity provider signs the tokens of all its clients with the same keys: without an audience, a token issued to any client of the realm would pass. Keycloak adds the client to `aud` only through an audience mapper on the client scope.
 
-A `401` never says why the token was refused. A request carrying more than one `Authorization` value is refused with `401`. When the keys cannot be fetched, the request is answered with `503 Service Unavailable` and `Retry-After: 5`, so an identity provider outage is not mistaken for bad credentials.
+A `401` never says why the token was refused. A request carrying more than one `Authorization` value is refused with `401`. When the keys cannot be fetched, the request is answered with `503 Service Unavailable` and `Retry-After: 5`, so an identity provider outage is not mistaken for bad credentials. A token naming a key id the cached keys lack makes r7 fetch the keys again, at most twice per 30 seconds; if that fetch is not made or fails, the token is refused with `401`, so tokens with made-up key ids are never answered as an outage.
 
 ##### Several issuers
 
