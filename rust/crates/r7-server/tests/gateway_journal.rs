@@ -579,7 +579,7 @@ fn what_is_due_is_deleted_before_the_shards_open() {
         }
     }
 
-    let journaling = Journaling::open(&config(&dir), &env).expect("the journal opens");
+    let journaling = Journaling::open(&configured(&dir, "retention: {ttl: 7d}"), &env).expect("the journal opens");
     assert_eq!(journaling.retention.swept().deleted, 6);
     let left = names();
     assert!(!left.iter().any(|n| n.ends_with(".r7f")), "{left:?}");

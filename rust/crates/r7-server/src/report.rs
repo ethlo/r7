@@ -60,6 +60,9 @@ struct Component {
     status: ComponentStatus,
 }
 
+/// The component a problem of the journal names.
+const JOURNAL: &str = "journal";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Problem {
     route: Option<String>,
@@ -118,6 +121,14 @@ impl GatewayHealth {
             health: problems.iter().map(|p| p.health).max().unwrap_or(Health::Ok),
             problems,
         }
+    }
+}
+
+impl GatewayHealth {
+    /// What is said of a disk the journal is about to fill.
+    pub fn journal_disk(&self) -> Option<&str> {
+        let short = |p: &&Problem| p.component == JOURNAL && p.health == Health::Warn;
+        self.problems.iter().find(short)?.detail.as_deref()
     }
 }
 
@@ -209,7 +220,7 @@ impl Report {
         let mut journal_problems = Vec::new();
         if let Some(available) = available.filter(|a| *a < fixed.journal_needs) {
             journal_problems.push(Problem::of_gateway(
-                "journal",
+                JOURNAL,
                 Health::Warn,
                 format!(
                     "Journal disk has {} free, less than two more segments per shard ({}); journaling stops when it is full",
@@ -223,7 +234,7 @@ impl Report {
             let failure = journal.failure();
             if let Some(failure) = &failure {
                 journal_problems.push(Problem::of_gateway(
-                    "journal",
+                    JOURNAL,
                     Health::Error,
                     format!(
                         "Shard {shard} stopped ({failure}); requests it would journal fail until the gateway restarts"
