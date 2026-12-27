@@ -406,6 +406,72 @@ fn quarantine_never_replaces_an_earlier_quarantined_copy() {
     assert_eq!(fs::read(dir.join("shard-0-1-1.flux.corrupt")).expect("kept"), b"first");
 }
 
+#[test]
+fn a_sealed_segment_cut_short_inside_a_fragment_header_reports_the_suffix() {
+    let dir = temp_dir("cut-mid-header");
+    let (path, end) = unsealed(&dir, &[b"one", b"two"]);
+    let seal = format::Seal {
+        entry_count: 3,
+        last_sequence: 3,
+        data_end: end + 4,
+        flags: 0,
+    };
+    let file = fs::OpenOptions::new().write(true).open(&path).expect("open");
+    // Four bytes of a third record: its magic, far short of a header
+    use std::os::unix::fs::FileExt;
+    file.write_all_at(&format::FRAGMENT_MAGIC.to_be_bytes(), end)
+        .expect("written");
+    r7_journal::segment::stamp_seal(&file, &seal).expect("sealed");
+    let read = r7_journal::read_segment(&path).expect("readable");
+    assert_eq!(
+        read.scan.integrity,
+        vec![
+            Integrity::CorruptRegion {
+                offset: end,
+                bytes_skipped: 4,
+                reason: "truncated entry at the end of a sealed segment".into()
+            },
+            Integrity::EntriesMissing {
+                offset: 0,
+                expected: 3,
+                found: 4
+            },
+        ]
+    );
+}
+
+/// Reads fail past a point, as a device error would.
+struct FailingPast(Vec<u8>, u64);
+
+impl r7_journal::reader::Source for FailingPast {
+    fn len(&self) -> u64 {
+        self.0.len() as u64
+    }
+    fn read_at(&self, buf: &mut [u8], at: u64) -> std::io::Result<()> {
+        if at + buf.len() as u64 > self.1 {
+            return Err(std::io::Error::other("device error"));
+        }
+        buf.copy_from_slice(&self.0[at as usize..at as usize + buf.len()]);
+        Ok(())
+    }
+}
+
+#[test]
+fn bytes_that_cannot_be_read_stop_the_reading_and_are_not_damage() {
+    let dir = temp_dir("read-error");
+    let (path, end) = unsealed(&dir, &[b"one", b"two", b"three"]);
+    let source = FailingPast(fs::read(&path).expect("read"), end - 10);
+    let fragments = Fragments::new(&source, end, BLOCK, format::CODEC_NONE);
+    let mut seen = 0;
+    let scan = r7_journal::reader::scan(&fragments, Tail::Final, |_| seen += 1);
+    assert_eq!(seen, 2, "the records before the failure");
+    assert!(scan.integrity.is_empty(), "{:?}", scan.integrity);
+    assert_eq!(
+        fragments.take_failure().expect("the failure").to_string(),
+        "device error"
+    );
+}
+
 /// A segment written and never sealed, as a stop leaves it.
 fn unsealed(dir: &Path, contents: &[&[u8]]) -> (PathBuf, u64) {
     let warmed = Provider::new(dir, 0, 256 * 1024, false)

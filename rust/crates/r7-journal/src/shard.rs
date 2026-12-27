@@ -79,9 +79,22 @@ struct Writer {
     compressor: Option<zstd::bulk::Compressor<'static>>,
     packed: Vec<u8>,
     closed: bool,
+    /// Set by the first write or seal that failed: the segment's state on disk is then
+    /// unknown, so nothing more is placed in this shard (a retry at the same position could
+    /// leave a failed write's bytes past a shorter record, readable as framing).
+    failed: Option<Arc<str>>,
 }
 
 impl Writer {
+    /// Passes the result on, stopping the shard if it is an I/O error.
+    fn stop_on_error<T>(&mut self, result: Result<T, JournalError>) -> Result<T, JournalError> {
+        if let Err(JournalError::Io(e)) = &result {
+            eprintln!("ERROR journal shard stopped: {e}");
+            self.failed = Some(Arc::from(e.to_string()));
+        }
+        result
+    }
+
     fn require_fits_a_segment(&self, content: u64) -> Result<(), JournalError> {
         let block = u64::from(DEFAULT_BLOCK_SIZE);
         if format::entry_end(format::entry_start(PREAMBLE_SIZE, block), content, block) > self.segment_size {
@@ -95,9 +108,22 @@ impl Writer {
         if self.closed {
             return Err(JournalError::Closed);
         }
+        if let Some(cause) = &self.failed {
+            return Err(JournalError::Failed(cause.clone()));
+        }
         self.require_fits_a_segment(content)?;
+        let ready = self.ready(content);
+        self.stop_on_error(ready)?;
+        Ok(self.segment.as_mut().expect("just ensured"))
+    }
+
+    fn ready(&mut self, content: u64) -> Result<(), JournalError> {
         if self.segment.as_ref().is_some_and(|s| !s.fits(content)) {
-            self.rotate()?;
+            // A segment whose seal failed stays unsealed and the shard stops: recovery at the
+            // next start seals it from what it holds
+            if let Some(retiring) = self.segment.take() {
+                retiring.seal(false)?;
+            }
         }
         if self.segment.is_none() {
             let warmed = self.warmer.take()?;
@@ -109,20 +135,14 @@ impl Writer {
             )?);
             self.signal.signal();
         }
-        Ok(self.segment.as_mut().expect("just ensured"))
-    }
-
-    fn rotate(&mut self) -> io::Result<()> {
-        if let Some(retiring) = self.segment.take() {
-            retiring.seal(false)?;
-        }
         Ok(())
     }
 
     /// Places one uncompressed entry, its Sequence still zero.
     fn place_entry(&mut self, content: &[u8]) -> Result<u64, JournalError> {
         let segment = self.ensure_capacity(content.len() as u64)?;
-        let taken = place_stamped(segment, content)?;
+        let placed = place_stamped(segment, content).map_err(JournalError::from);
+        let taken = self.stop_on_error(placed)?;
         self.signal.signal();
         Ok(taken)
     }
@@ -148,7 +168,10 @@ impl Writer {
         let frame = compressor.compress(plain)?;
         self.packed.extend_from_slice(&frame);
         let segment = self.segment.as_mut().expect("ensured above");
-        let taken = segment.place(&self.packed, offsets.len() as u32)?;
+        let placed = segment
+            .place(&self.packed, offsets.len() as u32)
+            .map_err(JournalError::from);
+        let taken = self.stop_on_error(placed)?;
         self.signal.signal();
         Ok(taken)
     }
@@ -353,6 +376,7 @@ impl Shard {
             compressor: None,
             packed: Vec::new(),
             closed: false,
+            failed: None,
         };
         let batcher = (level > 0).then(|| Batcher {
             state: Mutex::new(Batching {
@@ -407,7 +431,10 @@ impl Shard {
 
     /// Why the shard stopped accepting entries, if it did.
     pub fn failure(&self) -> Option<Arc<str>> {
-        self.inner.batcher.as_ref().and_then(|b| lock(&b.state).failure.clone())
+        match &self.inner.batcher {
+            Some(batcher) => lock(&batcher.state).failure.clone(),
+            None => lock(&self.inner.writer).failed.clone(),
+        }
     }
 
     /// Appends one entry: a FlatBuffer `JournalEvent` and its raw payload. Returns the entry's
