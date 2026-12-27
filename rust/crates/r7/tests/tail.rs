@@ -7,6 +7,8 @@ mod common;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use common::*;
@@ -224,6 +226,15 @@ fn what_fails_is_tried_again_each_interval() {
         );
         let mut running = command(&program.dir).stderr(Stdio::piped()).spawn().expect("started");
         let stderr = BufReader::new(running.stderr.take().expect("piped"));
+        let failed = Arc::new(AtomicUsize::new(0));
+        let counted = failed.clone();
+        let reader = std::thread::spawn(move || {
+            for line in stderr.lines() {
+                if line.expect("read").contains(told) {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        });
         program.write(0..1);
         for directory in ["warc", "checkpoints"] {
             let directory = program.dir.join(directory);
@@ -245,6 +256,8 @@ fn what_fails_is_tried_again_each_interval() {
             end(&program.journal, &id);
         }
 
+        // Not at once on a disk that takes its time to sync
+        wait_until("it fails", || failed.load(Ordering::SeqCst) > 0);
         let begun = Instant::now();
         let mut id = 0;
         while begun.elapsed() < Duration::from_millis(600) {
@@ -258,12 +271,9 @@ fn what_fails_is_tried_again_each_interval() {
         running.kill().expect("killed");
         let intervals = usize::try_from(begun.elapsed().as_millis() / 50).expect("few") + 2;
         running.wait().expect("waited");
-        let lines = stderr.lines().map(|l| l.expect("read"));
-        let failed = lines.filter(|l| l.contains(told)).count();
-        assert!(
-            (1..=intervals).contains(&failed),
-            "{name}: {failed} times in {intervals} intervals"
-        );
+        reader.join().expect("read to the end");
+        let failed = failed.load(Ordering::SeqCst);
+        assert!(failed <= intervals, "{name}: {failed} times in {intervals} intervals");
     }
 }
 
