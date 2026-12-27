@@ -1,16 +1,22 @@
 package com.ethlo.r7;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Random;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -216,6 +222,141 @@ class TailerRestartTest
 
         assertThat(afterRestart.deliveries).isEmpty();
         assertThat(afterRestart.orphanedEnds).as("sink: %s", afterRestart).containsExactly("open");
+    }
+
+    /**
+     * The resume point names one of the exchanges, and says where its batch is, not which of them
+     * began first in it.
+     */
+    @Test
+    void exchangesThatBeganInOneBatchAreAllCompletedAfterTheRestart() throws IOException
+    {
+        final List<String> ids = IntStream.range(0, 20).mapToObj(n -> "open-" + n).toList();
+        try (R7fJournal journal = journal())
+        {
+            // An earlier exchange with the id of an open one is not delivered again.
+            writeComplete(journal, "open-7");
+            for (final String id : ids)
+            {
+                writeClientRequest(journal, id);
+            }
+        }
+        final CollectingSink first = new CollectingSink();
+        new R7Tailer(journalDir, first, first, OPTIONS).runTick();
+        assertThat(first.deliveries).containsExactly("open-7");
+
+        try (R7fJournal journal = journal())
+        {
+            ids.forEach(id -> writeEnd(journal, id));
+        }
+        final CollectingSink afterRestart = new CollectingSink();
+        new R7Tailer(journalDir, afterRestart, afterRestart, OPTIONS).runTick();
+        assertThat(afterRestart.deliveries).as("sink: %s", afterRestart).containsExactlyElementsOf(ids);
+        assertThat(afterRestart.orphanedEnds).isEmpty();
+    }
+
+    /**
+     * Damage in a sealed segment is read past, and so it must be when the segment is read again.
+     */
+    @Test
+    void exchangesOpenOnEitherSideOfDamageAreCompletedAfterTheRestart() throws IOException
+    {
+        try (R7fJournal journal = journal())
+        {
+            writeClientRequest(journal, "before");
+            final byte[] noise = new byte[3000];
+            final Random random = new Random(1);
+            for (int i = 0; i < 60; i++)
+            {
+                random.nextBytes(noise);
+                writeRequestBody(journal, "before", new String(noise, StandardCharsets.ISO_8859_1));
+            }
+            writeClientRequest(journal, "after");
+        }
+        try (FileChannel channel = FileChannel.open(sealedSegments().getFirst(), StandardOpenOption.WRITE))
+        {
+            channel.write(ByteBuffer.allocate(5000), 40_000);
+        }
+        final CollectingSink first = new CollectingSink();
+        new R7Tailer(journalDir, first, first, OPTIONS).runTick();
+        assertThat(first.deliveries).isEmpty();
+
+        try (R7fJournal journal = journal())
+        {
+            writeEnd(journal, "before");
+            writeEnd(journal, "after");
+        }
+        final CollectingSink afterRestart = new CollectingSink();
+        new R7Tailer(journalDir, afterRestart, afterRestart, OPTIONS).runTick();
+        assertThat(afterRestart.deliveries).as("sink: %s", afterRestart).containsExactly("before", "after");
+    }
+
+    /**
+     * Reading on after a failed replay would find the ends without their starts, and forget them.
+     */
+    @Test
+    void openExchangesThatCannotBeReadAgainYetHoldUpTheTailer() throws IOException
+    {
+        for (final String id : List.of("open", "later"))
+        {
+            try (R7fJournal journal = journal())
+            {
+                writeClientRequest(journal, id);
+                writeRequestBody(journal, "open", id);
+            }
+        }
+        final CollectingSink first = new CollectingSink();
+        new R7Tailer(journalDir, first, first, OPTIONS).runTick();
+        try (R7fJournal journal = journal())
+        {
+            writeEnd(journal, "later");
+            writeEnd(journal, "open");
+        }
+
+        // A directory in its place opens, but cannot be read. The first segment was read again by then.
+        final Path second = sealedSegments().stream()
+                .sorted(Comparator.comparingLong(p -> Long.parseLong(p.getFileName().toString().split("-")[3])))
+                .toList().get(1);
+        final Path aside = journalDir.resolve("aside");
+        Files.move(second, aside);
+        Files.createDirectory(second);
+        final CollectingSink failed = new CollectingSink();
+        final R7Tailer failing = new R7Tailer(journalDir, failed, failed, OPTIONS);
+        assertThatThrownBy(failing::runTick).isInstanceOf(IOException.class);
+        assertThatThrownBy(failing::runTick).isInstanceOf(IOException.class);
+        failing.shutdown();
+
+        Files.delete(second);
+        Files.move(aside, second);
+        final CollectingSink afterRestart = new CollectingSink();
+        new R7Tailer(journalDir, afterRestart, afterRestart, OPTIONS).runTick();
+        failing.runTick();
+        for (final CollectingSink sink : List.of(afterRestart, failed))
+        {
+            assertThat(sink.deliveries).as("sink: %s", sink).containsExactly("later", "open");
+            assertThat(body(sink.completed.get("open"))).isEqualTo("openlater");
+            assertThat(sink.orphanedEnds).isEmpty();
+        }
+    }
+
+    /**
+     * A copy with a name of its own would stand in for the segment it copies.
+     */
+    @Test
+    void aSegmentWhoseNameDoesNotBeginWithShardIsSetAside() throws IOException
+    {
+        try (R7fJournal journal = journal())
+        {
+            writeComplete(journal, "done");
+        }
+        final Path sealed = sealedSegments().getFirst();
+        final Path copy = journalDir.resolve(sealed.getFileName().toString().replace("shard-", "backup-"));
+        Files.write(copy, new byte[1024]);
+
+        final CollectingSink sink = new CollectingSink();
+        new R7Tailer(journalDir, sink, sink, OPTIONS).runTick();
+        assertThat(sink.deliveries).as("sink: %s", sink).containsExactly("done");
+        assertThat(copy).exists();
     }
 
     /** 0, or a zstd level for {@link TailerRestartBatchTest}. */

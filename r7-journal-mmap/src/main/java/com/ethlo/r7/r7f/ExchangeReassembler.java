@@ -623,6 +623,14 @@ public class ExchangeReassembler implements JournalEventListener
         return inFlight.get(reqId) != null || awaitingRedelivery.containsKey(reqId);
     }
 
+    /**
+     * Drops what there is of an exchange that has not ended, telling nobody.
+     */
+    void forget(final String reqId)
+    {
+        inFlight.remove(reqId);
+    }
+
     public int getInFlightCount()
     {
         return inFlight.size();
