@@ -822,6 +822,34 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#5-the-rust-gateway" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5. The Rust Gateway
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="5. The Rust Gateway">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#building-the-image" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Building the image
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1326,6 +1354,112 @@ only the plugin's jars:</p>
 </span><span id="True-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> type</span><span class="p">:</span><span class="w"> </span><span class="nv">image</span><span class="p p-Indicator">,</span><span class="nt"> source</span><span class="p">:</span><span class="w"> </span><span class="nv">ghcr.io/you/geo-plugin</span><span class="p p-Indicator">:</span><span class="nv">2.0</span><span class="p p-Indicator">,</span><span class="nt"> target</span><span class="p">:</span><span class="w"> </span><span class="nv">/app/plugins/geo</span><span class="p p-Indicator">,</span><span class="nt"> read_only</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="w"> </span><span class="p p-Indicator">}</span>
 </span></code></pre></div>
 <p>The gateway will boot, the ServiceLoader will scan the plugins directory, and your custom YAML keys (<code>HasHeader</code> and <code>BlockToken</code>) will be fully operational alongside the native r7 filters.</p>
+<hr />
+<h2 id="5-the-rust-gateway">5. The Rust Gateway</h2>
+<p>The Rust gateway, published beside the Java one as <code>ghcr.io/ethlo/r7-gateway:main-rust</code>, runs the
+same <code>routes.yaml</code> and has the same stages, but a program in Rust loads no code at run time. An
+extension is a crate, compiled into a gateway of your own; the builder image does that without a
+Rust toolchain on your machine.</p>
+<p>A filter implements <code>Filter</code>, and of its stages those it works in:</p>
+<table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>Method</th>
+<th>Can change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Client request</td>
+<td><code>async fn on_client_request(&amp;self, &amp;mut ClientRequest)</code></td>
+<td>nothing on the request; it can answer the client itself (<code>Err(Answer)</code>), cap the body size, or say who the client is</td>
+</tr>
+<tr>
+<td>Upstream request</td>
+<td><code>async fn on_upstream_request(&amp;self, &amp;mut UpstreamRequest)</code></td>
+<td>path, query, headers and cookies of the request r7 sends; or answer the client itself</td>
+</tr>
+<tr>
+<td>Client response</td>
+<td><code>fn on_client_response(&amp;self, &amp;mut ClientResponse)</code></td>
+<td>the status and headers the client gets</td>
+</tr>
+<tr>
+<td>Completed</td>
+<td><code>fn on_completed(&amp;self, &amp;Completed)</code></td>
+<td>nothing</td>
+</tr>
+</tbody>
+</table>
+<div class="language-rust highlight"><span class="filename">src/lib.rs</span><pre><span></span><code><span id="True-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="k">use</span><span class="w"> </span><span class="n">r7</span><span class="p">::{</span><span class="n">Answer</span><span class="p">,</span><span class="w"> </span><span class="n">ClientRequest</span><span class="p">,</span><span class="w"> </span><span class="n">Filter</span><span class="p">,</span><span class="w"> </span><span class="n">Gateway</span><span class="p">};</span>
+</span><span id="True-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="k">use</span><span class="w"> </span><span class="n">serde</span><span class="p">::</span><span class="n">Deserialize</span><span class="p">;</span>
+</span><span id="True-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>
+</span><span id="True-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="sd">/// What the builder calls: everything this crate adds</span>
+</span><span id="True-11-5"><a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="k">pub</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">register</span><span class="p">(</span><span class="n">gateway</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="nc">mut</span><span class="w"> </span><span class="n">Gateway</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-11-6"><a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a><span class="w">    </span><span class="n">gateway</span><span class="p">.</span><span class="n">filter</span><span class="p">::</span><span class="o">&lt;</span><span class="n">BlockToken</span><span class="o">&gt;</span><span class="p">();</span>
+</span><span id="True-11-7"><a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a><span class="p">}</span>
+</span><span id="True-11-8"><a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a>
+</span><span id="True-11-9"><a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a><span class="k">struct</span><span class="w"> </span><span class="nc">BlockToken</span><span class="p">(</span><span class="n">BlockTokenConfig</span><span class="p">);</span>
+</span><span id="True-11-10"><a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a>
+</span><span id="True-11-11"><a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a><span class="cp">#[derive(Deserialize)]</span>
+</span><span id="True-11-12"><a id="__codelineno-11-12" name="__codelineno-11-12" href="#__codelineno-11-12"></a><span class="k">struct</span><span class="w"> </span><span class="nc">BlockTokenConfig</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-11-13"><a id="__codelineno-11-13" name="__codelineno-11-13" href="#__codelineno-11-13"></a><span class="w">    </span><span class="n">token_header</span><span class="p">:</span><span class="w"> </span><span class="nb">String</span><span class="p">,</span>
+</span><span id="True-11-14"><a id="__codelineno-11-14" name="__codelineno-11-14" href="#__codelineno-11-14"></a><span class="w">    </span><span class="n">blocked_token</span><span class="p">:</span><span class="w"> </span><span class="nb">String</span><span class="p">,</span>
+</span><span id="True-11-15"><a id="__codelineno-11-15" name="__codelineno-11-15" href="#__codelineno-11-15"></a><span class="p">}</span>
+</span><span id="True-11-16"><a id="__codelineno-11-16" name="__codelineno-11-16" href="#__codelineno-11-16"></a>
+</span><span id="True-11-17"><a id="__codelineno-11-17" name="__codelineno-11-17" href="#__codelineno-11-17"></a><span class="k">impl</span><span class="w"> </span><span class="n">Filter</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">BlockToken</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-11-18"><a id="__codelineno-11-18" name="__codelineno-11-18" href="#__codelineno-11-18"></a><span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="n">NAME</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="o">'</span><span class="nb">static</span><span class="w"> </span><span class="kt">str</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"BlockToken"</span><span class="p">;</span>
+</span><span id="True-11-19"><a id="__codelineno-11-19" name="__codelineno-11-19" href="#__codelineno-11-19"></a><span class="w">    </span><span class="k">type</span><span class="w"> </span><span class="nc">Config</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">BlockTokenConfig</span><span class="p">;</span>
+</span><span id="True-11-20"><a id="__codelineno-11-20" name="__codelineno-11-20" href="#__codelineno-11-20"></a>
+</span><span id="True-11-21"><a id="__codelineno-11-21" name="__codelineno-11-21" href="#__codelineno-11-21"></a><span class="w">    </span><span class="k">fn</span><span class="w"> </span><span class="nf">new</span><span class="p">(</span><span class="n">config</span><span class="p">:</span><span class="w"> </span><span class="nc">BlockTokenConfig</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="bp">Self</span><span class="p">,</span><span class="w"> </span><span class="nb">String</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-11-22"><a id="__codelineno-11-22" name="__codelineno-11-22" href="#__codelineno-11-22"></a><span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="n">config</span><span class="p">.</span><span class="n">blocked_token</span><span class="p">.</span><span class="n">is_empty</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-11-23"><a id="__codelineno-11-23" name="__codelineno-11-23" href="#__codelineno-11-23"></a><span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="nb">Err</span><span class="p">(</span><span class="s">"blocked_token must not be empty"</span><span class="p">.</span><span class="n">to_owned</span><span class="p">());</span>
+</span><span id="True-11-24"><a id="__codelineno-11-24" name="__codelineno-11-24" href="#__codelineno-11-24"></a><span class="w">        </span><span class="p">}</span>
+</span><span id="True-11-25"><a id="__codelineno-11-25" name="__codelineno-11-25" href="#__codelineno-11-25"></a><span class="w">        </span><span class="nb">Ok</span><span class="p">(</span><span class="bp">Self</span><span class="p">(</span><span class="n">config</span><span class="p">))</span>
+</span><span id="True-11-26"><a id="__codelineno-11-26" name="__codelineno-11-26" href="#__codelineno-11-26"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="True-11-27"><a id="__codelineno-11-27" name="__codelineno-11-27" href="#__codelineno-11-27"></a>
+</span><span id="True-11-28"><a id="__codelineno-11-28" name="__codelineno-11-28" href="#__codelineno-11-28"></a><span class="w">    </span><span class="k">async</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">on_client_request</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">,</span><span class="w"> </span><span class="n">exchange</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="nc">mut</span><span class="w"> </span><span class="n">ClientRequest</span><span class="o">&lt;'</span><span class="nb">_</span><span class="o">&gt;</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="p">(),</span><span class="w"> </span><span class="n">Answer</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-11-29"><a id="__codelineno-11-29" name="__codelineno-11-29" href="#__codelineno-11-29"></a><span class="w">        </span><span class="k">match</span><span class="w"> </span><span class="n">exchange</span><span class="p">.</span><span class="n">request</span><span class="p">().</span><span class="n">header</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">.</span><span class="mf">0.</span><span class="n">token_header</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-11-30"><a id="__codelineno-11-30" name="__codelineno-11-30" href="#__codelineno-11-30"></a><span class="w">            </span><span class="nb">Some</span><span class="p">(</span><span class="n">token</span><span class="p">)</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="n">token</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="bp">self</span><span class="p">.</span><span class="mf">0.</span><span class="n">blocked_token</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="nb">Err</span><span class="p">(</span><span class="n">Answer</span><span class="p">::</span><span class="n">text</span><span class="p">(</span><span class="mi">403</span><span class="p">,</span><span class="w"> </span><span class="s">"Access Denied"</span><span class="p">)),</span>
+</span><span id="True-11-31"><a id="__codelineno-11-31" name="__codelineno-11-31" href="#__codelineno-11-31"></a><span class="w">            </span><span class="n">_</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="nb">Ok</span><span class="p">(()),</span>
+</span><span id="True-11-32"><a id="__codelineno-11-32" name="__codelineno-11-32" href="#__codelineno-11-32"></a><span class="w">        </span><span class="p">}</span>
+</span><span id="True-11-33"><a id="__codelineno-11-33" name="__codelineno-11-33" href="#__codelineno-11-33"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="True-11-34"><a id="__codelineno-11-34" name="__codelineno-11-34" href="#__codelineno-11-34"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>The settings are a struct that derives <code>Deserialize</code>. A missing setting that is not an <code>Option</code>,
+one the struct does not have, and an <code>Err</code> from <code>new</code> refuse the configuration with the line in
+the file. Declare the crate's dependency on r7 as <code>r7 = { git = "https://github.com/ethlo/r7" }</code>;
+the builder uses its own version of r7 for it, whatever the branch or tag.</p>
+<p>A condition implements <code>Predicate</code>, or <code>ResponsePredicate</code> for the journal's <code>on_response</code> rules,
+and is registered with <code>gateway.predicate::&lt;HasHeader&gt;()</code> or <code>gateway.response_predicate::&lt;…&gt;()</code>.
+Values go from one stage or filter to the next in <code>exchange.attachments()</code>, by their type. A filter
+declares where it may be used in <code>LEVELS</code> and reports its health in <code>status()</code>.</p>
+<p>The gateway serves many requests on each thread. <code>await</code> a call to another service; put work that
+blocks or keeps a core busy in <code>tokio::task::spawn_blocking</code>. A filter that panics costs that one
+request, which is answered with 500 and journaled. A predicate that panics while a route is sought
+does the same, under the <code>unrouted</code> section with the reason <code>failed</code>; in a journal rule it only
+keeps that rule from firing.</p>
+<p>The dashboard lists the names of an extension's settings and never their values, since only its
+author knows which are secrets. <code>summary()</code> is the line to show there instead.</p>
+<h3 id="building-the-image">Building the image</h3>
+<p>List the crates in <code>plugins.toml</code>, each as Cargo's <code>[dependencies]</code> names one:</p>
+<div class="language-toml highlight"><span class="filename">plugins.toml</span><pre><span></span><code><span id="True-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">block-token</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"block-token"</span><span class="w"> </span><span class="p">}</span>
+</span><span id="True-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="n">geo</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">git</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://github.com/you/r7-geo"</span><span class="p">,</span><span class="w"> </span><span class="n">tag</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"1.2.0"</span><span class="w"> </span><span class="p">}</span>
+</span></code></pre></div>
+<p>Beside it, a Dockerfile that builds them into the gateway and puts the result in the published
+image:</p>
+<div class="language-dockerfile highlight"><span class="filename">Dockerfile</span><pre><span></span><code><span id="True-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7-builder:main-rust</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">build</span>
+</span><span id="True-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="k">COPY</span><span class="w"> </span>.<span class="w"> </span>/plugins
+</span><span id="True-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="k">RUN</span><span class="w"> </span>r7-build
+</span><span id="True-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>
+</span><span id="True-13-5"><a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7-gateway:main-rust</span>
+</span><span id="True-13-6"><a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>build<span class="w"> </span>/out/r7<span class="w"> </span>/app/r7
+</span></code></pre></div>
+<p><code>docker build -t my-gateway .</code> makes an image that runs as the published one does, with the names
+<code>BlockToken</code> and whatever <code>geo</code> registers known to <code>routes.yaml</code>. Use one version for both images. A
+complete example is in
+<a href="https://github.com/ethlo/r7/tree/main/rust/crates/example-plugin"><code>rust/crates/example-plugin</code></a>.</p>
 
 
 
