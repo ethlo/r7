@@ -11,6 +11,8 @@ publish.workspace = true
 [dependencies]
 r7-config = { path = "../r7-config" }
 r7-core = { path = "../r7-core" }
+r7-journal = { path = "../r7-journal" }
+crc32c = "0.6"
 fancy-regex = "0.22.0"
 serde.workspace = true
 tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
@@ -37,4 +39,5 @@ serde_json.workspace = true
 workspace = true
 
 [dev-dependencies]
+r7-journal-fbs = { path = "../r7-journal-fbs" }
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "crypto"] }
