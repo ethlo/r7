@@ -1,30 +1,71 @@
 //! Testing a request against a route's `match`, as Java's predicates test a `GatewayRequest`.
+//! Conditions are compiled once per route; regular expressions take the whole value, as
+//! `Matcher.matches()` does.
 
+use std::net::IpAddr;
+
+use r7_config::cidr::CidrRange;
 use r7_core::predicates::{Condition, Predicate};
+
+use crate::headers::Headers;
+use crate::params::{self, Query};
 
 /// What a request-side condition looks at.
 pub struct RequestView<'a> {
     pub method: &'a str,
     /// The decoded path.
     pub path: &'a str,
-    pub headers: &'a crate::headers::Headers,
+    pub headers: &'a Headers,
+    pub query: &'a Query,
+    /// The client address as r7 resolved it.
+    pub remote: Option<IpAddr>,
 }
 
-/// Why a condition cannot run in this gateway yet.
-pub fn unsupported(condition: &Condition) -> Option<String> {
-    match condition {
-        Condition::Constant(_) => None,
-        Condition::And(all) | Condition::Or(all) => all.iter().find_map(unsupported),
-        Condition::Not(inner) => unsupported(inner),
-        Condition::Request(
-            Predicate::PathPrefix { .. } | Predicate::Path { .. } | Predicate::Method { .. } | Predicate::Host { .. },
-        ) => None,
-        other => Some(other.name()),
+/// A regular expression ran past its budget (`RegexBudgetExceededException`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OverBudget;
+
+pub enum Cond {
+    Const(bool),
+    And(Vec<Cond>),
+    Or(Vec<Cond>),
+    Not(Box<Cond>),
+    Pred(Pred),
+}
+
+/// A compiled `regexp`, tested as `Matcher.matches()` tests it.
+pub struct Pattern(fancy_regex::Regex);
+
+impl Pattern {
+    pub fn new(expression: &str) -> Result<Self, String> {
+        r7_core::regex::whole_input(expression).map(Pattern)
+    }
+
+    pub fn matches(&self, value: &str) -> Result<bool, OverBudget> {
+        self.0.is_match(value).map_err(|_| OverBudget)
     }
 }
 
+pub enum Pred {
+    PathPrefix(String),
+    Path(String),
+    Method(Vec<String>),
+    Host(Vec<String>),
+    Cookie { name: String, value: String },
+    HasCookie(String),
+    HasQueryParameter(String),
+    HasRequestHeader(String),
+    MatchCookie { name: String, pattern: Pattern },
+    MatchPath(Pattern),
+    MatchQueryParameter { name: String, pattern: Pattern },
+    MatchRequestHeader { name: String, pattern: Pattern },
+    QueryParameter { name: String, value: String },
+    RemoteAddr(CidrRange),
+    RequestHeader { name: String, value: String },
+}
+
 /// A host as `HostFactory.normalise` keeps it: no brackets, no trailing dot.
-fn normalise(host: &str) -> &str {
+fn normalise(host: &str) -> String {
     let mut name = host;
     if name.len() >= 2 && name.starts_with('[') && name.ends_with(']') {
         name = &name[1..name.len() - 1];
@@ -32,7 +73,7 @@ fn normalise(host: &str) -> &str {
     if name.len() > 1 && name.ends_with('.') {
         name = &name[..name.len() - 1];
     }
-    name
+    name.to_owned()
 }
 
 /// The host part of a `Host` value as `HostFactory` compares it; `None` for an unclosed bracket.
@@ -49,24 +90,148 @@ fn request_host(value: &str) -> Option<&str> {
     })
 }
 
-pub fn matches(condition: &Condition, request: &RequestView<'_>) -> bool {
-    match condition {
-        Condition::Constant(value) => *value,
-        Condition::And(all) => all.iter().all(|c| matches(c, request)),
-        Condition::Or(any) => any.iter().any(|c| matches(c, request)),
-        Condition::Not(inner) => !matches(inner, request),
-        Condition::Request(predicate) => match predicate {
-            Predicate::PathPrefix { prefix } => request.path.starts_with(prefix.as_str()),
-            Predicate::Path { path } => request.path == path,
-            Predicate::Method { include } => include.iter().flatten().any(|m| m == request.method),
-            Predicate::Host { names, .. } => request
+impl Cond {
+    /// The running form of a built condition; `Err` names what cannot decide routing.
+    pub fn build(condition: &Condition) -> Result<Self, String> {
+        Ok(match condition {
+            Condition::Constant(value) => Cond::Const(*value),
+            Condition::And(all) => Cond::And(all.iter().map(Cond::build).collect::<Result<_, _>>()?),
+            Condition::Or(any) => Cond::Or(any.iter().map(Cond::build).collect::<Result<_, _>>()?),
+            Condition::Not(inner) => Cond::Not(Box::new(Cond::build(inner)?)),
+            Condition::Request(predicate) => Cond::Pred(Pred::build(predicate)?),
+            other => return Err(format!("the {} predicate cannot decide routing", other.name())),
+        })
+    }
+
+    pub fn matches(&self, request: &RequestView<'_>) -> Result<bool, OverBudget> {
+        Ok(match self {
+            Cond::Const(value) => *value,
+            Cond::And(all) => {
+                for c in all {
+                    if !c.matches(request)? {
+                        return Ok(false);
+                    }
+                }
+                true
+            }
+            Cond::Or(any) => {
+                for c in any {
+                    if c.matches(request)? {
+                        return Ok(true);
+                    }
+                }
+                false
+            }
+            Cond::Not(inner) => !inner.matches(request)?,
+            Cond::Pred(predicate) => predicate.matches(request)?,
+        })
+    }
+}
+
+/// `RepeatedValues.allMatch` over any values: each must match, and there must be one.
+pub fn all_match<'a>(values: impl Iterator<Item = &'a str>, pattern: &Pattern) -> Result<bool, OverBudget> {
+    let mut any = false;
+    for value in values {
+        if !pattern.matches(value)? {
+            return Ok(false);
+        }
+        any = true;
+    }
+    Ok(any)
+}
+
+/// `RepeatedValues.allCookiesMatch`: the cookie is there, and every occurrence matches.
+pub fn cookies_match(headers: &Headers, name: &str, pattern: &Pattern) -> Result<bool, OverBudget> {
+    if params::cookie(&params::cookies(headers), name).is_none() {
+        return Ok(false);
+    }
+    let mut over = false;
+    let all = params::all_cookies(headers, name, |v| {
+        pattern.matches(v).unwrap_or_else(|_| {
+            over = true;
+            false
+        })
+    });
+    if over { Err(OverBudget) } else { Ok(all) }
+}
+
+/// `RepeatedValues.allEqual`.
+fn all_equal<'a>(values: impl Iterator<Item = &'a str>, expected: &str) -> bool {
+    let mut any = false;
+    for value in values {
+        if value != expected {
+            return false;
+        }
+        any = true;
+    }
+    any
+}
+
+impl Pred {
+    fn build(predicate: &Predicate) -> Result<Self, String> {
+        Ok(match predicate {
+            Predicate::PathPrefix { prefix } => Pred::PathPrefix(prefix.clone()),
+            Predicate::Path { path } => Pred::Path(path.clone()),
+            Predicate::Method { include } => Pred::Method(include.iter().flatten().cloned().collect()),
+            Predicate::Host { names, .. } => Pred::Host(names.iter().map(|n| normalise(n)).collect()),
+            Predicate::Cookie { name, value } => Pred::Cookie {
+                name: name.clone(),
+                value: value.clone(),
+            },
+            Predicate::HasCookie { name } => Pred::HasCookie(name.clone()),
+            Predicate::HasQueryParameter { name } => Pred::HasQueryParameter(name.clone()),
+            Predicate::HasRequestHeader { name } => Pred::HasRequestHeader(name.clone()),
+            Predicate::MatchCookie { name, regexp } => Pred::MatchCookie {
+                name: name.clone(),
+                pattern: Pattern::new(regexp)?,
+            },
+            Predicate::MatchPath { regexp } => Pred::MatchPath(Pattern::new(regexp)?),
+            Predicate::MatchQueryParameter { name, regexp } => Pred::MatchQueryParameter {
+                name: name.clone(),
+                pattern: Pattern::new(regexp)?,
+            },
+            Predicate::MatchRequestHeader { name, regexp } => Pred::MatchRequestHeader {
+                name: name.clone(),
+                pattern: Pattern::new(regexp)?,
+            },
+            Predicate::QueryParameter { name, value } => Pred::QueryParameter {
+                name: name.clone(),
+                value: value.clone(),
+            },
+            Predicate::RemoteAddr { range, .. } => Pred::RemoteAddr(range.clone()),
+            Predicate::RequestHeader { name, value } => Pred::RequestHeader {
+                name: name.clone(),
+                value: value.clone(),
+            },
+            other => return Err(format!("the {} predicate cannot decide routing", other.name())),
+        })
+    }
+
+    fn matches(&self, r: &RequestView<'_>) -> Result<bool, OverBudget> {
+        Ok(match self {
+            Pred::PathPrefix(prefix) => r.path.starts_with(prefix.as_str()),
+            Pred::Path(path) => r.path == path,
+            Pred::Method(include) => include.iter().any(|m| m == r.method),
+            Pred::Host(names) => r
                 .headers
                 .first("Host")
                 .and_then(request_host)
-                .is_some_and(|host| names.iter().any(|n| normalise(n).eq_ignore_ascii_case(host))),
-            _ => false,
-        },
-        _ => false,
+                .is_some_and(|host| names.iter().any(|n| n.eq_ignore_ascii_case(host))),
+            Pred::Cookie { name, value } => {
+                params::cookie(&params::cookies(r.headers), name).is_some()
+                    && params::all_cookies(r.headers, name, |v| v == value)
+            }
+            Pred::HasCookie(name) => params::cookie(&params::cookies(r.headers), name).is_some(),
+            Pred::HasQueryParameter(name) => r.query.contains(name),
+            Pred::HasRequestHeader(name) => r.headers.first(name).is_some(),
+            Pred::MatchCookie { name, pattern } => cookies_match(r.headers, name, pattern)?,
+            Pred::MatchPath(pattern) => pattern.matches(r.path)?,
+            Pred::MatchQueryParameter { name, pattern } => all_match(r.query.get_all(name), pattern)?,
+            Pred::MatchRequestHeader { name, pattern } => all_match(r.headers.all(name), pattern)?,
+            Pred::QueryParameter { name, value } => all_equal(r.query.get_all(name), value),
+            Pred::RemoteAddr(range) => r.remote.is_some_and(|a| range.contains(a)),
+            Pred::RequestHeader { name, value } => all_equal(r.headers.all(name), value),
+        })
     }
 }
 
@@ -81,5 +246,36 @@ mod tests {
         assert_eq!(request_host("[::1"), None);
         assert_eq!(normalise("[::1]"), "::1");
         assert_eq!(normalise("a.example."), "a.example");
+    }
+
+    #[test]
+    fn repeated_values_must_all_agree() {
+        let mut h = Headers::new();
+        h.add("X-A", "1");
+        h.add("X-A", "2");
+        let q = Query::parse("a=1&a=1");
+        let r = RequestView {
+            method: "GET",
+            path: "/x",
+            headers: &h,
+            query: &q,
+            remote: None,
+        };
+        let header = Pred::RequestHeader {
+            name: "X-A".into(),
+            value: "1".into(),
+        };
+        assert!(!header.matches(&r).unwrap());
+        let query = Pred::QueryParameter {
+            name: "a".into(),
+            value: "1".into(),
+        };
+        assert!(query.matches(&r).unwrap());
+        let digits = Pred::MatchRequestHeader {
+            name: "X-A".into(),
+            pattern: Pattern::new("\\d").unwrap(),
+        };
+        assert!(digits.matches(&r).unwrap());
+        assert!(!Pred::HasRequestHeader("X-B".into()).matches(&r).unwrap());
     }
 }

@@ -7,11 +7,10 @@ use std::sync::Arc;
 use r7_config::cidr::CidrRange;
 use r7_config::server::ServerConfig;
 use r7_core::build::{BuiltRoute, Snapshot};
-use r7_core::predicates::Condition;
 use r7_core::routes::TargetStateOverride;
 
 use crate::filters::RtFilter;
-use crate::matching::{self, RequestView};
+use crate::matching::{Cond, OverBudget, RequestView};
 use crate::remote::RemoteAddressResolver;
 use crate::request::HeadLimits;
 use crate::upstream::{Options, Upstream};
@@ -62,8 +61,8 @@ impl Settings {
 /// A route as requests run through it.
 pub struct Route {
     pub id: String,
-    pub group_match: Option<Arc<Condition>>,
-    pub own_match: Arc<Condition>,
+    pub group_match: Option<Arc<Cond>>,
+    pub own_match: Arc<Cond>,
     /// Every filter, in order; root and group filters are shared with the routes that share them.
     pub filters: Vec<Arc<RtFilter>>,
     pub client_request: Vec<Arc<RtFilter>>,
@@ -80,8 +79,8 @@ pub struct Route {
 impl Route {
     fn new(
         id: String,
-        group_match: Option<Arc<Condition>>,
-        own_match: Arc<Condition>,
+        group_match: Option<Arc<Cond>>,
+        own_match: Arc<Cond>,
         filters: Vec<Arc<RtFilter>>,
         started_client_request: usize,
         upstream: Option<Arc<Upstream>>,
@@ -102,9 +101,13 @@ impl Route {
         }
     }
 
-    pub fn matches(&self, request: &RequestView<'_>) -> bool {
-        self.group_match.as_ref().is_none_or(|g| matching::matches(g, request))
-            && matching::matches(&self.own_match, request)
+    pub fn matches(&self, request: &RequestView<'_>) -> Result<bool, OverBudget> {
+        if let Some(group) = &self.group_match
+            && !group.matches(request)?
+        {
+            return Ok(false);
+        }
+        self.own_match.matches(request)
     }
 }
 
@@ -148,13 +151,11 @@ impl Routes {
         groups: &mut HashMap<String, Vec<Arc<RtFilter>>>,
     ) -> Result<Route, String> {
         let in_route = |e: String| format!("route '{}': {e}", built.id);
-        if let Some(name) = matching::unsupported(&built.own_match)
-            .or_else(|| built.group_match.as_deref().and_then(matching::unsupported))
-        {
-            return Err(in_route(format!(
-                "the {name} predicate does not run in the Rust gateway yet"
-            )));
-        }
+        let own_match = Arc::new(Cond::build(&built.own_match).map_err(in_route)?);
+        let group_match = match &built.group_match {
+            Some(condition) => Some(Arc::new(Cond::build(condition).map_err(in_route)?)),
+            None => None,
+        };
         let build = |range: &[r7_core::filters::Filter]| {
             range
                 .iter()
@@ -226,8 +227,8 @@ impl Routes {
             .filter(|id| !id.trim().is_empty());
         Ok(Route::new(
             built.id.clone(),
-            built.group_match.clone(),
-            built.own_match.clone(),
+            group_match,
+            own_match,
             filters,
             0,
             upstream,
@@ -265,8 +266,13 @@ impl Routes {
     }
 
     /// The first route whose `match` the request meets.
-    pub fn find(&self, request: &RequestView<'_>) -> Option<Arc<Route>> {
-        self.list.iter().find(|r| r.matches(request)).cloned()
+    pub fn find(&self, request: &RequestView<'_>) -> Result<Option<Arc<Route>>, OverBudget> {
+        for route in &self.list {
+            if route.matches(request)? {
+                return Ok(Some(route.clone()));
+            }
+        }
+        Ok(None)
     }
 
     pub fn by_id(&self, id: &str) -> Option<&Arc<Route>> {

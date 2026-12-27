@@ -9,16 +9,21 @@ use std::time::Instant;
 use tokio::io::AsyncWriteExt;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 
-use crate::filters::{RtFilter, TEXT_PLAIN_UTF8};
+use crate::filters::{self, Required, RtFilter, TEXT_PLAIN_UTF8, encode_path};
 use crate::headers::Headers;
 use crate::io::{Body, BodyError, Framing, Input};
-use crate::matching::RequestView;
+use crate::matching;
+use crate::matching::{OverBudget, RequestView};
+use crate::params;
+use crate::params::Query;
 use crate::paths;
 use crate::remote::{self, RemoteInfo};
 use crate::response::{self, Answering, Mode, Stream};
 use crate::runtime::{Route, Runtime};
 use crate::sanitize::sanitize;
 use crate::upstream::{self, Conn, ConnectError, Failure, Forward, ResponseHead, Target, Upstream};
+use r7_core::filters::configs::stays_on_template_origin;
+use r7_core::filters::template::{Component, Part};
 
 const NOSNIFF: &str = "nosniff";
 const X_CONTENT_TYPE_OPTIONS: &str = "X-Content-Type-Options";
@@ -27,6 +32,11 @@ const X_CONTENT_TYPE_OPTIONS: &str = "X-Content-Type-Options";
 const TRACE_NOT_SUPPORTED: &str = "Not Implemented: TRACE is not supported";
 const NO_UPSTREAM_AVAILABLE: &str = "Service Unavailable: no upstream server is available";
 const NO_ROUTE: &str = "No route found for request";
+const X_CORRELATION_ID: &str = "X-Correlation-Id";
+const MISSING_QUERY_VALUE: &[u8] = b"Query parameter needed to rewrite the request is missing or ambiguous";
+const INVALID_REDIRECT: &[u8] = b"Redirect target could not be computed for this request";
+const REGEX_BUDGET_EXCEEDED: &str =
+    "Internal Server Error: a configured regular expression could not be evaluated for this request";
 const AMBIGUOUS_PATH: &str = "Bad Request: ambiguous request path";
 const UNSUPPORTED_TRANSFER_ENCODING: &str = "Bad Request: Transfer-Encoding must be exactly 'chunked'";
 
@@ -40,8 +50,24 @@ pub struct Client {
 /// A filter's answer in place of the upstream's (`ShortCircuitGatewayResponse`).
 struct ShortCircuit {
     status: u16,
-    content_type: Option<String>,
+    /// Set on the client response, in order, before the response filters run.
+    headers: Vec<(&'static str, String)>,
     body: Vec<u8>,
+}
+
+impl ShortCircuit {
+    fn typed(status: u16, content_type: &str, body: &[u8]) -> Self {
+        Self {
+            status,
+            headers: vec![("Content-Type", content_type.to_owned())],
+            body: body.to_vec(),
+        }
+    }
+
+    /// `text/plain; charset=utf-8`, as r7's own refusals are labelled.
+    fn text(status: u16, body: &[u8]) -> Self {
+        Self::typed(status, TEXT_PLAIN_UTF8, body)
+    }
 }
 
 /// A switch to another protocol, run once the exchange is over.
@@ -55,7 +81,10 @@ pub struct Exchange {
     method: String,
     raw_path: String,
     decoded_path: String,
-    raw_query: String,
+    /// The live query: the client's, then what filters make of it.
+    query: Query,
+    /// The client's query as it arrived (`clientRequest().queryParams()`).
+    client_query: Query,
     /// The live headers: the client's, then what sanitising and filters make of them.
     headers: Headers,
     /// The client's headers as they arrived (`clientRequest()`).
@@ -78,6 +107,9 @@ pub struct Exchange {
     response_route: Option<Arc<Route>>,
     committed: bool,
     upstream_uri: Option<String>,
+    request_id: String,
+    /// What `AddCorrelationId` sent upstream, for the response.
+    correlation_id: Option<String>,
     pub tunnel: Option<Tunnel>,
 }
 
@@ -109,23 +141,6 @@ fn java_parse_long(value: &str) -> Option<i64> {
         return None;
     }
     t.parse().ok()
-}
-
-/// `PathEncoder.encode`: unreserved characters and `!$&'()*+,;=:@/` as they are, the rest as
-/// UTF-8 `%XX`.
-fn encode_path(path: &str) -> String {
-    let mut out = String::with_capacity(path.len());
-    for c in path.chars() {
-        if c.is_ascii_alphanumeric() || "-._~!$&'()*+,;=:@/".contains(c) {
-            out.push(c);
-        } else {
-            let mut buf = [0u8; 4];
-            for b in c.encode_utf8(&mut buf).bytes() {
-                out.push_str(&format!("%{b:02X}"));
-            }
-        }
-    }
-    out
 }
 
 enum Relayed {
@@ -165,7 +180,8 @@ impl Exchange {
             method: incoming.method,
             raw_path,
             decoded_path,
-            raw_query: incoming.query,
+            client_query: Query::parse(&incoming.query),
+            query: Query::parse(&incoming.query),
             client_headers: Headers::new(),
             headers: incoming.headers,
             header_bytes: size + 2,
@@ -186,6 +202,8 @@ impl Exchange {
             response_route: None,
             committed: false,
             upstream_uri: None,
+            request_id: String::new(),
+            correlation_id: None,
             tunnel: None,
         }
     }
@@ -229,6 +247,13 @@ impl Exchange {
                 RtFilter::AddResponseHeader { name, value } => self.response.add(name.as_str(), value.as_str()),
                 RtFilter::SetResponseHeader { name, value } => self.response.set(name, value.as_str()),
                 RtFilter::RemoveResponseHeader { name } => self.response.remove(name),
+                RtFilter::SetStatus { status } => self.status = *status,
+                RtFilter::SetResponseCookie { line } => self.response.add("Set-Cookie", line.as_str()),
+                RtFilter::AddCorrelationId { .. } => {
+                    let resolved = self.correlation_id.clone().unwrap_or_else(|| self.request_id.clone());
+                    self.response.set(X_CORRELATION_ID, resolved);
+                }
+                RtFilter::Cors(cors) => cors_response(&self.client_headers, &mut self.response, cors),
                 _ => {}
             }
         }
@@ -297,16 +322,19 @@ impl Exchange {
             method: &self.method,
             path: &self.decoded_path,
             headers: &self.headers,
+            query: &self.query,
+            remote: self.remote.as_ref().and_then(|r| r.address),
         }
     }
 
     /// The target sent upstream: the path as changed by filters, or as received, and the query.
     fn forward_target(&self) -> String {
         let uri = self.upstream_uri.as_deref().unwrap_or(&self.raw_path);
-        if self.raw_query.is_empty() {
+        let query = self.query.to_query_string();
+        if query.is_empty() {
             uri.to_owned()
         } else {
-            format!("{uri}?{}", self.raw_query)
+            format!("{uri}?{query}")
         }
     }
 }
@@ -359,11 +387,19 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange, client: &mut Client) {
         return;
     }
     ex.remote = Some(rt.settings.resolver.resolve(client.peer.map(|p| p.ip()), &ex.headers));
-    let Some(route) = rt.routes.find(&ex.view()) else {
-        ex.send_own(client, 404, NO_ROUTE).await;
-        return;
+    let route = match rt.routes.find(&ex.view()) {
+        Ok(Some(route)) => route,
+        Ok(None) => {
+            ex.send_own(client, 404, NO_ROUTE).await;
+            return;
+        }
+        Err(OverBudget) => {
+            ex.send_own(client, 500, REGEX_BUDGET_EXCEEDED).await;
+            return;
+        }
     };
     // open
+    ex.request_id = crate::ids::generate();
     ex.client_headers = ex.headers.clone();
     let trusted = ex.remote.as_ref().is_some_and(|r| r.trusted_peer);
     sanitize(&mut ex.headers, trusted);
@@ -394,19 +430,11 @@ fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool {
                     match java_parse_long(value) {
                         Some(length) if length >= 0 => {
                             if length as u64 > *max {
-                                ex.short = Some(ShortCircuit {
-                                    status: 413,
-                                    content_type: Some(TEXT_PLAIN_UTF8.to_owned()),
-                                    body: b"Payload Too Large".to_vec(),
-                                });
+                                ex.short = Some(ShortCircuit::text(413, b"Payload Too Large"));
                             }
                         }
                         _ => {
-                            ex.short = Some(ShortCircuit {
-                                status: 400,
-                                content_type: Some(TEXT_PLAIN_UTF8.to_owned()),
-                                body: b"Bad Request: Malformed Content-Length".to_vec(),
-                            });
+                            ex.short = Some(ShortCircuit::text(400, b"Bad Request: Malformed Content-Length"));
                         }
                     }
                 }
@@ -416,11 +444,28 @@ fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool {
                 content_type,
                 body,
             } => {
-                ex.short = Some(ShortCircuit {
-                    status: *status,
-                    content_type: Some(content_type.clone()),
-                    body: body.clone(),
-                });
+                ex.short = Some(ShortCircuit::typed(*status, content_type, body));
+            }
+            RtFilter::Require {
+                name,
+                check,
+                status,
+                body,
+            } => match required(ex, name, check) {
+                Ok(true) => {}
+                Ok(false) => ex.short = Some(ShortCircuit::text(*status, body)),
+                Err(OverBudget) => refuse_regex_budget(ex),
+            },
+            RtFilter::Cors(cors) => cors_preflight(ex, cors),
+            RtFilter::TemplateRedirect {
+                source,
+                target,
+                parts,
+                status,
+            } => {
+                if let Err(OverBudget) = template_redirect(ex, source.as_ref(), target, parts, *status) {
+                    refuse_regex_budget(ex);
+                }
             }
             _ => {}
         }
@@ -437,12 +482,324 @@ async fn short_circuit(ex: &mut Exchange, client: &mut Client, route: &Arc<Route
         return;
     };
     ex.status = short.status;
-    if let Some(content_type) = short.content_type.clone() {
-        ex.response.set("Content-Type", content_type);
+    for (name, value) in &short.headers {
+        ex.response.set(name, value.as_str());
     }
     let body = short.body.clone();
     ex.response_route = Some(route.clone());
     ex.send_body(client, &body).await;
+}
+
+/// An exception nothing in r7 catches: Helidon's own answer, and the connection closes.
+async fn unhandled(ex: &mut Exchange, client: &mut Client) {
+    const BODY: &[u8] = b"Internal Server Error";
+    let mut headers = Headers::new();
+    headers.add("Content-Length", BODY.len().to_string());
+    headers.add("Content-Type", "text/plain");
+    headers.add("Vary", "Accept-Encoding");
+    let mut bytes = response::helidon_head(500, &headers, false);
+    if ex.method != "HEAD" {
+        bytes.extend_from_slice(BODY);
+    }
+    ex.head_written = true;
+    ex.close_after = true;
+    ex.keep_open = false;
+    if client.out.write_all(&bytes).await.is_err() || client.out.flush().await.is_err() {
+        ex.aborted = true;
+    }
+}
+
+/// `refuseRegexBudget`: a deliberate refusal, answered as a short-circuit.
+fn refuse_regex_budget(ex: &mut Exchange) {
+    ex.short = Some(ShortCircuit::text(500, REGEX_BUDGET_EXCEEDED.as_bytes()));
+}
+
+/// Whether the client's request has what a `Require*` filter requires.
+fn required(ex: &Exchange, name: &str, check: &Required) -> Result<bool, OverBudget> {
+    let headers = &ex.client_headers;
+    Ok(match check {
+        Required::Cookie => params::cookie(&params::cookies(headers), name).is_some(),
+        Required::QueryParameter => ex.client_query.get_first(name).is_some(),
+        Required::RequestHeader => headers.first(name).is_some(),
+        Required::MatchCookie(pattern) => matching::cookies_match(headers, name, pattern)?,
+        Required::MatchQueryParameter(pattern) => matching::all_match(ex.client_query.get_all(name), pattern)?,
+        Required::MatchRequestHeader(pattern) => matching::all_match(headers.all(name), pattern)?,
+    })
+}
+
+/// `CorsFactory.GF.onClientRequest`: a preflight is answered here.
+fn cors_preflight(ex: &mut Exchange, cors: &filters::Cors) {
+    if ex.method != "OPTIONS" {
+        return;
+    }
+    let Some(origin) = ex.client_headers.first("Origin") else {
+        return;
+    };
+    if ex.client_headers.first("Access-Control-Request-Method").is_none() {
+        return;
+    }
+    let mut headers = Vec::new();
+    if cors.is_allowed(origin) {
+        let allowed = if cors.any_origin { "*" } else { origin };
+        headers.push(("Access-Control-Allow-Origin", allowed.to_owned()));
+        if let Some(methods) = &cors.allowed_methods {
+            headers.push(("Access-Control-Allow-Methods", methods.clone()));
+        }
+        if let Some(allowed) = &cors.allowed_headers {
+            headers.push(("Access-Control-Allow-Headers", allowed.clone()));
+        }
+        headers.push(("Access-Control-Max-Age", cors.max_age.clone()));
+        if cors.allow_credentials {
+            headers.push(("Access-Control-Allow-Credentials", "true".to_owned()));
+        }
+    }
+    ex.short = Some(ShortCircuit {
+        status: 204,
+        headers,
+        body: Vec::new(),
+    });
+}
+
+/// `CorsFactory.GF.onClientResponse`.
+fn cors_response(client: &Headers, response: &mut Headers, cors: &filters::Cors) {
+    if !cors.any_origin && !response.all("Vary").any(names_origin_or_any) {
+        response.add("Vary", "Origin");
+    }
+    let Some(origin) = client.first("Origin") else {
+        return;
+    };
+    if cors.is_allowed(origin) {
+        let allowed = if cors.any_origin { "*" } else { origin };
+        response.set("Access-Control-Allow-Origin", allowed);
+        if cors.allow_credentials {
+            response.set("Access-Control-Allow-Credentials", "true");
+        } else {
+            response.remove("Access-Control-Allow-Credentials");
+        }
+    } else {
+        response.remove("Access-Control-Allow-Origin");
+        response.remove("Access-Control-Allow-Credentials");
+    }
+}
+
+/// `CorsFactory.namesOriginOrAny`: a `Vary` line that lists `*` or `Origin`.
+fn names_origin_or_any(line: &str) -> bool {
+    line.split(',')
+        .map(|token| token.trim_matches([' ', '\t']))
+        .any(|token| token == "*" || token.eq_ignore_ascii_case("Origin"))
+}
+
+enum Rewrite {
+    Unchanged,
+    Path(String),
+    MissingValue,
+}
+
+/// `RewritePathFactory.GF.onUpstreamRequest`: the decoded path to send, after the query it sets.
+fn rewrite_path(
+    ex: &mut Exchange,
+    regexp: &filters::Search,
+    parts: &[Part],
+    sets_query: bool,
+) -> Result<Rewrite, OverBudget> {
+    let path = ex.decoded_path.clone();
+    if sets_query {
+        let Some(found) = regexp.captures(&path)? else {
+            return Ok(Rewrite::Unchanged);
+        };
+        return Ok(rewrite_with_query(ex, &found, parts, &path));
+    }
+    let all = regexp.captures_all(&path)?;
+    if all.is_empty() {
+        return Ok(Rewrite::Unchanged);
+    }
+    let mut out = String::with_capacity(path.len() * 2);
+    let mut last = 0;
+    for found in &all {
+        let whole = found.get(0).map_or(last..last, |m| m.range());
+        out.push_str(&path[last..whole.start]);
+        for part in parts {
+            match part {
+                Part::Literal(text, _) => out.push_str(text),
+                Part::Query(name, _) => match filters::query_value(ex.client_query.get_all(name)) {
+                    Some(value) => out.push_str(value),
+                    None => return Ok(Rewrite::MissingValue),
+                },
+                Part::Group(group, _) => out.push_str(found.get(*group).map_or("", |m| m.as_str())),
+                Part::QueryStart | Part::Data(_) => {}
+            }
+        }
+        last = whole.end;
+    }
+    out.push_str(&path[last..]);
+    Ok(Rewrite::Path(out))
+}
+
+/// `RewritePathFactory.GF.rewriteWithQuery`: the template's query replaces the parameters it
+/// names; what follows the match goes into its last value.
+fn rewrite_with_query(ex: &mut Exchange, found: &filters::Found<'_>, parts: &[Part], path: &str) -> Rewrite {
+    let whole = found.get(0).map_or(0..0, |m| m.range());
+    let mut new_path = path[..whole.start].to_owned();
+    let mut query = QueryBuilder::default();
+    let mut in_query = false;
+    for part in parts {
+        let text = match part {
+            Part::QueryStart => {
+                in_query = true;
+                continue;
+            }
+            Part::Data(c) => {
+                query.data(&c.to_string());
+                continue;
+            }
+            Part::Literal(text, _) => {
+                if in_query {
+                    query.syntax(text);
+                } else {
+                    new_path.push_str(text);
+                }
+                continue;
+            }
+            Part::Query(name, _) => match filters::query_value(ex.client_query.get_all(name)) {
+                Some(value) => Some(value.to_owned()),
+                None => return Rewrite::MissingValue,
+            },
+            Part::Group(group, _) => found.get(*group).map(|m| m.as_str().to_owned()),
+        };
+        if let Some(text) = text {
+            if in_query {
+                query.data(&text);
+            } else {
+                new_path.push_str(&text);
+            }
+        }
+    }
+    query.data(&path[whole.end..]);
+    let mut written = std::collections::HashSet::new();
+    for (name, value) in query.pairs() {
+        if written.insert(name.clone()) {
+            ex.query.set(&name, &value);
+        } else {
+            ex.query.add(&name, &value);
+        }
+    }
+    Rewrite::Path(new_path)
+}
+
+/// `RewritePathFactory.QueryBuilder`.
+#[derive(Default)]
+struct QueryBuilder {
+    pairs: Vec<(String, String)>,
+    name: String,
+    value: String,
+    in_value: bool,
+}
+
+impl QueryBuilder {
+    fn syntax(&mut self, text: &str) {
+        for c in text.chars() {
+            if c == '&' {
+                self.end_pair();
+            } else if c == '=' && !self.in_value {
+                self.in_value = true;
+            } else if self.in_value {
+                self.value.push(c);
+            } else {
+                self.name.push(c);
+            }
+        }
+    }
+
+    fn data(&mut self, text: &str) {
+        if self.in_value {
+            self.value.push_str(text);
+        } else {
+            self.name.push_str(text);
+        }
+    }
+
+    fn end_pair(&mut self) {
+        self.pairs
+            .push((std::mem::take(&mut self.name), std::mem::take(&mut self.value)));
+        self.in_value = false;
+    }
+
+    fn pairs(mut self) -> Vec<(String, String)> {
+        self.end_pair();
+        self.pairs
+    }
+}
+
+/// `TemplateRedirectFactory.GF.onClientRequest`.
+fn template_redirect(
+    ex: &mut Exchange,
+    source: Option<&filters::Search>,
+    target: &str,
+    parts: &[Part],
+    status: u16,
+) -> Result<(), OverBudget> {
+    let path = ex.decoded_path.clone();
+    let found = match source {
+        Some(source) => match source.captures(&path)? {
+            Some(found) => Some(found),
+            None => return Ok(()),
+        },
+        None => None,
+    };
+    let mut raw = String::with_capacity(path.len() + target.len());
+    let mut encoded = String::with_capacity(path.len() + target.len());
+    let whole = found.as_ref().and_then(|f| f.get(0)).map(|m| m.range());
+    if let Some(whole) = &whole {
+        raw.push_str(&path[..whole.start]);
+        encoded.push_str(&encode_path(&path[..whole.start]));
+    }
+    let encode = |component: Component, text: &str| match component {
+        Component::Path => encode_path(text),
+        Component::QueryOrFragment => filters::encode_query_value(text),
+    };
+    let mut last = Component::Path;
+    for part in parts {
+        match part {
+            Part::Literal(text, component) => {
+                raw.push_str(text);
+                encoded.push_str(text);
+                last = *component;
+            }
+            Part::Query(name, component) => {
+                let Some(value) = filters::query_value(ex.client_query.get_all(name)) else {
+                    ex.short = Some(ShortCircuit::text(400, INVALID_REDIRECT));
+                    return Ok(());
+                };
+                raw.push_str(value);
+                encoded.push_str(&encode(*component, value));
+                last = *component;
+            }
+            Part::Group(group, component) => {
+                if let Some(captured) = found.as_ref().and_then(|f| f.get(*group)) {
+                    raw.push_str(captured.as_str());
+                    encoded.push_str(&encode(*component, captured.as_str()));
+                }
+                last = *component;
+            }
+            Part::QueryStart | Part::Data(_) => {}
+        }
+    }
+    if let Some(whole) = &whole {
+        raw.push_str(&path[whole.end..]);
+        encoded.push_str(&encode(last, &path[whole.end..]));
+    }
+    let decoded = raw.trim_matches([' ', '\t', '\n', '\u{c}', '\r']);
+    let safe = encoded.chars().all(|c| c as u32 <= 0xFF && c >= ' ' && c != '\u{7f}');
+    if !stays_on_template_origin(target, decoded) || !safe || !stays_on_template_origin(target, &encoded) {
+        ex.short = Some(ShortCircuit::text(400, INVALID_REDIRECT));
+        return Ok(());
+    }
+    ex.short = Some(ShortCircuit {
+        status,
+        headers: vec![("Location", encoded)],
+        body: Vec::new(),
+    });
+    Ok(())
 }
 
 enum Next {
@@ -482,17 +839,48 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, client: &mut Client,
             RtFilter::AddRequestHeader { name, value } => ex.headers.add(name.as_str(), value.as_str()),
             RtFilter::SetRequestHeader { name, value } => ex.headers.set(name, value.as_str()),
             RtFilter::RemoveRequestHeader { name } => ex.headers.remove(name),
+            RtFilter::AddQueryParameter { name, value } => ex.query.add(name, value),
+            RtFilter::SetQueryParameter { name, value } => ex.query.set(name, value),
+            RtFilter::RemoveQueryParameter { name } => ex.query.remove(name),
+            RtFilter::SetRequestCookie { name, value } => params::set_cookie(&mut ex.headers, name, value),
+            RtFilter::RemoveRequestCookie { name } => params::remove_cookie(&mut ex.headers, name),
+            RtFilter::InjectBasicAuth { header } => ex.headers.set("Authorization", header.as_str()),
+            RtFilter::AddCorrelationId { trust_incoming } => {
+                let resolved = match ex.headers.first(X_CORRELATION_ID) {
+                    Some(incoming) if *trust_incoming => incoming.to_owned(),
+                    _ => ex.request_id.clone(),
+                };
+                ex.headers.set(X_CORRELATION_ID, resolved.as_str());
+                ex.correlation_id = Some(resolved);
+            }
+            RtFilter::RewritePath {
+                regexp,
+                parts,
+                sets_query,
+            } => match rewrite_path(ex, regexp, parts, *sets_query) {
+                Ok(Rewrite::Unchanged) => {}
+                Ok(Rewrite::Path(path)) => {
+                    if path.chars().any(|c| c < ' ' || c == '\u{7f}') {
+                        // `requireNoControlCharacters` throws, and nothing in r7 catches it
+                        unhandled(ex, client).await;
+                        return Next::Done;
+                    }
+                    ex.upstream_uri = Some(encode_path(&path));
+                }
+                Ok(Rewrite::MissingValue) => ex.short = Some(ShortCircuit::text(400, MISSING_QUERY_VALUE)),
+                Err(OverBudget) => refuse_regex_budget(ex),
+            },
             _ => {}
+        }
+        if ex.short.is_some() {
+            short_circuit(ex, client, route).await;
+            return Next::Done;
         }
     }
     if let Some(uri) = &ex.upstream_uri {
         let path = uri.split('?').next().unwrap_or_default();
         if paths::check(&paths::decode(path)).is_some() {
-            ex.short = Some(ShortCircuit {
-                status: 400,
-                content_type: Some(TEXT_PLAIN_UTF8.to_owned()),
-                body: AMBIGUOUS_PATH.as_bytes().to_vec(),
-            });
+            ex.short = Some(ShortCircuit::text(400, AMBIGUOUS_PATH.as_bytes()));
             short_circuit(ex, client, route).await;
             return Next::Done;
         }

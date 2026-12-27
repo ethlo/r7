@@ -1,0 +1,5 @@
+GET /p/cookie HTTP/1.1\r\n
+Host: api.example.com\r\n
+Cookie: a=1; role="admin"\r\n
+Connection: close\r\n
+\r\n

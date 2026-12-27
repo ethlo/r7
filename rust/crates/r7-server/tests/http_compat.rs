@@ -92,7 +92,16 @@ fn find(text: &[u8], needle: &[u8], from: usize) -> Option<usize> {
         .map(|i| i + from)
 }
 
-/// The head's lines with the `Date` and `X-Request-Id` values replaced.
+/// Whether a value is a request id r7 made up: 16 base58 characters.
+fn is_request_id(value: &[u8]) -> bool {
+    value.len() == 16
+        && value
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() && !matches!(b, b'0' | b'O' | b'I' | b'l'))
+}
+
+/// The head's lines with the `Date` and `X-Request-Id` values replaced, and an
+/// `X-Correlation-Id` that is a request id r7 made up.
 fn mask_head(head: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(head.len());
     let mut pos = 0;
@@ -103,18 +112,22 @@ fn mask_head(head: &[u8]) -> Vec<u8> {
             .map_or(head.len(), |i| pos + i + 1);
         let line = &head[pos..end];
         let mut masked = false;
-        for (name, token) in [
-            (&b"date: "[..], &b"<date>"[..]),
-            (&b"x-request-id: "[..], &b"<request-id>"[..]),
+        for (name, token, only_ids) in [
+            (&b"date: "[..], &b"<date>"[..], false),
+            (&b"x-request-id: "[..], &b"<request-id>"[..], false),
+            (&b"x-correlation-id: "[..], &b"<request-id>"[..], true),
         ] {
             if line.len() >= name.len() && line[..name.len()].eq_ignore_ascii_case(name) {
-                out.extend_from_slice(&line[..name.len()]);
-                out.extend_from_slice(token);
                 let rest = &line[name.len()..];
                 let keep = rest
                     .iter()
                     .position(|&b| b == b'\r' || b == b'\n')
                     .unwrap_or(rest.len());
+                if only_ids && !is_request_id(&rest[..keep]) {
+                    continue;
+                }
+                out.extend_from_slice(&line[..name.len()]);
+                out.extend_from_slice(token);
                 out.extend_from_slice(&rest[keep..]);
                 masked = true;
                 break;

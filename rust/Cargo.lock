@@ -194,6 +194,7 @@ dependencies = [
 name = "r7-server"
 version = "0.1.0"
 dependencies = [
+ "fancy-regex",
  "r7-config",
  "r7-core",
  "serde",

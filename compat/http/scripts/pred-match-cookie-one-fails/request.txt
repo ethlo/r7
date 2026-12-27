@@ -1,0 +1,5 @@
+GET /p/match-cookie HTTP/1.1\r\n
+Host: api.example.com\r\n
+Cookie: role=user42; role=admin\r\n
+Connection: close\r\n
+\r\n

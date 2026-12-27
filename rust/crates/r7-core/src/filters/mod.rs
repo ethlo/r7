@@ -1,8 +1,8 @@
 //! The filters `routes.yaml` can name: where each may be declared, and its settings read and
 //! validated as Java's filter factories read them.
 
-mod configs;
-mod template;
+pub mod configs;
+pub mod template;
 
 use r7_config::bind::bind_value;
 use r7_config::validation::Validation;

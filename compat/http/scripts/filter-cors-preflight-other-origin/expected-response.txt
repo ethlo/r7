@@ -1,0 +1,6 @@
+HTTP/1.1 204 No Content\r\n
+Date: <date>\r\n
+Connection: close\r\n
+Vary: Origin\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n

@@ -1,7 +1,6 @@
 //! The replacement syntax of RewritePath and TemplateRedirect, as Java's `ReplacementTemplate`
 //! parses it: `$1` for a numbered group, `{name}` for a named one, `{query.NAME}` for a query
-//! parameter and `\x` for the literal character x. Only what loading checks is here: the parts
-//! and the refusals.
+//! parameter and `\x` for the literal character x: the parts, and the refusals loading reports.
 
 use fancy_regex::Regex;
 
@@ -33,17 +32,44 @@ impl<'r> Groups<'r> {
     }
 }
 
+/// Where in the target a part lands, which decides how a value is encoded there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Component {
+    Path,
+    QueryOrFragment,
+}
+
 /// One piece of a parsed template.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Part {
     /// Text written in the template.
-    Literal(String),
-    /// A capture group, or a query parameter of the request.
-    Capture,
+    Literal(String, Component),
+    /// A capture group, by number.
+    Group(usize, Component),
+    /// A query parameter of the request (`{query.NAME}`).
+    Query(String, Component),
     /// The unescaped `?` of a decoded template, where the query starts.
     QueryStart,
     /// An escaped character in the query of a decoded template: text, never structure.
-    Data,
+    Data(char),
+}
+
+/// `appendLiteral`: braces sent as written are escaped.
+fn append_literal(literal: &mut String, c: char, wire: bool) {
+    match c {
+        '{' if wire => literal.push_str("%7B"),
+        '}' if wire => literal.push_str("%7D"),
+        c => literal.push(c),
+    }
+}
+
+/// `componentAfter`.
+fn component_after(c: char, current: Component) -> Component {
+    if c == '?' || c == '#' {
+        Component::QueryOrFragment
+    } else {
+        current
+    }
 }
 
 /// Java's `ReplacementTemplate.parse`: the parts of `template`, or the message naming its
@@ -54,16 +80,20 @@ pub fn parse(template: &str, groups: &Groups, wire: bool) -> Result<Vec<Part>, S
     let group_count = groups.count();
     let mut parts = Vec::new();
     let mut literal = String::new();
+    let mut component = Component::Path;
     let mut in_query = false;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
         if c == '\\' && i + 1 < chars.len() && in_query {
-            flush(&mut parts, &mut literal);
-            parts.push(Part::Data);
+            flush(&mut parts, &mut literal, component);
+            parts.push(Part::Data(chars[i + 1]));
             i += 2;
         } else if c == '\\' && i + 1 < chars.len() {
-            literal.push(chars[i + 1]);
+            append_literal(&mut literal, chars[i + 1], wire);
+            if wire {
+                component = component_after(chars[i + 1], component);
+            }
             i += 2;
         } else if c == '$' {
             if chars.get(i + 1) == Some(&'{') {
@@ -87,8 +117,8 @@ pub fn parse(template: &str, groups: &Groups, wire: bool) -> Result<Vec<Part>, S
                 reference = next;
                 i += 1;
             }
-            flush(&mut parts, &mut literal);
-            parts.push(Part::Capture);
+            flush(&mut parts, &mut literal, component);
+            parts.push(Part::Group(reference, component));
         } else if c == '{' {
             let Some(close) = chars[i..].iter().position(|c| *c == '}').map(|p| p + i) else {
                 return Err(format!(
@@ -96,34 +126,43 @@ pub fn parse(template: &str, groups: &Groups, wire: bool) -> Result<Vec<Part>, S
                 ));
             };
             let name: String = chars[i + 1..close].iter().collect();
-            flush(&mut parts, &mut literal);
-            let is_query = name
+            flush(&mut parts, &mut literal, component);
+            let query = name
                 .strip_prefix(&QUERY_PREFIX[1..])
-                .is_some_and(|parameter| !parameter.is_empty());
-            if !is_query && groups.named(&name).is_none() {
-                return Err(format!(
-                    "{{{name}}} needs a source pattern with that named group (write \\{{ for a literal brace)."
-                ));
+                .filter(|parameter| !parameter.is_empty());
+            match query {
+                Some(parameter) => parts.push(Part::Query(parameter.to_owned(), component)),
+                None => match groups.named(&name) {
+                    Some(group) => parts.push(Part::Group(group, component)),
+                    None => {
+                        return Err(format!(
+                            "{{{name}}} needs a source pattern with that named group (write \\{{ for a literal brace)."
+                        ));
+                    }
+                },
             }
-            parts.push(Part::Capture);
             i = close + 1;
         } else if !wire && c == '?' && !in_query {
-            flush(&mut parts, &mut literal);
+            flush(&mut parts, &mut literal, component);
             parts.push(Part::QueryStart);
+            component = Component::QueryOrFragment;
             in_query = true;
             i += 1;
         } else {
-            literal.push(c);
+            append_literal(&mut literal, c, wire);
+            if wire {
+                component = component_after(c, component);
+            }
             i += 1;
         }
     }
-    parts.push(Part::Literal(literal));
+    parts.push(Part::Literal(literal, component));
     Ok(parts)
 }
 
-fn flush(parts: &mut Vec<Part>, literal: &mut String) {
+fn flush(parts: &mut Vec<Part>, literal: &mut String, component: Component) {
     if !literal.is_empty() {
-        parts.push(Part::Literal(std::mem::take(literal)));
+        parts.push(Part::Literal(std::mem::take(literal), component));
     }
 }
 
@@ -138,8 +177,8 @@ pub fn rewrite_parts(pattern: &Regex, replacement: &str) -> Result<Vec<Part>, St
         match part {
             Part::QueryStart => in_query = true,
             _ if !in_query => {}
-            Part::Data => named |= !in_value,
-            Part::Literal(text) => {
+            Part::Data(_) => named |= !in_value,
+            Part::Literal(text, _) => {
                 for c in text.chars() {
                     if c == '&' || (c == '=' && !in_value) {
                         if !in_value && !named {
@@ -152,10 +191,10 @@ pub fn rewrite_parts(pattern: &Regex, replacement: &str) -> Result<Vec<Part>, St
                     }
                 }
             }
-            Part::Capture if !in_value => {
+            Part::Group(..) | Part::Query(..) if !in_value => {
                 return Err("A capture or {query.NAME} after the ? must be in a parameter value (name=$1), so a request can not name a parameter.".to_owned());
             }
-            Part::Capture => {}
+            Part::Group(..) | Part::Query(..) => {}
         }
     }
     if in_query && !in_value {

@@ -1,0 +1,8 @@
+HTTP/1.1 403 Forbidden\r\n
+Date: <date>\r\n
+Connection: close\r\n
+Content-Length: 34\r\n
+Content-Type: text/plain; charset=utf-8\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+Invalid format for cookie: session

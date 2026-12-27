@@ -1,0 +1,6 @@
+HTTP/1.1 200 OK\r\n
+Vary: Accept-Encoding\r\n
+Access-Control-Allow-Credentials: false\r\n
+Content-Length: 2\r\n
+\r\n
+ok

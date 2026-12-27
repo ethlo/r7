@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 r7-config = { path = "../r7-config" }
 r7-core = { path = "../r7-core" }
+fancy-regex = "0.22.0"
 serde.workspace = true
 tokio = { version = "1.55", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 

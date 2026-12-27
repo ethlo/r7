@@ -75,3 +75,270 @@ routes:
         - url: http://127.0.0.1:${COMPAT_DEAD_PORT}
       timeouts:
         connect: 1s
+
+  # Request predicates: each route answers with its own id.
+  - id: p-method
+    match:
+      - PathPrefix: { prefix: /p/method }
+      - Method: { include: [POST, PUT] }
+    filters:
+      - ReturnResponse: { status: 200, body: p-method }
+
+  - id: p-host
+    match:
+      - PathPrefix: { prefix: /p/host }
+      - Host: { hosts: [api.example.com, "[::1]"] }
+    filters:
+      - ReturnResponse: { status: 200, body: p-host }
+
+  - id: p-path
+    match:
+      - Path: { path: /p/path/exact }
+    filters:
+      - ReturnResponse: { status: 200, body: p-path }
+
+  - id: p-match-path
+    match:
+      - MatchPath: { regexp: "/p/match-path/\\d+" }
+    filters:
+      - ReturnResponse: { status: 200, body: p-match-path }
+
+  - id: p-cookie
+    match:
+      - PathPrefix: { prefix: /p/cookie }
+      - Cookie: { name: role, value: admin }
+    filters:
+      - ReturnResponse: { status: 200, body: p-cookie }
+
+  - id: p-has-cookie
+    match:
+      - PathPrefix: { prefix: /p/has-cookie }
+      - HasCookie: { name: session }
+    filters:
+      - ReturnResponse: { status: 200, body: p-has-cookie }
+
+  - id: p-match-cookie
+    match:
+      - PathPrefix: { prefix: /p/match-cookie }
+      - MatchCookie: { name: role, regexp: "user\\d+" }
+    filters:
+      - ReturnResponse: { status: 200, body: p-match-cookie }
+
+  - id: p-query
+    match:
+      - PathPrefix: { prefix: /p/query }
+      - QueryParameter: { name: a b, value: "1+1" }
+    filters:
+      - ReturnResponse: { status: 200, body: p-query }
+
+  - id: p-has-query
+    match:
+      - PathPrefix: { prefix: /p/has-query }
+      - HasQueryParameter: { name: flag }
+    filters:
+      - ReturnResponse: { status: 200, body: p-has-query }
+
+  - id: p-match-query
+    match:
+      - PathPrefix: { prefix: /p/match-query }
+      - MatchQueryParameter: { name: id, regexp: "\\d+" }
+    filters:
+      - ReturnResponse: { status: 200, body: p-match-query }
+
+  - id: p-header
+    match:
+      - PathPrefix: { prefix: /p/header }
+      - RequestHeader: { name: X-Tenant, value: tenant-a }
+    filters:
+      - ReturnResponse: { status: 200, body: p-header }
+
+  - id: p-has-header
+    match:
+      - PathPrefix: { prefix: /p/has-header }
+      - HasRequestHeader: { name: X-Debug }
+    filters:
+      - ReturnResponse: { status: 200, body: p-has-header }
+
+  - id: p-match-header
+    match:
+      - PathPrefix: { prefix: /p/match-header }
+      - MatchRequestHeader: { name: X-Version, regexp: "v\\w+" }
+    filters:
+      - ReturnResponse: { status: 200, body: p-match-header }
+
+  - id: p-remote
+    match:
+      - PathPrefix: { prefix: /p/remote }
+      - RemoteAddr: { source: 10.1.0.0/16 }
+    filters:
+      - ReturnResponse: { status: 200, body: p-remote }
+
+  - id: p-not
+    match:
+      - PathPrefix: { prefix: /p/not }
+      - not:
+          HasRequestHeader: { name: X-Debug }
+    filters:
+      - ReturnResponse: { status: 200, body: p-not }
+
+  # Request filters, in front of the recording upstream.
+  - id: f-query
+    match:
+      - PathPrefix: { prefix: /f/query }
+    filters:
+      - RemoveQueryParameter: { name: drop }
+      - SetQueryParameter: { name: mode, value: "x y" }
+      - AddQueryParameter: { name: added, value: "a&b=c/ø" }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-query-unchanged
+    match:
+      - PathPrefix: { prefix: /f/query-unchanged }
+    filters:
+      - RemoveQueryParameter: { name: absent }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-cookie
+    match:
+      - PathPrefix: { prefix: /f/cookie }
+    filters:
+      - RemoveRequestCookie: { name: tracking }
+      - SetRequestCookie: { name: session, value: replaced }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-auth
+    match:
+      - PathPrefix: { prefix: /f/auth }
+    filters:
+      - InjectBasicAuth: { username: a, password: b }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-response
+    match:
+      - PathPrefix: { prefix: /f/response }
+    filters:
+      - SetStatus: { status: 201 }
+      - SetResponseCookie: { name: pref, value: dark, path: /, max_age: 1h, same_site: Strict }
+      - SetResponseCookie: { name: plain, value: "1", secure: false, http_only: false }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-correlation
+    match:
+      - PathPrefix: { prefix: /f/correlation }
+    filters:
+      - AddCorrelationId: {}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-correlation-trusted
+    match:
+      - PathPrefix: { prefix: /f/trusted-correlation }
+    filters:
+      - AddCorrelationId: { trust_incoming: true }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-require
+    match:
+      - PathPrefix: { prefix: /f/require }
+    filters:
+      - RequireRequestHeader: { name: X-Api-Key, reject_status_code: 401 }
+      - RequireMatchRequestHeader: { name: X-Api-Key, regexp: "[a-z]+" }
+      - RequireQueryParameter: { name: page }
+      - RequireMatchQueryParameter: { name: page, regexp: "\\d+" }
+      - RequireCookie: { name: session, reject_status_code: 403 }
+      - RequireMatchCookie: { name: session, regexp: "s\\d+", reject_status_code: 403 }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-cors
+    match:
+      - PathPrefix: { prefix: /f/cors }
+    filters:
+      - Cors:
+          allowed_origins: [https://app.example.com]
+          allowed_methods: [GET, POST]
+          allowed_headers: [X-Api-Key, Content-Type]
+          max_age: 10m
+          allow_credentials: true
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-cors-any
+    match:
+      - PathPrefix: { prefix: /f/any-cors }
+    filters:
+      - Cors:
+          allowed_origins: ["*"]
+          allowed_methods: [GET]
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-rewrite
+    match:
+      - PathPrefix: { prefix: /f/rewrite }
+    filters:
+      - RewritePath: { regexp: "/f/rewrite/(?<id>\\d+)/(.*)", replacement: "/items/{id}/$2" }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-rewrite-all
+    match:
+      - PathPrefix: { prefix: /f/dash }
+    filters:
+      - RewritePath: { regexp: "-", replacement: _ }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-rewrite-query
+    match:
+      - PathPrefix: { prefix: /f/search }
+    filters:
+      - RewritePath: { regexp: "^/f/search/(\\w+)", replacement: "/search?q=$1&lang={query.lang}&rest=" }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-rewrite-value
+    match:
+      - PathPrefix: { prefix: /f/lang }
+    filters:
+      - RewritePath: { regexp: "^/f/lang/(.*)", replacement: "/lang/{query.lang}/$1" }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-redirect
+    match:
+      - PathPrefix: { prefix: /f/old }
+    filters:
+      - TemplateRedirect: { source: "^/f/old/(.*)", target: "/new/$1?from={query.from}", status: 301 }
+
+  - id: f-redirect-away
+    match:
+      - PathPrefix: { prefix: /f/away }
+    filters:
+      - TemplateRedirect: { source: "/f/away/", target: "https://www.example.com/" }
+
+  - id: f-redirect-plain
+    match:
+      - PathPrefix: { prefix: /f/moved }
+    filters:
+      - TemplateRedirect: { target: /elsewhere }

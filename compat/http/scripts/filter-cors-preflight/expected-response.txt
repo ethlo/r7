@@ -1,0 +1,11 @@
+HTTP/1.1 204 No Content\r\n
+Date: <date>\r\n
+Access-Control-Allow-Credentials: true\r\n
+Access-Control-Allow-Headers: X-Api-Key,Content-Type\r\n
+Access-Control-Allow-Methods: GET,POST\r\n
+Access-Control-Allow-Origin: https://app.example.com\r\n
+Access-Control-Max-Age: 600\r\n
+Connection: close\r\n
+Vary: Origin\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
