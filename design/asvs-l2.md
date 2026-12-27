@@ -40,12 +40,12 @@ The evidence here is that of the Java gateway. [`asvs-l2-rust.md`](asvs-l2-rust.
 | V10 OAuth and OIDC | 3 |  |  |  | 2 | 24 |
 | V11 Cryptography | 5 | 2 |  | 2 | 1 | 4 |
 | V12 Secure Communication | 1 |  |  | 2 | 5 | 1 |
-| V13 Configuration | 5 | 1 |  | 1 | 6 |  |
+| V13 Configuration | 3 | 3 |  | 1 | 6 |  |
 | V14 Data Protection | 4 | 2 |  | 1 | 1 | 1 |
 | V15 Secure Coding and Architecture | 9 | 4 |  |  |  |  |
 | V16 Security Logging and Error Handling | 8 | 2 |  |  | 6 |  |
 | V17 WebRTC |  |  |  |  |  | 7 |
-| **Total** | **76** | **14** | **0** | **9** | **41** | **113** |
+| **Total** | **74** | **16** | **0** | **9** | **41** | **113** |
 
 ## Gaps
 
@@ -354,8 +354,8 @@ Not applicable: the requirements for clients and authorisation servers.
 | V13.2.1 | 2 | Backend communication authenticated | Accepted | r7 presents only static credentials to an upstream (`InjectBasicAuth`, or a fixed header), which ASVS 5.0 does not accept here; mTLS client certificates and short-lived tokens are not supported. Accepted for deployments where the private network is the trust boundary (see Scope). |
 | V13.2.2 | 2 | Least-privilege accounts for backend communication | Operator | The accounts r7 uses towards upstreams are whatever credentials the operator configures. r7's own process runs as UID 65532 on distroless bases, with journals at 0640 in a 0750 directory ([#48](https://github.com/ethlo/r7/pull/48)). |
 | V13.2.3 | 2 | No default credentials for backend services | Operator | r7 ships none, but it cannot tell whether an operator's `InjectBasicAuth` or header credential is a default one. |
-| V13.2.4 | 2 | Allowlist of external resources | Met | Upstream targets and identity providers' key URLs are explicit in the configuration; requests cannot choose one (V1.3.6). |
-| V13.2.5 | 2 | Server-side allowlist for outbound requests | Met | As V13.2.4. |
+| V13.2.4 | 2 | Allowlist of external resources | Partial | Upstream targets and identity providers' key URLs are explicit in the configuration; requests cannot choose one (V1.3.6). A provider may redirect the fetch of its keys to another host, over `https` only: r7 does not hold that host to a list, and only the deployment's egress rules can. |
+| V13.2.5 | 2 | Server-side allowlist for outbound requests | Partial | As V13.2.4. |
 | V13.3.1 | 2 | Secrets management solution | Operator | `${VAR}` interpolation lets secrets come from the environment or a mounted secret rather than the YAML; the vault is the deployment's. |
 | V13.3.2 | 2 | Least privilege for secrets | Operator | Access to the YAML, the environment and mounted secrets is the deployment's. r7 keeps secrets out of its own outputs: `@Sensitive` values are masked in management output and URL credentials redacted in summaries ([#46](https://github.com/ethlo/r7/pull/46)). |
 | V13.4.1 | 1 | No source control metadata served | Operator | `StaticContent` refuses dotfiles, `.git/` included, unless a route sets `serve_hidden_files` ([#50](https://github.com/ethlo/r7/pull/50), `StaticContentHiddenFilesE2ETest`). With it set, keeping `.git/` out of the web root is the operator's job. |

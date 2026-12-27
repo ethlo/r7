@@ -533,14 +533,14 @@ impl JwtAuth {
         if claims.get("iss").and_then(Value::as_str) != Some(issuer) {
             return Err(Refusal::Invalid);
         }
-        let skew_ms = self.clock_skew_seconds.wrapping_mul(1000);
+        let skew_ms = self.clock_skew_seconds.saturating_mul(1000);
         if let Some(exp) = epoch_millis(claims.get("exp"))
-            && exp.wrapping_add(skew_ms) <= now_ms
+            && exp.saturating_add(skew_ms) <= now_ms
         {
             return Err(Refusal::Invalid);
         }
         if let Some(nbf) = epoch_millis(claims.get("nbf"))
-            && nbf.wrapping_sub(skew_ms) >= now_ms
+            && nbf.saturating_sub(skew_ms) >= now_ms
         {
             return Err(Refusal::Invalid);
         }
@@ -626,7 +626,8 @@ fn java_double_text(f: f64) -> String {
     format!("{mantissa}E{exponent}")
 }
 
-/// A NumericDate as nimbus reads it: `Number.longValue()` seconds, times 1000 as Java wraps it
+/// A NumericDate in milliseconds. One too far off for that is the furthest there is on its side
+/// of now, and never wraps around to the other: a time long past must not become a future one.
 fn epoch_millis(value: Option<&Value>) -> Option<i64> {
     let Some(Value::Number(n)) = value else {
         return None;
@@ -635,7 +636,7 @@ fn epoch_millis(value: Option<&Value>) -> Option<i64> {
         Some(i) => i,
         None => n.as_f64().map_or(0, |f| f as i64),
     };
-    Some(seconds.wrapping_mul(1000))
+    Some(seconds.saturating_mul(1000))
 }
 
 fn now_millis() -> i64 {
