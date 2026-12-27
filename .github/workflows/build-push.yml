@@ -2,8 +2,8 @@ name: Build and push images
 
 # A merge to main publishes the development images as :main. A version tag (v1.0.0-beta.1)
 # publishes a release: the same three images tagged with that exact version and nothing else,
-# plus a GitHub release. The same programs in Rust are published beside them, tagged :main-rust or
-# with the version and -rust. No floating tag (latest, 1.0) is ever written for a pre-release: a
+# plus a GitHub release. r7 in Rust is one image, ghcr.io/ethlo/r7, published beside them under the
+# same tags. No floating tag (latest, 1.0) is ever written for a pre-release: a
 # deployment that pins one must never be moved onto a beta behind its back.
 on:
   push:
