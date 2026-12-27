@@ -250,6 +250,12 @@ public final class StatefulJournal implements Journal
         return this.requestLevel != JournalLevel.NONE || this.responseLevel != JournalLevel.NONE;
     }
 
+    @Override
+    public Throwable failure()
+    {
+        return delegate.failure();
+    }
+
     /**
      * @param safeQueryParameters query parameters whose values the request lines keep; every
      *                            other value is fingerprinted like an unsafe header's

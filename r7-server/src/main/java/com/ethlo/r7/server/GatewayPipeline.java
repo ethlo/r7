@@ -219,8 +219,10 @@ public final class GatewayPipeline
             return;
         }
 
-        open(ex, route);
-        executeRequestFilters(ex, route, 0);
+        if (open(ex, route))
+        {
+            executeRequestFilters(ex, route, 0);
+        }
     }
 
     private void openLiveRequest(final ServerExchange ex)
@@ -232,8 +234,10 @@ public final class GatewayPipeline
     /**
      * Everything a request needs before its filters run: its ID, the snapshot filters and the
      * journal see, the exchange's own state, and the journal entry opened at the route's levels.
+     *
+     * @return false if the request was refused, and answered, because it cannot be journaled
      */
-    private void open(final ServerExchange ex, final DefaultGatewayRoute route)
+    private boolean open(final ServerExchange ex, final DefaultGatewayRoute route)
     {
         final String requestId = requestIdGenerator.generate();
         ex.requestId = requestId;
@@ -253,15 +257,25 @@ public final class GatewayPipeline
         if (route.journal().isSilent())
         {
             ex.journal = null;
-            return;
+            return true;
         }
         final Journal rawJournal = journalWriter.getJournal(requestId);
         final StatefulJournal statefulJournal = new StatefulJournal(rawJournal, route.journal(), safeRequestHeaders, safeResponseHeaders, safeQueryParameters, fingerprint);
-        ex.journal = statefulJournal;
         // Before any filter: the rules see the request as the client sent it, and the request
         // level they resolve decides whether its body is captured as it streams.
         statefulJournal.onRequest(ex, ex.attributes());
+
+        // Below FULL nothing is written until the response has gone out, too late to refuse
+        // anything: a shard that has stopped is found here, before the upstream is asked.
+        if (statefulJournal.isAtLeastMetadata() && statefulJournal.failure() != null)
+        {
+            ex.journal = null;
+            sendOwnResponse(ex, HttpStatuses.SERVICE_UNAVAILABLE, ErrorMessages.JOURNAL_UNAVAILABLE.duplicate());
+            return false;
+        }
+        ex.journal = statefulJournal;
         setupJournaling(statefulJournal, ex, requestId);
+        return true;
     }
 
     /**
@@ -286,7 +300,10 @@ public final class GatewayPipeline
         }
         // Before open: the unrouted rules read it when they are checked there.
         ex.unroutedReason = reason;
-        open(ex, unrouted);
+        if (!open(ex, unrouted))
+        {
+            return;
+        }
         ex.attributes().set(UNROUTED_REASON_KEY, reason.configName());
         ex.shortCircuit(new ShortCircuitGatewayResponse(status, MediaTypes.TEXT_PLAIN_UTF8, body));
         shortCircuit(null, ex, unrouted);
@@ -522,6 +539,12 @@ public final class GatewayPipeline
         if (journal != null)
         {
             journal.onResponse(ex, ex.attributes());
+            // The request was let through because nothing was to be journaled then, or the shard
+            // stopped since. The head is not out yet, so the client does not get this answer.
+            if (journal.isAtLeastMetadata() && journal.failure() != null)
+            {
+                throw new IllegalStateException("Request " + ex.requestId() + " cannot be journaled", journal.failure());
+            }
             // A refused upgrade is an ordinary response whose body can be captured: only a 101 tunnel has none
             if (journal.responseLevel() == JournalLevel.FULL && !ex.webSocketUpgraded)
             {
