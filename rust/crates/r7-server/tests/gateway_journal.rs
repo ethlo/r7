@@ -412,9 +412,10 @@ fn compressed(dir: &std::path::Path) -> r7_config::server::ServerConfig {
 
 /// Gives the journal so much to write that it holds back whoever asks, as long as its disk is
 /// stalled.
+/// One past what the journal lets wait: its writer may yet take one, before it finds the disk stalled.
 fn fill_backlog(gateway: &Running) {
     let shard = &gateway.journal.shards()[0];
-    while shard.backlog() < BACKLOG {
+    while shard.backlog() <= BACKLOG {
         gateway
             .journal
             .response_body("filler", &[b'f'; STAGE_SIZE])
