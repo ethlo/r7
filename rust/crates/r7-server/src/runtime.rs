@@ -3,17 +3,18 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use r7_config::cidr::CidrRange;
 use r7_config::server::ServerConfig;
 use r7_core::build::{BuiltRoute, Level, Snapshot};
 use r7_core::routes::{TargetStateOverride, UNROUTED_ROUTE_ID};
 
-use crate::filters::RtFilter;
+use crate::filters::{RtFilter, SimpleMetrics};
 use crate::health::HealthSpec;
 use crate::journaling::{Policy, Rules};
 use crate::matching::{Cond, OverBudget, RequestView};
+use crate::metrics::{Bucket, Registry};
 use crate::recording::Journaling;
 use crate::remote::RemoteAddressResolver;
 use crate::upstream::{Options, Upstream};
@@ -85,6 +86,8 @@ pub struct Route {
     /// Whether the route has an upstream configured, and its targets.
     pub upstream: Option<Arc<Upstream>>,
     pub fallback: Option<String>,
+    /// Its counters, from the first request a `SimpleMetrics` sees
+    counters: OnceLock<Arc<Bucket>>,
 }
 
 impl Route {
@@ -112,7 +115,13 @@ impl Route {
             started_client_request,
             upstream,
             fallback,
+            counters: OnceLock::new(),
         }
+    }
+
+    pub fn counters(&self, filter: &SimpleMetrics) -> &Arc<Bucket> {
+        self.counters
+            .get_or_init(|| filter.registry.bucket(&self.id, filter.capacity, filter.interval))
     }
 
     pub fn matches(&self, request: &RequestView<'_>, draw: &Cell<f64>) -> Result<bool, OverBudget> {
@@ -157,7 +166,7 @@ pub fn upstream_key(built: &BuiltRoute) -> String {
 }
 
 impl Routes {
-    pub fn build(snapshot: &Snapshot, settings: &Settings) -> Result<Self, String> {
+    pub fn build(snapshot: &Snapshot, settings: &Settings, metrics: &Arc<Registry>) -> Result<Self, String> {
         let mut root: Option<Vec<Arc<RtFilter>>> = None;
         let mut groups: HashMap<String, Vec<Arc<RtFilter>>> = HashMap::new();
         let mut upstreams: HashMap<String, Arc<Upstream>> = HashMap::new();
@@ -167,6 +176,7 @@ impl Routes {
             list.push(Arc::new(Self::route(
                 built,
                 settings,
+                metrics,
                 &mut root,
                 &mut groups,
                 &mut upstreams,
@@ -210,6 +220,7 @@ impl Routes {
     fn route(
         built: &BuiltRoute,
         settings: &Settings,
+        metrics: &Arc<Registry>,
         root: &mut Option<Vec<Arc<RtFilter>>>,
         groups: &mut HashMap<String, Vec<Arc<RtFilter>>>,
         upstreams: &mut HashMap<String, Arc<Upstream>>,
@@ -224,7 +235,7 @@ impl Routes {
         let build = |range: &[r7_core::filters::Filter]| {
             range
                 .iter()
-                .map(|f| RtFilter::build(f).map(Arc::new))
+                .map(|f| RtFilter::build(f, metrics).map(Arc::new))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(in_route)
         };
@@ -367,25 +378,40 @@ impl Routes {
     }
 }
 
+/// What outlives a reload of the routes.
+#[derive(Clone, Default)]
+pub struct Shared {
+    /// May only be left out for routes that journal nothing
+    pub journaling: Option<Arc<Journaling>>,
+    pub metrics: Arc<Registry>,
+}
+
+impl Shared {
+    /// The journal and the counters in `storage.work_dir`.
+    pub fn open(config: &ServerConfig, env: r7_config::server::Environment<'_>) -> Result<Self, String> {
+        let journaling = Journaling::open(config, env)?;
+        let metrics = Registry::open(config.storage().work_dir(env).as_ref())?;
+        Ok(Self {
+            journaling: Some(journaling),
+            metrics: Arc::new(metrics),
+        })
+    }
+}
+
 /// Everything a request is handled with.
 pub struct Runtime {
     pub settings: Settings,
     pub routes: Routes,
-    pub journaling: Option<Arc<Journaling>>,
+    pub shared: Shared,
     /// The health monitors of these routes' upstreams, stopped with the runtime
     monitors: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 impl Runtime {
-    /// `journaling` may only be left out for routes that journal nothing.
-    pub fn new(
-        config: &ServerConfig,
-        snapshot: &Snapshot,
-        journaling: Option<Arc<Journaling>>,
-    ) -> Result<Self, String> {
+    pub fn new(config: &ServerConfig, snapshot: &Snapshot, shared: Shared) -> Result<Self, String> {
         let settings = Settings::of(config)?;
-        let routes = Routes::build(snapshot, &settings)?;
-        if journaling.is_none()
+        let routes = Routes::build(snapshot, &settings, &shared.metrics)?;
+        if shared.journaling.is_none()
             && let Some(route) = routes.list.iter().chain(&routes.unrouted).find(|r| r.journal.is_some())
         {
             return Err(format!("route '{}' is journaled, and no journal is open", route.id));
@@ -393,7 +419,7 @@ impl Runtime {
         Ok(Self {
             settings,
             routes,
-            journaling,
+            shared,
             monitors: std::sync::Mutex::new(Vec::new()),
         })
     }
@@ -454,7 +480,7 @@ impl Runtime {
     ) -> Result<Self, String> {
         let config = r7_config::server::load(server.0, server.1, env).map_err(|e| e.to_string())?;
         let snapshot = r7_core::build::build_from(routes.0, routes.1, env).map_err(|e| e.to_string())?;
-        let journaling = crate::recording::Journaling::open(&config, env)?;
-        Self::new(&config, &snapshot, Some(journaling))
+        let shared = Shared::open(&config, env)?;
+        Self::new(&config, &snapshot, shared)
     }
 }

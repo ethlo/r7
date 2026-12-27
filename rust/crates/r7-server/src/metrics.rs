@@ -180,8 +180,7 @@ impl Bucket {
     /// Closes the current interval of the window.
     pub fn tick(&self) {
         let class = |class| self.shards().map(|s| s.client.sum_class(class)).sum();
-        self.window()
-            .tick([class(2), class(4), class(5)], &self.latencies());
+        self.window().tick([class(2), class(4), class(5)], &self.latencies());
     }
 
     /// Continues from what an earlier process counted. What was under way in it is not.
@@ -577,6 +576,8 @@ pub struct Registry {
     /// What an earlier process counted, by route, until a request to that route claims it
     earlier: Mutex<HashMap<String, RouteMetrics>>,
     file: Option<PathBuf>,
+    /// Requests no route matched, which no `SimpleMetrics` sees
+    unrouted: AtomicU64,
     /// A bucket was made, which has ticks of its own
     made: tokio::sync::Notify,
 }
@@ -604,6 +605,15 @@ impl Registry {
 
     fn buckets(&self) -> std::sync::RwLockReadGuard<'_, BTreeMap<String, Arc<Bucket>>> {
         self.buckets.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn unrouted_request(&self) {
+        self.unrouted.fetch_add(1, Relaxed);
+    }
+
+    /// Requests answered 404 because no route matched, since this process started.
+    pub fn unrouted_requests(&self) -> u64 {
+        self.unrouted.load(Relaxed)
     }
 
     /// The counters of `route`, made with this window if it has none yet.
@@ -781,12 +791,20 @@ mod tests {
 
     #[test]
     fn a_restart_keeps_the_counters_of_a_route_no_request_has_reached() {
-        let dir = std::env::temp_dir().join(format!("r7-metrics-{}-{:x}", std::process::id(), crate::ids::next_random()));
+        let dir = std::env::temp_dir().join(format!(
+            "r7-metrics-{}-{:x}",
+            std::process::id(),
+            crate::ids::next_random()
+        ));
         std::fs::create_dir(&dir).expect("a directory");
         let count = |registry: &Registry, route| {
             let bucket = registry.bucket(route, 2, Duration::from_secs(1));
             bucket.request_started();
-            bucket.entry(route, iso_duration).request_statistics.expect("requests").total
+            bucket
+                .entry(route, iso_duration)
+                .request_statistics
+                .expect("requests")
+                .total
         };
         let first = Registry::open(&dir).expect("opens");
         assert_eq!((count(&first, "a"), count(&first, "b")), (1, 1));

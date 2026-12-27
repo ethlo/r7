@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use r7_server::recording::Journaling;
-use r7_server::runtime::Runtime;
+use r7_server::runtime::{Runtime, Shared};
 
 const DEFAULT_UPSTREAM_RESPONSE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok";
 const CLIENT_IDLE: Duration = Duration::from_millis(1000);
@@ -593,7 +593,15 @@ fn start_gateway(env: HashMap<String, String>, listener: std::net::TcpListener) 
     let snapshot = r7_core::build::build_from(&routes_path, &routes, &lookup).expect("routes.yaml loads");
     let journaling = Journaling::open(&config, &lookup).expect("the journal opens");
     let journal = journaling.journal.clone();
-    let runtime = Runtime::new(&config, &snapshot, Some(journaling)).expect("the routes start");
+    let runtime = Runtime::new(
+        &config,
+        &snapshot,
+        Shared {
+            journaling: Some(journaling),
+            ..Shared::default()
+        },
+    )
+    .expect("the routes start");
     let gateway = r7_server::reload::Gateway::new(runtime);
     let served = gateway.clone();
     let port = listener.local_addr().expect("address").port();

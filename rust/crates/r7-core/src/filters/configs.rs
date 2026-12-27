@@ -171,10 +171,25 @@ const MAX_TICKS: u32 = 3600;
 /// The longest SimpleMetrics tick.
 const MAX_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
+impl SimpleMetrics {
+    pub fn period(&self) -> Duration {
+        self.period.map_or(Duration::from_secs(120), |p| p.0)
+    }
+
+    pub fn interval(&self) -> Duration {
+        self.interval.map_or(Duration::from_secs(1), |i| i.0)
+    }
+
+    /// How many intervals the window holds: at most [`MAX_TICKS`] once validated.
+    pub fn ticks(&self) -> usize {
+        let ticks = self.period().as_nanos().checked_div(self.interval().as_nanos());
+        ticks.and_then(|t| usize::try_from(t).ok()).unwrap_or(1)
+    }
+}
+
 impl FilterConfig for SimpleMetrics {
     fn validate(&self, v: &mut Validation) {
-        let period = self.period.map_or(Duration::from_secs(120), |p| p.0);
-        let interval = self.interval.map_or(Duration::from_secs(1), |i| i.0);
+        let (period, interval) = (self.period(), self.interval());
         v.require_positive_duration("interval", Some(interval), MAX_INTERVAL);
         if interval.is_zero() || interval > MAX_INTERVAL {
             return;

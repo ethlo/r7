@@ -6,9 +6,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use r7_core::check;
-use r7_server::recording::Journaling;
 use r7_server::reload::Gateway;
-use r7_server::runtime::Runtime;
+use r7_server::runtime::{Runtime, Shared};
 use tokio::signal::unix::{SignalKind, signal};
 
 #[global_allocator]
@@ -58,14 +57,14 @@ fn run() -> ExitCode {
     // One worker per core this process may run on (its cpuset or affinity, not the host's)
     let workers = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     r7_server::workers::configure(workers);
-    let journaling = match Journaling::open(&loaded.server, &env) {
-        Ok(journaling) => journaling,
+    let shared = match Shared::open(&loaded.server, &env) {
+        Ok(shared) => shared,
         Err(message) => {
             eprintln!("{message}");
             return ExitCode::from(1);
         }
     };
-    let runtime = match Runtime::new(&loaded.server, &loaded.snapshot, Some(journaling.clone())) {
+    let runtime = match Runtime::new(&loaded.server, &loaded.snapshot, shared.clone()) {
         Ok(runtime) => runtime,
         Err(message) => {
             eprintln!("{message}");
@@ -88,7 +87,7 @@ fn run() -> ExitCode {
     let server = loaded.server.clone();
     let (routes_modified, routes_bytes) = (loaded.routes_modified, loaded.routes_bytes);
     // Kept until the journal is closed: it holds the lock on the journal's directory
-    let held = journaling.clone();
+    let held = shared.clone();
     let signalled = Arc::new(AtomicU8::new(0));
     let signal = signalled.clone();
     let workers = others.clone();
@@ -104,6 +103,7 @@ fn run() -> ExitCode {
         let env: r7_server::reload::Env =
             Arc::new(|name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned()));
         let routes = r7_core::check::routes_file(&|name| env(name));
+        tokio::spawn(shared.metrics.clone().run());
         drop(r7_server::reload::watch(
             gateway.clone(),
             routes,
@@ -111,7 +111,7 @@ fn run() -> ExitCode {
                 modified: routes_modified,
                 content: &routes_bytes,
             },
-            r7_server::reload::builder(server, env, Some(journaling)),
+            r7_server::reload::builder(server, env, shared),
         ));
         Ok(())
     };
@@ -123,8 +123,11 @@ fn run() -> ExitCode {
     for thread in others {
         let _ = thread.join();
     }
-    // Every worker is gone, and with it every exchange: nothing is written after this
-    if let Err(e) = held.journal.close() {
+    // Every worker is gone, and with it every exchange: nothing is counted or written after this
+    if let Err(e) = held.metrics.save() {
+        eprintln!("could not save the route metrics: {e}");
+    }
+    if let Some(Err(e)) = held.journaling.map(|j| j.journal.close()) {
         eprintln!("the journal was not closed cleanly, and is recovered at the next start: {e}");
     }
     ExitCode::from(128 + signalled.load(Ordering::Relaxed))

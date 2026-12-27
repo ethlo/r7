@@ -167,6 +167,11 @@ impl Recorder {
         body.split_to(piece.min(body.len()))
     }
 
+    /// How much the exchange has added to the journal.
+    pub fn bytes_written(&self) -> u64 {
+        self.state().journal.bytes_written() as u64
+    }
+
     /// Counts a piece of the request body.
     pub fn count_request_body(&self, length: usize) {
         self.state().request_body_bytes += length as u64;
@@ -324,7 +329,7 @@ fn response_line(status: u16) -> Vec<u8> {
 }
 
 /// A response head's size on the wire, as Java counts it.
-fn head_bytes(headers: &Headers) -> u64 {
+pub fn head_bytes(headers: &Headers) -> u64 {
     let fields: usize = headers
         .iter()
         .map(|(name, value)| {

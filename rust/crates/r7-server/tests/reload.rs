@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use r7_config::server::ServerConfig;
 use r7_server::reload::{self, Builder, Gateway, Loaded};
+use r7_server::runtime::Shared;
 
 fn routes(ids: &[&str]) -> String {
     let mut text = String::from("routes:\n");
@@ -18,7 +19,7 @@ fn routes(ids: &[&str]) -> String {
 }
 
 fn build() -> Builder {
-    reload::builder(ServerConfig::default(), Arc::new(|_: &str| None), None)
+    reload::builder(ServerConfig::default(), Arc::new(|_: &str| None), Shared::default())
 }
 
 fn ids(gateway: &Gateway) -> Vec<String> {

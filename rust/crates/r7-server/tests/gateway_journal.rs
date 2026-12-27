@@ -12,7 +12,7 @@ use r7_journal::shard::{BACKLOG, STAGE_SIZE};
 use r7_journal_fbs as fbs;
 use r7_server::recording::Journaling;
 use r7_server::reload::Gateway;
-use r7_server::runtime::Runtime;
+use r7_server::runtime::{Runtime, Shared};
 
 const KEY: &str = "compat-fingerprint-key-of-at-least-32-characters";
 
@@ -52,7 +52,15 @@ fn start_with(name: &str, routes: &str, config: fn(&std::path::Path) -> r7_confi
     let snapshot = r7_core::build::build_from("routes.yaml".as_ref(), routes, &env).expect("routes.yaml");
     let journaling = Journaling::open(&config, &env).expect("the journal opens");
     let journal = journaling.journal.clone();
-    let runtime = Runtime::new(&config, &snapshot, Some(journaling)).expect("the routes start");
+    let runtime = Runtime::new(
+        &config,
+        &snapshot,
+        Shared {
+            journaling: Some(journaling),
+            ..Shared::default()
+        },
+    )
+    .expect("the routes start");
     let gateway = Gateway::new(runtime);
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
     listener.set_nonblocking(true).expect("non-blocking");
@@ -621,7 +629,7 @@ fn an_exchange_cut_off_in_a_filter_is_recorded_by_the_response_rules() {
 fn runtime(routes: &str) -> Result<r7_server::runtime::Runtime, String> {
     let snapshot = r7_core::build::build_from("routes.yaml".as_ref(), routes, &env).expect("routes.yaml");
     let server = config(&std::env::temp_dir().join("r7-gateway-journal-unopened"));
-    r7_server::runtime::Runtime::new(&server, &snapshot, None)
+    r7_server::runtime::Runtime::new(&server, &snapshot, Shared::default())
 }
 
 /// A route whose rules can only cap a body or say NONE again journals nothing, and needs no
