@@ -411,8 +411,11 @@ fn a_stopped_journal_refuses_what_it_cannot_record() {
     ]
     .concat();
     let gateway = start("stopped", &routes);
-    // The disk goes away: the shard stops when it needs its next segment
-    std::fs::remove_dir_all(&gateway.dir).expect("removed");
+    // The disk goes away: the shard stops when it needs its next segment. Its warmer may be
+    // creating one meanwhile, which leaves the directory not empty for a moment
+    while gateway.dir.exists() {
+        let _ = std::fs::remove_dir_all(&gateway.dir);
+    }
     for _ in 0..100 {
         let _ = gateway
             .connect()
