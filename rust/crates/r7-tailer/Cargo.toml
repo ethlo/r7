@@ -11,10 +11,16 @@ publish.workspace = true
 [dependencies]
 r7-journal = { path = "../r7-journal" }
 r7-journal-fbs = { path = "../r7-journal-fbs" }
+aws-lc-rs = "1.20"
 base64 = "0.23"
 bytes = "1"
 crc32c = "0.6"
+data-encoding = "2.11"
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
+lru = "0.19"
+regex = "1.13"
+uuid = { version = "1.30", features = ["v4"] }
+zstd = { version = "0.13", default-features = false }
 
 [dev-dependencies]
 serde_json = { workspace = true }

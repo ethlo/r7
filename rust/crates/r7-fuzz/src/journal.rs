@@ -1,5 +1,6 @@
 //! The tailer on journal segments nobody wrote.
 
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -9,8 +10,11 @@ use r7_tailer::event;
 use r7_tailer::exchange::{Exchange, ExchangeListener, Incomplete, Refusal};
 use r7_tailer::integrity::Silent;
 use r7_tailer::json::{Bodies, write_line};
+use r7_tailer::outputs::{LineBodies, LineFiles, Outputs};
 use r7_tailer::reassembly::{Origin, Reassembler, ReassemblyOptions, Start};
+use r7_tailer::rolling::{OPEN_SUFFIX, Rollover};
 use r7_tailer::tailer::{Stop, Tailer};
+use r7_tailer::warc::{WarcOptions, WarcWriter};
 
 /// Every exchange as its line, which must be one JSON object
 #[derive(Default)]
@@ -43,16 +47,18 @@ const OPTIONS: ReassemblyOptions = ReassemblyOptions {
     max_in_flight: 4,
 };
 
-/// A whole segment file, sealed or active (first byte 0 or 1), or the entries of one (2), each
-/// as [`packed`] has it: the checksums of a segment keep a fuzzer from what is inside.
+/// A whole segment file, sealed or active (first byte 0 or 1), or the entries of one, each as
+/// [`packed`] has it, to lines (2) or to files (3): the checksums of a segment keep a fuzzer from
+/// what is inside.
 pub fn journal(data: &[u8]) {
     let Some((&which, rest)) = data.split_first() else {
         return;
     };
-    match which % 3 {
+    match which % 4 {
         0 => segment("shard-0-1-1-1-2.r7f", rest),
         1 => segment("shard-0-1-1.flux", rest),
-        _ => entries(rest),
+        2 => drop(entries(rest, Lines::default())),
+        _ => files(rest),
     }
 }
 
@@ -70,8 +76,39 @@ fn segment(name: &str, bytes: &[u8]) {
     again.tick().expect("only the disk can fail a tick");
 }
 
-fn entries(mut data: &[u8]) {
-    let mut reassembler = Reassembler::new(Lines::default(), OPTIONS);
+/// Whatever the entries are, the files can be written and sealed, the index of a WARC file too
+fn files(data: &[u8]) {
+    let dir = Dir::new();
+    let rollover = || Rollover {
+        directory: dir.0.clone(),
+        prefix: "r7".to_owned(),
+        max_size: 64 * 1024,
+        max_age: Duration::from_secs(60),
+    };
+    let options = WarcOptions {
+        level: 1,
+        bodies: true,
+        index: true,
+        remembered: NonZeroUsize::new(2).expect("not zero"),
+    };
+    let warc = WarcWriter::new(rollover(), &options).expect("opened");
+    let lines = r7_tailer::outputs::Lines::new(
+        Box::new(LineFiles::new(rollover()).expect("opened")),
+        LineBodies::Inline,
+    );
+    let mut outputs = entries(data, Outputs::new(Some(warc), false, Some(lines)));
+    outputs.close().expect("sealed");
+    for file in std::fs::read_dir(&dir.0).expect("listed") {
+        let name = file.expect("listed").file_name();
+        assert!(
+            !name.to_string_lossy().ends_with(OPEN_SUFFIX),
+            "{name:?} was not sealed"
+        );
+    }
+}
+
+fn entries<L: ExchangeListener>(mut data: &[u8], listener: L) -> L {
+    let mut reassembler = Reassembler::new(listener, OPTIONS);
     let mut sequence = 0;
     while let Some((lengths, rest)) = data.split_first_chunk::<4>() {
         let [a, b, c, d] = *lengths;
@@ -98,11 +135,12 @@ fn entries(mut data: &[u8]) {
             .expect("nothing is refused");
     }
     let _ = reassembler.resume_points();
+    reassembler.into_listener()
 }
 
-/// `entries` for the target, those of 64 KB and more left out
-pub fn packed<'a>(entries: impl Iterator<Item = &'a Entry>) -> Vec<u8> {
-    let mut out = vec![2];
+/// `entries` for the target, those of 64 KB and more left out, to lines or to files
+pub fn packed<'a>(entries: impl Iterator<Item = &'a Entry>, to_files: bool) -> Vec<u8> {
+    let mut out = vec![if to_files { 3 } else { 2 }];
     for entry in entries {
         let (Ok(fb), Ok(raw)) = (u16::try_from(entry.fb.len()), u16::try_from(entry.raw.len())) else {
             continue;

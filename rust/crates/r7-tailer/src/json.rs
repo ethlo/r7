@@ -381,7 +381,7 @@ const ESCAPES: [u8; 256] = {
 };
 
 /// A JSON string of UTF-8 `text`.
-fn quote(out: &mut Vec<u8>, text: &[u8]) {
+pub(crate) fn quote(out: &mut Vec<u8>, text: &[u8]) {
     out.push(b'"');
     let mut plain = 0;
     for (index, &byte) in text.iter().enumerate() {
@@ -417,6 +417,15 @@ pub trait LineOutput {
     /// line and fail after it.
     fn is_atomic(&self) -> bool {
         false
+    }
+
+    /// For an output of files: finishes one that is full or old.
+    fn roll_if_due(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn close(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 

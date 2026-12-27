@@ -106,6 +106,16 @@ impl Body {
         self.fragments.iter().map(Vec::len).sum()
     }
 
+    pub fn sha256(&self) -> [u8; 32] {
+        let mut digest = aws_lc_rs::digest::Context::new(&aws_lc_rs::digest::SHA256);
+        for fragment in &self.fragments {
+            digest.update(fragment);
+        }
+        let mut sum = [0; 32];
+        sum.copy_from_slice(digest.finish().as_ref());
+        sum
+    }
+
     pub fn is_empty(&self) -> bool {
         self.fragments.iter().all(Vec::is_empty)
     }
@@ -175,6 +185,17 @@ impl Exchange {
             Some(end) => end.proxy_start != -1,
             None => self.upstream_request.start_line.is_some() || self.upstream_response.start_line.is_some(),
         }
+    }
+
+    /// The checksum the gateway recorded of a body and that of what was read of it, if they
+    /// differ. A recorded one is the whole condition: a body nothing was read of does not match it.
+    pub fn mismatch(&self, kind: BodyKind) -> Option<(Checksum, Checksum)> {
+        let end = self.end.as_ref()?;
+        let (journaled, observed) = match kind {
+            BodyKind::Request => (end.request_checksum, self.request_body.observed),
+            BodyKind::Response => (end.response_checksum, self.response_body.observed),
+        };
+        (journaled != Checksum::NotRecorded && journaled != observed).then_some((journaled, observed))
     }
 }
 
