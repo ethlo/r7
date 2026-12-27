@@ -3,11 +3,13 @@
 //!
 //! It writes one more crate into r7's own workspace, a `main` that registers every plug-in, and
 //! builds that. So r7 and what it is made of keep the versions, the release profile and the
-//! compiled dependencies of the published image, and only what a plug-in adds is new.
+//! compiled dependencies of the published image, and only what a plug-in adds is new. Where a
+//! plug-in needs a newer version of something, it says which.
 
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::path::Path;
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Stdio};
 
 use toml::{Table, Value};
 
@@ -40,19 +42,24 @@ fn run() -> Result<(), String> {
         .and_then(|()| std::fs::write(member.join("src/main.rs"), generated.main));
     written.map_err(|e| format!("cannot write {}: {e}", member.display()))?;
 
+    let locked = locked()?;
+    // Settles the versions: those Cargo.lock has, and what the plug-ins add
+    cargo(&["metadata", "--format-version", "1"], Stdio::null())?;
+    let given_up: Vec<_> = locked.difference(&self::locked()?).cloned().collect();
+    if !given_up.is_empty() {
+        println!(
+            "r7-build: a plug-in needs other versions than the published image has of: {}",
+            given_up.join(", ")
+        );
+    }
+
     let target = host()?;
     // The tailer and reaper beside it are built already. They are named because Cargo chooses the
     // features of what they share for all it is asked to build: without them those crates would
     // be others than the compiled ones, and than those the profile was made of
-    let status = Command::new("cargo")
-        .current_dir(WORKSPACE)
-        .args(["build", "--release", "--target", &target])
-        .args(["-p", NAME, "-p", "r7-tailer", "-p", "r7-reaper"])
-        .status()
-        .map_err(|e| format!("cannot run cargo: {e}"))?;
-    if !status.success() {
-        return Err("the gateway did not build; the messages above say why".to_owned());
-    }
+    let build = ["build", "--locked", "--release", "--target", &target];
+    let packages = ["-p", NAME, "-p", "r7-tailer", "-p", "r7-reaper"];
+    cargo(&[&build[..], &packages].concat(), Stdio::inherit())?;
     let built = Path::new(WORKSPACE)
         .join("target")
         .join(&target)
@@ -64,6 +71,37 @@ fn run() -> Result<(), String> {
         .map_err(|e| format!("cannot write {}: {e}", out.display()))?;
     println!("{} has: {}", out.display(), generated.names.join(", "));
     Ok(())
+}
+
+/// Runs Cargo in r7's workspace; what it says on standard error is for whoever builds the image.
+fn cargo(args: &[&str], stdout: Stdio) -> Result<(), String> {
+    let status = Command::new("cargo")
+        .current_dir(WORKSPACE)
+        .args(args)
+        .stdout(stdout)
+        .status()
+        .map_err(|e| format!("cannot run cargo: {e}"))?;
+    if !status.success() {
+        return Err("the gateway did not build; the messages above say why".to_owned());
+    }
+    Ok(())
+}
+
+/// Every crate of the workspace's Cargo.lock, with its version.
+fn locked() -> Result<BTreeSet<String>, String> {
+    let file = Path::new(WORKSPACE).join("Cargo.lock");
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    crates(&text).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+fn crates(lock: &str) -> Result<BTreeSet<String>, String> {
+    let lock: Table = lock.parse().map_err(|e| format!("{e}"))?;
+    let packages = lock.get("package").and_then(Value::as_array);
+    let named = |package: &Value| {
+        let text = |key| package.get(key).and_then(Value::as_str);
+        Some(format!("{} {}", text("name")?, text("version")?))
+    };
+    Ok(packages.into_iter().flatten().filter_map(named).collect())
 }
 
 /// The platform this compiler makes programs for.
@@ -87,28 +125,31 @@ struct Generated {
 
 /// The crate for the plug-ins of `text`, whose relative paths start in `directory`.
 fn generate(text: &str, directory: &Path) -> Result<Generated, String> {
-    let mut plugins: Table = text.parse().map_err(|e| format!("{e}"))?;
+    let plugins: Table = text.parse().map_err(|e| format!("{e}"))?;
     if plugins.is_empty() {
         return Err("it lists no plug-in".to_owned());
     }
     let mut calls = String::new();
-    for (name, plugin) in &mut plugins {
+    let mut dependencies = Table::from_iter([(
+        "r7".to_owned(),
+        Value::Table(Table::from_iter([("path".to_owned(), Value::from("../r7"))])),
+    )]);
+    let names = plugins.keys().cloned().collect();
+    for (at, (name, plugin)) in plugins.into_iter().enumerate() {
         if name == "r7" {
             return Err("r7 is the gateway itself, not a plug-in".to_owned());
         }
-        match plugin {
-            Value::String(_) => {}
-            Value::Table(plugin) => absolute(name, plugin, directory)?,
+        let mut plugin = match plugin {
+            Value::String(version) => Table::from_iter([("version".to_owned(), Value::from(version))]),
+            Value::Table(plugin) => plugin,
             _ => return Err(format!("{name} must be a version or a table with a path or git")),
-        }
-        // As a path in the program and not a variable of it, so that no name can clash
-        let _ = writeln!(calls, "    ::{}::register(&mut gateway);", name.replace('-', "_"));
+        };
+        absolute(&name, &mut plugin, directory)?;
+        // A name of ours for it in the program: its own can be a keyword, or not that of its library
+        plugin.entry("package").or_insert_with(|| Value::from(name));
+        let _ = writeln!(calls, "    plugin_{at}::register(&mut gateway);");
+        dependencies.insert(format!("plugin_{at}"), Value::Table(plugin));
     }
-    let names = plugins.keys().cloned().collect();
-    plugins.insert(
-        "r7".to_owned(),
-        Value::Table(Table::from_iter([("path".to_owned(), Value::from("../r7"))])),
-    );
     let manifest = Table::from_iter([
         (
             "package".to_owned(),
@@ -118,7 +159,7 @@ fn generate(text: &str, directory: &Path) -> Result<Generated, String> {
                 ("edition".to_owned(), Value::from("2024")),
             ])),
         ),
-        ("dependencies".to_owned(), Value::Table(plugins)),
+        ("dependencies".to_owned(), Value::Table(dependencies)),
         ("lints".to_owned(), Value::Table(Table::new())),
     ]);
     Ok(Generated {
@@ -162,20 +203,29 @@ mod tests {
         let text = "geo-ip = { git = 'https://example.com/geo', tag = '1.2' }\nown = { path = '.', package = 'example-plugin' }\nthird = '1'\n";
         let generated = generate(text, &example).expect("three plug-ins");
         assert_eq!(generated.names, ["geo-ip", "own", "third"]);
-        for name in ["geo_ip", "own", "third"] {
-            assert!(
-                generated
-                    .main
-                    .contains(&format!("    ::{name}::register(&mut gateway);\n"))
-            );
+        for at in 0..3 {
+            let call = format!("    plugin_{at}::register(&mut gateway);\n");
+            assert!(generated.main.contains(&call), "{}", generated.main);
         }
         let manifest: Table = generated.manifest.parse().expect("TOML");
         let dependencies = manifest["dependencies"].as_table().expect("a table");
-        assert_eq!(dependencies["geo-ip"]["tag"].as_str(), Some("1.2"));
-        assert_eq!(dependencies["third"].as_str(), Some("1"));
-        assert_eq!(dependencies["r7"]["path"].as_str(), Some("../r7"));
-        let own = dependencies["own"]["path"].as_str().expect("a path");
+        let of = |at: &str, key: &str| dependencies[at].get(key).and_then(Value::as_str);
+        assert_eq!(of("plugin_0", "package"), Some("geo-ip"));
+        assert_eq!(of("plugin_0", "tag"), Some("1.2"));
+        assert_eq!(of("plugin_1", "package"), Some("example-plugin"));
+        assert_eq!(of("plugin_2", "package"), Some("third"));
+        assert_eq!(of("plugin_2", "version"), Some("1"));
+        assert_eq!(of("r7", "path"), Some("../r7"));
+        let own = of("plugin_1", "path").expect("a path");
         assert_eq!(Path::new(own), example.canonicalize().expect("there"));
+    }
+
+    #[test]
+    fn the_versions_of_a_lock_file_are_read() {
+        let lock =
+            "version = 4\n[[package]]\nname = 'a'\nversion = '1.0.0'\n[[package]]\nname = 'a'\nversion = '2.0.0'\n";
+        let expected = ["a 1.0.0", "a 2.0.0"].map(str::to_owned);
+        assert_eq!(crates(lock), Ok(BTreeSet::from(expected)));
     }
 
     #[test]

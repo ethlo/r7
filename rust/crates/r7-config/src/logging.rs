@@ -80,9 +80,16 @@ pub fn start(env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
 fn levels(value: Option<&str>) -> Result<Targets, String> {
     match value.map(str::trim).filter(|v| !v.is_empty()) {
         None => Ok(Targets::new().with_default(LevelFilter::INFO)),
-        Some(value) => value
-            .parse()
-            .map_err(|e| format!("{VARIABLE}={value} is not a level or a list of them: {e}")),
+        Some(value) => {
+            let refused = |e: &dyn fmt::Display| format!("{VARIABLE}={value} is not a level or a list of them: {e}");
+            // A part named without a level would be a misspelled level that logs nothing else
+            let mut rest = LevelFilter::INFO;
+            for level in value.split(',').map(str::trim).filter(|d| !d.contains('=')) {
+                rest = level.parse().map_err(|e| refused(&e))?;
+            }
+            let levels: Targets = value.parse().map_err(|e| refused(&e))?;
+            Ok(levels.with_default(rest))
+        }
     }
 }
 
@@ -112,14 +119,15 @@ mod tests {
             (Some("warn"), "r7_server", Level::INFO, false),
             (Some("info,r7_tailer=debug"), "r7_tailer::tailer", Level::DEBUG, true),
             (Some("info,r7_tailer=debug"), "r7_server", Level::DEBUG, false),
+            (Some("r7_tailer=debug"), "r7_server", Level::INFO, true),
+            (Some("r7_tailer=debug,error"), "r7_server", Level::INFO, false),
         ] {
             let levels = levels(value).expect("levels");
             assert_eq!(levels.would_enable(target, &level), said, "{value:?} {target} {level}");
         }
-        assert!(
-            levels(Some("a=loud"))
-                .expect_err("refused")
-                .starts_with("R7_LOG=a=loud")
-        );
+        for value in ["a=loud", "debgu", "info,r7_tailer"] {
+            let refused = levels(Some(value)).expect_err("refused");
+            assert!(refused.starts_with(&format!("R7_LOG={value} ")), "{refused}");
+        }
     }
 }
