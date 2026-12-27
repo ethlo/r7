@@ -162,5 +162,7 @@ Of [Performance tuning](performance_tuning.md):
   and the advice hold, including where to keep the journal and room for page cache in a container's memory limit.
   There is no fault-ahead thread, because the Rust gateway writes segments with ordinary writes and does not map them,
   so leave `pre_fault` off.
-- **[Journal compression](performance_tuning.md#journal-compression-compression-and-compression_level)**: holds as it is.
+- **[Journal compression](performance_tuning.md#journal-compression-compression-and-compression_level)**: the settings and
+  the advice hold. A crash while the disk holds the writer up loses about 128 KB of entries for each shard, not 64 KB, since
+  up to two full stages wait for the writer. The writer also compresses the entries larger than a stage.
 - **Pollers, start-up and garbage collection**: do not apply.
