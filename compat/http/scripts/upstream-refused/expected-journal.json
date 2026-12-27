@@ -23,9 +23,9 @@
     "method" : "GET",
     "path" : "/dead/a",
     "protocol" : "HTTP/1.1",
-    "targets" : [ "http://127.0.0.1:33983" ],
+    "targets" : [ "http://127.0.0.1:<port>" ],
     "headers" : {
-      "Host" : [ "127.0.0.1:33983" ],
+      "Host" : [ "127.0.0.1:<port>" ],
       "X-Forwarded-For" : [ "127.0.0.1" ],
       "X-Forwarded-Host" : [ "api.example.com" ],
       "X-Forwarded-Proto" : [ "http" ],
