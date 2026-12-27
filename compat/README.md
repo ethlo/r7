@@ -244,7 +244,7 @@ Rust runner keep its gateway's journal there, with the time each script began, a
 The counters are compared for every script not in `hyper-divergences.txt`, apart from two of the
 listener's: a request Helidon refuses before the Java gateway sees it, and hyper lets through, is
 counted by the Rust one; and a body read from the upstream but not sent (a filter made the answer a
-`204`) is in Java's `bytes_sent` and not in Rust's.
+`204` or `205`) is in Java's `bytes_sent` and not in Rust's.
 
 `hyper-divergences.txt` lists the scripts the Rust gateway answers differently because hyper
 reads HTTP/1.1 differently from Helidon, each with the reason. The Rust runner checks they still

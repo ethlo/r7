@@ -453,6 +453,15 @@ routes:
       targets:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
 
+  - id: f-reset-content
+    match:
+      - PathPrefix: { prefix: /f/reset-content }
+    filters:
+      - SetStatus: { status: 205 }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
   - group: two-limiters
     match:
       - PathPrefix: { prefix: /f/two-limiters }
@@ -519,6 +528,15 @@ routes:
       - StaticContent:
           directories: ["${COMPAT_STATIC_DIR}/main"]
       - RemoveResponseHeader: { name: X-Content-Type-Options }
+
+  - id: static-reset-content
+    match:
+      - PathPrefix: { prefix: /static-reset }
+    filters:
+      - StripPathPrefix: { parts: 1 }
+      - StaticContent:
+          directories: ["${COMPAT_STATIC_DIR}/main"]
+      - SetStatus: { status: 205 }
 
   - id: static-spa
     match:

@@ -153,7 +153,7 @@ final class HelidonGatewayExchange extends BlockingServerExchange
     protected void sendNoBody()
     {
         final int status = this.res.status().code();
-        if ("HEAD".equalsIgnoreCase(method()) && parsedAsHttp1() && status != 204 && status != 304 && !this.res.headers().contains(HeaderNames.CONTENT_LENGTH))
+        if ("HEAD".equalsIgnoreCase(method()) && parsedAsHttp1() && status != 204 && status != 205 && status != 304 && !this.res.headers().contains(HeaderNames.CONTENT_LENGTH))
         {
             // The upstream did not say how long the body would be. Helidon would say 0; this says
             // what a GET would be sent (RFC 9112 §6.1)

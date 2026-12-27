@@ -1,0 +1,7 @@
+GET /f/reset-content/first HTTP/1.1\r\n
+Host: api.example.com\r\n
+\r\n
+GET /f/reset-content/second HTTP/1.1\r\n
+Host: api.example.com\r\n
+Connection: close\r\n
+\r\n
