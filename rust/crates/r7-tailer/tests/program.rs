@@ -255,12 +255,13 @@ fn a_reader_that_stopped_reading_does_not_keep_it_from_stopping() {
     let mut running = program.start();
     let mut out = running.stdout.take().expect("piped");
     program.write(0..1000);
-    // Until no more goes in. Half its size, as a line does not always fit in what is left of a page
+    // Until no more goes in. Half of what it holds, as a line does not always fit in what is left of a page
+    let holds = rustix::pipe::fcntl_getpipe_size(&out).expect("a pipe") as u64;
     let mut before = 0;
     wait_until("the pipe is full", || {
         std::thread::sleep(Duration::from_millis(50));
         let waiting = rustix::io::ioctl_fionread(&out).expect("a pipe");
-        waiting > 32 * 1024 && std::mem::replace(&mut before, waiting) == waiting
+        waiting > holds / 2 && std::mem::replace(&mut before, waiting) == waiting
     });
     send(&running, Signal::TERM);
     assert_eq!(running.wait().expect("waited").code(), Some(143));
