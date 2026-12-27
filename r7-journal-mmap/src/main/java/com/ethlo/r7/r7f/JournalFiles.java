@@ -62,16 +62,11 @@ public final class JournalFiles
      */
     public static boolean forceDirectory(final Path directory) throws IOException
     {
-        final FileChannel channel;
-        try
-        {
-            channel = FileChannel.open(directory, StandardOpenOption.READ);
-        }
-        catch (final IOException | UnsupportedOperationException e)
+        if (!isPosix(directory))
         {
             return false;
         }
-        try (channel)
+        try (FileChannel channel = FileChannel.open(directory, StandardOpenOption.READ))
         {
             channel.force(true);
         }

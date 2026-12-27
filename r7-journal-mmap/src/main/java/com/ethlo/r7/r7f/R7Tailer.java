@@ -1384,6 +1384,7 @@ public final class R7Tailer
             }
             catch (final IOException e)
             {
+                saveFailed = true;
                 logger.error("Could not remove the obsolete checkpoint file {}: {}", checkpointPath, e.getMessage());
             }
             return;
