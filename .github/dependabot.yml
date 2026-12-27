@@ -27,6 +27,9 @@ updates:
       cargo-minor-and-patch:
         update-types: ["minor", "patch"]
     open-pull-requests-limit: 10
+    ignore:
+      # Fits the code bin/flatc generates, so the two move together
+      - dependency-name: flatbuffers
 
   - package-ecosystem: docker
     directory: /
