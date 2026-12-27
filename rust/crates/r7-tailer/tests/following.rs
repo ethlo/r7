@@ -78,6 +78,10 @@ fn a_commit_ends_the_wait_and_so_does_a_stop() {
     });
     assert!(begun.elapsed() < Duration::from_secs(30));
 
+    // A stop comes before what is committed since
+    whole(&journal, "third");
+    assert!(!tailer.wait_for_news(long));
+
     // Without a journal there is no counter to watch either
     let empty = TempDir::new("wait-empty");
     let (tailer, _) = common::tailer(&empty);
@@ -244,6 +248,26 @@ fn open_exchanges_that_cannot_be_read_again_yet_hold_up_their_shard() {
             assert!(told.incomplete.is_empty() && told.integrity.is_empty());
         }
     }
+}
+
+#[test]
+fn a_stop_before_open_exchanges_are_read_again_keeps_them_for_the_next_run() {
+    let dir = TempDir::new("stopped-replay");
+    let first = journal(&dir, 0);
+    request(&first, "open");
+    first.close().expect("closed");
+    one_tick(&dir);
+    let second = journal(&dir, 0);
+    end(&second, "open");
+    second.close().expect("closed");
+
+    let stop = Stop::default();
+    stop.stop();
+    let (mut stopped, told) = tailer_with(&dir, options(), stop);
+    stopped.tick().expect("a tick");
+    stopped.shutdown();
+    assert!(told.borrow().delivered().is_empty() && told.borrow().incomplete.is_empty());
+    assert_eq!(one_tick(&dir).borrow().delivered(), ["open"]);
 }
 
 /// The Java tailer compares no sequences, so of two exchanges that began in one batch it may have
