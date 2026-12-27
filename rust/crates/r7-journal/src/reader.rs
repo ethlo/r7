@@ -84,6 +84,9 @@ pub struct Fragments<'a, S: Source + ?Sized> {
     limit: u64,
     block: u64,
     codec: u16,
+    /// The first read that failed. Unreadable bytes are not damaged ones: reading stops there,
+    /// and the caller decides nothing from what it did not see.
+    failed: std::cell::RefCell<Option<std::io::Error>>,
 }
 
 impl<'a, S: Source + ?Sized> Fragments<'a, S> {
@@ -96,7 +99,17 @@ impl<'a, S: Source + ?Sized> Fragments<'a, S> {
             limit: limit.min(size),
             block,
             codec,
+            failed: std::cell::RefCell::new(None),
         }
+    }
+
+    /// The read error that stopped reading, if one did. Taken: asked once.
+    pub fn take_failure(&self) -> Option<std::io::Error> {
+        self.failed.borrow_mut().take()
+    }
+
+    fn has_failed(&self) -> bool {
+        self.failed.borrow().is_some()
     }
 
     pub fn limit(&self) -> u64 {
@@ -105,13 +118,20 @@ impl<'a, S: Source + ?Sized> Fragments<'a, S> {
 
     fn bytes(&self, at: u64, length: u64) -> Result<Vec<u8>, String> {
         let mut out = vec![0; length as usize];
-        self.file
-            .read_at(&mut out, at)
-            .map_err(|e| format!("cannot read at offset {at}: {e}"))?;
+        if let Err(e) = self.file.read_at(&mut out, at) {
+            let problem = format!("cannot read at offset {at}: {e}");
+            self.failed.borrow_mut().get_or_insert(e);
+            return Err(problem);
+        }
         Ok(out)
     }
 
     pub fn read(&self, position: u64) -> Read {
+        let read = self.read_fragment(position);
+        if self.has_failed() { Read::End } else { read }
+    }
+
+    fn read_fragment(&self, position: u64) -> Read {
         let start = format::entry_start(position, self.block);
         if start + MIN_FRAGMENT_SIZE > self.limit {
             return Read::End;
@@ -375,7 +395,18 @@ pub fn scan<S: Source + ?Sized>(fragments: &Fragments<'_, S>, tail: Tail, mut vi
     };
     while position < fragments.limit {
         let record = match fragments.read(position) {
-            Read::End => break,
+            Read::End => {
+                // Bytes before the declared end that cannot hold even a fragment: a writer
+                // never ends a segment so, so something was cut short. Padding is not that.
+                if tail == Tail::Final
+                    && damage.is_none()
+                    && !fragments.has_failed()
+                    && format::entry_start(position, fragments.block) < fragments.limit
+                {
+                    damage = Some((position, "truncated entry at the end of a sealed segment".into()));
+                }
+                break;
+            }
             Read::Record(record) => record,
             Read::Unwritten { at } => {
                 damage.get_or_insert((at, unwritten.into()));

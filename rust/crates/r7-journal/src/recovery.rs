@@ -147,6 +147,11 @@ fn recover_file(path: &Path, name: &str, events: &mut Vec<Event>) -> Result<(), 
     }
     let fragments = Fragments::new(&file, size, preamble.block_size, preamble.codec);
     let scan = reader::scan(&fragments, Tail::Uncommitted, |_| {});
+    if let Some(e) = fragments.take_failure() {
+        // Bytes that could not be read are not damage: sealing at what was read would hide
+        // entries that may read again later. Quarantined, it is kept and read once it can be.
+        return Err(Unreadable(format!("segment could not be read: {e}")));
+    }
     for event in &scan.integrity {
         events.push(Event::Integrity {
             segment: name.to_string(),

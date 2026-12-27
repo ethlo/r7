@@ -78,9 +78,13 @@ impl Segment {
     /// Takes a warmed file as the active segment, writing its preamble now.
     pub fn start(warmed: Warmed, size: u64, block_size: u32, codec: u16) -> io::Result<Segment> {
         let created = now_millis();
-        warmed
-            .file
-            .write_all_at(&Preamble::encode(warmed.sequence, created, block_size, codec), 0)?;
+        let preamble = Preamble::encode(warmed.sequence, created, block_size, codec);
+        if let Err(e) = warmed.file.write_all_at(&preamble, 0) {
+            // It never held an entry: left behind, a lower-numbered file nobody writes to
+            // would stand in front of every later segment of the shard
+            let _ = std::fs::remove_file(&warmed.path);
+            return Err(e);
+        }
         Ok(Segment {
             file: warmed.file,
             path: warmed.path,

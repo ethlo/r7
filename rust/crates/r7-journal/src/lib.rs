@@ -47,6 +47,9 @@ pub fn read_segment(path: &Path) -> io::Result<SegmentRead> {
     let mut records = Vec::new();
     let fragments = reader::Fragments::new(&file, limit, preamble.block_size, preamble.codec);
     let mut scan = reader::scan(&fragments, reader::Tail::Final, |record| records.push(record));
+    if let Some(e) = fragments.take_failure() {
+        return Err(e);
+    }
     integrity.append(&mut scan.integrity);
     match preamble.seal {
         None => integrity.push(Integrity::CorruptRegion {
