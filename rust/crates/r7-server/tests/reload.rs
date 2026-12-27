@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use r7_config::server::ServerConfig;
-use r7_server::reload::{self, Builder, Gateway};
+use r7_server::reload::{self, Builder, Gateway, Loaded};
 
 fn routes(ids: &[&str]) -> String {
     let mut text = String::from("routes:\n");
@@ -32,6 +32,21 @@ fn start(dir: &Path, first: &str) -> (Arc<Gateway>, std::path::PathBuf) {
     (Gateway::new(runtime), file)
 }
 
+fn watch(gateway: &Arc<Gateway>, file: &Path, loaded: &str, settle_ms: u64) -> tokio::task::JoinHandle<()> {
+    let modified = std::fs::metadata(file).unwrap().modified().ok();
+    reload::watch_every(
+        gateway.clone(),
+        file.to_owned(),
+        Loaded {
+            modified,
+            content: loaded.as_bytes(),
+        },
+        build(),
+        Duration::from_millis(20),
+        Duration::from_millis(settle_ms),
+    )
+}
+
 fn temp_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("r7-reload-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -43,13 +58,7 @@ fn temp_dir(name: &str) -> std::path::PathBuf {
 async fn a_settled_change_goes_live_and_a_refused_one_leaves_the_routes() {
     let dir = temp_dir("settled");
     let (gateway, file) = start(&dir, &routes(&["a"]));
-    let watcher = reload::watch_every(
-        gateway.clone(),
-        file.clone(),
-        build(),
-        Duration::from_millis(20),
-        Duration::from_millis(60),
-    );
+    let watcher = watch(&gateway, &file, &routes(&["a"]), 60);
     let before = gateway.status().loaded_at;
     std::fs::write(&file, routes(&["a", "b"])).unwrap();
     tokio::time::sleep(Duration::from_millis(20)).await;
@@ -64,9 +73,17 @@ async fn a_settled_change_goes_live_and_a_refused_one_leaves_the_routes() {
     assert_eq!(ids(&gateway), ["a", "b"], "a file that does not load changes nothing");
     assert!(gateway.status().rejected_at.is_some());
 
+    std::fs::write(&file, routes(&["a", "b", "c"])).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(ids(&gateway), ["a", "b", "c"]);
+    assert!(
+        gateway.status().rejected_at.is_none(),
+        "a load clears the refusal before it"
+    );
+
     std::fs::remove_file(&file).unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(ids(&gateway), ["a", "b"], "nor does a missing file");
+    assert_eq!(ids(&gateway), ["a", "b", "c"], "nor does a missing file");
     watcher.abort();
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -75,13 +92,7 @@ async fn a_settled_change_goes_live_and_a_refused_one_leaves_the_routes() {
 async fn a_file_still_being_written_is_not_loaded_halfway() {
     let dir = temp_dir("halfway");
     let (gateway, file) = start(&dir, &routes(&["a"]));
-    let watcher = reload::watch_every(
-        gateway.clone(),
-        file.clone(),
-        build(),
-        Duration::from_millis(20),
-        Duration::from_millis(100),
-    );
+    let watcher = watch(&gateway, &file, &routes(&["a"]), 100);
     // A writer that keeps changing the file faster than it settles: a prefix of the routes
     // list is valid YAML, and must never go live
     for n in 1..=5 {
@@ -93,6 +104,19 @@ async fn a_file_still_being_written_is_not_loaded_halfway() {
     }
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(ids(&gateway), ["r0", "r1", "r2", "r3", "r4"]);
+    watcher.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn an_edit_made_while_starting_up_is_loaded() {
+    let dir = temp_dir("startup");
+    let (gateway, file) = start(&dir, &routes(&["a"]));
+    // Startup read "a"; the file already says otherwise when the watcher begins
+    std::fs::write(&file, routes(&["a", "late"])).unwrap();
+    let watcher = watch(&gateway, &file, &routes(&["a"]), 60);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(ids(&gateway), ["a", "late"]);
     watcher.abort();
     let _ = std::fs::remove_dir_all(&dir);
 }

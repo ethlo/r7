@@ -76,7 +76,11 @@ impl Gateway {
         runtime.start_health_checks();
         let previous = self.current.swap(runtime);
         previous.stop_health_checks();
-        self.status.lock().unwrap_or_else(PoisonError::into_inner).loaded_at = SystemTime::now();
+        // Loaded: an earlier refusal no longer describes what runs
+        *self.status.lock().unwrap_or_else(PoisonError::into_inner) = Status {
+            loaded_at: SystemTime::now(),
+            rejected_at: None,
+        };
     }
 
     fn rejected(&self) {
@@ -125,19 +129,28 @@ pub fn builder(server: ServerConfig, env: Env) -> Builder {
     })
 }
 
-/// Polls `path` and reloads the gateway's routes when it changes; runs until aborted.
-pub fn watch(gateway: Arc<Gateway>, path: PathBuf, build: Builder) -> tokio::task::JoinHandle<()> {
-    watch_every(gateway, path, build, POLL_INTERVAL, SETTLE_TIME)
+/// The file as startup loaded it: its time, seen just before it was read, and its bytes.
+pub struct Loaded<'a> {
+    pub modified: Option<SystemTime>,
+    pub content: &'a [u8],
+}
+
+/// Polls `path` and reloads the gateway's routes when it changes from what startup `loaded`;
+/// runs until aborted. Reading and building run off the async threads.
+pub fn watch(gateway: Arc<Gateway>, path: PathBuf, loaded: Loaded<'_>, build: Builder) -> tokio::task::JoinHandle<()> {
+    watch_every(gateway, path, loaded, build, POLL_INTERVAL, SETTLE_TIME)
 }
 
 pub fn watch_every(
     gateway: Arc<Gateway>,
     path: PathBuf,
+    loaded: Loaded<'_>,
     build: Builder,
     interval: Duration,
     settle: Duration,
 ) -> tokio::task::JoinHandle<()> {
-    let mut known = read(&path).ok().map(|(fingerprint, _)| fingerprint);
+    // An edit between startup's read and now differs from this, so it is loaded once settled
+    let mut known = Some(Fingerprint::of(loaded.modified, loaded.content));
     tokio::spawn(async move {
         let mut ticks = tokio::time::interval(interval);
         ticks.tick().await;
@@ -146,7 +159,8 @@ pub fn watch_every(
             ticks.tick().await;
             // Between an unlink and the rename that replaces it, or deleted: keep the running
             // routes and look again next time
-            let Ok((current, content)) = read(&path) else {
+            let reading = path.clone();
+            let Ok(Ok((current, content))) = tokio::task::spawn_blocking(move || read(&reading)).await else {
                 pending = None;
                 continue;
             };
@@ -170,9 +184,14 @@ pub fn watch_every(
             pending = None;
             known = Some(current);
             // What is loaded is the content fingerprinted, not a second read that could differ
-            let loaded = r7_core::check::decode(&path, content)
-                .map_err(|e| e.to_string())
-                .and_then(|text| build(&path, &text));
+            let (building, builder) = (path.clone(), build.clone());
+            let loaded = tokio::task::spawn_blocking(move || {
+                r7_core::check::decode(&building, content)
+                    .map_err(|e| e.to_string())
+                    .and_then(|text| builder(&building, &text))
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("building the routes failed: {e}")));
             match loaded {
                 Ok(runtime) => {
                     gateway.replace(runtime);

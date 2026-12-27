@@ -91,6 +91,7 @@ fn run() -> ExitCode {
     }
     // Worker 0 is this thread, and it also watches routes.yaml
     let server = loaded.server.clone();
+    let (routes_modified, routes_bytes) = (loaded.routes_modified, loaded.routes_bytes);
     let reloads = move |gateway: &Arc<Gateway>| {
         let env: r7_server::reload::Env =
             Arc::new(|name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned()));
@@ -98,6 +99,10 @@ fn run() -> ExitCode {
         drop(r7_server::reload::watch(
             gateway.clone(),
             routes,
+            r7_server::reload::Loaded {
+                modified: routes_modified,
+                content: &routes_bytes,
+            },
             r7_server::reload::builder(server, env),
         ));
     };

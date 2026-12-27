@@ -31,6 +31,9 @@ pub struct Outcome {
 pub struct Loaded {
     pub server: server::ServerConfig,
     pub snapshot: build::Snapshot,
+    /// routes.yaml as read, and its time as seen just before: what a reload compares against
+    pub routes_bytes: Vec<u8>,
+    pub routes_modified: Option<std::time::SystemTime>,
 }
 
 /// Loads server.yaml and routes.yaml as startup does: `Err` with what `--validate-only` would
@@ -88,7 +91,10 @@ fn attempt(
     let server_text = if server_exists { Some(read(&server)?) } else { None };
     let config = server::load(&server, server_text.as_deref(), env).map_err(Failure::Config)?;
     *checking = Some(routes.display().to_string());
-    let snapshot = build::build_from(&routes, &read(&routes)?, env).map_err(Failure::Config)?;
+    let routes_modified = std::fs::metadata(&routes).and_then(|m| m.modified()).ok();
+    let routes_bytes = read_bytes(&routes)?;
+    let routes_text = decode(&routes, routes_bytes.clone()).map_err(Failure::Config)?;
+    let snapshot = build::build_from(&routes, &routes_text, env).map_err(Failure::Config)?;
     let line = if server_exists {
         format!("{} and {} OK", routes.display(), server.display())
     } else {
@@ -103,6 +109,8 @@ fn attempt(
         Loaded {
             server: config,
             snapshot,
+            routes_bytes,
+            routes_modified,
         },
     ))
 }
@@ -149,8 +157,11 @@ fn require_routes_file(routes: &Path) -> Result<(), Failure> {
 }
 
 fn read(file: &Path) -> Result<String, Failure> {
-    let bytes = std::fs::read(file).map_err(|e| Failure::Message(format!("cannot read {}: {e}", file.display())))?;
-    decode(file, bytes).map_err(Failure::Config)
+    decode(file, read_bytes(file)?).map_err(Failure::Config)
+}
+
+fn read_bytes(file: &Path) -> Result<Vec<u8>, Failure> {
+    std::fs::read(file).map_err(|e| Failure::Message(format!("cannot read {}: {e}", file.display())))
 }
 
 /// Java's `ConfigurationManager.decode`: see [`r7_config::yaml::decode`].

@@ -60,9 +60,12 @@ fn listener(addr: SocketAddr, reuse_port: bool) -> std::io::Result<std::net::Tcp
 #[cfg(target_os = "linux")]
 fn bind_all(addr: SocketAddr, count: usize) -> std::io::Result<Vec<std::net::TcpListener>> {
     if addr.port() != 0 {
-        // SO_REUSEPORT would join another process's group on the port: a plain socket first
-        // finds the port taken
-        drop(listener(addr, false)?);
+        // SO_REUSEPORT would join another process's group on the port: a plain bind first
+        // finds the port taken. Bound only, never listening, so no client connects to it.
+        use socket2::{Domain, Protocol, Socket, Type};
+        let probe = Socket::new(Domain::for_address(addr), Type::STREAM, Some(Protocol::TCP))?;
+        probe.set_reuse_address(true)?;
+        probe.bind(&addr.into())?;
     }
     let first = listener(addr, true)?;
     // Port 0: the others take the port the first was given
@@ -97,15 +100,18 @@ pub async fn serve_gateway(listener: TcpListener, gateway: Arc<Gateway>) -> std:
     gateway.current().start_health_checks();
     let open = gateway.connection_places();
     loop {
-        let Ok(permit) = open.clone().acquire_owned().await else {
-            return Ok(());
-        };
         let (stream, peer) = match listener.accept().await {
             Ok(accepted) => accepted,
             Err(_) => {
                 tokio::time::sleep(Duration::from_millis(10)).await;
                 continue;
             }
+        };
+        // Accepted first, then placed: a listener waiting for a place holds one connection,
+        // never a place another listener's client needs. At most one connection per listener
+        // waits here past max_connections; the rest stay in the backlog.
+        let Ok(permit) = open.clone().acquire_owned().await else {
+            return Ok(());
         };
         tokio::spawn(connection(
             gateway.clone(),
@@ -117,16 +123,24 @@ pub async fn serve_gateway(listener: TcpListener, gateway: Arc<Gateway>) -> std:
 }
 
 async fn connection(gateway: Arc<Gateway>, stream: TcpStream, peer: SocketAddr, slot: ConnectionSlot) {
-    let runtime = gateway.current();
     let _ = stream.set_nodelay(true);
-    let settings = &runtime.settings;
-    let (idle, head) = (settings.idle_timeout, settings.request_parse_timeout);
+    // The listener's settings, copied: the connection must not keep these routes alive past a
+    // reload (each request takes the routes in service when it comes)
+    let (idle, head, max_header_count, max_head_bytes) = {
+        let settings = &gateway.current().settings;
+        (
+            settings.idle_timeout,
+            settings.request_parse_timeout,
+            settings.max_header_count,
+            settings.max_head_bytes,
+        )
+    };
     let mut builder = http1::Builder::new();
     builder
         .timer(TokioTimer::new())
         .title_case_headers(true)
-        .max_headers(HYPER_MAX_HEADERS.max(settings.max_header_count + 1))
-        .max_buf_size((settings.max_head_bytes as usize).saturating_mul(4).max(64 * 1024))
+        .max_headers(HYPER_MAX_HEADERS.max(max_header_count + 1))
+        .max_buf_size((max_head_bytes as usize).saturating_mul(4).max(64 * 1024))
         // With a timer, hyper reads heads under its own 30 s timeout unless told not to: the
         // watchdog below keeps both of r7's clocks
         .header_read_timeout(None)

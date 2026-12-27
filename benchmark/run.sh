@@ -557,18 +557,17 @@ start_gateway() {
   fi
 }
 
-# The r7-rust peer's image: the one named, else built once from rust/ in this checkout.
+# The r7-rust peer's image: the one named, else built from rust/ as it is in this checkout,
+# uncommitted changes included, once per run (Docker reuses what did not change).
 r7_rust_image() {
   if [[ -n "$PEER_R7_RUST_IMAGE" ]]; then
     echo "$PEER_R7_RUST_IMAGE"
     return
   fi
-  local tag="r7-rust-bench:$(git -C "$HERE/.." rev-parse --short HEAD 2>/dev/null || echo local)"
-  if ! docker image inspect "$tag" >/dev/null 2>&1; then
-    log "building $tag from rust/ (once per commit)"
-    docker build -q -t "$tag" -f "$HERE/peers/r7-rust/Dockerfile" "$HERE/../rust" >&2 \
-      || die "could not build the r7-rust peer image"
-  fi
+  local tag="r7-rust-bench:local"
+  log "building $tag from rust/"
+  docker build -q -t "$tag" -f "$HERE/peers/r7-rust/Dockerfile" "$HERE/../rust" >&2 \
+    || die "could not build the r7-rust peer image"
   PEER_R7_RUST_IMAGE="$tag"
   echo "$tag"
 }
