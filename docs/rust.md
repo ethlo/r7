@@ -79,8 +79,7 @@ checkpoint file, so each carries on where the other stopped. The gateway and the
 time, in any order.
 
 **Stop one gateway before you start the other on the same journal directory.** Two gateways never share a
-`work_dir`. The Rust gateway refuses to start where another Rust gateway is running, but neither notices one of the
-other kind.
+[`work_dir`](config.md#storage-journaling-storage): the second one refuses to start, whichever kind each of them is.
 
 ## What is different
 
