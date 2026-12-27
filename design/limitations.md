@@ -12,13 +12,21 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
 - **The management port is unauthenticated.** It binds to 127.0.0.1 by default. The container
   images bind it to all interfaces so that a published port works, and keeping it off untrusted
   networks is the operator's job (`docs/config.md`, "Management configuration").
-- **JVM only.** There is no native image ([`native-image.md`](native-image.md)).
+- **No native image of the JVM gateway** ([`native-image.md`](native-image.md)). The gateway in
+  `rust/` is a native program.
+- **No HTTP/2 in the Rust gateway.** `http.enable_http2: true` is refused.
+- **Regular expressions in the Rust gateway** are read as `java.util.regex` reads them, apart from
+  rare corners: `(?i)` and `\b` know letters outside ASCII without `(?u)` and `(?U)`, `$` is the
+  very end of the text and not also the place before a last line break, and `\X`, `\N{…}`,
+  `\p{java…}`, `\p{In…}`, an `&&` with nothing after it, a blank inside an escape under `(?x)` (`\x 41`) and a reference to
+  a group the pattern does not have are refused at startup (`compat/vectors/regexes.json`).
 - **HTTP/1.1 to upstreams.** Clients may use h2c, but the upstream hop is always HTTP/1.1.
   There is no HTTP/3, because neither Níma nor the JDK has an HTTP/3 server
   ([`upstream.md`](upstream.md)).
 - **Static credentials towards upstreams.** There is no mTLS or token exchange, and no
   per-upstream trust store or pinning. The JVM trust store decides which certificates are
-  trusted ([`asvs-l2.md`](asvs-l2.md), V12.3.4 and V13.2.1).
+  trusted ([`asvs-l2.md`](asvs-l2.md), V12.3.4 and V13.2.1); the Rust gateway has Mozilla's roots,
+  or the ones `SSL_CERT_FILE` and `SSL_CERT_DIR` name.
 - **No lockout in `BasicAuth`.** Put a `RateLimiter` in front of it on any route that untrusted
   clients can reach (`docs/config.md`, "Password guessing").
 - **The journal fingerprints sensitive values and never removes them.** A header or query

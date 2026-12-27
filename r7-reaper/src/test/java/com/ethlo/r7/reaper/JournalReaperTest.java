@@ -9,9 +9,17 @@ import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
+
+import com.ethlo.r7.journal.api.TailerProgress;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 class JournalReaperTest
 {
@@ -112,6 +120,58 @@ class JournalReaperTest
 
         assertThat(numberedSealedQuarantine).doesNotExist();
         assertThat(numberedActiveQuarantine).doesNotExist();
+    }
+
+    @Test
+    void doesNotCountASegmentItCouldNotDelete() throws IOException
+    {
+        final long tenDaysAgo = ageMillis(Duration.ofDays(10));
+        // A directory with something in it cannot be deleted, not by root either
+        final Path stuck = Files.createDirectory(journalDir.resolve(
+                "shard-0-" + tenDaysAgo + "-1-" + tenDaysAgo + "-" + tenDaysAgo + ".r7f"));
+        Files.createFile(stuck.resolve("file"));
+
+        final JournalReaper reaper = new JournalReaper(journalDir, Duration.ofDays(7));
+        assertThat(reaper.sweep()).isZero();
+
+        Files.delete(stuck.resolve("file"));
+        assertThat(reaper.sweep()).isEqualTo(1);
+        assertThat(stuck).doesNotExist();
+    }
+
+    @Test
+    void warnsOnceAboutANameThatTellsNoAge() throws IOException
+    {
+        touch("shard-not-a-timestamp.r7f");
+        // With tailers to ask, the age is wanted for both limits
+        final JournalReaper reaper = new JournalReaper(journalDir, Duration.ofDays(7), List.of(checkpoints()), Duration.ZERO);
+
+        final Logger logger = (Logger) LoggerFactory.getLogger(JournalReaper.class);
+        final ListAppender<ILoggingEvent> logged = new ListAppender<>();
+        logged.start();
+        logger.addAppender(logged);
+        try
+        {
+            reaper.sweep();
+            reaper.sweep();
+            assertThat(logged.list).extracting(ILoggingEvent::getFormattedMessage)
+                    .containsExactly("Could not determine an age for shard-not-a-timestamp.r7f from its filename; leaving it alone");
+
+            touch("shard-another.r7f");
+            reaper.sweep();
+            assertThat(logged.list).hasSize(2);
+        }
+        finally
+        {
+            logger.detachAppender(logged);
+        }
+    }
+
+    private Path checkpoints() throws IOException
+    {
+        final Path directory = Files.createDirectory(journalDir.resolve("checkpoints"));
+        Files.createFile(directory.resolve(TailerProgress.FILE_NAME));
+        return directory;
     }
 
     @Test

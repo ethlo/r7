@@ -20,7 +20,7 @@ use serde::de::DeserializeOwned;
 
 use super::{Exchange, ShortCircuit};
 pub use crate::breaker::OutcomeKind as UpstreamOutcome;
-use crate::completion::Completion;
+use crate::completion::{Completion, Ending};
 use crate::headers::Headers;
 use crate::matching::RequestView;
 use crate::params;
@@ -342,7 +342,15 @@ impl ClientRequest<'_> {
     }
 
     /// Who the filter found the client to be, for the journal. `scheme` says how: `api_key`.
+    ///
+    /// # Panics
+    /// With a scheme that is not in ASCII. The request is then answered with 500.
     pub fn set_identity(&mut self, scheme: &'static str, subject: &str, username: Option<&str>) {
+        assert!(
+            scheme.is_ascii(),
+            "the scheme '{}' is not in ASCII",
+            scheme.escape_debug()
+        );
         self.0.identity = Some(Identity {
             scheme,
             issuer: None,
@@ -371,7 +379,11 @@ impl UpstreamRequest<'_> {
 
     /// Sets the path, given decoded. One that could be read in two ways, as with `..` in it, is
     /// refused with 400 before it is sent.
+    ///
+    /// # Panics
+    /// With one that does not begin with `/`, which answers the request with 500.
     pub fn set_path(&mut self, path: &str) {
+        assert!(path.starts_with('/'), "a path begins with a slash");
         self.0.upstream_uri = Some(crate::filters::encode_path(path));
     }
 
@@ -526,12 +538,19 @@ impl Kept {
             attachments: std::mem::take(&mut ex.attachments),
         })
     }
+
+    /// Another answer went out than the one it was made of.
+    pub(super) fn answered(&mut self, status: u16, response: &Headers) {
+        self.status = status;
+        self.response = response.clone();
+    }
 }
 
 /// The last stage: the exchange as it went.
 pub struct Completed<'a> {
     kept: &'a Kept,
     upstream: crate::breaker::Outcome,
+    delivered: bool,
     duration: Duration,
 }
 
@@ -552,6 +571,12 @@ impl Completed<'_> {
             status: self.kept.status,
             headers: &self.kept.response,
         }
+    }
+
+    /// Whether all of that response was handed to the client's connection. `false` when its body
+    /// broke off, or the client left before its end.
+    pub fn delivered(&self) -> bool {
+        self.delivered
     }
 
     /// The id of the route the request matched.
@@ -716,11 +741,17 @@ pub fn response_predicate<P: ResponsePredicate>(to: &mut Extensions) {
 }
 
 /// Tells `filter` that the exchange is over. Nobody is left to answer, so a panic ends here.
-pub(crate) fn completed(filter: &dyn AnyFilter, exchange: &Completion, upstream: crate::breaker::Outcome) {
+pub(crate) fn completed(
+    filter: &dyn AnyFilter,
+    exchange: &Completion,
+    upstream: crate::breaker::Outcome,
+    ending: Ending,
+) {
     let Some(kept) = &exchange.kept else { return };
     let told = Completed {
         kept,
         upstream,
+        delivered: exchange.sent || ending == Ending::Delivered,
         duration: kept.started.elapsed(),
     };
     let _ = catch_unwind(AssertUnwindSafe(|| filter.on_completed(&told)));
