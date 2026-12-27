@@ -397,8 +397,8 @@ pub fn request_headers(target: &Target, preserve_host: bool, f: &Forward<'_>) ->
             &target.address.host_header
         },
     );
-    for (name, value) in f.headers.iter() {
-        if [
+    out.extend_from(f.headers, |name| {
+        ![
             "Host",
             "Expect",
             "X-Forwarded-For",
@@ -407,11 +407,7 @@ pub fn request_headers(target: &Target, preserve_host: bool, f: &Forward<'_>) ->
         ]
         .iter()
         .any(|n| name.eq_ignore_ascii_case(n))
-        {
-            continue;
-        }
-        out.add(name, value);
-    }
+    });
     let mut chain: Vec<&str> = f.headers.all("X-Forwarded-For").collect();
     chain.push(f.forwarded_for);
     out.add("X-Forwarded-For", chain.join(", "));
@@ -491,7 +487,7 @@ fn is_hop_by_hop(name: &str) -> bool {
 pub struct ResponseHead {
     pub status: u16,
     /// The headers relayed to the client, in order.
-    pub relayed: Vec<(String, String)>,
+    pub relayed: Headers,
     /// The length the upstream declared, when it framed its body by one.
     pub content_length: Option<u64>,
 }
@@ -506,12 +502,21 @@ pub fn response_head(status: u16, headers: &http::HeaderMap) -> Result<ResponseH
     let mut tokens: Vec<String> = Vec::new();
     let mut length: i64 = -1;
     let mut chunked = false;
-    for (name, value) in headers {
-        let value = latin1(value.as_bytes());
-        if value.chars().any(|c| (c < ' ' && c != '\t') || c == '\u{7f}') {
-            return Err(format!("Upstream sent a control character in header {name}"));
+    for (wire_name, wire_value) in headers {
+        if wire_value
+            .as_bytes()
+            .iter()
+            .any(|&b| (b < b' ' && b != b'\t') || b == 0x7f)
+        {
+            return Err(format!("Upstream sent a control character in header {wire_name}"));
         }
-        let name = name.as_str();
+        let name = wire_name.as_str();
+        // Text only for the fields read here; the rest go on as they came
+        let value = if ["content-length", "transfer-encoding", "connection"].contains(&name) {
+            latin1(wire_value.as_bytes())
+        } else {
+            String::new()
+        };
         if name.eq_ignore_ascii_case("Content-Length") {
             length = merge_content_length(length, &value)?;
         } else if name.eq_ignore_ascii_case("Transfer-Encoding") {
@@ -525,11 +530,11 @@ pub fn response_head(status: u16, headers: &http::HeaderMap) -> Result<ResponseH
             tokens.extend(value.split(',').map(|t| t.trim_matches([' ', '\t']).to_owned()));
         }
         if !is_hop_by_hop(name) {
-            head.relayed.push((name.to_owned(), value));
+            head.relayed.add_wire(wire_name.clone(), wire_value.clone());
         }
     }
     for token in tokens.iter().filter(|t| !t.is_empty()) {
-        head.relayed.retain(|(n, _)| !n.eq_ignore_ascii_case(token));
+        head.relayed.remove(token);
     }
     if !chunked && length >= 0 {
         head.content_length = Some(length as u64);

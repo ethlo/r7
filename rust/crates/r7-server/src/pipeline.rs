@@ -24,7 +24,7 @@ use crate::paths;
 use crate::remote::{self, RemoteInfo};
 use crate::runtime::{Route, Runtime};
 use crate::sanitize::sanitize;
-use crate::upstream::{self, ConnectError, Forward, Target, Upstream, latin1, latin1_bytes};
+use crate::upstream::{self, ConnectError, Forward, Target, Upstream, latin1};
 use r7_core::filters::configs::stays_on_template_origin;
 use r7_core::filters::template::{Component, Part};
 
@@ -169,9 +169,9 @@ impl Exchange {
         }
         let mut headers = Headers::new();
         for (name, value) in request.headers() {
-            let value = latin1(value.as_bytes());
-            size += name.as_str().len() as u64 + 2 + units(&value) + 2;
-            headers.add(name.as_str(), value);
+            // One character per byte, as Java reads it
+            size += name.as_str().len() as u64 + 2 + value.len() as u64 + 2;
+            headers.add_wire(name.clone(), value.clone());
         }
         let header_count = headers.len();
         // The authority of an absolute-form target is the request's host
@@ -305,17 +305,10 @@ impl Exchange {
         if self.close_after {
             headers.append(http::header::CONNECTION, http::HeaderValue::from_static("close"));
         }
-        for (name, value) in self.response.iter() {
-            // Framing is hyper's: a Transfer-Encoding a filter set would contradict it
-            if name.eq_ignore_ascii_case("Transfer-Encoding") {
-                continue;
-            }
-            let name = http::HeaderName::from_bytes(name.as_bytes());
-            let value = latin1_bytes(value).and_then(|v| http::HeaderValue::from_bytes(&v).ok());
-            if let (Ok(name), Some(value)) = (name, value) {
-                headers.append(name, value);
-            }
-        }
+        // Framing is hyper's: a Transfer-Encoding a filter set would contradict it. A field that
+        // cannot go on the wire is left out.
+        self.response
+            .write_to(headers, |name| name.eq_ignore_ascii_case("Transfer-Encoding"));
         response
     }
 
@@ -1219,13 +1212,7 @@ fn upstream_request(ex: &Exchange, target: &Target, headers: &Headers, body: RtB
     let mut request = Request::new(body);
     *request.method_mut() = http::Method::from_bytes(ex.method.as_bytes()).ok()?;
     *request.uri_mut() = http::Uri::try_from(path).ok()?;
-    let out = request.headers_mut();
-    for (name, value) in headers.iter() {
-        let name = http::HeaderName::from_bytes(name.as_bytes()).ok()?;
-        let value = http::HeaderValue::from_bytes(&latin1_bytes(value)?).ok()?;
-        out.append(name, value);
-    }
-    Some(request)
+    headers.write_to(request.headers_mut(), |_| false).then_some(request)
 }
 
 async fn exchange_with(
@@ -1329,9 +1316,7 @@ async fn exchange_with(
         return switch_protocols(ex, response, head, permit);
     }
     ex.status = status;
-    for (name, value) in &head.relayed {
-        ex.response.add(name.as_str(), value.as_str());
-    }
+    ex.response.extend_from(&head.relayed, |_| true);
     let sender = conn.sender;
     let pool = target.clone();
     let on_end: Box<dyn FnOnce() + Send + Sync> = Box::new(move || {
@@ -1410,9 +1395,7 @@ fn switch_protocols(
     };
     ex.status = 101;
     ex.upgraded = true;
-    for (name, value) in &head.relayed {
-        ex.response.add(name.as_str(), value.as_str());
-    }
+    ex.response.extend_from(&head.relayed, |_| true);
     ex.response.set("Upgrade", upgrade);
     ex.response.set("Connection", "Upgrade");
     let upstream_side = hyper::upgrade::on(&mut response);
