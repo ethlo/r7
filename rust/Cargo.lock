@@ -982,6 +982,7 @@ dependencies = [
  "r7-config",
  "r7-core",
  "rcgen",
+ "rustix",
  "rustls",
  "serde",
  "serde_json",

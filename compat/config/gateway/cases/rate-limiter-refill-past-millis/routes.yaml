@@ -1,0 +1,26 @@
+# A refill past what milliseconds count is past what nanoseconds count too: a config error
+# about the refill, not a limiter that cannot be built. A period of 300 years is refused as a
+# period, before the refill is worked out.
+routes:
+  - id: refill
+    match:
+      - PathPrefix: {prefix: /refill}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    filters:
+      - RateLimiter:
+          capacity: 2000000
+          refill_tokens: 1
+          refill_period: 100000d
+  - id: period
+    match:
+      - PathPrefix: {prefix: /period}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    filters:
+      - RateLimiter:
+          capacity: 1
+          refill_tokens: 1
+          refill_period: 109575d
