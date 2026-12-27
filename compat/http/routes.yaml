@@ -534,6 +534,21 @@ routes:
       targets:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
 
+  - id: f-sample-never
+    match:
+      - PathPrefix: { prefix: /f/sample }
+      - Sample: { rate: 1 }
+      - not: { Sample: { rate: 1 } }
+    filters:
+      - ReturnResponse: { status: 200, body: never }
+
+  - id: f-sample
+    match:
+      - PathPrefix: { prefix: /f/sample }
+      - Sample: { rate: 1 }
+    filters:
+      - ReturnResponse: { status: 200, body: always }
+
   - id: f-answers-nothing
     match:
       - PathPrefix: { prefix: /f/answers-nothing }
