@@ -57,3 +57,60 @@ routes:
     upstream:
       targets:
         - url: http://${UPSTREAM_HOST}:${SWITCHING_PORT}
+
+  # Failing is a filter with a bug (FailingFilterFactory): r7 answers 500 itself.
+  - id: failing-request
+    match:
+      - PathPrefix:
+          prefix: /failing-request
+    filters:
+      - Failing: { phase: REQUEST }
+    journal:
+      request:
+        level: HEADERS
+      response:
+        level: FULL
+    upstream:
+      targets:
+        - url: http://${UPSTREAM_HOST}:${WIREMOCK_PORT}
+
+  - id: failing-upstream
+    match:
+      - PathPrefix:
+          prefix: /failing-upstream
+    filters:
+      - Failing: { phase: UPSTREAM }
+    journal:
+      request:
+        level: HEADERS
+      response:
+        level: FULL
+    upstream:
+      targets:
+        - url: http://${UPSTREAM_HOST}:${WIREMOCK_PORT}
+
+  - id: failing-response
+    match:
+      - PathPrefix:
+          prefix: /failing-response
+    filters:
+      - Failing: { phase: RESPONSE }
+    journal:
+      request:
+        level: HEADERS
+      response:
+        level: FULL
+    upstream:
+      targets:
+        - url: http://${UPSTREAM_HOST}:${WIREMOCK_PORT}
+
+  # No filter answers and there is no upstream to ask: r7 answers 500 itself.
+  - id: answers-nothing
+    match:
+      - PathPrefix:
+          prefix: /answers-nothing
+    journal:
+      request:
+        level: HEADERS
+      response:
+        level: HEADERS

@@ -36,6 +36,8 @@ const TRACE_NOT_SUPPORTED: &str = "Not Implemented: TRACE is not supported";
 const NO_UPSTREAM_AVAILABLE: &str = "Service Unavailable: no upstream server is available";
 const NO_ROUTE: &str = "No route found for request";
 const X_CORRELATION_ID: &str = "X-Correlation-Id";
+const UNEXPECTED_ERROR: &str = "Internal Server Error";
+const CONTROL_IN_QUERY_VALUE: &[u8] = b"A query parameter used to rewrite the request has a control character in it";
 const MISSING_QUERY_VALUE: &[u8] = b"Query parameter needed to rewrite the request is missing or ambiguous";
 const INVALID_REDIRECT: &[u8] = b"Redirect target could not be computed for this request";
 const REGEX_BUDGET_EXCEEDED: &str =
@@ -701,17 +703,6 @@ fn short_circuit(ex: &mut Exchange, route: &Arc<Route>) -> Response<RtBody> {
     ex.finish(body::full(content))
 }
 
-/// An exception nothing in r7 catches: Helidon's own answer, and the connection closes.
-fn unhandled() -> Response<RtBody> {
-    let mut response = Response::new(body::full(&b"Internal Server Error"[..]));
-    *response.status_mut() = http::StatusCode::INTERNAL_SERVER_ERROR;
-    let headers = response.headers_mut();
-    headers.insert(http::header::CONNECTION, http::HeaderValue::from_static("close"));
-    headers.insert(http::header::CONTENT_TYPE, http::HeaderValue::from_static("text/plain"));
-    headers.insert(http::header::VARY, http::HeaderValue::from_static("Accept-Encoding"));
-    response
-}
-
 /// `refuseRegexBudget`: a deliberate refusal, answered as a short-circuit.
 fn refuse_regex_budget(ex: &mut Exchange) {
     ex.short = Some(ShortCircuit::text(500, REGEX_BUDGET_EXCEEDED.as_bytes()));
@@ -1067,13 +1058,11 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
                 sets_query,
             } => match rewrite_path(ex, regexp, parts, *sets_query) {
                 Ok(Rewrite::Unchanged) => {}
-                Ok(Rewrite::Path(path)) => {
-                    if path.chars().any(|c| c < ' ' || c == '\u{7f}') {
-                        // `requireNoControlCharacters` throws, and nothing in r7 catches it
-                        return Next::Done(unhandled());
-                    }
-                    ex.upstream_uri = Some(encode_path(&path));
+                // The path guard refused these in the client's path, so they are a query value's
+                Ok(Rewrite::Path(path)) if path.chars().any(|c| c < ' ' || c == '\u{7f}') => {
+                    ex.short = Some(ShortCircuit::text(400, CONTROL_IN_QUERY_VALUE));
                 }
+                Ok(Rewrite::Path(path)) => ex.upstream_uri = Some(encode_path(&path)),
                 Ok(Rewrite::MissingValue) => ex.short = Some(ShortCircuit::text(400, MISSING_QUERY_VALUE)),
                 Err(OverBudget) => refuse_regex_budget(ex),
             },
@@ -1092,10 +1081,12 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
     }
     ex.response_route = Some(route.clone());
     Next::Done(match &route.upstream {
-        // `IllegalStateException`, which the error handler only logs: Helidon answers for r7
         None => {
-            ex.status = 500;
-            ex.finish(body::empty())
+            eprintln!(
+                "route '{}' has no upstream and no filter answered the request",
+                route.id
+            );
+            ex.send_own(500, UNEXPECTED_ERROR)
         }
         Some(upstream) => match relay(ex, upstream).await {
             Ok(response) => response,
@@ -1141,7 +1132,8 @@ async fn serve_static(
     })
     .await;
     let Ok(answer) = answer else {
-        return unhandled();
+        ex.response_route = Some(route.clone());
+        return ex.send_own(500, UNEXPECTED_ERROR);
     };
     ex.short = Some(ShortCircuit {
         status: 200,

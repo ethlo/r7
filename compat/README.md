@@ -174,8 +174,8 @@ What is compared is what a client or an upstream can rely on, not how the bytes 
   `Transfer-Encoding` are not compared, and chunk sizes, extensions and trailers are left out. A
   body shorter than its framing promised still counts as cut short, on both sides.
 - An answer the HTTP layer gives on its own, a 4xx or 5xx with no body and no `Content-Type`
-  that closes the connection, compares by its status code and reason only: the other side may
-  say why in a body, and answers an HTTP/1.0 request in HTTP/1.0.
+  that closes the connection, compares by its status code only: the reason is that layer's
+  wording, the other side may say why in a body, and it answers an HTTP/1.0 request in HTTP/1.0.
 - A request the upstream received only part of, because the gateway gave up on it, does not
   count: the upstream never had a whole request.
 
@@ -244,3 +244,11 @@ follows that, and the difference is listed here.
   redirects within one scheme and is not retried; keys are refreshed in the background in the
   last tenth of `jwks_cache_duration`. The documented rules hold: `503` with `Retry-After: 5` when
   keys cannot be had, and an unknown key id fetches again at most twice per 30 seconds, else `401`.
+- Reason phrases are RFC 9110's on every answer of r7, so `413 Content Too Large`,
+  `414 URI Too Long` and `416 Range Not Satisfiable`: the client is sent what the journal records
+  (Helidon's older phrases went out, and r7's were journaled).
+- A filter that fails with an exception nobody expects, and a route that neither answers nor has
+  an upstream, are answered with r7's own `500 Internal Server Error`, journaled and completed
+  like any other exchange. They were the server's `500`, and left no journal record.
+- `RewritePath` refuses a query value with a control character in it with `400`; it failed with
+  the `500` above.

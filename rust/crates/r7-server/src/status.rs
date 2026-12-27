@@ -1,7 +1,7 @@
-//! Reason phrases as the Java gateway writes them: Helidon's own, else r7's `HttpStatuses`, else
-//! the code itself (`HelidonStatuses.of`, `Status.codeText`).
+//! Reason phrases: RFC 9110's and the IANA registry's, as in r7's Java `HttpStatuses`, else the
+//! code itself.
 
-/// The reason phrase the Java gateway puts after `code` on a status line.
+/// The reason phrase after `code` on a status line, and in the journal.
 pub fn reason(code: u16) -> std::borrow::Cow<'static, str> {
     let known = match code {
         100 => "Continue",
@@ -40,10 +40,10 @@ pub fn reason(code: u16) -> std::borrow::Cow<'static, str> {
         410 => "Gone",
         411 => "Length Required",
         412 => "Precondition Failed",
-        413 => "Request Entity Too Large",
-        414 => "Request-URI Too Long",
+        413 => "Content Too Large",
+        414 => "URI Too Long",
         415 => "Unsupported Media Type",
-        416 => "Requested Range Not Satisfiable",
+        416 => "Range Not Satisfiable",
         417 => "Expectation Failed",
         418 => "I'm a teapot",
         421 => "Misdirected Request",
@@ -76,7 +76,7 @@ pub fn reason(code: u16) -> std::borrow::Cow<'static, str> {
 mod tests {
     #[test]
     fn reasons_follow_helidon() {
-        assert_eq!(super::reason(413), "Request Entity Too Large");
+        assert_eq!(super::reason(413), "Content Too Large");
         assert_eq!(super::reason(414), "Request-URI Too Long");
         assert_eq!(super::reason(299), "299");
     }

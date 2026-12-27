@@ -480,3 +480,16 @@ routes:
       - StaticContent:
           directories: ["${COMPAT_STATIC_DIR}/spa"]
           fallback: index.html
+
+  - id: f-no-length
+    match:
+      - PathPrefix: { prefix: /f/no-length }
+    filters:
+      - RemoveResponseHeader: { name: Content-Length }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-answers-nothing
+    match:
+      - PathPrefix: { prefix: /f/answers-nothing }
