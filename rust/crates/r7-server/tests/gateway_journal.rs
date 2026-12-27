@@ -422,7 +422,7 @@ fn a_large_body_waits_for_a_slow_journal_piece_by_piece() {
         "routes:\n  - id: own\n    match:\n      - PathPrefix: {{prefix: /own}}\n    filters:\n      - ReturnResponse: {{status: 200, body: {}}}\n{FULL}",
         "x".repeat(length)
     );
-    let gateway = start_with("large", &routes, compressed);
+    let gateway = start_with("large-slow", &routes, compressed);
     let shard = &gateway.journal.shards()[0];
     std::thread::scope(|scope| {
         let disk = shard.stall();

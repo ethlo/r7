@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use hyper::body::{Body, Frame, SizeHint};
+use r7_journal::Waiting;
 
 use crate::body::{BoxError, RtBody, with_rest};
 use crate::breaker::{Mark, Outcome, OutcomeKind};
@@ -97,6 +98,7 @@ impl Completion {
 pub struct Completing {
     inner: RtBody,
     record: Option<Completion>,
+    waiting: Waiting,
     /// The response carries no body on the wire (`HEAD`, `1xx`, `204`, `304`), so hyper drops
     /// it unread: that is the exchange delivered, not a client gone
     bodiless: bool,
@@ -109,6 +111,7 @@ impl Completing {
         RtBody::new(Self {
             inner,
             record: Some(record),
+            waiting: Waiting::default(),
             bodiless,
             rest: Bytes::new(),
         })
@@ -135,6 +138,7 @@ impl Drop for Completing {
                     let rest = Completing {
                         inner: std::mem::replace(&mut self.inner, crate::body::empty()),
                         record: Some(record),
+                        waiting: Waiting::default(),
                         bodiless: false,
                         rest: std::mem::take(&mut self.rest),
                     };
@@ -165,10 +169,10 @@ impl Body for Completing {
     type Error = BoxError;
 
     fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
-        if let Some(journal) = self.record.as_ref().and_then(|r| r.journal.as_ref()) {
-            ready!(journal.recorder().poll_ready(cx));
-        }
         let this = &mut *self;
+        if let Some(journal) = this.record.as_ref().and_then(|r| r.journal.as_ref()) {
+            ready!(journal.recorder().poll_ready(cx, &mut this.waiting));
+        }
         if this.rest.is_empty() {
             match ready!(Pin::new(&mut this.inner).poll_frame(cx)) {
                 None => {

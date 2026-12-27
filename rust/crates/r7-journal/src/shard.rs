@@ -8,7 +8,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::task::{Context, Poll, Waker};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -328,9 +328,9 @@ struct Batching {
     stopping: bool,
     failure: Option<Arc<str>>,
     flush_interval: Duration,
-    /// Exchanges held back until the writer catches up, each once however often it asks: by what
-    /// tells one waker from another, its data and its vtable.
-    held_back: HashMap<(usize, usize), Waker>,
+    /// Whom to wake once the writer catches up, by the number its [`Waiting`] has.
+    held_back: HashMap<u64, Waker>,
+    last_waiting: u64,
 }
 
 impl Batching {
@@ -347,8 +347,30 @@ impl Batching {
         self.waiting.len() as u64 + u64::from(self.placing) + u64::from(self.filling.count() > 0)
     }
 
-    fn wake_held_back(&mut self) {
-        self.held_back.drain().for_each(|(_, waker)| waker.wake());
+    /// Whom to wake with [`wake`] once the lock is let go: waking one can drop another's
+    /// [`Waiting`], which takes it.
+    #[must_use]
+    fn let_go(&mut self) -> HashMap<u64, Waker> {
+        std::mem::take(&mut self.held_back)
+    }
+}
+
+fn wake(held_back: HashMap<u64, Waker>) {
+    held_back.into_values().for_each(Waker::wake);
+}
+
+/// Whoever asks [`Shard::poll_ready`], from one asking to the next. Dropped, it is not waited for
+/// any more: a client that gives up while the disk hangs leaves nothing behind.
+#[derive(Default)]
+pub struct Waiting(Option<(Weak<Inner>, u64)>);
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        let Some((shard, number)) = self.0.take() else { return };
+        if let Some(batcher) = shard.upgrade().as_ref().and_then(|inner| inner.batcher.as_ref()) {
+            let waker = lock(&batcher.state).held_back.remove(&number);
+            drop(waker);
+        }
     }
 }
 
@@ -403,13 +425,14 @@ impl Drop for Owned {
 impl Inner {
     fn close(&self) -> io::Result<()> {
         if let Some(batcher) = &self.batcher {
-            {
+            let held_back = {
                 let mut state = lock(&batcher.state);
                 state.stopping = true;
-                state.wake_held_back();
                 batcher.work.notify_all();
                 batcher.batch_placed.notify_all();
-            }
+                state.let_go()
+            };
+            wake(held_back);
             let done = lock(&batcher.writer_done);
             let (done, _) = batcher
                 .writer_done_signal
@@ -468,6 +491,7 @@ impl Shard {
                 failure: None,
                 flush_interval: FLUSH_INTERVAL,
                 held_back: HashMap::new(),
+                last_waiting: 0,
             }),
             work: Condvar::new(),
             batch_placed: Condvar::new(),
@@ -568,7 +592,7 @@ impl Shard {
     /// Ready when the writer keeps up, or when the shard has stopped and will say so itself. An
     /// exchange waits for this before it adds what it can wait with: its first record and each
     /// piece of a body. The records that end it are added regardless.
-    pub fn poll_ready(&self, cx: &mut Context<'_>) -> Poll<()> {
+    pub fn poll_ready(&self, cx: &mut Context<'_>, waiting: &mut Waiting) -> Poll<()> {
         let Some(batcher) = &self.inner.batcher else {
             return Poll::Ready(());
         };
@@ -576,9 +600,11 @@ impl Shard {
         if state.waiting.len() < BACKLOG || require_open(&state).is_err() {
             return Poll::Ready(());
         }
-        let waker = cx.waker();
-        let key = (waker.data().addr(), std::ptr::from_ref(waker.vtable()).addr());
-        state.held_back.entry(key).or_insert_with(|| waker.clone());
+        let (_, number) = waiting.0.get_or_insert_with(|| {
+            state.last_waiting += 1;
+            (Arc::downgrade(&self.inner.0), state.last_waiting)
+        });
+        state.held_back.insert(*number, cx.waker().clone());
         Poll::Pending
     }
 
@@ -646,7 +672,6 @@ fn fail(state: &mut Batching, batcher: &Batcher, shard: u32, cause: &str, lost: 
     state.failure = Some(Arc::from(cause));
     state.filling.clear();
     state.waiting.clear();
-    state.wake_held_back();
     eprintln!(
         "Journal shard {shard} stopped: {cause}. {lost} staged entr{} could not be placed and {} lost; the shard refuses entries from now on.",
         if lost == 1 { "y" } else { "ies" },
@@ -670,10 +695,10 @@ fn run_writer(inner: &Inner) {
         }
         if let Some(mut stage) = state.waiting.pop_front() {
             state.placing = true;
-            if state.waiting.len() < BACKLOG {
-                state.wake_held_back();
-            }
+            let caught_up = state.waiting.len() < BACKLOG;
+            let held_back = if caught_up { state.let_go() } else { HashMap::new() };
             drop(state);
+            wake(held_back);
             let placed = lock(&inner.writer).place_batch(&mut stage.plain, &stage.offsets);
             state = lock(&batcher.state);
             state.placing = false;
@@ -709,7 +734,9 @@ fn run_writer(inner: &Inner) {
                 .0;
         }
     }
+    let held_back = state.let_go();
     drop(state);
+    wake(held_back);
     *lock(&batcher.writer_done) = true;
     batcher.writer_done_signal.notify_all();
 }
@@ -755,16 +782,23 @@ mod tests {
         add(b'f', STAGE_SIZE + 1);
         let state = || lock(&shard.inner.batcher.as_ref().expect("compressed").state);
         wait_until("the writer has a stage out", || state().placing);
-        while shard.poll_ready(&mut cx).is_ready() {
+        let mut waiting = Waiting::default();
+        while shard.poll_ready(&mut cx, &mut waiting).is_ready() {
             add(b's', STAGE_SIZE / 2);
             assert!(state().waiting.len() <= BACKLOG, "never held back");
         }
+        assert!(shard.poll_ready(&mut cx, &mut waiting).is_pending());
+        let mut gives_up = Waiting::default();
+        assert!(shard.poll_ready(&mut cx, &mut gives_up).is_pending());
+        assert_eq!(state().held_back.len(), 2, "each once, however often it asks");
+        drop(gives_up);
+        assert_eq!(state().held_back.len(), 1, "who gives up is forgotten");
         add(b'l', STAGE_SIZE + 1);
         add(b'e', 10);
         assert!(!woken.0.load(Ordering::Relaxed));
         drop(disk);
         wait_until("woken once the disk goes on", || woken.0.load(Ordering::Relaxed));
-        assert!(shard.poll_ready(&mut cx).is_ready());
+        assert!(shard.poll_ready(&mut cx, &mut waiting).is_ready());
         shard.close().expect("closed");
 
         let placed: Vec<u8> = crate::sealed_segments(&dir)

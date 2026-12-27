@@ -13,6 +13,7 @@ use http_body::{Body, Frame, SizeHint};
 use http_body_util::BodyExt;
 use http_body_util::combinators::BoxBody;
 use hyper::body::Incoming;
+use r7_journal::Waiting;
 use tokio::time::{Instant, Sleep};
 
 use crate::recording::Recorder;
@@ -119,6 +120,7 @@ pub struct ClientBody {
     read: u64,
     outcome: ClientOutcome,
     recorder: Option<Recorder>,
+    waiting: Waiting,
     /// What was read of the body and is more than the journal takes at once
     rest: Bytes,
 }
@@ -131,6 +133,7 @@ impl ClientBody {
             read: 0,
             outcome,
             recorder,
+            waiting: Waiting::default(),
             rest: Bytes::new(),
         }
     }
@@ -143,7 +146,7 @@ impl Body for ClientBody {
     fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
         let this = &mut *self;
         if let Some(recorder) = &this.recorder {
-            ready!(recorder.poll_ready(cx));
+            ready!(recorder.poll_ready(cx, &mut this.waiting));
         }
         if this.rest.is_empty() {
             match ready!(Pin::new(&mut this.inner).poll_frame(cx)) {

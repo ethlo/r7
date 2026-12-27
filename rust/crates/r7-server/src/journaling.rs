@@ -10,9 +10,9 @@ use std::task::{Context, Poll};
 use r7_config::safe_headers::HeaderNameSet;
 use r7_core::build::JournalPolicy;
 use r7_core::redaction::{self, Fingerprint, QueryNames};
-use r7_journal::Journal;
 use r7_journal::events::{Checksum, End, IpSource, Level};
 use r7_journal::shard::STAGE_SIZE;
+use r7_journal::{Journal, Waiting};
 
 use crate::headers::Headers;
 use crate::rules::{Outcome, Rule, RuleInput};
@@ -238,9 +238,9 @@ impl ExchangeJournal {
 
     /// Ready when this exchange may go on: when nothing of it is journaled, or when the journal
     /// keeps up with what it is given.
-    pub fn poll_ready(&self, cx: &mut Context<'_>) -> Poll<()> {
+    pub fn poll_ready(&self, cx: &mut Context<'_>, waiting: &mut Waiting) -> Poll<()> {
         if self.is_at_least_metadata() {
-            self.journal.shard(&self.request_id).poll_ready(cx)
+            self.journal.shard(&self.request_id).poll_ready(cx, waiting)
         } else {
             Poll::Ready(())
         }
