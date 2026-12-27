@@ -120,7 +120,7 @@ fn train(gateway: &str, tailer: &str, dir: &Path) -> Result<(), Problem> {
 async fn drive(gateway: &str, dir: &Path) -> Result<usize, Problem> {
     let upstream = TcpListener::bind("127.0.0.1:0").await?;
     std::fs::write(dir.join("routes.yaml"), routes(upstream.local_addr()?))?;
-    let (port, management) = (free_port().await?, free_port().await?);
+    let [port, management] = free_ports().await?;
     let server = format!(
         "server: {{host: 127.0.0.1, port: {port}}}\nmanagement: {{port: {management}}}\nstorage:\n  work_dir: journals\n  journal_security: {{fingerprint_key: only-for-training-not-in-any-image}}\n"
     );
@@ -180,8 +180,13 @@ fn routes(upstream: SocketAddr) -> String {
     routes
 }
 
-async fn free_port() -> Result<u16, Problem> {
-    Ok(TcpListener::bind("127.0.0.1:0").await?.local_addr()?.port())
+/// Two, held at the same time so that they differ.
+async fn free_ports() -> Result<[u16; 2], Problem> {
+    let (one, other) = (
+        TcpListener::bind("127.0.0.1:0").await?,
+        TcpListener::bind("127.0.0.1:0").await?,
+    );
+    Ok([one.local_addr()?.port(), other.local_addr()?.port()])
 }
 
 /// One kept-alive connection's requests, and how many of them were journaled.
@@ -301,13 +306,16 @@ fn tail(tailer: &str, dir: &Path, name: &str, outputs: &str, journaled: usize) -
     command.current_dir(dir).env("TAILER_CONFIG", &file);
     let mut running = Running(command.stdout(Stdio::piped()).spawn()?);
     let lines = BufReader::new(running.0.stdout.take().ok_or("no output")?).lines();
-    let mut read = 0;
-    for line in lines.take(journaled) {
-        line?;
-        read += 1;
-    }
-    if read < journaled {
-        return Err(format!("the tailer ended after {read} of {journaled} exchanges").into());
+    let (found, all_found) = std::sync::mpsc::channel();
+    // On a thread of its own, as a tailer that goes on without a line would hold this one up
+    std::thread::spawn(move || {
+        let read = lines.take(journaled).map_while(Result::ok).count();
+        let _ = found.send(read);
+    });
+    match all_found.recv_timeout(PATIENCE) {
+        Ok(read) if read == journaled => {}
+        Ok(read) => return Err(format!("the tailer ended after {read} of {journaled} exchanges").into()),
+        Err(_) => return Err(format!("the tailer did not find {journaled} exchanges in {PATIENCE:?}").into()),
     }
     println!("{journaled} exchanges in {:?}: {name}", begun.elapsed());
     stop(running)

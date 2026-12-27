@@ -19,7 +19,7 @@ finish() {
       docker logs "$container" >&2 || true
     done
   fi
-  docker rm -f "${containers[@]}" >/dev/null 2>&1 || true
+  docker rm -fv "${containers[@]}" >/dev/null 2>&1 || true
   docker volume rm "${volumes[@]}" >/dev/null 2>&1 || true
   rm -rf "$settings"
 }
