@@ -291,10 +291,17 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
             while (true)
             {
                 final Phase current = this.phase.get();
+                if (probed != null && current != probed)
+                {
+                    // A probe's verdict applies only to the phase it probed: once another probe
+                    // replaced it, or the circuit moved on, it says nothing
+                    return;
+                }
                 final Phase next;
                 if (current.state == State.HALF_OPEN)
                 {
-                    if (current != probed)
+                    // Only the probe resolves half-open
+                    if (probed == null)
                     {
                         return;
                     }
@@ -325,9 +332,14 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
             while (true)
             {
                 final Phase current = this.phase.get();
+                if (probed != null && current != probed)
+                {
+                    return;
+                }
                 if (current.state == State.HALF_OPEN)
                 {
-                    if (current == probed)
+                    // Only the probe resolves half-open
+                    if (probed != null)
                     {
                         this.phase.compareAndSet(current, Phase.CLOSED);
                     }

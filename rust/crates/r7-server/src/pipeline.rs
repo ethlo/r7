@@ -109,7 +109,8 @@ pub struct Exchange {
     upgraded: bool,
     own_answer: bool,
     /// Tokens left in the client's bucket after the last `RateLimiter` took one
-    rate_remaining: Option<i64>,
+    /// What each `RateLimiter` that ran left in its bucket, by its filter's address
+    rate_remaining: Vec<(usize, i64)>,
     /// The bucket key an authentication filter set for this client (`RATE_LIMIT_KEY`)
     rate_limit_key: Option<String>,
     /// How long a WebSocket tunnel may carry nothing either way (`server.idle_timeout`)
@@ -207,7 +208,7 @@ impl Exchange {
             upstream_head: None,
             upgraded: false,
             own_answer: false,
-            rate_remaining: None,
+            rate_remaining: Vec::new(),
             rate_limit_key: None,
             idle_timeout: std::time::Duration::from_secs(30),
             short: None,
@@ -241,7 +242,8 @@ impl Exchange {
                 }
                 RtFilter::Cors(cors) => cors_response(&self.client_headers, &mut self.response, cors),
                 RtFilter::RateLimiter(limiter) => {
-                    if let Some(remaining) = self.rate_remaining {
+                    let key = Arc::as_ptr(filter) as usize;
+                    if let Some(&(_, remaining)) = self.rate_remaining.iter().rev().find(|(k, _)| *k == key) {
                         self.response.set("X-RateLimit-Limit", limiter.capacity.to_string());
                         self.response.set("X-RateLimit-Remaining", remaining.to_string());
                     }
@@ -604,7 +606,7 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool
                     None => limiter.client_key(ex.remote.as_ref().and_then(|r| r.address)),
                 };
                 let probe = limiter.try_consume(&key);
-                ex.rate_remaining = Some(probe.remaining);
+                ex.rate_remaining.push((Arc::as_ptr(filter) as usize, probe.remaining));
                 if !probe.consumed {
                     let wait_seconds = probe.wait_nanos / 1_000_000_000 + 1;
                     ex.short = Some(ShortCircuit {

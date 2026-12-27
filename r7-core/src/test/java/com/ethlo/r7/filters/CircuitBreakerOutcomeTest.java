@@ -130,6 +130,43 @@ class CircuitBreakerOutcomeTest
     }
 
     /**
+     * The replacing probe closed the circuit first: the replaced one's late verdict counts for
+     * nothing in the closed phase either, neither as a failure nor as a success clearing one.
+     */
+    @Test
+    void aReplacedProbeFinishingAfterTheCircuitClosedHasNoSay() throws InterruptedException
+    {
+        final CircuitBreakerKit.Breaker breaker = CircuitBreakerKit.breaker(1, Duration.ofMillis(200), null);
+        breaker.complete(CircuitBreakerKit.answered(500));
+        Thread.sleep(250);
+        final CircuitBreakerKit.Exchange first = CircuitBreakerKit.answered(500);
+        assertThat(breaker.through(first)).isTrue();
+        Thread.sleep(250);
+        final CircuitBreakerKit.Exchange second = CircuitBreakerKit.answered(200);
+        assertThat(breaker.through(second)).isTrue();
+        breaker.complete(second);
+        assertThat(breaker.health()).isEqualTo("OK");
+        breaker.complete(first);
+        assertThat(breaker.health()).as("the replaced probe's failure does not reopen it").isEqualTo("OK");
+
+        final CircuitBreakerKit.Breaker two = CircuitBreakerKit.breaker(2, Duration.ofMillis(200), null);
+        two.complete(CircuitBreakerKit.answered(500));
+        two.complete(CircuitBreakerKit.answered(500));
+        Thread.sleep(250);
+        final CircuitBreakerKit.Exchange late = CircuitBreakerKit.answered(200);
+        assertThat(two.through(late)).isTrue();
+        Thread.sleep(250);
+        final CircuitBreakerKit.Exchange current = CircuitBreakerKit.answered(200);
+        assertThat(two.through(current)).isTrue();
+        two.complete(current);
+        two.complete(CircuitBreakerKit.answered(500));
+        two.complete(late);
+        assertThat(two.reporting().status().values())
+                .as("the replaced probe's success does not clear the failure after recovery")
+                .containsEntry("consecutive_failures", 1L);
+    }
+
+    /**
      * A probe's recovery closes the circuit and clears the streak that opened it in one step, so
      * the first failure after it counts from zero.
      */
