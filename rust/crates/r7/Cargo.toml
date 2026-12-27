@@ -15,7 +15,7 @@ r7-server = { path = "../r7-server" }
 tokio = { version = "1.55", features = ["net", "rt", "signal"] }
 # A gateway allocates and frees per request on every core: glibc malloc cost it a third of
 # its CPU in the benchmark
-mimalloc = { version = "0.1", default-features = false }
+mimalloc = { version = "3.7", default-features = false }
 
 [dev-dependencies]
 serde.workspace = true
