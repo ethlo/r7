@@ -82,7 +82,7 @@ struct Response {
     length: u64,
     fields: Fields,
     /// Of the response's own head.
-    status: Option<String>,
+    status: String,
     mime: Option<String>,
     /// The client's method, if this answers the request read last.
     method: Option<String>,
@@ -127,13 +127,15 @@ fn lines(warc: &File, name: &str) -> io::Result<Vec<Vec<u8>>> {
                 };
             }
         } else if is_response {
-            let status_line = line(&mut record)?;
-            let status = status_line.split(' ').nth(1).filter(|s| !s.is_empty());
+            let Some(status) = status(&line(&mut record)?) else {
+                eprintln!("The response at offset {offset} of {name} is not indexed: it has no status line");
+                continue;
+            };
             let head = self::fields(&mut record)?;
             pending = Some(Response {
                 offset,
                 length,
-                status: status.map(str::to_owned),
+                status,
                 mime: if kind == "revisit" {
                     // What pywb knows one by
                     Some("warc/revisit".to_owned())
@@ -152,6 +154,15 @@ fn lines(warc: &File, name: &str) -> io::Result<Vec<Vec<u8>>> {
     }
     lines.extend(pending.map(|last| described(&last, name)));
     Ok(lines)
+}
+
+/// The status code in a `HTTP/1.1 200 OK`.
+fn status(line: &str) -> Option<String> {
+    let mut parts = line.strip_prefix("HTTP/")?.splitn(3, ' ');
+    let version = parts.next()?;
+    let code = parts.next()?;
+    let is_code = code.len() == 3 && code.bytes().all(|b| b.is_ascii_digit());
+    (!version.is_empty() && is_code).then(|| code.to_owned())
 }
 
 /// A media type without its parameters.
@@ -176,7 +187,7 @@ fn described(response: &Response, file: &str) -> Vec<u8> {
     let members = [
         ("url", Some(target)),
         ("mime", response.mime.as_deref()),
-        ("status", response.status.as_deref()),
+        ("status", Some(&response.status)),
         ("digest", digest),
         ("length", Some(&length)),
         ("offset", Some(&offset)),
@@ -253,9 +264,9 @@ pub fn url_key(uri: &str) -> String {
             _ => (host, ""),
         };
         let host = host.strip_prefix('[').map_or(host, |h| h.trim_end_matches(']'));
-        let host = host.to_lowercase();
+        let host = decoded(host).to_lowercase();
         let parts: Vec<&str> = without_www(&host).rsplit('.').filter(|part| !part.is_empty()).collect();
-        key.push_str(&escaped(&decoded(&parts.join(","))));
+        key.push_str(&escaped(&parts.join(",")));
         let default = matches!(
             (scheme.to_ascii_lowercase().as_str(), port),
             ("http", "80") | ("https", "443")
@@ -357,4 +368,34 @@ fn escaped(text: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapes_in_a_host_are_decoded_before_anything_else() {
+        assert_eq!(url_key("http://%45xample.com/"), "com,example)/");
+        assert_eq!(url_key("http://api%2Eexample.com/"), "com,example,api)/");
+        assert_eq!(url_key("http://%77ww.example.com/"), "com,example)/");
+    }
+
+    #[test]
+    fn a_status_line_has_a_version_and_a_code_of_three_digits() {
+        for line in ["HTTP/1.1 200 OK", "HTTP/1.0 200", "HTTP/2 200 "] {
+            assert_eq!(status(line).as_deref(), Some("200"), "{line}");
+        }
+        for line in [
+            "",
+            "not a status line",
+            "HTTP/1.1",
+            "HTTP/ 200",
+            "HTTP/1.1 20",
+            "HTTP/1.1 2xx OK",
+            "HTTP/1.1  200",
+        ] {
+            assert_eq!(status(line), None, "{line}");
+        }
+    }
 }

@@ -51,8 +51,8 @@ pub struct Frames<'a> {
     /// The file from `at` on, as far as it was read.
     ahead: Vec<u8>,
     at: u64,
-    /// The frame handed out last.
-    given: usize,
+    /// The frames of `ahead` handed out, and the last of them.
+    given: std::ops::Range<usize>,
 }
 
 impl<'a> Frames<'a> {
@@ -62,7 +62,7 @@ impl<'a> Frames<'a> {
             size: file.metadata()?.len(),
             ahead: Vec::new(),
             at: 0,
-            given: 0,
+            given: 0..0,
         })
     }
 
@@ -73,18 +73,21 @@ impl<'a> Frames<'a> {
     /// The next whole frame and its offset. `None` at the end of the file, or where what follows
     /// is no whole frame; [`Frames::end`] says which.
     pub fn next_frame(&mut self) -> io::Result<Option<(u64, &[u8])>> {
-        self.at += self.given as u64;
-        self.ahead.drain(..self.given);
-        self.given = 0;
         loop {
-            match zstd_safe::find_frame_compressed_size(&self.ahead) {
+            let next = &self.ahead[self.given.end..];
+            match zstd_safe::find_frame_compressed_size(next) {
                 Ok(length) if length > 0 => {
-                    self.given = length;
-                    return Ok(Some((self.at, &self.ahead[..length])));
+                    self.given = self.given.end..self.given.end + length;
+                    let offset = self.at + self.given.start as u64;
+                    return Ok(Some((offset, &self.ahead[self.given.clone()])));
                 }
-                Err(code) if !self.ahead.is_empty() && !is_cut_short(code) => return Ok(None),
+                Err(code) if !next.is_empty() && !is_cut_short(code) => return Ok(None),
                 _ => {}
             }
+            // Only here, as each time moves what is left
+            self.at += self.given.end as u64;
+            self.ahead.drain(..self.given.end);
+            self.given = 0..0;
             let have = self.ahead.len();
             let left = self.size - self.at - have as u64;
             if left == 0 {
@@ -99,7 +102,7 @@ impl<'a> Frames<'a> {
 
     /// One past the last frame handed out.
     pub fn end(&self) -> u64 {
-        self.at + self.given as u64
+        self.at + self.given.end as u64
     }
 }
 
