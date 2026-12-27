@@ -35,6 +35,7 @@ arc-swap = "1"
 socket2 = { version = "0.6", features = ["all"] }
 governor = { version = "0.10", default-features = false, features = ["std"] }
 serde_json.workspace = true
+jiff = { version = "1.1.1", default-features = false, features = ["serde", "std"] }
 
 [lints]
 workspace = true

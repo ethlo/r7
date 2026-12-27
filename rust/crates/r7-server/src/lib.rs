@@ -12,6 +12,7 @@ pub mod ids;
 pub mod journaling;
 pub mod jwt;
 pub mod matching;
+pub mod metrics;
 pub mod params;
 pub mod paths;
 pub mod pipeline;
