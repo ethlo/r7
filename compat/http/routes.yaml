@@ -454,3 +454,20 @@ routes:
     upstream:
       targets:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: static-files
+    match:
+      - PathPrefix: { prefix: /static-files }
+    filters:
+      - StripPathPrefix: { parts: 1 }
+      - StaticContent:
+          directories: ["${COMPAT_STATIC_DIR}/main", "${COMPAT_STATIC_DIR}/lower"]
+
+  - id: static-spa
+    match:
+      - PathPrefix: { prefix: /spa-app }
+    filters:
+      - StripPathPrefix: { parts: 1 }
+      - StaticContent:
+          directories: ["${COMPAT_STATIC_DIR}/spa"]
+          fallback: index.html

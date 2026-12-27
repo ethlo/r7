@@ -13,7 +13,7 @@ r7-config = { path = "../r7-config" }
 r7-core = { path = "../r7-core" }
 fancy-regex = "0.22.0"
 serde.workspace = true
-tokio = { version = "1.55", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 hyper = { version = "1", features = ["server", "client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"

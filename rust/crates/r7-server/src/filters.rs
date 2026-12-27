@@ -3,6 +3,7 @@
 //! client response before it is committed.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
@@ -138,6 +139,7 @@ pub enum RtFilter {
     RateLimiter(Box<crate::ratelimit::RateLimiter>),
     BasicAuth(Box<crate::basic_auth::BasicAuth>),
     JwtAuth(Box<crate::jwt::JwtAuth>),
+    StaticContent(Arc<crate::static_files::StaticContent>),
     CircuitBreaker(Box<crate::breaker::CircuitBreaker>),
     RewritePath {
         regexp: Search,
@@ -189,6 +191,15 @@ impl RtFilter {
                     &users,
                     c.realm.as_deref(),
                     c.forward_credentials.unwrap_or(false),
+                )))
+            }
+            "StaticContent" => {
+                let c = bind::<configs::StaticContent>(filter)?;
+                RtFilter::StaticContent(Arc::new(crate::static_files::StaticContent::new(
+                    c.directories.unwrap_or_default().into_iter().flatten().collect(),
+                    c.follow_symlinks.unwrap_or(false),
+                    c.serve_hidden_files.unwrap_or(false),
+                    c.fallback,
                 )))
             }
             "JwtAuth" => {
@@ -415,6 +426,7 @@ impl RtFilter {
                 | RtFilter::AddCorrelationId { .. }
                 | RtFilter::RewritePath { .. }
                 | RtFilter::JwtAuth(_)
+                | RtFilter::StaticContent(_)
         )
     }
 

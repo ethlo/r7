@@ -19,6 +19,7 @@ pub mod remote;
 pub mod runtime;
 pub mod sanitize;
 pub mod server;
+pub mod static_files;
 pub mod status;
 pub mod tls;
 pub mod upstream;

@@ -1041,6 +1041,7 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
             RtFilter::RemoveRequestCookie { name } => params::remove_cookie(&mut ex.headers, name),
             RtFilter::InjectBasicAuth { header } => ex.headers.set("Authorization", header.as_str()),
             RtFilter::JwtAuth(auth) => auth.on_upstream_request(&mut ex.headers, ex.jwt_claims.as_deref()),
+            RtFilter::StaticContent(content) => return Next::Done(serve_static(ex, route, content.clone()).await),
             RtFilter::AddCorrelationId { trust_incoming } => {
                 let resolved = match ex.headers.first(X_CORRELATION_ID) {
                     Some(incoming) if *trust_incoming => incoming.to_owned(),
@@ -1098,6 +1099,57 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
             }
         },
     })
+}
+
+/// `StaticContent` short-circuits with 200, and the server answers from the files
+/// (`serveStatic`): its own status and headers are what the response filters then see.
+async fn serve_static(
+    ex: &mut Exchange,
+    route: &Arc<Route>,
+    content: Arc<crate::static_files::StaticContent>,
+) -> Response<RtBody> {
+    use crate::static_files::{AnswerBody, FileBody, Request};
+    let path = match &ex.upstream_uri {
+        Some(uri) => paths::decode(uri.split('?').next().unwrap_or_default()),
+        None => ex.decoded_path.clone(),
+    };
+    let client_target = if ex.client_query.raw().is_empty() {
+        ex.raw_path.clone()
+    } else {
+        format!("{}?{}", ex.raw_path, ex.client_query.raw())
+    };
+    let method = ex.method.clone();
+    let headers = ex.headers.clone();
+    let answer = tokio::task::spawn_blocking(move || {
+        content.serve(&Request {
+            method: &method,
+            path: &path,
+            client_target,
+            headers: &headers,
+        })
+    })
+    .await;
+    let Ok(answer) = answer else {
+        return unhandled();
+    };
+    ex.short = Some(ShortCircuit {
+        status: 200,
+        headers: Vec::new(),
+        body: Vec::new(),
+    });
+    ex.status = answer.status;
+    for (name, value) in answer.headers {
+        ex.response.set(name, value);
+    }
+    ex.response_route = Some(route.clone());
+    match answer.body {
+        AnswerBody::Empty => ex.finish(body::empty()),
+        AnswerBody::Bytes(bytes) => ex.finish(body::full(bytes)),
+        AnswerBody::File { head_only: true, .. } => ex.finish(body::empty()),
+        AnswerBody::File {
+            file, offset, length, ..
+        } => ex.finish(FileBody::body(file, offset, length)),
+    }
 }
 
 type Failed = (u16, &'static str);
