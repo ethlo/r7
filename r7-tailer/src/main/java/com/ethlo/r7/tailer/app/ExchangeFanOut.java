@@ -99,9 +99,13 @@ final class ExchangeFanOut implements ExchangeCompletionListener
         {
             try
             {
+                // The records are of the heads that were journaled: a body whose head was lost is in none
+                final boolean bodiesInWarc = warc != null && warc.storesBodies();
                 json.writeComplete(exchange, written != null
-                        ? new JsonLinesWriter.WarcPointer(written.location().file(), written.location().offset(), written.location().length())
-                        : null, warc != null && warc.storesBodies());
+                                ? new JsonLinesWriter.WarcPointer(written.location().file(), written.location().offset(), written.location().length())
+                                : null,
+                        bodiesInWarc && exchange.getClientRequestStartLine() != null,
+                        bodiesInWarc && exchange.getClientResponseStartLine() != null);
             }
             catch (final JsonLinesWriter.LineMayHaveGotOutException e)
             {
