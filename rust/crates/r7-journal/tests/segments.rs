@@ -1,0 +1,491 @@
+//! The writer, the reader and recovery against each other and against the golden journals the
+//! Java writer made (`compat/journal`).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use r7_journal::format::{self, Preamble, SEAL_FLAG_RETAIN};
+use r7_journal::reader::{Fragments, Read};
+use r7_journal::recovery::{self, Event};
+use r7_journal::segment::{Provider, Segment};
+use r7_journal::{Integrity, Shard, ShardConfig};
+
+const BLOCK: u64 = format::DEFAULT_BLOCK_SIZE as u64;
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("r7-journal-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    r7_journal::segment::create_directories(&dir).expect("temp dir");
+    dir
+}
+
+fn corpus(case: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../compat/journal")
+        .join(case)
+        .join("segments")
+}
+
+/// Entries of every size the writer treats differently: tiny, a block and more (split), larger
+/// than a stage (a batch of its own), and some with raw payloads.
+type Entries = Vec<(Vec<u8>, Vec<u8>)>;
+
+/// Bytes zstd cannot shrink much, so compressed segments still fill.
+fn noise(len: usize, seed: usize) -> Vec<u8> {
+    let mut x = (seed as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    (0..len)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x as u8
+        })
+        .collect()
+}
+
+fn entries() -> Entries {
+    let sizes = [1usize, 40, 300, 5_000, 31_000, 33_000, 70_000, 12, 16_000, 100_000, 7];
+    sizes
+        .iter()
+        .enumerate()
+        .map(|(i, &size)| (noise(size.min(2_000), i), noise(size.saturating_sub(2_000), i + 100)))
+        .collect()
+}
+
+fn written(dir: &Path, level: i32, segment_size: u64) -> Entries {
+    let shard = Shard::open(&ShardConfig {
+        dir: dir.to_path_buf(),
+        shard: 3,
+        segment_size,
+        pre_fault: level == 0,
+        compression_level: level,
+    })
+    .expect("shard opens");
+    let mut all = Vec::new();
+    for round in 0..4 {
+        for (fb, raw) in entries() {
+            let fb = [fb, vec![round]].concat();
+            assert_eq!(shard.append(&fb, &raw).expect("appended"), 12 + fb.len() + raw.len());
+            all.push((fb, raw));
+        }
+    }
+    shard.close().expect("closed");
+    assert!(matches!(
+        shard.append(b"late", b""),
+        Err(r7_journal::JournalError::Closed)
+    ));
+    all
+}
+
+fn read_back(dir: &Path) -> (Entries, usize) {
+    let segments = r7_journal::sealed_segments(dir).expect("listed");
+    let mut entries = Vec::new();
+    for path in &segments {
+        let (preamble, scan) = r7_journal::read_segment(path).expect("readable");
+        assert!(scan.integrity.is_empty(), "{}: {:?}", path.display(), scan.integrity);
+        let seal = preamble.seal.expect("sealed");
+        assert_eq!(
+            (
+                seal.entry_count,
+                u64::from(seal.last_sequence),
+                seal.data_end,
+                seal.flags
+            ),
+            (scan.entry_count(), scan.entry_count(), scan.data_end, 0)
+        );
+        let sequences: Vec<u32> = scan
+            .records
+            .iter()
+            .flat_map(|r| r.entries.iter().map(|e| e.sequence))
+            .collect();
+        assert_eq!(
+            sequences,
+            (1..=sequences.len() as u32).collect::<Vec<_>>(),
+            "Sequences start at 1 in every segment"
+        );
+        entries.extend(scan.records.into_iter().flat_map(|r| r.entries).map(|e| (e.fb, e.raw)));
+    }
+    (entries, segments.len())
+}
+
+#[test]
+fn uncompressed_entries_read_back_as_written_across_rotations() {
+    let dir = temp_dir("codec0");
+    let all = written(&dir, 0, 256 * 1024);
+    let (read, segments) = read_back(&dir);
+    assert_eq!(read, all);
+    assert!(segments > 2, "{segments} segments");
+    for path in r7_journal::sealed_segments(&dir).expect("listed") {
+        assert_eq!(
+            r7_journal::read_segment(&path).expect("readable").0.codec,
+            format::CODEC_NONE
+        );
+    }
+}
+
+#[test]
+fn compressed_entries_read_back_as_written_across_rotations() {
+    let dir = temp_dir("codec2");
+    let all = written(&dir, 3, 256 * 1024);
+    let (read, segments) = read_back(&dir);
+    assert_eq!(read, all);
+    assert!(segments > 2, "{segments} segments");
+}
+
+#[test]
+fn small_entries_share_a_batch_until_the_stage_fills() {
+    let dir = temp_dir("batching");
+    let shard = Shard::open(&ShardConfig {
+        dir: dir.clone(),
+        shard: 0,
+        segment_size: 1 << 20,
+        pre_fault: false,
+        compression_level: 1,
+    })
+    .expect("shard opens");
+    shard.hold_batches_until_full();
+    // 100 entries of 1000 bytes: 1012 each, 32 to a 32 KB stage
+    for i in 0..100u8 {
+        shard.append(&[i; 1000], b"").expect("staged");
+    }
+    shard.flush().expect("flushed");
+    let (path, _) = shard.active().expect("active");
+    let bytes = fs::read(&path).expect("read");
+    let p = Preamble::parse(&bytes).expect("preamble");
+    let scan = r7_journal::reader::scan(&Fragments::new(&bytes, bytes.len() as u64, p.block_size, p.codec));
+    let batches: Vec<usize> = scan.records.iter().map(|r| r.entries.len()).collect();
+    assert_eq!(batches, vec![32, 32, 32, 4]);
+    shard.close().expect("closed");
+}
+
+#[test]
+fn the_files_beside_the_segments_are_the_java_writers() {
+    let dir = temp_dir("bookkeeping");
+    written(&dir, 1, 256 * 1024);
+    let seq = fs::read_to_string(dir.join("shard-3.seq")).expect("sequence marker");
+    let segments = r7_journal::sealed_segments(&dir).expect("listed");
+    // One more number was taken by the warmed segment no writer used, deleted at close
+    assert_eq!(seq.parse::<usize>().expect("a number"), segments.len() + 1);
+    let ctl = fs::read(dir.join("shard-3.ctl")).expect("commit signal");
+    assert_eq!((ctl.len(), &ctl[0..4]), (64, &b"R7CS"[..]));
+    assert!(u64::from_be_bytes(ctl[8..16].try_into().expect("8")) > 0);
+    assert!(
+        !fs::read_dir(&dir).expect("listed").any(|e| e
+            .expect("entry")
+            .path()
+            .to_str()
+            .expect("utf-8")
+            .ends_with(".flux"))
+    );
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        fs::metadata(&segments[0]).expect("meta").permissions().mode() & 0o777,
+        0o640
+    );
+    // A restart numbers on from the marker, so no name is ever reused
+    let next = Provider::new(&dir, 3, 64 * 1024, false)
+        .expect("provider")
+        .create()
+        .expect("created");
+    let name = fs::read_dir(&dir)
+        .expect("listed")
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().into_string().expect("utf-8"))
+        .find(|n| n.ends_with(".flux"))
+        .expect("a warmed file");
+    assert!(name.ends_with(&format!("-{}.flux", segments.len() + 2)), "{name}");
+    next.discard();
+}
+
+#[test]
+fn an_entry_no_segment_can_hold_is_refused_and_the_shard_carries_on() {
+    let dir = temp_dir("too-large");
+    for level in [0, 1] {
+        r7_journal::segment::create_directories(&dir.join(level.to_string())).expect("dir");
+        let shard = Shard::open(&ShardConfig {
+            dir: dir.join(level.to_string()),
+            shard: 0,
+            segment_size: 64 * 1024,
+            pre_fault: false,
+            compression_level: level,
+        })
+        .expect("shard opens");
+        assert!(matches!(
+            shard.append(&vec![1; 70_000], b""),
+            Err(r7_journal::JournalError::TooLarge(_))
+        ));
+        shard.append(b"fits", b"").expect("a later entry is taken");
+        shard.close().expect("closed");
+    }
+}
+
+/// The golden journals of `compat/journal` read as the Java tailer read them: every entry, in
+/// order, and the damage it reported where it reported it.
+#[test]
+fn the_golden_journals_read_as_the_java_reader_read_them() {
+    for case in ["codec0", "codec2"] {
+        let mut count = 0;
+        for path in r7_journal::sealed_segments(&corpus(case)).expect("listed") {
+            let (preamble, scan) = r7_journal::read_segment(&path).expect("readable");
+            assert!(scan.integrity.is_empty(), "{case}: {:?}", scan.integrity);
+            assert_eq!(preamble.seal.expect("sealed").entry_count, scan.entry_count());
+            count += scan.entry_count();
+        }
+        assert_eq!(count, 289, "{case}");
+    }
+    let first = |case: &str| r7_journal::sealed_segments(&corpus(case)).expect("listed").remove(0);
+    let (_, crc) = r7_journal::read_segment(&first("damaged-crc")).expect("readable");
+    assert_eq!(
+        crc.integrity,
+        vec![
+            Integrity::CorruptRegion {
+                offset: 1024,
+                bytes_skipped: 35520,
+                reason: "checksum mismatch".into()
+            },
+            Integrity::EntriesMissing {
+                offset: 36544,
+                expected: 1,
+                found: 35
+            },
+        ]
+    );
+    let (_, zeroed) = r7_journal::read_segment(&first("damaged-zeroed-block")).expect("readable");
+    assert_eq!(
+        zeroed.integrity,
+        vec![
+            Integrity::CorruptRegion {
+                offset: 23103,
+                bytes_skipped: 49245,
+                reason: "split entry is missing its continuation at offset 32768".into()
+            },
+            Integrity::EntriesMissing {
+                offset: 72348,
+                expected: 34,
+                found: 70
+            },
+        ]
+    );
+}
+
+/// A segment written and never sealed, as a stop leaves it.
+fn unsealed(dir: &Path, contents: &[&[u8]]) -> (PathBuf, u64) {
+    let warmed = Provider::new(dir, 0, 256 * 1024, false)
+        .expect("provider")
+        .create()
+        .expect("created");
+    let mut segment =
+        Segment::start(warmed, 256 * 1024, format::DEFAULT_BLOCK_SIZE, format::CODEC_NONE).expect("started");
+    for content in contents {
+        let mut entry = Vec::new();
+        entry.extend_from_slice(&segment.next_sequence().to_be_bytes());
+        entry.extend_from_slice(&(content.len() as u32).to_be_bytes());
+        entry.extend_from_slice(&0u32.to_be_bytes());
+        entry.extend_from_slice(content);
+        segment.place(&entry, 1).expect("placed");
+    }
+    (segment.path().to_path_buf(), segment.position())
+}
+
+#[test]
+fn recovery_seals_at_the_last_valid_entry_and_counts_only_content_as_discarded() {
+    let dir = temp_dir("recovery");
+    let big = vec![9u8; 40_000];
+    let (path, end) = unsealed(&dir, &[b"one", &big, b"three"]);
+    // A torn entry after the last one: bytes, but no magic
+    {
+        use std::os::unix::fs::FileExt;
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .expect("open")
+            .write_all_at(&[0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 40], end)
+            .expect("torn");
+    }
+    let events = recovery::recover(&dir).expect("recovered");
+    let Event::Recovered {
+        segment,
+        data_end,
+        discarded_bytes,
+        records,
+    } = &events[0]
+    else {
+        panic!("{events:?}")
+    };
+    assert_eq!(
+        (events.len(), *data_end, *discarded_bytes, *records),
+        (1, end, 12, 3),
+        "{events:?}"
+    );
+    let (preamble, scan) = r7_journal::read_segment(&dir.join(segment)).expect("sealed");
+    let seal = preamble.seal.expect("seal record");
+    assert_eq!(
+        (seal.entry_count, seal.last_sequence, seal.data_end, seal.flags),
+        (3, 3, end, 0)
+    );
+    assert_eq!(scan.records[1].entries[0].fb, big);
+    assert_eq!(
+        fs::metadata(dir.join(segment)).expect("meta").len(),
+        256 * 1024,
+        "the tail stays"
+    );
+}
+
+#[test]
+fn recovery_reports_a_hole_and_keeps_the_entries_after_it() {
+    let dir = temp_dir("recovery-hole");
+    let filler = vec![5u8; 10_000];
+    let contents: Vec<&[u8]> = std::iter::repeat_n(filler.as_slice(), 10).collect();
+    let (path, _) = unsealed(&dir, &contents);
+    // A page that never reached the device: the second block reads back as zeroes
+    {
+        use std::os::unix::fs::FileExt;
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .expect("open")
+            .write_all_at(&vec![0; BLOCK as usize], BLOCK)
+            .expect("zeroed");
+    }
+    let events = recovery::recover(&dir).expect("recovered");
+    let integrity: Vec<&Integrity> = events
+        .iter()
+        .filter_map(|e| {
+            if let Event::Integrity { event, .. } = e {
+                Some(event)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(matches!(integrity[0], Integrity::CorruptRegion { .. }), "{integrity:?}");
+    assert!(
+        // Three entries fit the first block; the fourth starts there and continues into the
+        // lost one, and the seventh is the last to touch it
+        matches!(
+            integrity[1],
+            Integrity::EntriesMissing {
+                expected: 4,
+                found: 8,
+                ..
+            }
+        ),
+        "{integrity:?}"
+    );
+    let Some(Event::Recovered { records, .. }) = events.last() else {
+        panic!("{events:?}")
+    };
+    assert!(*records > 2 && *records < 10, "{records}");
+}
+
+#[test]
+fn recovery_deletes_what_was_never_written_and_quarantines_what_it_cannot_read() {
+    let dir = temp_dir("recovery-quarantine");
+    let warmed = dir.join("shard-0-1-1.flux");
+    fs::write(&warmed, vec![0u8; 64 * 1024]).expect("written");
+    let lost_header = dir.join("shard-0-2-2.flux");
+    let mut bytes = vec![0u8; 64 * 1024];
+    bytes[40_000] = 1;
+    fs::write(&lost_header, &bytes).expect("written");
+    let v1 = dir.join("shard-0-3-3.flux");
+    let mut preamble = Preamble::encode(3, 0, format::DEFAULT_BLOCK_SIZE, 0);
+    preamble[5] = 1;
+    preamble.resize(64 * 1024, 0);
+    fs::write(&v1, &preamble).expect("written");
+    let events = recovery::recover(&dir).expect("recovered");
+    assert_eq!(
+        events,
+        vec![
+            Event::Quarantined {
+                segment: "shard-0-2-2.flux".into(),
+                reason:
+                    "preamble is unwritten but the file is not empty — its header was lost while later data survived"
+                        .into()
+            },
+            Event::Quarantined {
+                segment: "shard-0-3-3.flux".into(),
+                reason: "unsupported format version 1 (this build writes and reads version 2)".into()
+            },
+        ]
+    );
+    assert!(!warmed.exists());
+    assert!(dir.join("shard-0-2-2.flux.corrupt").exists() && dir.join("shard-0-3-3.flux.corrupt").exists());
+}
+
+#[test]
+fn a_regression_stops_recovery_and_marks_the_segment_retain() {
+    let dir = temp_dir("recovery-regression");
+    let (path, _) = unsealed(&dir, &[b"one", b"two", b"three"]);
+    // Rewrite the third entry's Sequence to 1, with a CRC that matches: intact, but backwards
+    let bytes = fs::read(&path).expect("read");
+    let third = 1024 + (16 + 15) * 2;
+    let mut fragment = bytes[third as usize..third as usize + 16 + 17].to_vec();
+    fragment[16..20].copy_from_slice(&1u32.to_be_bytes());
+    let crc = format::fragment_crc(&fragment[..16], &fragment[16..]);
+    fragment[12..16].copy_from_slice(&crc.to_be_bytes());
+    use std::os::unix::fs::FileExt;
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .expect("open")
+        .write_all_at(&fragment, third)
+        .expect("rewritten");
+    let events = recovery::recover(&dir).expect("recovered");
+    assert!(events.contains(&Event::Integrity {
+        segment: path.file_name().expect("name").to_str().expect("utf-8").into(),
+        event: Integrity::SequenceRegression {
+            offset: third,
+            expected: 3,
+            found: 1
+        }
+    }));
+    let sealed = r7_journal::sealed_segments(&dir).expect("listed").remove(0);
+    let seal = r7_journal::read_segment(&sealed).expect("read").0.seal.expect("sealed");
+    assert_eq!(
+        (seal.entry_count, seal.data_end, seal.flags),
+        (2, third, SEAL_FLAG_RETAIN)
+    );
+}
+
+/// FORMAT.md §6.1: a complete, CRC-valid fragment carried inside a payload is never delivered,
+/// even when damage leaves the reader looking for framing, while the genuine entries after the
+/// next block boundary are.
+#[test]
+fn a_fragment_forged_inside_a_payload_is_never_read_as_framing() {
+    let dir = temp_dir("forged");
+    // A forged FULL entry with Sequence 2, its CRC right
+    let mut forged_content = Vec::new();
+    forged_content.extend_from_slice(&2u32.to_be_bytes());
+    forged_content.extend_from_slice(&6u32.to_be_bytes());
+    forged_content.extend_from_slice(&0u32.to_be_bytes());
+    forged_content.extend_from_slice(b"FORGED");
+    let mut forged = vec![0u8; 16];
+    forged[0..4].copy_from_slice(&format::FRAGMENT_MAGIC.to_be_bytes());
+    forged[4] = format::FULL;
+    forged[8..12].copy_from_slice(&(forged_content.len() as u32).to_be_bytes());
+    let crc = format::fragment_crc(&forged, &forged_content);
+    forged[12..16].copy_from_slice(&crc.to_be_bytes());
+    forged.extend_from_slice(&forged_content);
+    let payload: Vec<u8> = forged.iter().copied().cycle().take(20_000).collect();
+    let (path, _) = unsealed(&dir, &[&payload, &payload, b"after the boundary", b"and another"]);
+    // Damage the first entry's CRC
+    use std::os::unix::fs::FileExt;
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .expect("open")
+        .write_all_at(&[0xFF], 1024 + 16 + 100)
+        .expect("damaged");
+    let bytes = fs::read(&path).expect("read");
+    let fragments = Fragments::new(&bytes, bytes.len() as u64, BLOCK, format::CODEC_NONE);
+    assert!(matches!(fragments.read(1024), Read::Damaged { .. }));
+    let scan = r7_journal::reader::scan(&fragments);
+    let delivered: Vec<&[u8]> = scan
+        .records
+        .iter()
+        .flat_map(|r| r.entries.iter().map(|e| e.fb.as_slice()))
+        .collect();
+    assert!(!delivered.contains(&&b"FORGED"[..]), "a forged entry was delivered");
+    assert_eq!(delivered.last().copied(), Some(&b"and another"[..]));
+    assert!(delivered.contains(&&b"after the boundary"[..]));
+}

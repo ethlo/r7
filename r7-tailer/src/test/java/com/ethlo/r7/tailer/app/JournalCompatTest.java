@@ -21,6 +21,7 @@ import java.util.zip.CRC32C;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -59,6 +60,14 @@ import tools.jackson.databind.node.ObjectNode;
 class JournalCompatTest
 {
     static final String GENERATE_PROPERTY = "r7.compat.journal.generate";
+
+    /**
+     * A directory of journals another writer made of the same entries, one per case it holds
+     * ({@code <dir>/codec0/segments}, {@code <dir>/codec2/segments}): the Rust writer's, from
+     * {@code cargo run -p r7-journal --example rewrite_corpus}. Each must read exactly as the
+     * Java-written case of its name.
+     */
+    static final String FOREIGN_PROPERTY = "r7.compat.journal.foreign";
 
     private static final Path ROOT = GoldenFiles.root().resolve("journal");
     private static final ObjectMapper JSON = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build();
@@ -126,6 +135,30 @@ class JournalCompatTest
         final Reading withBodies = read(caseDir, true);
         assertThat(GoldenFiles.check(caseDir.resolve("expected-with-bodies.jsonl"), withBodies.lines)).isNull();
         assertThat(GoldenFiles.check(caseDir.resolve("expected-report.json"), JSON.writeValueAsString(withBodies.report) + "\n")).isNull();
+    }
+
+    static List<Path> foreignCases() throws IOException
+    {
+        try (Stream<Path> cases = Files.list(Path.of(System.getProperty(FOREIGN_PROPERTY))))
+        {
+            return cases.filter(Files::isDirectory).sorted().toList();
+        }
+    }
+
+    /**
+     * Journals written by another implementation from the golden entries: the same lines, the
+     * same bodies and nothing reported, whatever segments and batches the writer chose.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("foreignCases")
+    @EnabledIfSystemProperty(named = FOREIGN_PROPERTY, matches = ".+")
+    void foreignWriter(final Path foreignCase) throws IOException
+    {
+        final Path golden = ROOT.resolve(foreignCase.getFileName().toString());
+        assertThat(read(foreignCase, false).lines).isEqualTo(Files.readString(golden.resolve("expected.jsonl")));
+        final Reading withBodies = read(foreignCase, true);
+        assertThat(withBodies.lines).isEqualTo(Files.readString(golden.resolve("expected-with-bodies.jsonl")));
+        assertThat(JSON.writeValueAsString(withBodies.report) + "\n").isEqualTo(Files.readString(golden.resolve("expected-report.json")));
     }
 
     private record Reading(String lines, ObjectNode report)

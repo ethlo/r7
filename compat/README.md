@@ -119,6 +119,13 @@ The JSON lines compare byte for byte. The segments carry the time they were writ
 inputs: `-Dr7.compat.journal.generate=true` writes new ones (and then the expected files must be
 regenerated too).
 
+Journals another writer makes of the same entries are read the same way. The Rust writer writes
+the entries of `codec0` and `codec2` again (`cargo run -p r7-journal --example rewrite_corpus --
+../compat/journal <dir>`, uncompressed and in zstd batches), and
+`-Dr7.compat.journal.foreign=<dir>` has `JournalCompatTest` read each case there and expect
+exactly the lines and the report of the Java-written case of its name. CI runs this as the job
+"Java tailer reads Rust journals".
+
 ## HTTP scripts (`http/`)
 
 Raw requests sent to the gateway in front of a recording upstream, and the bytes each side saw.
