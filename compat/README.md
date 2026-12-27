@@ -139,6 +139,7 @@ one script after another. The Rust gateway runs the same scripts the same way in
 | `upstream.txt` | Optional: the upstream's answer to every request of this script. Without it, `200 OK` with `Content-Type: text/plain`, `Content-Length: 2` and `ok`. An empty file closes the connection without an answer |
 | `expected-upstream.txt` | Every request the upstream received, in order, on whichever connection |
 | `expected-response.txt` | What the client received |
+| `expected-journal.json` | The exchanges the gateway journaled, as the JSON tailer writes them with bodies inline, in the order they began. Request ids, times, durations and ports are tokens |
 
 The files hold bytes in a text form: every byte as itself, except `\r`, `\n`, `\t`, `\\` and
 `\xHH` for any other byte outside printable ASCII. Line breaks in a file are only for reading and
@@ -185,6 +186,16 @@ What is compared is what a client or an upstream can rely on, not how the bytes 
   wording, the other side may say why in a body, and it answers an HTTP/1.0 request in HTTP/1.0.
 - A request the upstream received only part of, because the gateway gave up on it, does not
   count: the upstream never had a whole request.
+
+The journals are compared by the Java tailer reading both: `R7_COMPAT_JOURNALS=<empty dir>` has the
+Rust runner keep its gateway's journal there, with the time each script began, and
+`-Dr7.compat.http.journals=<dir>` has `ForeignHttpJournalTest` (r7-helidon) read it and expect
+`expected-journal.json` of each script, down to:
+
+- Header names in any case, with the values of a repeated name together, as hyper gives them.
+- A request Helidon refuses before the Java gateway sees it is in no Java journal. Where hyper lets
+  it through, r7 refuses it itself and has it on record as unrouted.
+- The scripts in `hyper-divergences.txt`.
 
 `hyper-divergences.txt` lists the scripts the Rust gateway answers differently because hyper
 reads HTTP/1.1 differently from Helidon, each with the reason. The Rust runner checks they still

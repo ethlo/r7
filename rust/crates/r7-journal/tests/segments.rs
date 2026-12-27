@@ -810,3 +810,56 @@ fn dropping_the_last_handle_closes_the_shard() {
         );
     }
 }
+
+fn one_entry(dir: &Path) -> Result<(), r7_journal::JournalError> {
+    let shard = Shard::open(&ShardConfig {
+        dir: dir.to_path_buf(),
+        shard: 0,
+        segment_size: 64 * 1024,
+        pre_fault: false,
+        compression_level: 1,
+    })?;
+    shard.append(b"entry", b"")?;
+    Ok(shard.close()?)
+}
+
+/// The number in `shard-<shard>-<opened>-<number>-...`: the tailer keys its checkpoints by it.
+fn numbers(dir: &Path) -> Vec<u64> {
+    r7_journal::sealed_segments(dir)
+        .expect("listed")
+        .iter()
+        .map(|p| {
+            let name = p.file_name().and_then(|n| n.to_str()).expect("utf-8");
+            name.split('-').nth(3).expect("a number").parse().expect("a number")
+        })
+        .collect()
+}
+
+/// A number used again would have a new segment resumed at the offset of a dead one, so it goes
+/// on over restarts, also when every segment has been read and deleted.
+#[test]
+fn segments_are_never_numbered_twice() {
+    let dir = temp_dir("numbers");
+    for _ in 0..3 {
+        one_entry(&dir).expect("journaled");
+    }
+    let used = numbers(&dir);
+    assert_eq!(used.len(), 3);
+    assert!(used.is_sorted_by(|a, b| a < b), "{used:?}");
+    for path in r7_journal::sealed_segments(&dir).expect("listed") {
+        fs::remove_file(path).expect("deleted");
+    }
+    one_entry(&dir).expect("journaled");
+    assert!(numbers(&dir)[0] > used[2]);
+}
+
+/// A journal that cannot make segments says so when it opens, instead of waiting for one.
+#[test]
+fn a_journal_that_cannot_create_segments_fails() {
+    let not_a_directory = temp_dir("no-segments").join("file");
+    fs::write(&not_a_directory, "not a directory").expect("written");
+    assert!(matches!(
+        one_entry(&not_a_directory),
+        Err(r7_journal::JournalError::Io(_))
+    ));
+}
