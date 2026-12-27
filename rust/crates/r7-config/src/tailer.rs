@@ -361,8 +361,22 @@ pub fn load(file: &Path, text: Option<&str>, env: Environment) -> Result<TailerC
     load::load(file, text, env, TailerConfig::validate)
 }
 
+const VARIABLE: &str = "TAILER_CONFIG";
+const DEFAULT_FILE: &str = "tailer.yaml";
+
 /// The settings in the file `TAILER_CONFIG` names, or `tailer.yaml` in the working directory, or the
 /// defaults without that file.
 pub fn find(env: Environment) -> Result<TailerConfig, ConfigError> {
-    load::load_optional(env, "TAILER_CONFIG", "tailer.yaml", TailerConfig::validate)
+    load::load_optional(env, VARIABLE, DEFAULT_FILE, TailerConfig::validate)
+}
+
+/// What `r7 tail --validate-only` says of settings that [`find`] reads.
+pub fn check(env: Environment) -> Result<String, ConfigError> {
+    find(env)?;
+    let file = load::optional_file(env, VARIABLE, DEFAULT_FILE, "the built-in defaults")?;
+    Ok(if file.exists() {
+        format!("{} OK", file.display())
+    } else {
+        format!("The built-in defaults OK (no {})", file.display())
+    })
 }

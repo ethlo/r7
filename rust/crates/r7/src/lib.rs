@@ -59,7 +59,14 @@ pub use tracing;
 /// [`Gateway`].
 pub use mimalloc::MiMalloc as Allocator;
 
+const TAIL: &str = "tail";
 const VALIDATE_ONLY: &str = "--validate-only";
+const USAGE: &str = "\
+Usage: r7 [tail] [--validate-only]
+  Runs the gateway, by routes.yaml and server.yaml.
+  tail             run the tailer instead, by tailer.yaml: it turns the gateway's journal into WARC files and JSON lines
+  --validate-only  load and validate the files as at startup, then exit: 0 if valid, 1 if not
+";
 /// Java's `R7Helidon.USAGE_ERROR`: arguments this does not understand.
 const USAGE_ERROR: u8 = 2;
 
@@ -90,36 +97,54 @@ impl Gateway {
     }
 
     /// The whole program, for `main` to return: without arguments it serves until it is stopped,
-    /// and `--validate-only` checks a configuration and exits. Once in a process.
+    /// with `tail` it is the tailer, which has no use for what is registered here, and
+    /// `--validate-only` checks the configuration of either and exits. Once in a process.
     pub fn run(&mut self) -> ExitCode {
-        if let Err(message) = std::mem::take(&mut self.extensions).install() {
-            eprintln!("{message}");
-            return ExitCode::from(1);
-        }
         // Lossy, as Java decodes them: an argument that is not UTF-8 still gets the usage text
         let args: Vec<String> = std::env::args_os()
             .skip(1)
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
-        if args.len() == 1 && args[0] == VALIDATE_ONLY {
-            // Lossy, as Java decodes the environment: a file named by a value that is not UTF-8 is
-            // then not found and refused, never taken for an unset variable
-            let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
-            let outcome = check::run(&env, &env);
-            print!("{}", outcome.out);
-            eprint!("{}", outcome.err);
-            return ExitCode::from(u8::try_from(outcome.status).unwrap_or(1));
+        // Lossy, as Java decodes the environment: a file named by a value that is not UTF-8 is
+        // then not found and refused, never taken for an unset variable
+        let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
+        match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+            [] => self.installed(serve),
+            [VALIDATE_ONLY] => self.installed(|| {
+                let outcome = check::run(&env, &env);
+                print!("{}", outcome.out);
+                eprint!("{}", outcome.err);
+                ExitCode::from(u8::try_from(outcome.status).unwrap_or(1))
+            }),
+            [TAIL] => match r7_tailer::app::main(&env) {
+                Ok(signal) => ExitCode::from(u8::try_from(128 + signal).unwrap_or(1)),
+                Err(message) => failed(&message),
+            },
+            [TAIL, VALIDATE_ONLY] => match r7_config::tailer::check(&env) {
+                Ok(checked) => {
+                    println!("{checked}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => failed(&e.to_string()),
+            },
+            _ => {
+                eprint!("Unknown arguments: {}\n{USAGE}", args.join(" "));
+                ExitCode::from(USAGE_ERROR)
+            }
         }
-        if args.is_empty() {
-            return serve();
-        }
-        eprintln!("Unknown arguments: {}", args.join(" "));
-        eprintln!("Usage: r7 [{VALIDATE_ONLY}]");
-        eprintln!(
-            "  {VALIDATE_ONLY}  load and validate routes.yaml and server.yaml as at startup, then exit: 0 if valid, 1 if not"
-        );
-        ExitCode::from(USAGE_ERROR)
     }
+
+    fn installed(&mut self, then: impl FnOnce() -> ExitCode) -> ExitCode {
+        match std::mem::take(&mut self.extensions).install() {
+            Ok(()) => then(),
+            Err(message) => failed(&message),
+        }
+    }
+}
+
+fn failed(message: &str) -> ExitCode {
+    eprintln!("{message}");
+    ExitCode::from(1)
 }
 
 /// Loads the configuration as Java's `BlockingGateway.fromEnvironment` does and serves until
@@ -128,14 +153,12 @@ fn serve() -> ExitCode {
     let started = SystemTime::now();
     let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
     if let Err(message) = r7_config::logging::start(&env).and_then(|()| r7_server::tls::trust_named(&env)) {
-        eprintln!("{message}");
-        return ExitCode::from(1);
+        return failed(&message);
     }
     let loaded = match check::load(&env, &env) {
         Ok(loaded) => loaded,
         Err(message) => {
-            eprintln!("{message}");
-            return ExitCode::from(1);
+            return failed(&message);
         }
     };
     // One worker per core this process may run on (its cpuset or affinity, not the host's)
@@ -144,15 +167,13 @@ fn serve() -> ExitCode {
     let shared = match Shared::open(&loaded.server, &env) {
         Ok(shared) => shared,
         Err(message) => {
-            eprintln!("{message}");
-            return ExitCode::from(1);
+            return failed(&message);
         }
     };
     let runtime = match Runtime::new(&loaded.server, &loaded.snapshot, shared.clone()) {
         Ok(runtime) => runtime,
         Err(message) => {
-            eprintln!("{message}");
-            return ExitCode::from(1);
+            return failed(&message);
         }
     };
     let core = loaded.server.server();
@@ -160,8 +181,7 @@ fn serve() -> ExitCode {
     let mut listeners = match r7_server::server::bind(&address, workers) {
         Ok(listeners) => listeners,
         Err(e) => {
-            eprintln!("cannot listen on {address}: {e}");
-            return ExitCode::from(1);
+            return failed(&format!("cannot listen on {address}: {e}"));
         }
     };
     let gateway = reload::Gateway::new(runtime);
@@ -171,8 +191,7 @@ fn serve() -> ExitCode {
     let management_listener = match bound {
         Ok(listener) => listener,
         Err(e) => {
-            eprintln!("cannot listen on {management_address}: {e}");
-            return ExitCode::from(1);
+            return failed(&format!("cannot listen on {management_address}: {e}"));
         }
     };
     let fixed = Fixed::new(
@@ -185,8 +204,7 @@ fn serve() -> ExitCode {
     let management = match Management::new(gateway.clone(), &loaded.server, fixed, &env) {
         Ok(management) => Arc::new(management),
         Err(message) => {
-            eprintln!("{message}");
-            return ExitCode::from(1);
+            return failed(&message);
         }
     };
     let first = listeners.remove(0);
@@ -236,8 +254,7 @@ fn serve() -> ExitCode {
         Ok(())
     };
     if let Err(message) = worker(0, first, gateway, also) {
-        eprintln!("{message}");
-        return ExitCode::from(1);
+        return failed(&message);
     }
     let others = std::mem::take(&mut *others.lock().unwrap_or_else(|e| e.into_inner()));
     for thread in others {

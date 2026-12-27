@@ -1,6 +1,7 @@
-//! The `r7-tailer` program: its configuration, and stops, kills and restarts while the journal is
+//! `r7 tail`: its configuration, and stops, kills and restarts while the journal is
 //! written.
 
+#[path = "../../r7-tailer/tests/common/mod.rs"]
 mod common;
 
 use std::io::{BufRead, BufReader, Read};
@@ -57,8 +58,8 @@ impl Program {
 }
 
 fn command(dir: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_r7-tailer"));
-    command.current_dir(dir).env_clear();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_r7"));
+    command.arg("tail").current_dir(dir).env_clear();
     command.stdout(Stdio::piped()).stderr(Stdio::null());
     command
 }
@@ -190,6 +191,24 @@ fn settings_that_are_wrong_end_the_program_with_what_is_wrong() {
         String::from_utf8_lossy(&out.stderr),
         "mine.yaml:2:3: json.output: expected one of stdout, file, got 'kafka'\nmine.yaml: 1 error\n"
     );
+    let checked = command.arg("--validate-only").output().expect("ended");
+    assert_eq!((checked.status.code(), checked.stderr), (Some(1), out.stderr));
+}
+
+#[test]
+fn settings_are_checked_without_reading_a_journal() {
+    let dir = TempDir::new("program-check");
+    let mut check = command(&dir);
+    check.arg("--validate-only").stderr(Stdio::piped());
+    let mut says = |expected: &str| {
+        let out = check.output().expect("ended");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    };
+    says("The built-in defaults OK (no tailer.yaml)\n");
+    std::fs::write(dir.join("tailer.yaml"), "json:\n  output: stdout\n").expect("written");
+    says("tailer.yaml OK\n");
+    assert_eq!(files(&dir).len(), 1, "nothing is opened");
 }
 
 /// Not at the pace the gateway writes, which wakes a tailer that has nothing else to wait for.

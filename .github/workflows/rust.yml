@@ -50,13 +50,13 @@ jobs:
 
       - name: Build
         run: |
-          for image in gateway tailer builder; do
-            docker buildx build -f Dockerfile.rust --target "$image" --load -t "r7-$image:built" .
+          for image in r7 builder; do
+            docker buildx build -f Dockerfile.rust --target "$image" --load -t "$image:built" .
           done
       - name: Test
-        run: docker/test-images.sh r7-gateway:built r7-tailer:built
+        run: docker/test-image.sh r7:built
       - name: Test the builder
-        run: docker/test-builder.sh r7-builder:built r7-gateway:built
+        run: docker/test-builder.sh builder:built r7:built
 
   # Milestone 4's gate: the Java tailer reads journals the Rust writer made exactly as it reads
   # the Java writer's. The golden entries are written again through the Rust writer, then

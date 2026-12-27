@@ -380,7 +380,7 @@ The gateway will boot, the ServiceLoader will scan the plugins directory, and yo
 
 ## 5. The Rust Gateway
 
-The Rust gateway, published beside the Java one as `ghcr.io/ethlo/r7-gateway:main-rust`, runs the
+The Rust gateway, published as `ghcr.io/ethlo/r7:main`, runs the
 same `routes.yaml` and has the same stages, but a program in Rust loads no code at run time. An
 extension is a crate, compiled into a gateway of your own; the builder image does that without a
 Rust toolchain on your machine.
@@ -462,19 +462,19 @@ block-token = { path = "block-token" }
 geo = { git = "https://github.com/you/r7-geo", tag = "1.2.0" }
 ```
 
-Beside it, a Dockerfile that builds them into the gateway and puts the result in the published
+Beside it, a Dockerfile that builds them into r7 and puts the result in the published
 image:
 
 ```dockerfile title="Dockerfile"
-FROM ghcr.io/ethlo/r7-builder:main-rust AS build
+FROM ghcr.io/ethlo/r7-builder:main AS build
 COPY . /plugins
 RUN r7-build
 
-FROM ghcr.io/ethlo/r7-gateway:main-rust
+FROM ghcr.io/ethlo/r7:main
 COPY --from=build /out/r7 /app/r7
 ```
 
-`docker build -t my-gateway .` makes an image that runs as the published one does, with the names
+`docker build -t my-r7 .` makes an image that runs as the published one does, `tail` included, with the names
 `BlockToken` and whatever `geo` registers known to `routes.yaml`. Use one version for both images. A
 complete example is in
 [`rust/crates/example-plugin`](https://github.com/ethlo/r7/tree/main/rust/crates/example-plugin).

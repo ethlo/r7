@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Runs the Rust images together, on named volumes that start empty:
-#   docker/test-images.sh <gateway image> <tailer image>
+# Runs the Rust image as gateway and as tailer, on named volumes that start empty:
+#   docker/test-image.sh <r7 image>
 # A request goes through the gateway, the tailer prints it, and once that is done with the segment
 # the request was journaled in, the gateway deletes it.
 set -euo pipefail
 
-[[ $# == 2 ]] || { echo "Usage: $0 <gateway image> <tailer image>" >&2; exit 2; }
+[[ $# == 1 ]] || { echo "Usage: $0 <r7 image>" >&2; exit 2; }
 name="r7-test-$$"
 settings="$(mktemp -d)"
 containers=("$name-gateway" "$name-tailer")
@@ -86,7 +86,7 @@ docker run -d --name "$name-gateway" -p 127.0.0.1::8888 -p 127.0.0.1::18888 \
   -v "$settings/routes.yaml:/app/config/routes.yaml:ro" -v "$settings/server.yaml:/app/config/server.yaml:ro" \
   -v "$name-journals:/journals" -v "$name-checkpoints:/checkpoints:ro" "$1" >/dev/null
 docker run -d --name "$name-tailer" \
-  -v "$name-journals:/journals:ro" -v "$name-checkpoints:/checkpoints" -v "$name-warc:/warc" "$2" >/dev/null
+  -v "$name-journals:/journals:ro" -v "$name-checkpoints:/checkpoints" -v "$name-warc:/warc" "$1" tail >/dev/null
 
 gateway="http://$(docker port "$name-gateway" 8888/tcp)"
 wait_for "the gateway answers" curl -fsS "$gateway/first"

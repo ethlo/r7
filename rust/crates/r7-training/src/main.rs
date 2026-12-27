@@ -1,11 +1,11 @@
-//! `r7-training <r7> <r7-tailer> <directory>`: runs the gateway and then the tailer on the work the
-//! profile-guided build of the images optimises them for (`Dockerfile.rust`). Both are builds that
-//! write a profile when they end.
+//! `r7-training <r7> <directory>`: runs the gateway and then the tailer on the work the
+//! profile-guided build of the image optimises them for (`Dockerfile.rust`). The program is a build
+//! that writes a profile when it ends.
 //!
 //! The requests are those of the benchmark: a browser's page, an API's GET and POST. They go
 //! through routes that journal nothing, metadata and everything, plain and with filters. Any answer
-//! or exit that is not as expected fails the build, so this is also a first test of the binaries on
-//! the machine they are built for.
+//! or exit that is not as expected fails the build, so this is also a first test of the program on
+//! the machine it is built for.
 
 use std::io::{BufRead, BufReader};
 use std::net::SocketAddr;
@@ -92,11 +92,11 @@ const API: &[(&str, &str)] = &[
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [gateway, tailer, dir] = args.as_slice() else {
-        eprintln!("Usage: r7-training <r7> <r7-tailer> <directory>");
+    let [r7, dir] = args.as_slice() else {
+        eprintln!("Usage: r7-training <r7> <directory>");
         return ExitCode::from(2);
     };
-    match train(gateway, tailer, Path::new(dir)) {
+    match train(r7, Path::new(dir)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("training failed: {e}");
@@ -105,19 +105,19 @@ fn main() -> ExitCode {
     }
 }
 
-fn train(gateway: &str, tailer: &str, dir: &Path) -> Result<(), Problem> {
+fn train(r7: &str, dir: &Path) -> Result<(), Problem> {
     std::fs::create_dir_all(dir)?;
-    let journaled = tokio::runtime::Runtime::new()?.block_on(drive(gateway, dir))?;
+    let journaled = tokio::runtime::Runtime::new()?.block_on(drive(r7, dir))?;
     let archive = "warc: {output_dir: warc, cdxj_index: true, exchanges: all}\njson: {bodies: inline}\n";
     let bodies = "warc: {enabled: false}\njson: {bodies: files, body_files: {output_dir: bodies}}\n";
     for (name, outputs) in [("archive", archive), ("bodies", bodies)] {
-        tail(tailer, dir, name, outputs, journaled)?;
+        tail(r7, dir, name, outputs, journaled)?;
     }
     Ok(())
 }
 
 /// Sends the gateway its requests, and says how many of them it journaled.
-async fn drive(gateway: &str, dir: &Path) -> Result<usize, Problem> {
+async fn drive(r7: &str, dir: &Path) -> Result<usize, Problem> {
     let upstream = TcpListener::bind("127.0.0.1:0").await?;
     std::fs::write(dir.join("routes.yaml"), routes(upstream.local_addr()?))?;
     let [port, management] = free_ports().await?;
@@ -127,7 +127,7 @@ async fn drive(gateway: &str, dir: &Path) -> Result<usize, Problem> {
     std::fs::write(dir.join("server.yaml"), server)?;
     tokio::spawn(serve(upstream));
 
-    let mut running = Running(Command::new(gateway).current_dir(dir).spawn()?);
+    let mut running = Running(Command::new(r7).current_dir(dir).spawn()?);
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let begun = Instant::now();
     while TcpStream::connect(address).await.is_err() {
@@ -297,13 +297,13 @@ fn order(lines: usize) -> String {
 }
 
 /// Reads the whole journal with a tailer that writes `outputs`.
-fn tail(tailer: &str, dir: &Path, name: &str, outputs: &str, journaled: usize) -> Result<(), Problem> {
+fn tail(r7: &str, dir: &Path, name: &str, outputs: &str, journaled: usize) -> Result<(), Problem> {
     let begun = Instant::now();
     let settings = format!("journal_dir: journals\ncheckpoint_dir: checkpoints-{name}\n{outputs}");
     let file = format!("{name}.yaml");
     std::fs::write(dir.join(&file), settings)?;
-    let mut command = Command::new(tailer);
-    command.current_dir(dir).env("TAILER_CONFIG", &file);
+    let mut command = Command::new(r7);
+    command.arg("tail").current_dir(dir).env("TAILER_CONFIG", &file);
     let mut running = Running(command.stdout(Stdio::piped()).spawn()?);
     let lines = BufReader::new(running.0.stdout.take().ok_or("no output")?).lines();
     let (found, all_found) = std::sync::mpsc::channel();

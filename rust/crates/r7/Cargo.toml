@@ -1,6 +1,6 @@
 [package]
 name = "r7"
-description = "The r7 gateway: the program, and the library to build it with filters of your own"
+description = "r7: the program, a gateway and its tailer, and the library to build it with filters of your own"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,12 +14,15 @@ r7-config = { path = "../r7-config" }
 tracing.workspace = true
 r7-core = { path = "../r7-core" }
 r7-server = { path = "../r7-server" }
+r7-tailer = { path = "../r7-tailer" }
 tokio = { version = "1.55", features = ["net", "rt", "signal"] }
 # A gateway allocates and frees per request on every core: glibc malloc cost it a third of
 # its CPU in the benchmark
 mimalloc = { version = "0.1", default-features = false }
 
 [dev-dependencies]
+r7-journal = { path = "../r7-journal" }
+rustix = { version = "1", features = ["pipe", "process"] }
 serde.workspace = true
 serde_json.workspace = true
 

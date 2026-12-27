@@ -153,10 +153,8 @@ jobs:
       contents: read
     # One for each image and kind of machine; those of the two runs are put together
     outputs:
-      gateway-amd64: ${{ steps.digests.outputs.gateway-amd64 }}
-      gateway-arm64: ${{ steps.digests.outputs.gateway-arm64 }}
-      tailer-amd64: ${{ steps.digests.outputs.tailer-amd64 }}
-      tailer-arm64: ${{ steps.digests.outputs.tailer-arm64 }}
+      r7-amd64: ${{ steps.digests.outputs.r7-amd64 }}
+      r7-arm64: ${{ steps.digests.outputs.r7-arm64 }}
       builder-amd64: ${{ steps.digests.outputs.builder-amd64 }}
       builder-arm64: ${{ steps.digests.outputs.builder-arm64 }}
     steps:
@@ -186,14 +184,14 @@ jobs:
         env:
           VERSION: ${{ needs.build-jvm.outputs.release == 'true' && needs.build-jvm.outputs.image_tag || '' }}
         run: |
-          for image in gateway tailer builder; do
+          for image in r7 builder; do
             docker buildx build -f Dockerfile.rust --target "$image" ${VERSION:+--build-arg "R7_VERSION=$VERSION"} \
-              --load -t "r7-$image:built" .
+              --load -t "$image:built" .
           done
       - name: Test the images
         run: |
-          docker/test-images.sh r7-gateway:built r7-tailer:built
-          docker/test-builder.sh r7-builder:built r7-gateway:built
+          docker/test-image.sh r7:built
+          docker/test-builder.sh builder:built r7:built
 
       - name: Push by digest
         id: digests
@@ -202,9 +200,10 @@ jobs:
           VERSION: ${{ needs.build-jvm.outputs.release == 'true' && needs.build-jvm.outputs.image_tag || '' }}
           ARCH: ${{ matrix.arch }}
         run: |
-          for image in gateway tailer builder; do
+          for image in r7 builder; do
+            name="$REPOSITORY"; [[ "$image" == r7 ]] || name+="-$image"
             docker buildx build -f Dockerfile.rust --target "$image" ${VERSION:+--build-arg "R7_VERSION=$VERSION"} \
-              --output "type=image,name=$REPOSITORY-$image,push-by-digest=true,name-canonical=true,push=true" \
+              --output "type=image,name=$name,push-by-digest=true,name-canonical=true,push=true" \
               --metadata-file "$RUNNER_TEMP/$image.json" .
             echo "$image-$ARCH=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/$image.json")" >> "$GITHUB_OUTPUT"
           done
@@ -224,13 +223,14 @@ jobs:
       - name: Tag the images of both kinds of machine as one
         env:
           REPOSITORY: ghcr.io/${{ github.repository }}
-          TAG: ${{ needs.build-jvm.outputs.image_tag }}-rust
+          TAG: ${{ needs.build-jvm.outputs.image_tag }}
           DIGESTS: ${{ toJSON(needs.build-rust.outputs) }}
         run: |
-          for image in gateway tailer builder; do
+          for image in r7 builder; do
             amd64="$(jq -er --arg k "$image-amd64" '.[$k]' <<< "$DIGESTS")"
             arm64="$(jq -er --arg k "$image-arm64" '.[$k]' <<< "$DIGESTS")"
-            docker buildx imagetools create -t "$REPOSITORY-$image:$TAG" "$REPOSITORY-$image@$amd64" "$REPOSITORY-$image@$arm64"
+            name="$REPOSITORY"; [[ "$image" == r7 ]] || name+="-$image"
+            docker buildx imagetools create -t "$name:$TAG" "$name@$amd64" "$name@$arm64"
           done
 
   # Runs only once all three Java images are pushed, so a release page never names an image that

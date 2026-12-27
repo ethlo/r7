@@ -4,7 +4,12 @@
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-const USAGE: &str = "Usage: r7 [--validate-only]\n  --validate-only  load and validate routes.yaml and server.yaml as at startup, then exit: 0 if valid, 1 if not\n";
+const USAGE: &str = "\
+Usage: r7 [tail] [--validate-only]
+  Runs the gateway, by routes.yaml and server.yaml.
+  tail             run the tailer instead, by tailer.yaml: it turns the gateway's journal into WARC files and JSON lines
+  --validate-only  load and validate the files as at startup, then exit: 0 if valid, 1 if not
+";
 
 fn r7(args: &[&str], dir: &std::path::Path, env: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_r7"));
@@ -75,7 +80,13 @@ fn the_files_are_named_by_the_environment() {
 #[test]
 fn other_arguments_exit_2_with_the_usage() {
     let dir = scratch("usage");
-    for args in [vec!["--x"], vec!["--validate-only", "extra"], vec!["--VALIDATE-ONLY"]] {
+    for args in [
+        vec!["--x"],
+        vec!["--validate-only", "extra"],
+        vec!["--VALIDATE-ONLY"],
+        vec!["tail", "extra"],
+        vec!["--validate-only", "tail"],
+    ] {
         let out = r7(&args, &dir, &[]);
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert_eq!(
