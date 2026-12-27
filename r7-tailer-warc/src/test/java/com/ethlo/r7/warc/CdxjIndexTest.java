@@ -105,6 +105,50 @@ class CdxjIndexTest
                 .containsExactlyInAnyOrder("text/plain", "warc/revisit");
     }
 
+    /**
+     * A request whose body is archived already becomes a revisit too, and is still the request:
+     * read as a response it would fail, and the file could never be sealed.
+     */
+    @Test
+    void aDeduplicatedRequestIsStillARequest() throws IOException
+    {
+        try (WarcFileWriter files = writer(true))
+        {
+            final WarcExchangeWriter warc = new WarcExchangeWriter(files, new PayloadDedupIndex(100));
+            for (final String requestId : List.of("req-1", "req-2"))
+            {
+                final JournalExchange exchange = exchange(requestId, "POST", "/orders", "created " + requestId);
+                exchange.appendRequestBody(ByteBuffer.wrap("the same order".getBytes(StandardCharsets.UTF_8)));
+                warc.onComplete(exchange);
+            }
+        }
+
+        final List<String> lines = Files.readAllLines(only(".cdxj"));
+        assertThat(lines).hasSize(2).allSatisfy(line -> assertThat(line).startsWith("com,example,api)/orders?__wb_method=post "));
+        assertThat(lines.stream().map(line -> json(line).get("mime").asString())).containsOnly("text/plain");
+        assertThat(lineFor(lines, "req-2")).isNotNull();
+    }
+
+    /**
+     * One response the index cannot describe costs its own line, and not the file.
+     */
+    @Test
+    void aResponseThatCannotBeParsedIsLeftOut() throws IOException
+    {
+        try (WarcFileWriter files = writer(true))
+        {
+            final WarcExchangeWriter warc = new WarcExchangeWriter(files, new PayloadDedupIndex(100));
+            final JournalExchange odd = exchange("req-1", "GET", "/odd", "odd");
+            odd.setClientResponse("not a status line", JournalLevel.FULL, headers("Content-Type", "text/plain"));
+            warc.onComplete(odd);
+            warc.onComplete(exchange("req-2", "GET", "/v1/items", "{}"));
+        }
+
+        final List<String> lines = Files.readAllLines(only(".cdxj"));
+        assertThat(lines).hasSize(1);
+        assertThat(lineFor(lines, "req-2")).isNotNull();
+    }
+
     @Test
     void theIndexIsNoMoreReadableThanAJournalSegment() throws IOException
     {
