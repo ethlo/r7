@@ -20,7 +20,6 @@ use crate::headers::{CONTENT_LENGTH, Headers};
 use crate::matching;
 use crate::matching::{OverBudget, RequestView};
 use crate::metrics::Tunnel;
-use crate::paced::Paced;
 use crate::params;
 use crate::params::Query;
 use crate::paths;
@@ -34,6 +33,7 @@ use crate::sanitize::sanitize;
 use crate::server::Answer;
 use crate::stats::Served;
 use crate::upstream::{self, ConnectError, Forward, Target, Upstream, latin1};
+use r7_config::paced::Paced;
 use r7_core::filters::configs::stays_on_template_origin;
 use r7_core::filters::template::{Component, Part};
 use r7_core::predicates::UnroutedReason;
@@ -459,25 +459,32 @@ impl Exchange {
         if !self.commit() {
             body = self.replace_unrecorded(body);
         }
-        let bodiless = matches!(self.status, 204 | 304);
+        let hidden = self.status == 205;
+        let bodiless = hidden || matches!(self.status, 204 | 304);
         if bodiless {
             // A response filter may have given the answer a status that carries no body: nothing is
             // left for these to frame
             self.response.remove("Content-Length");
             self.response.remove("Transfer-Encoding");
         }
-        if (head || bodiless) && !self.relayed {
+        let journal = self.finished();
+        // An upstream's body behind a 205 is read by `Completing` too, so that its connection can be
+        // used again
+        let watched = journal.is_some() || hidden && self.relayed;
+        let route = (self.response_route.clone()).filter(|route| watched || !route.completed.is_empty());
+        if (head || bodiless) && !self.relayed || hidden && route.is_none() {
             // An upstream's body is still read to its end; r7's own is not sent
             body = body::empty();
         }
-        let journal = self.finished();
-        let body = match self.response_route.clone() {
-            Some(route) if !route.completed.is_empty() || journal.is_some() => crate::completion::Completing::wrap(
+        let body = match route {
+            // hyper would send the body of a 205, which has none (RFC 9110 §15.3.6)
+            Some(route) if hidden => crate::completion::Completing::hidden(body, self.completion(route, journal)),
+            Some(route) => crate::completion::Completing::wrap(
                 body,
                 self.completion(route, journal),
                 self.method.as_str() == "HEAD" || matches!(self.status, 100..=199 | 204 | 304),
             ),
-            _ => body,
+            None => body,
         };
         let mut response = Response::new(body);
         let status = http::StatusCode::from_u16(self.status).unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR);
@@ -523,6 +530,10 @@ impl Exchange {
                 .set("Content-Length", RESPONSE_UNRECORDED.len().to_string());
         }
         if let Some(mut judged) = judged {
+            judged.sent = true;
+            if let Some(kept) = &mut judged.kept {
+                kept.answered(self.status, &self.response);
+            }
             if let Some(counted) = &mut judged.counted {
                 counted.status = self.status;
                 counted.response_head_bytes = head_bytes(&self.response);
@@ -569,6 +580,7 @@ impl Exchange {
             own_answer: self.own_answer,
             journal,
             relayed: self.relayed,
+            sent: false,
             kept,
         }
     }
@@ -605,7 +617,10 @@ impl Exchange {
     /// r7's own 500 where an extension, or r7 itself, panicked: in a filter stage, or while the
     /// response was being finalised, so nothing of that response is kept.
     fn failed(&mut self) -> Response<RtBody> {
-        tracing::error!("Request {}: failed unexpectedly", self.request_id);
+        static FAILED: Paced = Paced::new();
+        if let Some(left_out) = FAILED.due() {
+            tracing::error!("Request {}: failed unexpectedly{left_out}", self.request_id);
+        }
         self.discard_response();
         self.own_answer = true;
         self.upstream_failed = false;
@@ -898,6 +913,7 @@ impl Drop for Exchange {
         let committed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.commit()));
         let recorded = committed.unwrap_or_else(|_| {
             self.discard_response();
+            self.status = 502;
             self.set_text_plain();
             self.commit()
         });
@@ -1122,14 +1138,16 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> Opti
             }
             RtFilter::Extension(extension) => {
                 let limit = ex.body_limit;
-                if let Err(answer) = extension.on_client_request(&mut ClientRequest(ex)).await {
-                    answer.give(ex);
-                } else if ex.body_limit < limit
+                let answer = extension.on_client_request(&mut ClientRequest(ex)).await.err();
+                if ex.body_limit < limit
                     && let Some(length) = ex.client_headers.first("Content-Length").and_then(java_parse_long)
                     && u64::try_from(length).is_ok_and(|length| length > ex.body_limit)
                 {
-                    // Known to be too long: refused before anything answers without reading it
+                    // Known to be too long: refused before anything answers without reading it, this
+                    // filter included
                     ex.short = Some(ShortCircuit::text(413, b"Payload Too Large"));
+                } else if let Some(answer) = answer {
+                    answer.give(ex);
                 }
             }
             RtFilter::SimpleMetrics(metrics) => {
@@ -1154,7 +1172,7 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> Opti
                 let probe = limiter.try_consume(&key);
                 ex.rate_remaining.push((Arc::as_ptr(filter) as usize, probe.remaining));
                 if !probe.consumed {
-                    let wait_seconds = probe.wait_nanos / 1_000_000_000 + 1;
+                    let wait_seconds = probe.wait_nanos.div_ceil(1_000_000_000).max(1);
                     ex.short = Some(ShortCircuit {
                         status: 429,
                         headers: vec![

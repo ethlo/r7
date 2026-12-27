@@ -55,8 +55,9 @@ use tokio::signal::unix::{SignalKind, signal};
 /// What a plug-in logs with: `r7::tracing::warn!("…")`. `R7_LOG` sets the levels.
 pub use tracing;
 
-#[global_allocator]
-static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+/// The allocator r7 is measured with, for the `#[global_allocator]` of a program that runs a
+/// [`Gateway`].
+pub use mimalloc::MiMalloc as Allocator;
 
 const VALIDATE_ONLY: &str = "--validate-only";
 /// Java's `R7Helidon.USAGE_ERROR`: arguments this does not understand.
