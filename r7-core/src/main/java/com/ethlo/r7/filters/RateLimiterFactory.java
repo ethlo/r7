@@ -52,7 +52,26 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
 {
     private static final byte[] REJECT_PAYLOAD = "Rate limit exceeded".getBytes(StandardCharsets.UTF_8);
     private static final String FILTER_NAME = "RateLimiter";
-    private static final StateKey<Long> REMAINING_TOKENS_KEY = new StateKey<>("remaining_tokens");
+    private static final StateKey<Remaining> REMAINING_TOKENS_KEY = new StateKey<>("remaining_tokens");
+
+    /**
+     * What each limiter that ran on an exchange left in its bucket: a root limiter and a route
+     * limiter each report their own capacity with their own remaining tokens.
+     */
+    private record Remaining(Object owner, long tokens, Remaining next)
+    {
+        static Long of(final Remaining head, final Object owner)
+        {
+            for (Remaining r = head; r != null; r = r.next)
+            {
+                if (r.owner == owner)
+                {
+                    return r.tokens;
+                }
+            }
+            return null;
+        }
+    }
 
     @Override
     public String name()
@@ -263,7 +282,7 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
 
             final Bucket bucket = this.buckets.get(key, this::createNewBucket);
             final ConsumptionProbe probe = bucket.tryConsumeAndReturnRemaining(1L);
-            exchange.setAttachment(REMAINING_TOKENS_KEY, probe.getRemainingTokens());
+            exchange.setAttachment(REMAINING_TOKENS_KEY, new Remaining(this, probe.getRemainingTokens(), exchange.getAttachment(REMAINING_TOKENS_KEY)));
 
             if (!probe.isConsumed())
             {
@@ -291,7 +310,7 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
         @Override
         public void onClientResponse(final ClientResponseGatewayExchange exchange)
         {
-            final Long remainingTokens = exchange.getAttachment(REMAINING_TOKENS_KEY);
+            final Long remainingTokens = Remaining.of(exchange.getAttachment(REMAINING_TOKENS_KEY), this);
             if (remainingTokens != null)
             {
                 exchange.clientResponse().headers().set(HttpHeaders.X_RATELIMIT_LIMIT, this.capacityString);

@@ -108,6 +108,28 @@ class CircuitBreakerOutcomeTest
     }
 
     /**
+     * A probe replaced after its cool-down has no say any more: only the probe that holds the
+     * half-open phase resolves it.
+     */
+    @Test
+    void aReplacedProbeCannotResolveTheCircuit() throws InterruptedException
+    {
+        final CircuitBreakerKit.Breaker breaker = CircuitBreakerKit.breaker(1, Duration.ofMillis(200), null);
+        breaker.complete(CircuitBreakerKit.answered(500));
+        Thread.sleep(250);
+        final CircuitBreakerKit.Exchange first = CircuitBreakerKit.answered(200);
+        assertThat(breaker.through(first)).isTrue();
+        Thread.sleep(250);
+        final CircuitBreakerKit.Exchange second = CircuitBreakerKit.answered(500);
+        assertThat(breaker.through(second)).as("the replacing probe").isTrue();
+
+        breaker.complete(first);
+        assertThat(breaker.health()).as("the replaced probe's success does not close it").isEqualTo("WARN");
+        breaker.complete(second);
+        assertThat(breaker.health()).as("the current probe's failure reopens it").isEqualTo("ERROR");
+    }
+
+    /**
      * A probe's recovery closes the circuit and clears the streak that opened it in one step, so
      * the first failure after it counts from zero.
      */
