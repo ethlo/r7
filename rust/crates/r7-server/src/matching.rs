@@ -2,6 +2,7 @@
 //! Conditions are compiled once per route; regular expressions take the whole value, as
 //! `Matcher.matches()` does.
 
+use std::cell::Cell;
 use std::net::IpAddr;
 
 use r7_config::cidr::CidrRange;
@@ -31,6 +32,17 @@ pub enum Cond {
     Or(Vec<Cond>),
     Not(Box<Cond>),
     Pred(Pred),
+    Sample(f64),
+}
+
+/// A decision's draw, `NaN` until a `Sample` first asks: every `Sample` of the decision tests the
+/// same one, so a rate of 0.01 selects a subset of a rate of 0.1.
+pub fn drawn(draw: &Cell<f64>) -> f64 {
+    if draw.get().is_nan() {
+        // 53 random bits as a double in [0, 1), as ThreadLocalRandom.nextDouble
+        draw.set((crate::ids::next_random() >> 11) as f64 / (1u64 << 53) as f64);
+    }
+    draw.get()
 }
 
 /// A compiled `regexp`, tested as `Matcher.matches()` tests it.
@@ -99,16 +111,18 @@ impl Cond {
             Condition::Or(any) => Cond::Or(any.iter().map(Cond::build).collect::<Result<_, _>>()?),
             Condition::Not(inner) => Cond::Not(Box::new(Cond::build(inner)?)),
             Condition::Request(predicate) => Cond::Pred(Pred::build(predicate)?),
+            Condition::Sample(rate) => Cond::Sample(*rate),
             other => return Err(format!("the {} predicate cannot decide routing", other.name())),
         })
     }
 
-    pub fn matches(&self, request: &RequestView<'_>) -> Result<bool, OverBudget> {
+    /// `draw`: of this choice of a route.
+    pub fn matches(&self, request: &RequestView<'_>, draw: &Cell<f64>) -> Result<bool, OverBudget> {
         Ok(match self {
             Cond::Const(value) => *value,
             Cond::And(all) => {
                 for c in all {
-                    if !c.matches(request)? {
+                    if !c.matches(request, draw)? {
                         return Ok(false);
                     }
                 }
@@ -116,14 +130,15 @@ impl Cond {
             }
             Cond::Or(any) => {
                 for c in any {
-                    if c.matches(request)? {
+                    if c.matches(request, draw)? {
                         return Ok(true);
                     }
                 }
                 false
             }
-            Cond::Not(inner) => !inner.matches(request)?,
+            Cond::Not(inner) => !inner.matches(request, draw)?,
             Cond::Pred(predicate) => predicate.matches(request)?,
+            Cond::Sample(rate) => drawn(draw) < *rate,
         })
     }
 }
@@ -277,5 +292,31 @@ mod tests {
         };
         assert!(digits.matches(&r).unwrap());
         assert!(!Pred::HasRequestHeader("X-B".into()).matches(&r).unwrap());
+    }
+
+    #[test]
+    fn every_sample_of_one_choice_tests_the_same_draw() {
+        let (headers, query) = (Headers::new(), Query::parse(""));
+        let r = RequestView {
+            method: "GET",
+            path: "/x",
+            headers: &headers,
+            query: &query,
+            remote: None,
+        };
+        let matched = |condition: &Condition| {
+            let condition = Cond::build(condition).expect("may choose a route");
+            (0..1000)
+                .filter(|_| condition.matches(&r, &Cell::new(f64::NAN)).unwrap())
+                .count()
+        };
+        let half = || Condition::Sample(0.5);
+        assert_eq!(
+            matched(&Condition::And(vec![half(), Condition::Not(Box::new(half()))])),
+            0
+        );
+        assert_eq!(matched(&Condition::Sample(1.0)), 1000);
+        let some = matched(&half());
+        assert!((300..700).contains(&some), "{some}");
     }
 }

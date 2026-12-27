@@ -30,12 +30,7 @@ pub struct RuleInput<'a> {
 
 impl RuleInput<'_> {
     fn draw(&self) -> f64 {
-        if self.draw.get().is_nan() {
-            // 53 random bits as a double in [0, 1), as ThreadLocalRandom.nextDouble
-            self.draw
-                .set((crate::ids::next_random() >> 11) as f64 / (1u64 << 53) as f64);
-        }
-        self.draw.get()
+        crate::matching::drawn(self.draw)
     }
 }
 
