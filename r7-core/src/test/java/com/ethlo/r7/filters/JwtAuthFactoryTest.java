@@ -623,9 +623,24 @@ class JwtAuthFactoryTest
     }
 
     @Test
+    void aRotatedKeyIsFoundByFetchingAgain() throws Exception
+    {
+        final JWKSet before = new JWKSet(new RSAKey.Builder((RSAPublicKey) publicKey).keyID("k0").build());
+        final JWKSet after = new JWKSet(new RSAKey.Builder((RSAPublicKey) publicKey).keyID("k1").build());
+        final FakeKeys keys = new FakeKeys(before, after);
+        final ClientRequestGatewayExchange exchange = exchange("Bearer " + token(claims().build()));
+
+        new JwtAuthFactory.GF(config(), JwtAuthFactory.buildJwtProcessors(config(), issuer -> new JwtAuthFactory.KnownKeysFirst<>(keys))).onClientRequest(exchange);
+
+        verify(exchange, never()).shortCircuit(any());
+        verify(exchange).setAttachment(eq(Identity.KEY), any());
+        assertThat(keys.refetches).isEqualTo(1);
+    }
+
+    @Test
     void keysThatCannotBeHadAtAllAre503() throws Exception
     {
-        final JwtAuthFactory.KnownKeysFirst<SecurityContext> source = new JwtAuthFactory.KnownKeysFirst<>(new FakeKeys(null, null));
+        final JwtAuthFactory.KnownKeysFirst<SecurityContext> source = new JwtAuthFactory.KnownKeysFirst<>(new FakeKeys(null, (JWKSet) null));
         final ClientRequestGatewayExchange exchange = exchange("Bearer " + token(claims().build()));
 
         new JwtAuthFactory.GF(config(), JwtAuthFactory.buildJwtProcessors(config(), issuer -> source)).onClientRequest(exchange);
@@ -637,18 +652,27 @@ class JwtAuthFactoryTest
 
     /**
      * Holds the given keys (none: the first read fails) and answers a fetch for newer ones with
-     * the given failure.
+     * the given failure, or with the given newer keys.
      */
     private static final class FakeKeys implements com.nimbusds.jose.jwk.source.JWKSetSource<SecurityContext>
     {
-        private final JWKSet held;
+        private JWKSet held;
         private final com.nimbusds.jose.KeySourceException refetchFailure;
+        private final JWKSet newer;
         int refetches;
 
         FakeKeys(final JWKSet held, final com.nimbusds.jose.KeySourceException refetchFailure)
         {
             this.held = held;
             this.refetchFailure = refetchFailure;
+            this.newer = null;
+        }
+
+        FakeKeys(final JWKSet held, final JWKSet newer)
+        {
+            this.held = held;
+            this.refetchFailure = null;
+            this.newer = newer;
         }
 
         @Override
@@ -662,7 +686,11 @@ class JwtAuthFactoryTest
             if (refreshEvaluator.requiresRefresh(this.held))
             {
                 this.refetches++;
-                throw this.refetchFailure;
+                if (this.newer == null)
+                {
+                    throw this.refetchFailure;
+                }
+                this.held = this.newer;
             }
             return this.held;
         }
