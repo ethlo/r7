@@ -10,10 +10,10 @@ What a client sees is compared between the two in CI: the scripts in [`compat/ht
 
 | | Met | Partial | Gap | Accepted | Operator | N/A |
 |---|---:|---:|---:|---:|---:|---:|
-| Java | 76 | 14 | 0 | 9 | 41 | 113 |
-| Rust | 78 | 12 | 0 | 9 | 41 | 113 |
+| Java | 74 | 16 | 0 | 9 | 41 | 113 |
+| Rust | 76 | 14 | 0 | 9 | 41 | 113 |
 
-V1.4.1 and V1.4.2 are Met in Rust and Partial in Java. The Partial rows both have are the documentation of gap 7, the bcrypt cost floor of gap 11, and the SBOM and the scan of the base images on the roadmap.
+V1.4.1 and V1.4.2 are Met in Rust and Partial in Java. The Partial rows both have are the documentation of gap 7, the bcrypt cost floor of gap 11, the redirect of a key URL to another host (V13.2.4 and V13.2.5), and the SBOM and the scan of the base images on the roadmap.
 
 ## What the change of language changes
 
@@ -40,7 +40,7 @@ V1.4.1 and V1.4.2 are Met in Rust and Partial in Java. The Partial rows both hav
 | V1.3.7 | 2 | Template injection | Met | Request data fills the placeholders of a template that was parsed when the configuration was loaded (`interpolation_fills_values_and_places_a_missing_variable_at_its_path`, script `filter-redirect`). |
 | V1.3.10 | 2 | Format string safety | Met | Format strings are literals the compiler checks. |
 | V1.4.1 | 2 | Memory-safe buffers | Met | `unsafe_code = "forbid"` for the workspace; the generated FlatBuffers code verifies a buffer before it reads one. The journal is read and written with `pread` and `pwrite`, not a mapping. Raw requests, tokens, paths, configuration and journal segments are fuzzed with AddressSanitizer on every pull request that touches `rust/`, and for longer every night (`fuzz.yml`). |
-| V1.4.2 | 2 | Prevent integer overflow | Met | Sizes and counts are 64 bits and bounded where the configuration is read. The fuzz targets, the journal's length fields among them, run with overflow checks, where an overflow is a failure; so does every test. |
+| V1.4.2 | 2 | Prevent integer overflow | Met | Sizes and counts are 64 bits and bounded where the configuration is read. The fuzz targets, the journal's length fields among them, run with overflow checks, where an overflow is a failure; so does every test. The times in a token are the exception: they stop at the furthest there is, so that none wraps around (`refused_tokens`). |
 | V1.4.3 | 2 | Release resources, no dangling references | Met | Connections, files and tasks are owned and closed as their owner goes, with an exchange that is cut off half-way too (`an_exchange_cut_off_in_a_filter_is_recorded_by_the_response_rules`). |
 | V1.5.1 | 1 | XML parsers without external entities | N/A | No XML. YAML is read without aliases, and with a limit on its size and depth. |
 | V1.5.2 | 2 | Safe deserialisation | Met | serde maps the configuration onto fixed structs and refuses unknown fields. |
@@ -176,4 +176,4 @@ V1.4.1 and V1.4.2 are Met in Rust and Partial in Java. The Partial rows both hav
 | V16.4.2 | 2 | Logs protected from access and modification | Operator | V13.2.2 for the journal, and a lock that keeps a second gateway out of its directory (`a_directory_another_gateway_journals_to_is_refused`). |
 | V16.5.1 | 2 | Generic error messages | Met | The same bodies as Java; `a_panic_is_a_500_that_is_on_record` holds a panic to it. |
 | V16.5.2 | 2 | Secure operation when dependencies fail | Met | Scripts `filter-circuit-breaker`, `fallback-when-down`, `upstream-refused`; `keys_that_cannot_be_had_are_503`. |
-| V16.5.3 | 2 | Fail securely, never open | Met | A panic or a pattern over its budget answers 500 and nothing goes upstream. A journal that has stopped answers 503 to what it was to record (`a_stopped_journal_refuses_what_it_cannot_record`). |
+| V16.5.3 | 2 | Fail securely, never open | Met | A panic or a pattern over its budget while a request is handled answers 500, and nothing goes upstream. A panic while a response is handled answers 500 in place of what the upstream sent. A completed filter runs once the client has its answer, so its panic is logged and changes nothing. A journal that has stopped answers 503 to what it was to record (`a_stopped_journal_refuses_what_it_cannot_record`). A journal rule that fails decides nothing: the exchange is recorded as the other rules and the route's levels say, with the failure on record under `gateway.journal.rule_error`. |
