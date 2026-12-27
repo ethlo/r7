@@ -75,10 +75,12 @@ pub fn start(upstream: Arc<Upstream>, spec: HealthSpec) -> JoinHandle<()> {
                 );
                 probes.spawn(async move {
                     let healthy = probe(&target, &spec.path).await;
+                    // Out of flight only once its result is recorded, so a newer probe's result
+                    // never lands before this one's
+                    record(&upstream, &target.uri, healthy, &spec, &counters);
                     if let Ok(mut set) = in_flight.lock() {
                         set.remove(&target.uri);
                     }
-                    record(&upstream, &target.uri, healthy, &spec, &counters);
                 });
             }
         }
