@@ -166,7 +166,7 @@ fn generate(text: &str, directory: &Path) -> Result<Generated, String> {
         names,
         manifest: manifest.to_string(),
         main: format!(
-            "fn main() -> std::process::ExitCode {{\n    let mut gateway = r7::Gateway::new();\n{calls}    gateway.run()\n}}\n"
+            "#[global_allocator]\nstatic ALLOCATOR: r7::Allocator = r7::Allocator;\n\nfn main() -> std::process::ExitCode {{\n    let mut gateway = r7::Gateway::new();\n{calls}    gateway.run()\n}}\n"
         ),
     })
 }

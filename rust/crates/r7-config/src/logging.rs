@@ -1,8 +1,10 @@
 //! What a running r7 process says of itself: a line on standard error for each message, with its
 //! time in UTC, its level and the part of the program that says it.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{self, Write};
+use std::sync::{Mutex, PoisonError};
 
 use jiff::Timestamp;
 use tracing_subscriber::filter::{LevelFilter, Targets};
@@ -10,6 +12,8 @@ use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::fmt::time::FormatTime;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
+
+use crate::paced::Paced;
 
 /// The variable that says what is logged: a level, or levels by part, as in
 /// `info,r7_tailer=debug`.
@@ -69,10 +73,23 @@ pub fn start(env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
         .with(levels)
         .try_init()
         .map_err(|e| format!("cannot log: {e}"))?;
-    // A panic is a line as any other: its message is what the code that panicked made of it
+    // A panic is a line as any other: its message is what the code that panicked made of it. One
+    // that every request runs into says so once a second
+    static PANICS: Mutex<BTreeMap<(String, u32), Paced>> = Mutex::new(BTreeMap::new());
     std::panic::set_hook(Box::new(|panic| {
-        let thread = std::thread::current();
-        tracing::error!("thread '{}' {panic}", thread.name().unwrap_or("unnamed"));
+        let place = panic
+            .location()
+            .map_or_else(Default::default, |at| (at.file().to_owned(), at.line()));
+        let due = PANICS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(place)
+            .or_default()
+            .due();
+        if let Some(left_out) = due {
+            let thread = std::thread::current();
+            tracing::error!("thread '{}' {panic}{left_out}", thread.name().unwrap_or("unnamed"));
+        }
     }));
     if std::path::Path::new("logback.xml").exists() {
         tracing::warn!("logback.xml is not read; set the levels with {VARIABLE}");

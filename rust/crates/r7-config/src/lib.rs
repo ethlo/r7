@@ -8,6 +8,7 @@ pub mod human_units;
 pub mod interpolate;
 pub mod load;
 pub mod logging;
+pub mod paced;
 pub mod problem;
 pub mod reaper;
 pub mod safe_headers;

@@ -9,13 +9,13 @@ use std::time::{Duration, Instant};
 use http::HeaderValue;
 use hyper::client::conn::http1::SendRequest;
 use hyper_util::rt::TokioIo;
+use r7_config::paced::Paced;
 use tokio::net::TcpStream;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::timeout;
 
 use crate::body::RtBody;
 use crate::headers::Headers;
-use crate::paced::Paced;
 use crate::report::{ComponentStatus, Health};
 
 /// Largest upstream response head, and most header lines in one (Java's `UpstreamOptions`).
