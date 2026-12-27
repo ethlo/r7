@@ -1348,7 +1348,7 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
                 ex.own_answer = true;
                 ex.send_own(status, message)
             }
-        }
+        },
     })
 }
 
