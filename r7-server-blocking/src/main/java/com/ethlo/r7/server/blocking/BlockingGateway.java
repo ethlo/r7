@@ -403,6 +403,8 @@ public final class BlockingGateway implements AutoCloseable
         this.metricsRegistry.close();
         this.scheduler.shutdown();
         // Last: whoever takes the directory next must find nothing here still writing to it
+        // So not in a finally either: after a failure above, something may be, and the directory
+        // stays taken until this process ends.
         this.journalLock.close();
     }
 }

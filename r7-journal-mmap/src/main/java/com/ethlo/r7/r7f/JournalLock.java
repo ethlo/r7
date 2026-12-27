@@ -97,8 +97,11 @@ public final class JournalLock implements AutoCloseable
                 + ": give each its own storage.work_dir");
     }
 
+    /**
+     * Once only, also when called by several threads: the directory may have a new holder by then.
+     */
     @Override
-    public void close()
+    public synchronized void close()
     {
         if (!this.channel.isOpen())
         {
