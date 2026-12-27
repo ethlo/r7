@@ -13,5 +13,6 @@ pub mod outputs;
 pub mod pass;
 pub mod reassembly;
 pub mod rolling;
+pub mod stdout;
 pub mod tailer;
 pub mod warc;

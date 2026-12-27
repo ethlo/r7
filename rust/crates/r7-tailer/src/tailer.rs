@@ -149,6 +149,8 @@ impl Segment {
 pub struct Tick {
     /// The consumer refused an exchange: another tick at once would only be refused again.
     pub stalled: bool,
+    /// The checkpoints could not be written, and are written again by the next tick.
+    pub unsaved: bool,
 }
 
 pub struct Tailer<L, I> {
@@ -241,7 +243,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         // Even after an error: what was delivered must not be delivered again
         let due = self.saved_at.is_none_or(|at| at.elapsed() >= SAVE_INTERVAL);
         if due || self.segment_state_changed() {
-            self.save();
+            tick.unsaved = !self.save();
         }
         read.map(|()| tick)
     }
@@ -774,19 +776,24 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             })
     }
 
-    fn save(&mut self) {
+    /// Whether what is on disk is what has been read.
+    fn save(&mut self) -> bool {
         let mut open = self.owed.clone();
         open.extend(self.reassembler.resume_points());
         if self.checkpoints == self.saved && open == self.saved_open {
-            return;
+            return true;
         }
         match self.write_checkpoints(&open) {
             Ok(()) => {
                 self.saved = self.checkpoints.clone();
                 self.saved_open = open;
                 self.saved_at = Some(Instant::now());
+                true
             }
-            Err(e) => eprintln!("Could not save {}: {e}", self.checkpoint_file.display()),
+            Err(e) => {
+                eprintln!("Could not save {}: {e}", self.checkpoint_file.display());
+                false
+            }
         }
     }
 
