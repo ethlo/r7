@@ -81,6 +81,91 @@
     "case_sensitive" : false,
     "redacted" : ""
   }, {
+    "query" : "k=%ZZ",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "k=fp:otJ1MnoDgEc"
+  }, {
+    "query" : "k=%",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "k=fp:_R5woPSRvyk"
+  }, {
+    "query" : "k=a%2",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "k=fp:B0QV1kh3-Jg"
+  }, {
+    "query" : "k=%+1",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "k=fp:JaQHL6wfjoU"
+  }, {
+    "query" : "k=%-1",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "k=fp:lt8SMJGKVHs"
+  }, {
+    "query" : "k=%-0",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "k=fp:TLuka4IvEWE"
+  }, {
+    "query" : "k=%FF",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "k=fp:n3T-0ZEeSB4"
+  }, {
+    "query" : "k=%C3%A6",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "k=fp:QSDNycNA5_U"
+  }, {
+    "query" : "k=æ",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "k=fp:QSDNycNA5_U"
+  }, {
+    "query" : "k=a+b",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "k=fp:lwNqQ3XaUfw"
+  }, {
+    "query" : "k=%2B%26",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "k=fp:CZJBEbwUpEM"
+  }, {
+    "query" : "%71=1",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "%71=1"
+  }, {
+    "query" : "%6B=v",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "%6B=fp:M_2rlXwuWog"
+  }, {
+    "query" : "q%3D=1",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "q%3D=fp:_4iIT7cVkls"
+  }, {
+    "query" : "s%3Cret",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "fp:kde89LNRBxM"
+  }, {
+    "query" : "k%=1",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "k%=fp:_4iIT7cVkls"
+  }, {
+    "query" : "æ=1",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : false,
+    "redacted" : "æ=fp:_4iIT7cVkls"
+  }, {
     "query" : "page=2&api_key=s3cret&q=shoes",
     "safe" : [ "page", "q" ],
     "case_sensitive" : true,
@@ -160,5 +245,90 @@
     "safe" : [ "page", "q" ],
     "case_sensitive" : true,
     "redacted" : ""
+  }, {
+    "query" : "k=%ZZ",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "k=fp:otJ1MnoDgEc"
+  }, {
+    "query" : "k=%",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "k=fp:_R5woPSRvyk"
+  }, {
+    "query" : "k=a%2",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "k=fp:B0QV1kh3-Jg"
+  }, {
+    "query" : "k=%+1",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "k=fp:JaQHL6wfjoU"
+  }, {
+    "query" : "k=%-1",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "k=fp:lt8SMJGKVHs"
+  }, {
+    "query" : "k=%-0",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "k=fp:TLuka4IvEWE"
+  }, {
+    "query" : "k=%FF",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "k=fp:n3T-0ZEeSB4"
+  }, {
+    "query" : "k=%C3%A6",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "k=fp:QSDNycNA5_U"
+  }, {
+    "query" : "k=æ",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "k=fp:QSDNycNA5_U"
+  }, {
+    "query" : "k=a+b",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "k=fp:lwNqQ3XaUfw"
+  }, {
+    "query" : "k=%2B%26",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "k=fp:CZJBEbwUpEM"
+  }, {
+    "query" : "%71=1",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "%71=1"
+  }, {
+    "query" : "%6B=v",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "%6B=fp:M_2rlXwuWog"
+  }, {
+    "query" : "q%3D=1",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "q%3D=fp:_4iIT7cVkls"
+  }, {
+    "query" : "s%3Cret",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "fp:kde89LNRBxM"
+  }, {
+    "query" : "k%=1",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "k%=fp:_4iIT7cVkls"
+  }, {
+    "query" : "æ=1",
+    "safe" : [ "page", "q" ],
+    "case_sensitive" : true,
+    "redacted" : "æ=fp:_4iIT7cVkls"
   } ]
 }

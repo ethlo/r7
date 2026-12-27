@@ -940,6 +940,7 @@ dependencies = [
 name = "r7-core"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "fancy-regex",
  "r7-config",
  "serde",

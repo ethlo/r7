@@ -187,7 +187,11 @@ class CompatVectorsTest
         root.put("key", KEY);
         final ArrayNode cases = root.putArray("cases");
         final List<String> queries = List.of("page=2&api_key=s3cret&q=shoes", "q=a+b", "q=a%20b", "p%61ge=3", "Page=3", "PAGE=3&page=4", "s3cret-token", "q=", "=v", "&&", "page", "a=1&a=2&a=3",
-                "q=%ZZ", "q=%E2%82%AC", "q=a=b", "");
+                "q=%ZZ", "q=%E2%82%AC", "q=a=b", "",
+                // Values that are fingerprinted as decoded: malformed escapes are kept as written,
+                // a sign in an escape is not hex either, and bad UTF-8 decodes to U+FFFD
+                "k=%ZZ", "k=%", "k=a%2", "k=%+1", "k=%-1", "k=%-0", "k=%FF", "k=%C3%A6", "k=\u00e6", "k=a+b", "k=%2B%26",
+                "%71=1", "%6B=v", "q%3D=1", "s%3Cret", "k%=1", "\u00e6=1");
         for (final boolean caseSensitive : List.of(false, true))
         {
             final QueryParameterNameSet safe = QueryParameterNameSet.of(List.of("page", "q"), !caseSensitive);
