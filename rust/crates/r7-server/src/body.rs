@@ -4,7 +4,7 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
@@ -40,13 +40,32 @@ pub enum ClientFailure {
     Bad = 2,
 }
 
-/// What became of the client's body, read after the upstream exchange fails.
-#[derive(Debug, Clone, Default)]
-pub struct ClientOutcome(Arc<AtomicU8>);
+/// What became of the client's body: whether it failed, read after the upstream exchange
+/// fails, and when it was all sent, from which the wait for the response head is timed.
+#[derive(Debug, Clone)]
+pub struct ClientOutcome(Arc<OutcomeState>);
+
+#[derive(Debug)]
+struct OutcomeState {
+    failure: AtomicU8,
+    created: std::time::Instant,
+    /// Milliseconds since `created` plus one when the body ended; 0 while it is still going
+    sent: AtomicU64,
+}
+
+impl Default for ClientOutcome {
+    fn default() -> Self {
+        Self(Arc::new(OutcomeState {
+            failure: AtomicU8::new(0),
+            created: std::time::Instant::now(),
+            sent: AtomicU64::new(0),
+        }))
+    }
+}
 
 impl ClientOutcome {
     pub fn get(&self) -> ClientFailure {
-        match self.0.load(Ordering::Acquire) {
+        match self.0.failure.load(Ordering::Acquire) {
             1 => ClientFailure::TooLarge,
             2 => ClientFailure::Bad,
             _ => ClientFailure::None,
@@ -56,7 +75,24 @@ impl ClientOutcome {
     fn set(&self, failure: ClientFailure) {
         let _ = self
             .0
+            .failure
             .compare_exchange(0, failure as u8, Ordering::AcqRel, Ordering::Acquire);
+    }
+
+    fn mark_sent(&self) {
+        let since = u64::try_from(self.0.created.elapsed().as_millis()).unwrap_or(u64::MAX - 1);
+        let _ = self
+            .0
+            .sent
+            .compare_exchange(0, since + 1, Ordering::AcqRel, Ordering::Acquire);
+    }
+
+    /// When the whole body had gone upstream, if it has.
+    pub fn sent_at(&self) -> Option<std::time::Instant> {
+        match self.0.sent.load(Ordering::Acquire) {
+            0 => None,
+            ms => Some(self.0.created + Duration::from_millis(ms - 1)),
+        }
     }
 }
 
@@ -97,7 +133,10 @@ impl Body for ClientBody {
     fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
         let this = &mut *self;
         match ready!(Pin::new(&mut this.inner).poll_frame(cx)) {
-            None => Poll::Ready(None),
+            None => {
+                this.outcome.mark_sent();
+                Poll::Ready(None)
+            }
             Some(Err(e)) => {
                 this.outcome.set(ClientFailure::Bad);
                 Poll::Ready(Some(Err(e.into())))
@@ -105,12 +144,16 @@ impl Body for ClientBody {
             Some(Ok(frame)) => {
                 let Ok(data) = frame.into_data() else {
                     // Trailers are not relayed
+                    this.outcome.mark_sent();
                     return Poll::Ready(None);
                 };
                 this.read += data.len() as u64;
                 if this.read > this.limit {
                     this.outcome.set(ClientFailure::TooLarge);
                     return Poll::Ready(Some(Err(Box::new(ClientBodyError("request body too large")))));
+                }
+                if this.inner.is_end_stream() {
+                    this.outcome.mark_sent();
                 }
                 Poll::Ready(Some(Ok(Frame::data(data))))
             }
@@ -144,6 +187,9 @@ pub struct UpstreamBody {
     inner: Incoming,
     read_timeout: Duration,
     timer: Pin<Box<Sleep>>,
+    /// Whether `timer` times the read now waiting: it starts when a read first finds nothing,
+    /// so time the client spends not reading (backpressure) never counts against the upstream
+    armed: bool,
     on_end: Option<Box<dyn FnOnce() + Send + Sync>>,
 }
 
@@ -153,6 +199,7 @@ impl UpstreamBody {
             inner,
             read_timeout,
             timer: Box::pin(tokio::time::sleep(read_timeout)),
+            armed: false,
             on_end: Some(on_end),
         }
     }
@@ -187,8 +234,7 @@ impl Body for UpstreamBody {
                 Poll::Ready(Some(Err(e.into())))
             }
             Poll::Ready(Some(Ok(frame))) => {
-                let deadline = Instant::now() + this.read_timeout;
-                this.timer.as_mut().reset(deadline);
+                this.armed = false;
                 match frame.into_data() {
                     Ok(data) => Poll::Ready(Some(Ok(Frame::data(data)))),
                     // Trailers are not relayed
@@ -201,6 +247,11 @@ impl Body for UpstreamBody {
                 }
             }
             Poll::Pending => {
+                if !this.armed {
+                    this.armed = true;
+                    let deadline = Instant::now() + this.read_timeout;
+                    this.timer.as_mut().reset(deadline);
+                }
                 ready!(this.timer.as_mut().poll(cx));
                 this.on_end = None;
                 Poll::Ready(Some(Err(Box::new(ReadTimeout))))

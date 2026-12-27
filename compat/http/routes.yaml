@@ -342,3 +342,33 @@ routes:
       - PathPrefix: { prefix: /f/moved }
     filters:
       - TemplateRedirect: { target: /elsewhere }
+
+  # A fallback of a fallback: the Cors started on chain-a answers at chain-c too
+  - id: chain-a
+    match:
+      - PathPrefix: { prefix: /chain }
+    filters:
+      - Cors:
+          allowed_origins: [https://app.example.com]
+          allowed_methods: [GET]
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+      health_check: { override: FORCE_DOWN }
+      fallback: { route_id: chain-b }
+
+  - id: chain-b
+    match: []
+    filters:
+      - AddResponseHeader: { name: X-Chain, value: b }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+      health_check: { override: FORCE_DOWN }
+      fallback: { route_id: chain-c }
+
+  - id: chain-c
+    match: []
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}/c

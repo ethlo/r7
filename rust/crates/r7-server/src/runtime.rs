@@ -285,7 +285,17 @@ impl Routes {
     /// `route`'s fallback, built for falling back from it.
     pub fn fallback_of_route(&self, route: &Route) -> Option<Arc<Route>> {
         let id = route.fallback.as_ref()?;
-        self.fallbacks.get(&(route.id.clone(), id.clone())).cloned()
+        let original = self
+            .by_id
+            .get(&route.id)
+            .is_some_and(|r| std::ptr::eq(r.as_ref(), route));
+        if original {
+            return self.fallbacks.get(&(route.id.clone(), id.clone())).cloned();
+        }
+        // A route that is itself a fallback (A -> B -> C): C is built from B as A left it, so
+        // that every filter started on A stays in the chain
+        let fallback = self.by_id.get(id)?;
+        Some(Arc::new(Self::fallback_of(route, fallback)))
     }
 }
 

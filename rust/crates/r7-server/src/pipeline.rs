@@ -140,7 +140,7 @@ impl Exchange {
         let raw_query = uri.query().map(|q| ascii(q.as_bytes())).unwrap_or_default();
         let authority = uri.authority().map(|a| latin1(a.as_str().as_bytes()));
         let decoded_path = paths::decode(&raw_path);
-        let mut size = units(&method) + 1 + units(&raw_path) + 1 + 8 + 2;
+        let mut size = units(&method) + 1 + absolute_form_prefix(uri) + units(&raw_path) + 1 + 8 + 2;
         if !raw_query.is_empty() {
             size += 1 + units(&raw_query);
         }
@@ -287,6 +287,15 @@ impl Exchange {
     }
 }
 
+/// The `scheme://authority` an absolute-form request target carries before its path, in bytes:
+/// part of the request line the limits count.
+fn absolute_form_prefix(uri: &http::Uri) -> u64 {
+    match (uri.scheme_str(), uri.authority()) {
+        (Some(scheme), Some(authority)) => (scheme.len() + 3 + authority.as_str().len()) as u64,
+        _ => 0,
+    }
+}
+
 /// What the Java gateway's HTTP layer (Helidon's `Http1Connection`) refuses before r7 sees the
 /// request, where hyper reads it: the status, or `None` to go on.
 fn refused_by_http_layer(request: &Request<Incoming>, max_head_bytes: u64) -> Option<u16> {
@@ -295,8 +304,8 @@ fn refused_by_http_layer(request: &Request<Incoming>, max_head_bytes: u64) -> Op
     }
     let uri = request.uri();
     let target = uri.path_and_query().map_or(uri.path(), |p| p.as_str());
-    let line = request.method().as_str().len() + 1 + target.len() + " HTTP/1.1".len();
-    if line as u64 > max_head_bytes {
+    let line = request.method().as_str().len() as u64 + 1 + absolute_form_prefix(uri) + target.len() as u64 + 9;
+    if line > max_head_bytes {
         return Some(414);
     }
     let headers = request.headers();
@@ -1020,9 +1029,17 @@ async fn exchange_with(
     let Some(request) = upstream_request(ex, target, &headers, body) else {
         return Attempt::Failed((400, "Bad request"));
     };
-    let sent = tokio::time::timeout_at(deadline.into(), conn.sender.try_send_request(request)).await;
+    let read_timeout = options.read_timeout;
+    let sent = await_head(
+        conn.sender.try_send_request(request),
+        outcome,
+        has_body,
+        read_timeout,
+        deadline,
+    )
+    .await;
     let response = match sent {
-        Err(_) => return Attempt::Failed((504, "Upstream timed out")),
+        Err(()) => return Attempt::Failed((504, "Upstream timed out")),
         Ok(Ok(response)) => response,
         Ok(Err(mut error)) => {
             // A pooled connection the upstream had closed: sent again on a new one when it
@@ -1048,8 +1065,16 @@ async fn exchange_with(
                 Ok(conn) => conn,
                 Err(_) => return Attempt::Failed(failure(outcome, deadline)),
             };
-            match tokio::time::timeout_at(deadline.into(), conn.sender.send_request(request)).await {
-                Err(_) => return Attempt::Failed((504, "Upstream timed out")),
+            match await_head(
+                conn.sender.send_request(request),
+                outcome,
+                has_body,
+                read_timeout,
+                deadline,
+            )
+            .await
+            {
+                Err(()) => return Attempt::Failed((504, "Upstream timed out")),
                 Ok(Ok(response)) => response,
                 Ok(Err(_)) => return Attempt::Failed(failure(outcome, deadline)),
             }
@@ -1089,6 +1114,36 @@ async fn exchange_with(
         ex.response.set("Content-Length", length.to_string());
     }
     Attempt::Done(ex.finish(upstream_body.boxed()))
+}
+
+/// The wait for the response head: until `deadline` (`max_request_time`), and no longer than
+/// `read_timeout` once the request has gone out whole, as Java's read of the head is bounded.
+/// While the client's body is still being sent upstream, the read timeout does not run.
+async fn await_head<F: std::future::Future>(
+    exchange: F,
+    outcome: &ClientOutcome,
+    has_body: bool,
+    read_timeout: std::time::Duration,
+    deadline: Instant,
+) -> Result<F::Output, ()> {
+    let started = Instant::now();
+    tokio::pin!(exchange);
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            return Err(());
+        }
+        let since = if has_body { outcome.sent_at() } else { Some(started) };
+        let wake = match since {
+            Some(since) if now.duration_since(since) >= read_timeout => return Err(()),
+            Some(since) => since + read_timeout,
+            None => now + read_timeout,
+        };
+        tokio::select! {
+            output = &mut exchange => return Ok(output),
+            () = tokio::time::sleep_until(wake.min(deadline).into()) => {}
+        }
+    }
 }
 
 /// `UpstreamRelay.switchProtocols`: the 101 relayed, then bytes copied both ways until either

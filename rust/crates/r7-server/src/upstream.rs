@@ -114,12 +114,19 @@ impl Target {
         if let Ok(permit) = self.slots.clone().try_acquire_owned() {
             return Ok(permit);
         }
+        // Counted out again however the wait ends, a client that went away included
+        struct Waiting<'a>(&'a AtomicUsize);
+        impl Drop for Waiting<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        let waiting = Waiting(&self.waiting);
         if self.waiting.fetch_add(1, Ordering::SeqCst) + 1 > self.max_queue {
-            self.waiting.fetch_sub(1, Ordering::SeqCst);
             return Err(format!("Connection pool full for: {}", self.uri));
         }
         let result = tokio::time::timeout_at(deadline.into(), self.slots.clone().acquire_owned()).await;
-        self.waiting.fetch_sub(1, Ordering::SeqCst);
+        drop(waiting);
         match result {
             Ok(Ok(permit)) => Ok(permit),
             _ => Err(format!(
@@ -161,7 +168,8 @@ impl Target {
         let handshake = hyper::client::conn::http1::Builder::new()
             .title_case_headers(true)
             .max_headers(MAX_HEADER_COUNT)
-            .max_buf_size(MAX_HEAD_BYTES.max(8192) * 2)
+            // The whole response head within MAX_HEAD_BYTES, as Java's upstream client holds it
+            .max_buf_size(MAX_HEAD_BYTES)
             .handshake(TokioIo::new(stream));
         let (sender, connection) = match handshake.await {
             Ok(parts) => parts,
@@ -457,6 +465,11 @@ pub fn response_head(status: u16, headers: &http::HeaderMap) -> Result<ResponseH
         if name.eq_ignore_ascii_case("Content-Length") {
             length = merge_content_length(length, &value)?;
         } else if name.eq_ignore_ascii_case("Transfer-Encoding") {
+            // Http1: one coding, chunked, and nothing else; a coding r7 would strip without
+            // undoing it (gzip) must not reach the client as plain bytes
+            if chunked || !value.trim_matches([' ', '\t']).eq_ignore_ascii_case("chunked") {
+                return Err(format!("Upstream sent an unsupported transfer coding: {value}"));
+            }
             chunked = true;
         } else if name.eq_ignore_ascii_case("Connection") {
             tokens.extend(value.split(',').map(|t| t.trim_matches([' ', '\t']).to_owned()));

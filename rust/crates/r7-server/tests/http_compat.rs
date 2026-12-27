@@ -664,6 +664,9 @@ fn is_refusal(message: &[u8]) -> bool {
 /// order); a body by its data, whether framed by a length or by chunks, so `Content-Length` and
 /// `Transfer-Encoding` are left out. Of requests (`requests`), one the gateway gave up on before
 /// its end is left out: the upstream never saw a whole request.
+/// Marks a response body shorter than its framing promised.
+const INCOMPLETE: &[u8] = b"\n<body cut short of its framing>";
+
 fn loosen(bytes: &[u8], head_request: bool, requests: bool) -> Vec<u8> {
     let len = bytes.len();
     let mut out = Vec::with_capacity(len);
@@ -720,6 +723,10 @@ fn loosen(bytes: &[u8], head_request: bool, requests: bool) -> Vec<u8> {
                 continue;
             }
             message.extend_from_slice(&dechunk(&bytes[pos..end]));
+            if !chunked_complete(bytes, pos) {
+                // Framing is not compared, but a body cut short is: both sides must cut it
+                message.extend_from_slice(INCOMPLETE);
+            }
             out.extend_from_slice(&message);
             pos = end;
             continue;
@@ -731,7 +738,13 @@ fn loosen(bytes: &[u8], head_request: bool, requests: bool) -> Vec<u8> {
             if requests && pos.saturating_add(value) > len {
                 break;
             }
-            pos.saturating_add(value).min(len)
+            if pos.saturating_add(value) > len {
+                message.extend_from_slice(&bytes[pos..len]);
+                message.extend_from_slice(INCOMPLETE);
+                out.extend_from_slice(&message);
+                break;
+            }
+            pos.saturating_add(value)
         } else if response {
             len
         } else {

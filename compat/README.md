@@ -171,7 +171,8 @@ What is compared is what a client or an upstream can rely on, not how the bytes 
 - Header names compare in any case, and the fields in any order, except that the values of one
   name keep theirs. `Date` is not compared.
 - A body compares by its data, framed by a length or by chunks: `Content-Length` and
-  `Transfer-Encoding` are not compared, and chunk sizes, extensions and trailers are left out.
+  `Transfer-Encoding` are not compared, and chunk sizes, extensions and trailers are left out. A
+  body shorter than its framing promised still counts as cut short, on both sides.
 - An answer the HTTP layer gives on its own, a 4xx or 5xx with no body and no `Content-Type`
   that closes the connection, compares by its status code and reason only: the other side may
   say why in a body, and answers an HTTP/1.0 request in HTTP/1.0.
