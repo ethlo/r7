@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -20,6 +21,8 @@ import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import com.ethlo.r7.journal.api.JournalNotStoppedException;
 
 public class R7fJournalProvider implements AutoCloseable
 {
@@ -661,25 +664,18 @@ this.sequenceMarkerPath = java.util.Objects.requireNonNull(tempDir, "tempDir").r
         return segmentSizeBytes;
     }
 
+    /**
+     * @throws JournalNotStoppedException if the warmer is still running, and may still create a
+     *                                    segment
+     */
     @Override
     public void close()
     {
         running = false;
         warmerThread.interrupt();
-        try
-        {
-            // Give the warmer a moment to release a segment it is holding, so a clean
-            // shutdown does not leave a pre-allocated orphan behind.
-            warmerThread.join(5_000L);
-            if (warmerThread.isAlive())
-            {
-                log.warn("Warmer thread for shard {} did not stop in time", shardId);
-            }
-        }
-        catch (final InterruptedException e)
-        {
-            Thread.currentThread().interrupt();
-        }
+        // Give the warmer a moment to release a segment it is holding, so a clean
+        // shutdown does not leave a pre-allocated orphan behind.
+        final boolean stopped = ended(warmerThread, Duration.ofSeconds(5));
 
         // Every segment the warmer ran ahead on, not just one: the queue holds several now,
         // and each is a mapped region and a pre-allocated file. Leaving any behind orphans the
@@ -687,6 +683,48 @@ this.sequenceMarkerPath = java.util.Objects.requireNonNull(tempDir, "tempDir").r
         for (WarmedSegment queued = pool.poll(); queued != null; queued = pool.poll())
         {
             discard(queued);
+        }
+        if (!stopped)
+        {
+            throw new JournalNotStoppedException("Warmer thread for shard " + shardId + " did not stop in time");
+        }
+    }
+
+    /**
+     * Waits for a thread to end. An interrupt does not cut that short, and is kept for the caller.
+     *
+     * @return whether it did, within the time given
+     */
+    static boolean ended(final Thread thread, final Duration timeout)
+    {
+        final long deadline = System.nanoTime() + timeout.toNanos();
+        boolean interrupted = false;
+        try
+        {
+            while (thread.isAlive())
+            {
+                final long left = deadline - System.nanoTime();
+                if (left <= 0)
+                {
+                    return false;
+                }
+                try
+                {
+                    thread.join(Duration.ofNanos(left));
+                }
+                catch (final InterruptedException e)
+                {
+                    interrupted = true;
+                }
+            }
+            return true;
+        }
+        finally
+        {
+            if (interrupted)
+            {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
