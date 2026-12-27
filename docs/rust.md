@@ -134,13 +134,13 @@ There is no `r7_jvm_*`. `r7_process_resident_bytes` is the memory the gateway ho
 
 ### Regular expressions
 
-Patterns are written as before, look-around and back-references included. A pattern without those two runs in time
-linear in its input, whatever the input. Use them only where nothing else does the job.
+Patterns are written as before, look-around, back-references and atomic or possessive groups included. A pattern without
+those runs in time linear in its input, whatever the input. Use them only where nothing else does the job.
 
 They mean what they mean to the JVM gateway, apart from rare corners: `(?i)` and `\b` know letters outside ASCII without
 `(?u)` and `(?U)`, `$` is the very end of the text and not also the place before a last line break, and `\X`, `\N{…}`,
-`\p{java…}`, `\p{In…}`, an `&&` with nothing after it and a reference to a group the pattern does not have are refused
-at startup.
+`\p{java…}`, `\p{In…}`, an `&&` with nothing after it, a blank inside an escape under `(?x)` (`\x 41`) and a reference to
+a group the pattern does not have are refused at startup.
 
 ### Request parsing
 
