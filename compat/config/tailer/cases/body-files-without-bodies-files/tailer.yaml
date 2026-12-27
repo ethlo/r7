@@ -1,0 +1,4 @@
+json:
+  bodies: inline
+  body_files:
+    output_dir: /bodies

@@ -1,0 +1,16 @@
+poll_interval: 0s
+warc:
+  max_file_size: 1kb
+  max_file_age: 0ms
+  zstd_level: 0
+  dedup_cache_entries: 0
+json:
+  output: file
+  max_file_size: 65535
+  max_file_age: 0s
+  bodies: none
+  body_files:
+    max_file_size: 0
+    max_file_age: 0s
+    zstd_level: 23
+    dedup_cache_entries: -1

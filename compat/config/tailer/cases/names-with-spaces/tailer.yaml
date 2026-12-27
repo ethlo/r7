@@ -1,0 +1,4 @@
+warc:
+  exchanges: ' all '
+json:
+  output: 'file '

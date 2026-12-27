@@ -1,0 +1,4 @@
+{
+  "valid" : false,
+  "error" : "<case>/tailer.yaml: expected a mapping, got a list\n<case>/tailer.yaml: 1 error"
+}

@@ -173,7 +173,7 @@ class TailerAppConfigTest
                 json:
                   bodies: true
                 """))
-                .hasMessageContaining("'true' is now 'inline'");
+                .hasMessageContaining("expected one of none, inline, files, got true");
     }
 
     private TailerAppConfig load(final String yaml) throws IOException

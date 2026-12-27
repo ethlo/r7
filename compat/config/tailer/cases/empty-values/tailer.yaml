@@ -1,0 +1,6 @@
+journal_dir:
+poll_interval:
+warc:
+json:
+  output:
+  bodies:

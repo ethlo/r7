@@ -1,0 +1,4 @@
+{
+  "valid" : false,
+  "error" : "<case>/tailer.yaml:1:1: json.output: output_dir, file_prefix, max_file_size and max_file_age apply only to output: file\n<case>/tailer.yaml: 1 error"
+}
