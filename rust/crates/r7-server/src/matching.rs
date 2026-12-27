@@ -4,14 +4,17 @@
 
 use std::cell::Cell;
 use std::net::IpAddr;
+use std::sync::Arc;
 
 use r7_config::cidr::CidrRange;
 use r7_core::predicates::{Condition, Predicate};
 
+use crate::extension::{self, AnyPredicate};
 use crate::headers::Headers;
 use crate::params::{self, Query};
 
 /// What a request-side condition looks at.
+#[derive(Clone, Copy)]
 pub struct RequestView<'a> {
     pub method: &'a str,
     /// The decoded path.
@@ -63,17 +66,37 @@ pub enum Pred {
     Path(String),
     Method(Vec<String>),
     Host(Vec<String>),
-    Cookie { name: String, value: String },
+    Cookie {
+        name: String,
+        value: String,
+    },
     HasCookie(String),
     HasQueryParameter(String),
     HasRequestHeader(String),
-    MatchCookie { name: String, pattern: Pattern },
+    MatchCookie {
+        name: String,
+        pattern: Pattern,
+    },
     MatchPath(Pattern),
-    MatchQueryParameter { name: String, pattern: Pattern },
-    MatchRequestHeader { name: String, pattern: Pattern },
-    QueryParameter { name: String, value: String },
+    MatchQueryParameter {
+        name: String,
+        pattern: Pattern,
+    },
+    MatchRequestHeader {
+        name: String,
+        pattern: Pattern,
+    },
+    QueryParameter {
+        name: String,
+        value: String,
+    },
     RemoteAddr(CidrRange),
-    RequestHeader { name: String, value: String },
+    RequestHeader {
+        name: String,
+        value: String,
+    },
+    /// Not one of r7's own
+    Extension(Arc<dyn AnyPredicate>),
 }
 
 /// A host as `HostFactory.normalise` keeps it: no brackets, no trailing dot.
@@ -218,6 +241,7 @@ impl Pred {
                 name: name.clone(),
                 value: value.clone(),
             },
+            Predicate::Extension(extension) => Pred::Extension(extension::running(&extension.instance)?),
             other => return Err(format!("the {} predicate cannot decide routing", other.name())),
         })
     }
@@ -246,6 +270,7 @@ impl Pred {
             Pred::QueryParameter { name, value } => all_equal(r.query.get_all(name), value),
             Pred::RemoteAddr(range) => r.remote.is_some_and(|a| range.contains(a)),
             Pred::RequestHeader { name, value } => all_equal(r.headers.all(name), value),
+            Pred::Extension(predicate) => predicate.test(&extension::Request::new(*r)),
         })
     }
 }

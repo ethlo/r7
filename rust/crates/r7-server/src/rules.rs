@@ -3,15 +3,18 @@
 //! the responses, draw a `Sample` and read why a request went unrouted.
 
 use std::cell::Cell;
+use std::sync::Arc;
 
 use r7_core::build::JournalRule as BuiltRule;
 use r7_core::predicates::{Condition, Leg, Predicate, UnroutedReason};
 use r7_journal::events::Level;
 
+use crate::extension::{self, AnyResponsePredicate};
 use crate::headers::Headers;
 use crate::matching::{self, OverBudget, Pattern, Pred, RequestView};
 
 /// A response a condition can look at.
+#[derive(Clone, Copy)]
 pub struct ResponseView<'a> {
     pub status: u16,
     pub headers: &'a Headers,
@@ -36,9 +39,17 @@ impl RuleInput<'_> {
 
 pub enum ResponsePred {
     HasHeader(String),
-    Header { name: String, value: String },
-    MatchHeader { name: String, pattern: Pattern },
+    Header {
+        name: String,
+        value: String,
+    },
+    MatchHeader {
+        name: String,
+        pattern: Pattern,
+    },
     Status(Vec<(u16, u16)>),
+    /// Not one of r7's own
+    Extension(Arc<dyn AnyResponsePredicate>),
 }
 
 impl ResponsePred {
@@ -59,6 +70,7 @@ impl ResponsePred {
             ResponsePred::Status(ranges) => ranges
                 .iter()
                 .any(|&(low, high)| (low..=high).contains(&response.status)),
+            ResponsePred::Extension(predicate) => predicate.test(&extension::Response::new(*response)),
         })
     }
 }
@@ -96,6 +108,9 @@ impl RuleCond {
                         pattern: Pattern::new(regexp)?,
                     },
                     Predicate::Status { ranges, .. } => ResponsePred::Status(ranges.clone()),
+                    Predicate::Extension(extension) => {
+                        ResponsePred::Extension(extension::running(&extension.instance)?)
+                    }
                     other => return Err(format!("the {} predicate does not test a response", other.name())),
                 },
                 *leg,
@@ -160,7 +175,8 @@ pub struct Rule {
 pub enum Outcome {
     Matched,
     NotMatched,
-    /// The condition could not be decided (a regular expression ran past its budget): the rule
+    /// The condition could not be decided (a regular expression ran past its budget, or a
+    /// predicate that is not r7's own panicked): the rule
     /// does not fire, and the exchange records that it failed.
     Failed,
 }
@@ -192,10 +208,12 @@ impl Rule {
 
     pub fn evaluate(&self, input: &RuleInput<'_>) -> Outcome {
         use std::sync::atomic::Ordering::Relaxed;
-        match self.condition.matches(input) {
-            Ok(true) => Outcome::Matched,
-            Ok(false) => Outcome::NotMatched,
-            Err(OverBudget) => {
+        // A predicate that is not r7's own can panic. It only reads, so nothing is left half done
+        let tested = std::panic::AssertUnwindSafe(|| self.condition.matches(input));
+        match std::panic::catch_unwind(tested) {
+            Ok(Ok(true)) => Outcome::Matched,
+            Ok(Ok(false)) => Outcome::NotMatched,
+            Ok(Err(OverBudget)) | Err(_) => {
                 self.errors.fetch_add(1, Relaxed);
                 // Later failures only count: a failing rule on a hot route must not flood the log
                 if !self.warned.swap(true, Relaxed) {

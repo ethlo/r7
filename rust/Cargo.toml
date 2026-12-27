@@ -22,6 +22,10 @@ serde_json = { version = "1", features = ["preserve_order"] }
 lto = "fat"
 codegen-units = 1
 
+# What a plug-in crate names as its r7 is this one, here and in the builder image
+[patch."https://github.com/ethlo/r7"]
+r7 = { path = "crates/r7" }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

@@ -9,6 +9,7 @@ use r7_config::yaml::Node;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use crate::extensions::{self, Instance};
 use crate::regex;
 use crate::routes::ConditionDefinition;
 
@@ -66,9 +67,13 @@ pub enum UnroutedReason {
     AmbiguousPath,
     TransferEncoding,
     RegexBudget,
+    /// A predicate that is not r7's own panicked. No rule can name it, as a rule for it would
+    /// run the predicates that are left.
+    Failed,
 }
 
 impl UnroutedReason {
+    /// Those a rule can name.
     pub const ALL: [UnroutedReason; 5] = [
         UnroutedReason::NoRoute,
         UnroutedReason::Trace,
@@ -84,6 +89,7 @@ impl UnroutedReason {
             UnroutedReason::AmbiguousPath => "ambiguous_path",
             UnroutedReason::TransferEncoding => "transfer_encoding",
             UnroutedReason::RegexBudget => "regex_budget",
+            UnroutedReason::Failed => "failed",
         }
     }
 
@@ -235,6 +241,33 @@ pub enum Predicate {
         include: Vec<Option<String>>,
         ranges: Vec<(u16, u16)>,
     },
+    /// One that is not r7's own.
+    Extension(Extension),
+}
+
+/// A predicate the program was built with.
+#[derive(Clone)]
+pub struct Extension {
+    pub name: &'static str,
+    pub summary: String,
+    pub instance: Instance,
+}
+
+impl std::fmt::Debug for Extension {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.summary)
+    }
+}
+
+/// The extension `name` with settings `value`.
+fn extension(name: &str, value: &Node, v: &mut Validation) -> Option<Predicate> {
+    let kind = extensions::predicate(name)?;
+    let (instance, summary) = (kind.create)(value, &mut v.nested(name))?;
+    Some(Predicate::Extension(Extension {
+        name: kind.name,
+        summary,
+        instance,
+    }))
 }
 
 impl Predicate {
@@ -259,6 +292,7 @@ impl Predicate {
             Predicate::RequestHeader { .. } => "RequestHeader",
             Predicate::ResponseHeader { .. } => "ResponseHeader",
             Predicate::Status { .. } => "Status",
+            Predicate::Extension(extension) => extension.name,
         }
     }
 
@@ -290,11 +324,8 @@ impl Predicate {
             Predicate::Path { path } => format!("{name}: {path}"),
             Predicate::PathPrefix { prefix } => format!("{name}: {prefix}"),
             Predicate::RemoteAddr { source, .. } => format!("{name}: {source}"),
+            Predicate::Extension(extension) => extension.summary.clone(),
         }
-    }
-
-    pub fn is_response(&self) -> bool {
-        RESPONSE_PREDICATES.contains(&self.name())
     }
 }
 
@@ -341,14 +372,20 @@ const REQUEST_PREDICATES: [&str; 15] = [
 
 const RESPONSE_PREDICATES: [&str; 4] = ["HasResponseHeader", "MatchResponseHeader", "ResponseHeader", "Status"];
 
-/// Every name a condition can use, sorted, as the unknown-predicate message lists them.
-pub fn all_names() -> Vec<&'static str> {
-    let mut names: Vec<&'static str> = REQUEST_PREDICATES
+/// Every name of r7's own that a condition can use.
+pub fn built_in() -> Vec<&'static str> {
+    REQUEST_PREDICATES
         .iter()
         .chain(RESPONSE_PREDICATES.iter())
         .copied()
         .chain(["Sample", "UnroutedReason"])
-        .collect();
+        .collect()
+}
+
+/// Every name a condition can use, sorted, as the unknown-predicate message lists them.
+pub fn all_names() -> Vec<&'static str> {
+    let mut names = built_in();
+    names.extend(extensions::predicates().iter().map(|p| p.name));
     names.sort_unstable();
     names
 }
@@ -459,7 +496,7 @@ pub fn condition(name: &str, value: &Node, scope: Scope, v: &mut Validation) -> 
                 Condition::UnroutedReason(include)
             })
         }
-        _ if REQUEST_PREDICATES.contains(&name) => {
+        _ if REQUEST_PREDICATES.contains(&name) || extensions::predicate(name).is_some_and(|p| !p.response) => {
             if leg.is_some() {
                 v.field_error(
                     &leg_path,
@@ -469,7 +506,7 @@ pub fn condition(name: &str, value: &Node, scope: Scope, v: &mut Validation) -> 
             }
             request_predicate(name, value, v).map_or(Condition::Constant(false), Condition::Request)
         }
-        _ if RESPONSE_PREDICATES.contains(&name) => {
+        _ if RESPONSE_PREDICATES.contains(&name) || extensions::predicate(name).is_some_and(|p| p.response) => {
             if !scope.allows_responses() {
                 v.field_error(
                     name,
@@ -914,7 +951,7 @@ fn request_predicate(name: &str, value: &Node, v: &mut Validation) -> Option<Pre
             name: text(c.name),
             value: text(c.value),
         })?,
-        _ => return None,
+        _ => extension(name, value, v)?,
     })
 }
 
@@ -939,7 +976,7 @@ fn response_predicate(name: &str, value: &Node, v: &mut Validation) -> Option<Pr
             let ranges = include.iter().filter_map(|s| status_range(s.as_deref())).collect();
             Predicate::Status { include, ranges }
         }
-        _ => return None,
+        _ => extension(name, value, v)?,
     })
 }
 

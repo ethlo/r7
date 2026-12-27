@@ -220,7 +220,11 @@ fn filter_nodes(route: &BuiltRoute) -> Value {
         } else {
             "route"
         };
-        let [client_request, upstream_request, client_response, completed] = stages(&filter.name);
+        let [client_request, upstream_request, client_response, completed] = match filter.extension {
+            // Every stage of one is run, whichever it has something to do in
+            Some(_) => [true; 4],
+            None => stages(&filter.name),
+        };
         current = json!({
             "name": filter.name,
             "summary": filter.summary,
@@ -306,13 +310,21 @@ fn secrets(name: &str) -> &'static [Secret] {
 /// Java's `SensitiveConfig.mask`: the settings as written, each secret one masked.
 fn masked_args(filter: &Filter, safe: &SafeHeaders<'_>) -> Value {
     let Node::Map(entries) = &*filter.args else {
-        return json_of(&filter.args);
+        return match filter.extension {
+            Some(_) => Value::Null,
+            None => json_of(&filter.args),
+        };
     };
     let header = filter.args.get("name").and_then(|n| match n {
         Node::Str(s) => Some(s.as_str()),
         _ => None,
     });
     let masked = |key: &str| {
+        // Which settings of an extension are secrets, only its author knows: its summary shows
+        // what may be shown
+        if filter.extension.is_some() {
+            return true;
+        }
         secrets(&filter.name).iter().any(|secret| match secret {
             Secret::Always(k) => *k == key,
             Secret::UnlessSafeRequestHeader(k) => *k == key && !header.is_some_and(|h| safe.request.contains(h)),

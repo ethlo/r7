@@ -1,0 +1,15 @@
+[package]
+name = "r7-builder"
+description = "Builds the gateway with the plug-in crates a plugins.toml lists; the program of the builder image"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+toml = "1"
+
+[lints]
+workspace = true

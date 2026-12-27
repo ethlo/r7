@@ -1,6 +1,7 @@
 # Dockerfile.rust
 #
-# The gateway, the tailer and the reaper in Rust, one target each:
+# The gateway, the tailer and the reaper in Rust, one target each, and the builder for a gateway
+# with plug-ins:
 #   docker build -f Dockerfile.rust --target gateway .
 # They take the place of the Java images as they are: the same ports, mounts, user and variables.
 # Builds from the sources alone, for the platform it runs on: a profile of the program at work goes
@@ -29,9 +30,19 @@ FROM source AS build
 COPY --from=profile /r7.profdata /r7.profdata
 # What the dashboard and r7_info say; a build without it says it is one for development
 ARG R7_VERSION
+ENV R7_VERSION=${R7_VERSION} RUSTFLAGS=-Cprofile-use=/r7.profdata
 RUN target="$(rustc -vV | sed -n 's/^host: //p')" \
-    && RUSTFLAGS="-Cprofile-use=/r7.profdata" cargo build --locked --release --target "$target" -p r7 -p r7-tailer -p r7-reaper \
+    && cargo build --locked --release --target "$target" -p r7 -p r7-tailer -p r7-reaper \
     && mkdir /app && cd "target/$target/release" && mv r7 r7-tailer r7-reaper /app/
+
+# Builds a gateway with plug-ins, on top of everything compiled above: rust/crates/example-plugin has a
+# Dockerfile that uses it, and docs/extensibility.md explains it. The example itself goes: a copy
+# of it under the same name could not be built beside it
+FROM build AS builder
+RUN cargo build --locked --target-dir /tools -p r7-builder \
+    && mv /tools/debug/r7-builder /usr/local/bin/r7-build \
+    && rm -r /tools crates/example-plugin
+WORKDIR /plugins
 
 # distroless has no shell, so directories can't be chown'd in the final stages. Docker copies an
 # image's directory, with its owner, into a named volume that is created empty: this is what lets

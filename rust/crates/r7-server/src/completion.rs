@@ -13,6 +13,7 @@ use r7_journal::Waiting;
 
 use crate::body::{BoxError, ClientOutcome, RtBody, with_rest};
 use crate::breaker::{Mark, Outcome, OutcomeKind};
+use crate::extension::{self, Kept};
 use crate::filters::{RtFilter, SimpleMetrics};
 use crate::metrics::Ended;
 use crate::recording::Finished;
@@ -38,6 +39,8 @@ pub struct Completion {
     pub relayed: bool,
     /// What the route's `SimpleMetrics` count, if it has any
     pub counted: Option<Counted>,
+    /// What an extension is shown of it, if the route has any
+    pub kept: Option<Box<Kept>>,
 }
 
 /// What a `SimpleMetrics` counts of one exchange, apart from what its [`Completion`] says.
@@ -135,6 +138,7 @@ impl Completion {
                         counted.count(filter, metrics, &self);
                     }
                 }
+                RtFilter::Extension(filter) => extension::completed(filter.as_ref(), &self, outcome),
                 _ => {}
             }
         }
