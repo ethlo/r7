@@ -5,6 +5,8 @@
 //! goes back out the same way; text a filter writes is kept as text. Values are read as
 //! ISO-8859-1 text, one character per byte, as Java reads them.
 
+use std::sync::Arc;
+
 use http::{HeaderMap, HeaderName, HeaderValue};
 
 /// A name as it came: hyper's (lower case, shared) or as a filter wrote it.
@@ -65,9 +67,11 @@ impl Value {
     }
 }
 
+/// A copy shares the list until one of the two changes: the journal keeps several sets of an
+/// exchange that are mostly never touched again.
 #[derive(Clone, Default)]
 pub struct Headers {
-    entries: Vec<(Name, Value)>,
+    entries: Arc<Vec<(Name, Value)>>,
 }
 
 impl PartialEq for Headers {
@@ -103,12 +107,12 @@ impl Headers {
 
     /// A field as hyper read it.
     pub fn add_wire(&mut self, name: HeaderName, value: HeaderValue) {
-        self.entries.push((Name::Wire(name), Value::of(value)));
+        self.edit().push((Name::Wire(name), Value::of(value)));
     }
 
     /// Every field of `other` whose name `keep` takes, after these.
     pub fn extend_from(&mut self, other: &Headers, mut keep: impl FnMut(&str) -> bool) {
-        self.entries
+        self.edit()
             .extend(other.entries.iter().filter(|(n, _)| keep(n.as_str())).cloned());
     }
 
@@ -116,7 +120,7 @@ impl Headers {
     /// or value cannot go on the wire (it is left out).
     pub fn write_to(&self, map: &mut HeaderMap, mut skip: impl FnMut(&str) -> bool) -> bool {
         let mut all = true;
-        for (name, value) in &self.entries {
+        for (name, value) in self.entries.iter() {
             if skip(name.as_str()) {
                 continue;
             }
@@ -131,7 +135,7 @@ impl Headers {
     }
 
     pub fn add(&mut self, name: impl Into<String>, value: impl Into<String>) {
-        self.entries.push((Name::Text(name.into()), Value::Text(value.into())));
+        self.edit().push((Name::Text(name.into()), Value::Text(value.into())));
     }
 
     /// Replaces every value of `name`: the first entry keeps its slot and its name as first
@@ -139,28 +143,31 @@ impl Headers {
     pub fn set(&mut self, name: &str, value: impl Into<String>) {
         match self.position(name) {
             Some(i) => {
-                self.entries[i].1 = Value::Text(value.into());
+                let entries = self.edit();
+                entries[i].1 = Value::Text(value.into());
                 let mut j = i + 1;
-                while j < self.entries.len() {
-                    if self.entries[j].0.as_str().eq_ignore_ascii_case(name) {
-                        self.entries.remove(j);
+                while j < entries.len() {
+                    if entries[j].0.as_str().eq_ignore_ascii_case(name) {
+                        entries.remove(j);
                     } else {
                         j += 1;
                     }
                 }
             }
             None => self
-                .entries
+                .edit()
                 .push((Name::Text(name.to_owned()), Value::Text(value.into()))),
         }
     }
 
     pub fn remove(&mut self, name: &str) {
-        self.entries.retain(|(n, _)| !n.as_str().eq_ignore_ascii_case(name));
+        if self.contains(name) {
+            self.edit().retain(|(n, _)| !n.as_str().eq_ignore_ascii_case(name));
+        }
     }
 
     pub fn retain(&mut self, mut keep: impl FnMut(&str, &str) -> bool) {
-        self.entries.retain(|(n, v)| keep(n.as_str(), v.as_str()));
+        self.edit().retain(|(n, v)| keep(n.as_str(), v.as_str()));
     }
 
     pub fn first(&self, name: &str) -> Option<&str> {
@@ -182,6 +189,10 @@ impl Headers {
     pub fn contains_token(&self, name: &str, token: &str) -> bool {
         self.all(name)
             .any(|v| v.split(',').any(|t| t.trim().eq_ignore_ascii_case(token)))
+    }
+
+    fn edit(&mut self) -> &mut Vec<(Name, Value)> {
+        Arc::make_mut(&mut self.entries)
     }
 
     fn position(&self, name: &str) -> Option<usize> {

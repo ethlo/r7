@@ -109,17 +109,14 @@ impl Policy {
     }
 }
 
-/// Headers as held until written: names and values as r7 has them (ISO-8859-1 text).
-type Held = Vec<(String, String)>;
 /// Headers as written: bytes, values redacted.
 type Written = Vec<(Vec<u8>, Vec<u8>)>;
 
-fn held(headers: &Headers) -> Held {
-    headers.iter().map(|(n, v)| (n.to_owned(), v.to_owned())).collect()
-}
-
 /// Text as R7fJournal copies it: the low byte of each UTF-16 unit.
 fn bytes(text: &str) -> Vec<u8> {
+    if text.is_ascii() {
+        return text.as_bytes().to_vec();
+    }
     text.encode_utf16().map(|unit| unit as u8).collect()
 }
 
@@ -146,10 +143,10 @@ pub struct ExchangeJournal {
     /// nothing could not say.
     request_crc: Option<u32>,
     response_crc: Option<u32>,
-    client_request: Option<(Vec<u8>, Held, Vec<u8>, IpSource)>,
-    upstream_request: Option<(Vec<u8>, Held)>,
-    upstream_response: Option<(u16, Vec<u8>, Held, bool)>,
-    client_response: Option<(u16, Vec<u8>, Held)>,
+    client_request: Option<(Vec<u8>, Headers, Vec<u8>, IpSource)>,
+    upstream_request: Option<(Vec<u8>, Headers)>,
+    upstream_response: Option<(u16, Vec<u8>, Headers, bool)>,
+    client_response: Option<(u16, Vec<u8>, Headers)>,
     client_request_flushed: bool,
     upstream_request_flushed: bool,
     upstream_response_flushed: bool,
@@ -279,7 +276,7 @@ impl ExchangeJournal {
 
     pub fn client_request(&mut self, line: &[u8], headers: &Headers, client_ip: &[u8], source: IpSource) {
         let line = self.redact_line(line);
-        self.client_request = Some((line, held(headers), client_ip.to_vec(), source));
+        self.client_request = Some((line, headers.clone(), client_ip.to_vec(), source));
         if self.request_level == Level::Full {
             self.flush_request();
         }
@@ -287,20 +284,20 @@ impl ExchangeJournal {
 
     pub fn upstream_request(&mut self, line: &[u8], headers: &Headers) {
         let line = self.redact_line(line);
-        self.upstream_request = Some((line, held(headers)));
+        self.upstream_request = Some((line, headers.clone()));
         if self.request_level == Level::Full {
             self.flush_request();
         }
     }
 
     pub fn upstream_response(&mut self, status: u16, line: &[u8], headers: &Headers, relayed: bool) {
-        self.upstream_response = Some((status, line.to_vec(), held(headers), relayed));
+        self.upstream_response = Some((status, line.to_vec(), headers.clone(), relayed));
         self.flush_request();
         self.flush_response();
     }
 
     pub fn client_response(&mut self, status: u16, line: &[u8], headers: &Headers) {
-        self.client_response = Some((status, line.to_vec(), held(headers)));
+        self.client_response = Some((status, line.to_vec(), headers.clone()));
         self.flush_response();
     }
 
@@ -440,7 +437,7 @@ impl ExchangeJournal {
 
     /// The set as written at this level: none at METADATA, every value not on the safe list
     /// fingerprinted otherwise.
-    fn redacted(&mut self, level: Level, headers: &Held, direction: Direction) -> Written {
+    fn redacted(&mut self, level: Level, headers: &Headers, direction: Direction) -> Written {
         if level == Level::Metadata {
             return Vec::new();
         }
