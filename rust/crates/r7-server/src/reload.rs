@@ -1,0 +1,207 @@
+//! Hot reload of `routes.yaml`: the running routes are swapped whole for routes built from a
+//! changed file, once two polls at least half a second apart have seen it the same. A request
+//! runs to its end on the routes it was accepted under; a file that does not load leaves the
+//! running routes in place.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
+
+use arc_swap::ArcSwap;
+use r7_config::server::ServerConfig;
+
+use crate::runtime::Runtime;
+
+/// How often the file is looked at
+pub const POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// The least time between the two polls that must agree before a change is loaded: polls that
+/// fell behind and run back to back could both see the same half-written file
+pub const SETTLE_TIME: Duration = Duration::from_millis(500);
+
+/// The routes in service, replaced whole on a reload.
+pub struct Gateway {
+    current: ArcSwap<Runtime>,
+    status: Mutex<Status>,
+    /// One place per client connection under `max_connections`, across every listener
+    open: Arc<tokio::sync::Semaphore>,
+}
+
+/// When the running routes were loaded, and when an edit was last refused.
+#[derive(Debug, Clone, Copy)]
+pub struct Status {
+    pub loaded_at: SystemTime,
+    pub rejected_at: Option<SystemTime>,
+}
+
+impl Gateway {
+    pub fn new(runtime: Runtime) -> Arc<Self> {
+        Self::shared(Arc::new(runtime))
+    }
+
+    pub fn shared(runtime: Arc<Runtime>) -> Arc<Self> {
+        let open = Arc::new(tokio::sync::Semaphore::new(
+            runtime
+                .settings
+                .max_connections
+                .clamp(1, tokio::sync::Semaphore::MAX_PERMITS),
+        ));
+        Arc::new(Self {
+            current: ArcSwap::new(runtime),
+            open,
+            status: Mutex::new(Status {
+                loaded_at: SystemTime::now(),
+                rejected_at: None,
+            }),
+        })
+    }
+
+    /// Places for client connections, shared by every listener serving this gateway.
+    pub fn connection_places(&self) -> Arc<tokio::sync::Semaphore> {
+        self.open.clone()
+    }
+
+    /// The routes a request accepted now runs on, to its end.
+    pub fn current(&self) -> Arc<Runtime> {
+        self.current.load_full()
+    }
+
+    pub fn status(&self) -> Status {
+        *self.status.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Puts `runtime` in service: its health monitors start, the previous routes' stop.
+    /// Requests already running keep the previous routes until they end.
+    pub fn replace(&self, runtime: Runtime) {
+        let runtime = Arc::new(runtime);
+        runtime.start_health_checks();
+        let previous = self.current.swap(runtime);
+        previous.stop_health_checks();
+        // Loaded: an earlier refusal no longer describes what runs
+        *self.status.lock().unwrap_or_else(PoisonError::into_inner) = Status {
+            loaded_at: SystemTime::now(),
+            rejected_at: None,
+        };
+    }
+
+    fn rejected(&self) {
+        self.status.lock().unwrap_or_else(PoisonError::into_inner).rejected_at = Some(SystemTime::now());
+    }
+}
+
+/// What tells two reads of the file apart: its time, its size and a hash of its content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Fingerprint {
+    modified: Option<SystemTime>,
+    size: usize,
+    hash: u64,
+}
+
+impl Fingerprint {
+    fn of(modified: Option<SystemTime>, content: &[u8]) -> Self {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        content.hash(&mut hasher);
+        Self {
+            modified,
+            size: content.len(),
+            hash: hasher.finish(),
+        }
+    }
+}
+
+fn read(path: &PathBuf) -> std::io::Result<(Fingerprint, Vec<u8>)> {
+    let modified = std::fs::metadata(path)?.modified().ok();
+    let content = std::fs::read(path)?;
+    Ok((Fingerprint::of(modified, &content), content))
+}
+
+/// The environment `${...}` references are read from.
+pub type Env = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
+/// Builds the routes from a changed file, as startup builds them.
+pub type Builder = Arc<dyn Fn(&std::path::Path, &str) -> Result<Runtime, String> + Send + Sync>;
+
+/// A builder from the server settings in service and `env` for `${...}` references.
+pub fn builder(server: ServerConfig, env: Env) -> Builder {
+    Arc::new(move |path, text| {
+        let snapshot = r7_core::build::build_from(path, text, &|name| env(name)).map_err(|e| e.to_string())?;
+        Runtime::new(&server, &snapshot)
+    })
+}
+
+/// The file as startup loaded it: its time, seen just before it was read, and its bytes.
+pub struct Loaded<'a> {
+    pub modified: Option<SystemTime>,
+    pub content: &'a [u8],
+}
+
+/// Polls `path` and reloads the gateway's routes when it changes from what startup `loaded`;
+/// runs until aborted. Reading and building run off the async threads.
+pub fn watch(gateway: Arc<Gateway>, path: PathBuf, loaded: Loaded<'_>, build: Builder) -> tokio::task::JoinHandle<()> {
+    watch_every(gateway, path, loaded, build, POLL_INTERVAL, SETTLE_TIME)
+}
+
+pub fn watch_every(
+    gateway: Arc<Gateway>,
+    path: PathBuf,
+    loaded: Loaded<'_>,
+    build: Builder,
+    interval: Duration,
+    settle: Duration,
+) -> tokio::task::JoinHandle<()> {
+    // An edit between startup's read and now differs from this, so it is loaded once settled
+    let mut known = Some(Fingerprint::of(loaded.modified, loaded.content));
+    tokio::spawn(async move {
+        let mut ticks = tokio::time::interval(interval);
+        ticks.tick().await;
+        let mut pending: Option<(Fingerprint, Instant)> = None;
+        loop {
+            ticks.tick().await;
+            // Between an unlink and the rename that replaces it, or deleted: keep the running
+            // routes and look again next time
+            let reading = path.clone();
+            let Ok(Ok((current, content))) = tokio::task::spawn_blocking(move || read(&reading)).await else {
+                pending = None;
+                continue;
+            };
+            // The whole fingerprint, not a newer time: `cp -p` restores an older one
+            if known.as_ref() == Some(&current) {
+                pending = None;
+                continue;
+            }
+            let now = Instant::now();
+            match &pending {
+                Some((seen, since)) if *seen == current => {
+                    if now.duration_since(*since) < settle {
+                        continue;
+                    }
+                }
+                _ => {
+                    pending = Some((current, now));
+                    continue;
+                }
+            }
+            pending = None;
+            known = Some(current);
+            // What is loaded is the content fingerprinted, not a second read that could differ
+            let (building, builder) = (path.clone(), build.clone());
+            let loaded = tokio::task::spawn_blocking(move || {
+                r7_core::check::decode(&building, content)
+                    .map_err(|e| e.to_string())
+                    .and_then(|text| builder(&building, &text))
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("building the routes failed: {e}")));
+            match loaded {
+                Ok(runtime) => {
+                    gateway.replace(runtime);
+                    eprintln!("r7: loaded {}", path.display());
+                }
+                Err(message) => {
+                    gateway.rejected();
+                    eprintln!("r7: {} not loaded, the running routes stay: {message}", path.display());
+                }
+            }
+        }
+    })
+}

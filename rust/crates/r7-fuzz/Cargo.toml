@@ -1,0 +1,25 @@
+[package]
+name = "r7-fuzz"
+description = "The bodies of r7's fuzz targets: run by cargo-fuzz from rust/fuzz, and over the compat corpus by this crate's tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+r7-config = { path = "../r7-config" }
+r7-core = { path = "../r7-core" }
+r7-server = { path = "../r7-server" }
+tokio = { version = "1.55", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+aws-lc-rs = "1.20"
+base64 = "0.23"
+serde_json.workspace = true
+
+[lints]
+workspace = true

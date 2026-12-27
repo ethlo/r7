@@ -373,6 +373,17 @@ impl Runtime {
     }
 }
 
+impl Runtime {
+    /// Stops the health monitors for good: these routes were replaced.
+    pub fn stop_health_checks(&self) {
+        if let Ok(monitors) = self.monitors.lock() {
+            for monitor in monitors.iter() {
+                monitor.abort();
+            }
+        }
+    }
+}
+
 impl Drop for Runtime {
     fn drop(&mut self) {
         if let Ok(monitors) = self.monitors.lock() {
