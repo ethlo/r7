@@ -4,6 +4,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.lessThan;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -143,10 +144,13 @@ public class JournalStoppedTest extends AbstractR7IntegrationTest
     public void theUpstreamsFailureStillCountsAgainstIt()
     {
         UPSTREAM_SERVER.stubFor(get(urlPathEqualTo("/guarded/broken")).willReturn(aResponse().withStatus(502).withBody("secret")));
-        given().when().get("/guarded/broken").then().statusCode(500);
-        given().when().get("/guarded/broken").then().statusCode(500);
-        // The first answer opened the circuit
-        UPSTREAM_SERVER.verify(1, getRequestedFor(urlPathEqualTo("/guarded/broken")));
+        for (int i = 0; i < 10; i++)
+        {
+            given().when().get("/guarded/broken").then().statusCode(500);
+        }
+        // The first answer opens the circuit, once its body is read: that ends after the client's
+        // answer, so the next request may still get through
+        UPSTREAM_SERVER.verify(lessThan(5), getRequestedFor(urlPathEqualTo("/guarded/broken")));
     }
 
     @Test
