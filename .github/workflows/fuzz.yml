@@ -43,6 +43,10 @@ jobs:
           rustup toolchain install nightly --profile minimal
           cargo +nightly install cargo-fuzz --version 0.13.2 --locked
 
+      # cargo fuzz takes no --locked, and would quietly use versions that were never scanned
+      - name: Cargo.lock is current
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
       - name: Seeds from compat/
         run: cargo run --locked --manifest-path ../Cargo.toml -p r7-fuzz --bin r7-fuzz-seeds -- corpus
 
