@@ -566,30 +566,30 @@ fn what_is_due_is_deleted_before_the_shards_open() {
         let entries = std::fs::read_dir(&dir).expect("listed");
         let mut names: Vec<_> = entries
             .map(|e| e.expect("read").file_name().into_string().expect("ASCII"))
-            .filter(|n| n.starts_with("shard-0-"))
+            .filter(|n| n.starts_with("shard-"))
             .collect();
         names.sort();
         names
     };
-    std::fs::write(dir.join("shard-0.seq"), "7").expect("written");
-    let segment = |sequence| format!("shard-0-1000-{sequence}-1000-2000.r7f");
-    for sequence in [6, 7, 8] {
-        std::fs::write(dir.join(segment(sequence)), "").expect("written");
+    // The counters do not know of segment 8, as when it was restored without them; shard 1 is not opened
+    for shard in [0, 1] {
+        std::fs::write(dir.join(format!("shard-{shard}.seq")), "7").expect("written");
+        for sequence in [6, 7, 8] {
+            std::fs::write(dir.join(format!("shard-{shard}-1000-{sequence}-1000-2000.r7f")), "").expect("written");
+        }
     }
 
     let journaling = Journaling::open(&config(&dir), &env).expect("the journal opens");
+    assert_eq!(journaling.retention.swept().deleted, 6);
     let left = names();
-    assert_eq!(journaling.retention.swept().deleted, 2);
-    assert_eq!(
-        left.iter().filter(|n| n.ends_with(".r7f")).collect::<Vec<_>>(),
-        [&segment(8)]
-    );
+    assert!(!left.iter().any(|n| n.ends_with(".r7f")), "{left:?}");
     assert!(
         left.iter().any(|n| n.ends_with("-9.flux")),
-        "8 was not counted, and its name kept its number from being given again: {left:?}"
+        "8 is not given again: {left:?}"
     );
+    let counted = std::fs::read_to_string(dir.join("shard-1.seq")).expect("read");
+    assert_eq!(counted, "8", "nor by shard 1, should it be opened one day");
 
-    assert_eq!(journaling.retention.sweep(1_800_000_000_000), 1, "it is counted now");
     let _ = journaling.journal.close();
     let _ = std::fs::remove_dir_all(&dir);
 }

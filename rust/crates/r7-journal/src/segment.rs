@@ -298,10 +298,14 @@ fn highest_existing_sequence(dir: &Path, shard: u32) -> io::Result<u64> {
     Ok(highest)
 }
 
-/// The number of the last segment `shard` counted, which numbers the next one even when no segment is
-/// left; 0 when it has counted none.
-pub fn counted(dir: &Path, shard: i32) -> io::Result<u64> {
-    read_persisted_sequence(&dir.join(format!("shard-{shard}.seq")))
+/// Sees to it that `shard` never numbers a segment `sequence` again, before the one that has the
+/// number is deleted. Its counter says so already, unless it was lost or segments were restored
+/// without it. The caller holds the directory for this process.
+pub fn count(dir: &Path, shard: u32, sequence: u64) -> io::Result<()> {
+    if read_persisted_sequence(&sequence_path(dir, shard))? < sequence {
+        persist_sequence(dir, shard, sequence)?;
+    }
+    Ok(())
 }
 
 fn read_persisted_sequence(path: &Path) -> io::Result<u64> {
