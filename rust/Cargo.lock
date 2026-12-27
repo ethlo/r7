@@ -1134,6 +1134,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "r7-training"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rustix",
+ "tokio",
+]
+
+[[package]]
 name = "rcgen"
 version = "0.14.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
