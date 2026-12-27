@@ -8,13 +8,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use http_body_util::BodyExt;
-use hyper_util::rt::TokioIo;
-use tokio::net::TcpStream;
 use tokio::task::JoinHandle;
 use tokio::time::{MissedTickBehavior, timeout};
 
 use crate::body;
-use crate::upstream::{Target, Upstream};
+use crate::upstream::{Options, Target, Upstream};
 
 /// Java's probe client: two seconds to connect, two for the whole exchange.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -110,18 +108,27 @@ fn record(
 /// One probe: whether `GET <path>` answers `200` within the timeout. The path starts with `/`
 /// and replaces the target's own path, as `URI.resolve` does in Java.
 async fn probe(target: &Target, path: &str) -> bool {
+    let options = Options {
+        read_timeout: PROBE_TIMEOUT,
+        connect_timeout: PROBE_TIMEOUT,
+        idle_ttl: PROBE_TIMEOUT,
+        max_connections_per_target: 1,
+        max_queue_per_target: 0,
+        max_request_time: PROBE_TIMEOUT,
+        preserve_host: false,
+    };
+    let deadline = std::time::Instant::now() + PROBE_TIMEOUT;
     timeout(PROBE_TIMEOUT, async {
-        let address = &target.address;
-        let host = address.host.trim_start_matches('[').trim_end_matches(']');
-        let stream = TcpStream::connect((host, address.port)).await.ok()?;
-        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await.ok()?;
-        tokio::spawn(connection);
+        let mut conn = target
+            .connect_with(&options, deadline, crate::tls::connector())
+            .await
+            .ok()?;
         let request = hyper::Request::get(path)
-            .header(http::header::HOST, address.host_header.as_str())
+            .header(http::header::HOST, target.address.host_header.as_str())
             .header(http::header::USER_AGENT, "r7-health-check")
             .body(body::empty())
             .ok()?;
-        let response = sender.send_request(request).await.ok()?;
+        let response = conn.sender.send_request(request).await.ok()?;
         let ok = response.status() == http::StatusCode::OK;
         // Read to the end, as Java's discarding body handler does
         let _ = response.into_body().collect().await;

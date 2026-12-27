@@ -15,5 +15,6 @@ pub mod runtime;
 pub mod sanitize;
 pub mod server;
 pub mod status;
+pub mod tls;
 pub mod upstream;
 pub mod watch;

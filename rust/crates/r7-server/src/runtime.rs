@@ -217,11 +217,6 @@ impl Routes {
                     .flat_map(|t| t.iter())
                     .filter_map(|t| t.url.clone())
                     .collect();
-                if let Some(secure) = urls.iter().find(|u| u.to_ascii_lowercase().starts_with("https:")) {
-                    return Err(in_route(format!(
-                        "the target {secure} needs TLS, which the Rust gateway has not got yet"
-                    )));
-                }
                 let timeouts = config.timeouts.unwrap_or_default();
                 let options = Options {
                     read_timeout: timeouts.read(),
