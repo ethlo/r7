@@ -62,12 +62,13 @@ impl Retention {
         }
     }
 
-    /// Sweeps now and every minute, for as long as the process lives. On a thread of its own:
-    /// deleting a large file can take the disk a while.
+    /// Sweeps now and every minute, or as often as `ttl` when that is shorter, for as long as the
+    /// process lives. On a thread of its own: deleting a large file can take the disk a while.
     pub fn run(&self) -> ! {
+        let interval = self.ttl.clamp(Duration::from_secs(1), INTERVAL);
         loop {
             self.sweep(now());
-            std::thread::sleep(INTERVAL);
+            std::thread::sleep(interval);
         }
     }
 

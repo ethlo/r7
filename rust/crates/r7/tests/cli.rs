@@ -117,6 +117,11 @@ fn serve(name: &str) -> Serving {
 
 /// `filters`: before the one that answers.
 fn serve_behind(name: &str, filters: &str) -> Serving {
+    serve_with(name, filters, "")
+}
+
+/// `storage`: more settings of it.
+fn serve_with(name: &str, filters: &str, storage: &str) -> Serving {
     let dir = scratch(name);
     let (port, management) = (free_port(), free_port());
     std::fs::write(
@@ -126,7 +131,7 @@ fn serve_behind(name: &str, filters: &str) -> Serving {
     .unwrap();
     std::fs::write(
         dir.join("server.yaml"),
-        format!("server:\n  host: 127.0.0.1\n  port: {port}\nmanagement:\n  port: {management}\nstorage:\n  work_dir: {0}/journal\n  shard_count: 1\n  shard_size: 1MB\n", dir.display()),
+        format!("server:\n  host: 127.0.0.1\n  port: {port}\nmanagement:\n  port: {management}\nstorage:\n  work_dir: {0}/journal\n  shard_count: 1\n  shard_size: 1MB\n{storage}", dir.display()),
     )
     .unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_r7"))
@@ -298,6 +303,23 @@ fn what_is_older_than_the_ttl_is_deleted_at_once() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     drop(gateway);
+}
+
+#[test]
+fn what_is_due_later_is_deleted_while_it_runs() {
+    let gateway = serve_with("retention-later", "", "  retention:\n    ttl: 1s\n");
+    // Twice, as the thread starts with a sweep
+    for sequence in [1, 2] {
+        let expired = gateway
+            .dir
+            .join(format!("journal/shard-7-1000-{sequence}-1000-2000.r7f"));
+        std::fs::write(&expired, "").unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while expired.exists() {
+            assert!(std::time::Instant::now() < deadline, "not deleted");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
 }
 
 #[test]
