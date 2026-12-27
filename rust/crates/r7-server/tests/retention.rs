@@ -121,6 +121,10 @@ fn a_journal_directory_that_cannot_be_read_is_told() {
     assert_eq!(retention.sweep(NOW), 0);
     let problem = retention.swept().problem.expect("a problem");
     assert!(problem.starts_with("Could not read "), "{problem}");
+    let nothing_is_due = journals.retention_with("", &[]);
+    nothing_is_due.sweep(NOW);
+    let swept = nothing_is_due.swept();
+    assert!(swept.at.is_some() && swept.problem.is_none(), "it does not look");
     fs::create_dir(journals.0.join("journals")).expect("a directory");
     retention.sweep(NOW);
     assert_eq!(retention.swept().problem, None);
