@@ -299,7 +299,9 @@ class CompatVectorsTest
         final String[][] pairs = {
                 {"a.b", "a\rb"}, {"a.b", "a\nb"}, {"(?s)a.b", "a\r\nb"}, {"(?s)a..b", "a\r\nb"}, {"(?s:a.)b.", "a\nb\n"}, {"(?s:a.)b.", "a\nbc"},
                 {"a\\Rb", "a\r\nb"}, {"a\\h+b", "a \tb"}, {"a\\h+b", "acdb"}, {"^[\\h\\v]+$", " \u2028"}, {"\\bab\\b", "x ab."}, {"\\bab\\b", "xab"},
-                {"^\\p{Alnum}+$", "abc1"}, {"^\\p{Alnum}+$", "abæ1"}, {"^(?U)\\p{Alnum}+$", "abæ1"}, {"a\\<b", "a<b"}, {"^a\\Z", "a\n"}, {"^a\\z", "a\n"},
+                {"^\\p{Alnum}+$", "abc1"}, {"^\\p{Alnum}+$", "abæ1"}, {"^(?U)\\p{Alnum}+$", "abæ1"}, {"^(?U)a(?-U)\\p{Alnum}$", "aæ"}, {"^(?U:\\p{Alnum})\\p{Alnum}$", "ææ"}, {"^(?U:\\p{Alnum})\\p{Alnum}$", "æa"}, {"^(?:(?U)\\w)\\w$", "ææ"}, {"^\\w(?U)[\\w]$", "aæ"}, {"^(?U)\\w(?-U)[\\w]$", "ææ"}, 
+                {"^(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\1\\x30$", "abcdefghija0"}, {"^(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\1\\Q0\\E$", "abcdefghija0"}, {"^(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\1\\060$", "abcdefghija0"}, {"^(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\10$", "abcdefghijj"}, 
+                {"a\\<b", "a<b"}, {"^a\\Z", "a\n"}, {"^a\\z", "a\n"},
                 {"(?m)^b$", "a\nb\nc"}, {"\\w+@\\w+", "post a@b"}, {"(a)(b)?\\1", "aa"}, {"^(?!/admin).*$", "/admin/x"}, {"^(?!/admin).*$", "/x"}};
         for (final String[] pair : pairs)
         {

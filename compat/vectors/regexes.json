@@ -470,6 +470,46 @@
     "text" : "abæ1",
     "found" : true
   }, {
+    "pattern" : "^(?U)a(?-U)\\p{Alnum}$",
+    "text" : "aæ",
+    "found" : false
+  }, {
+    "pattern" : "^(?U:\\p{Alnum})\\p{Alnum}$",
+    "text" : "ææ",
+    "found" : false
+  }, {
+    "pattern" : "^(?U:\\p{Alnum})\\p{Alnum}$",
+    "text" : "æa",
+    "found" : true
+  }, {
+    "pattern" : "^(?:(?U)\\w)\\w$",
+    "text" : "ææ",
+    "found" : false
+  }, {
+    "pattern" : "^\\w(?U)[\\w]$",
+    "text" : "aæ",
+    "found" : true
+  }, {
+    "pattern" : "^(?U)\\w(?-U)[\\w]$",
+    "text" : "ææ",
+    "found" : false
+  }, {
+    "pattern" : "^(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\1\\x30$",
+    "text" : "abcdefghija0",
+    "found" : true
+  }, {
+    "pattern" : "^(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\1\\Q0\\E$",
+    "text" : "abcdefghija0",
+    "found" : true
+  }, {
+    "pattern" : "^(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\1\\060$",
+    "text" : "abcdefghija0",
+    "found" : true
+  }, {
+    "pattern" : "^(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\10$",
+    "text" : "abcdefghijj",
+    "found" : true
+  }, {
     "pattern" : "a\\<b",
     "text" : "a<b",
     "found" : true

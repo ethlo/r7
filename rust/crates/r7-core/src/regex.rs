@@ -122,6 +122,8 @@ struct Flags {
     unix_lines: bool,
     /// `s`: `.` matches line ends too
     dot_all: bool,
+    /// `U`: `\d`, `\w`, `\s` and the POSIX names are Unicode and not ASCII
+    unicode: bool,
 }
 
 /// Java's `peekPastWhitespace`: from `at`, past blanks and `#` comments while comments are on.
@@ -171,7 +173,8 @@ fn without_quotes(expression: &str) -> Vec<char> {
 /// A character so that it is one to the engine, wherever it stands.
 fn literal(code: u32) -> String {
     match char::from_u32(code) {
-        Some(c) if c.is_ascii_alphanumeric() => c.to_string(),
+        // Not a digit: after `\1` it would be read as part of the reference
+        Some(c) if c.is_ascii_alphabetic() => c.to_string(),
         _ => format!("\\x{{{code:X}}}"),
     }
 }
@@ -292,7 +295,6 @@ fn escape(chars: &[char], at: usize, unicode: bool) -> Result<Option<(Escaped, u
 struct Class<'a> {
     chars: &'a [char],
     flags: Flags,
-    unicode: bool,
     /// The cursor
     at: usize,
 }
@@ -397,7 +399,7 @@ impl Class<'_> {
                 Ok(Escaped::Character(0x0B))
             }
             Some('\\') => {
-                let (escaped, end) = escape(self.chars, at, self.unicode)?
+                let (escaped, end) = escape(self.chars, at, self.flags.unicode)?
                     .ok_or_else(|| format!("Illegal/unsupported escape sequence near index {}", at + 1))?;
                 self.at = end;
                 Ok(escaped)
@@ -427,14 +429,6 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
         Some(&chars[from..from + end])
     };
     let mut out = String::with_capacity(expression.len());
-    // Whether a `U` flag appears anywhere: then classes are Unicode for the whole pattern, a
-    // simplification of Java, where the flag holds from where it is set
-    let unicode_classes = expression.match_indices("(?").any(|(at, _)| {
-        expression[at + 2..]
-            .chars()
-            .take_while(|c| c.is_ascii_alphabetic() || *c == '-')
-            .any(|c| c == 'U')
-    });
     // The flags in force, and what they were outside each open group
     let mut flags = Flags::default();
     let mut outer: Vec<Flags> = Vec::new();
@@ -451,7 +445,7 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
                 if letter == Some('k') && chars.get(i + 2) == Some(&'<') && !name_at(i + 3).is_some_and(name_ok) {
                     return Err(format!("named capturing group is missing trailing '>' near index {i}"));
                 }
-                match escape(&chars, i, unicode_classes)? {
+                match escape(&chars, i, flags.unicode)? {
                     Some((Escaped::Character(code), end)) => {
                         out.push_str(&literal(code));
                         i = end;
@@ -489,7 +483,6 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
                 let mut class = Class {
                     chars: &chars,
                     flags,
-                    unicode: unicode_classes,
                     at: i + 1,
                 };
                 out.push_str(&class.read(true)?);
@@ -540,6 +533,7 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
                                     'x' => now.comments = !negative,
                                     'd' => now.unix_lines = !negative,
                                     's' => now.dot_all = !negative,
+                                    'U' => now.unicode = !negative,
                                     _ => {}
                                 }
                             }
@@ -553,8 +547,8 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
                     }
                     flags = now;
                     // The engine reads `i`, `m`, `s` and `x` as Java does. `d` (only `\n` ends a
-                    // line) is the engine's way already; `u` and `U` (Unicode case and classes)
-                    // and `c` (canonical equivalence) have no engine flag and are left out.
+                    // line) is the engine's way already, `U` is in how classes are written, and `u`
+                    // (Unicode case) and `c` (canonical equivalence) have no engine flag.
                     let kept = |set: &str| -> String { set.chars().filter(|f| "imsx".contains(*f)).collect() };
                     let (on, off) = (kept(&on), kept(&off));
                     let mut set = on;
