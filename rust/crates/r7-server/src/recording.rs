@@ -6,6 +6,7 @@ use std::cell::Cell;
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::task::{Context, Poll};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use r7_config::server::{Environment, ServerConfig};
@@ -144,6 +145,13 @@ impl Recorder {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// Ready when the journal can take more of this exchange: waited for before its request is
+    /// recorded and before each piece of a body is read, so that a slow disk holds back the
+    /// exchanges it is to record and not the thread they are served on.
+    pub fn poll_ready(&self, cx: &mut Context<'_>) -> Poll<()> {
+        self.state().journal.poll_ready(cx)
+    }
+
     /// Counts a piece of the request body.
     pub fn count_request_body(&self, length: usize) {
         self.state().request_body_bytes += length as u64;
@@ -255,7 +263,7 @@ impl Recording {
         };
         let mut state = self.recorder.state();
         state.journal.client_request(line, headers, &address, source);
-        !state.journal.write_failed()
+        !state.journal.write_failed() && state.journal.can_record()
     }
 }
 

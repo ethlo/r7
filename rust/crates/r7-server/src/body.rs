@@ -139,6 +139,9 @@ impl Body for ClientBody {
 
     fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
         let this = &mut *self;
+        if let Some(recorder) = &this.recorder {
+            ready!(recorder.poll_ready(cx));
+        }
         match ready!(Pin::new(&mut this.inner).poll_frame(cx)) {
             None => {
                 this.outcome.mark_sent();

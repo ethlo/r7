@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 
 use r7_config::safe_headers::HeaderNameSet;
 use r7_core::build::JournalPolicy;
@@ -232,6 +233,16 @@ impl ExchangeJournal {
     /// refuse anything, so the pipeline asks first.
     pub fn can_record(&self) -> bool {
         !self.is_at_least_metadata() || self.journal.shard(&self.request_id).failure().is_none()
+    }
+
+    /// Ready when this exchange may go on: when nothing of it is journaled, or when the journal
+    /// keeps up with what it is given.
+    pub fn poll_ready(&self, cx: &mut Context<'_>) -> Poll<()> {
+        if self.is_at_least_metadata() {
+            self.journal.shard(&self.request_id).poll_ready(cx)
+        } else {
+            Poll::Ready(())
+        }
     }
 
     /// Whether an entry of this exchange was refused.

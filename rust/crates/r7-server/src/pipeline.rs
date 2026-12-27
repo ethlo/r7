@@ -505,7 +505,12 @@ impl Exchange {
     /// `GatewayPipeline.open`: what a request needs before its filters run: its id, the
     /// client's headers as filters and the journal see them, the live ones sanitised, and its
     /// journal opened. The answer when it must be journaled and cannot be.
-    fn open(&mut self, rt: &Runtime, route: &Route, unrouted: Option<UnroutedReason>) -> Option<Response<RtBody>> {
+    async fn open(
+        &mut self,
+        rt: &Runtime,
+        route: &Route,
+        unrouted: Option<UnroutedReason>,
+    ) -> Option<Response<RtBody>> {
         self.request_id = crate::ids::generate();
         self.client_headers = self.headers.clone();
         let trusted = self.remote.as_ref().is_some_and(|r| r.trusted_peer);
@@ -521,6 +526,7 @@ impl Exchange {
         if !recording.apply_rules(Stage::Request, self.client_view(), None) {
             return Some(self.send_own(503, JOURNAL_UNAVAILABLE));
         }
+        std::future::poll_fn(|cx| recording.recorder.poll_ready(cx)).await;
         let query = self.client_query.to_query_string();
         let separator = if query.is_empty() { "" } else { "?" };
         let line = format!("{} {}{separator}{query} HTTP/1.1", self.method, self.raw_path);
@@ -700,23 +706,24 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
             400,
             UNSUPPORTED_TRANSFER_ENCODING,
             UnroutedReason::TransferEncoding,
-        );
+        )
+        .await;
     }
     if ex.method.eq_ignore_ascii_case("TRACE") {
-        return refuse_unrouted(rt, ex, 501, TRACE_NOT_SUPPORTED, UnroutedReason::Trace);
+        return refuse_unrouted(rt, ex, 501, TRACE_NOT_SUPPORTED, UnroutedReason::Trace).await;
     }
     if paths::check(&ex.decoded_path).is_some() {
-        return refuse_unrouted(rt, ex, 400, AMBIGUOUS_PATH, UnroutedReason::AmbiguousPath);
+        return refuse_unrouted(rt, ex, 400, AMBIGUOUS_PATH, UnroutedReason::AmbiguousPath).await;
     }
     ex.remote = Some(rt.settings.resolver.resolve(Some(ex.peer.ip()), &ex.headers));
     let route = match rt.routes.find(&ex.view()) {
         Ok(Some(route)) => route,
-        Ok(None) => return refuse_unrouted(rt, ex, 404, NO_ROUTE, UnroutedReason::NoRoute),
+        Ok(None) => return refuse_unrouted(rt, ex, 404, NO_ROUTE, UnroutedReason::NoRoute).await,
         Err(OverBudget) => {
-            return refuse_unrouted(rt, ex, 500, REGEX_BUDGET_EXCEEDED, UnroutedReason::RegexBudget);
+            return refuse_unrouted(rt, ex, 500, REGEX_BUDGET_EXCEEDED, UnroutedReason::RegexBudget).await;
         }
     };
-    if let Some(refused) = ex.open(rt, &route, None) {
+    if let Some(refused) = ex.open(rt, &route, None).await {
         return refused;
     }
     let mut route = route;
@@ -748,7 +755,7 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
 
 /// `GatewayPipeline.refuseBeforeRouting`: with an `unrouted` section, answered and journaled
 /// as a route's refusal is; otherwise answered directly, leaving no entry.
-fn refuse_unrouted(
+async fn refuse_unrouted(
     rt: &Runtime,
     ex: &mut Exchange,
     status: u16,
@@ -761,7 +768,7 @@ fn refuse_unrouted(
     if ex.remote.is_none() {
         ex.remote = Some(rt.settings.resolver.resolve(Some(ex.peer.ip()), &ex.headers));
     }
-    if let Some(refused) = ex.open(rt, &route, Some(reason)) {
+    if let Some(refused) = ex.open(rt, &route, Some(reason)).await {
         return refused;
     }
     if let Some(recording) = &mut ex.recording {
