@@ -281,22 +281,23 @@ impl Object<'_> {
         let Some(headers) = headers.filter(|h| !h.is_empty()) else {
             return;
         };
+        // Sorted rather than searched for each name: there may be thousands. The sort keeps the
+        // values of a name in order.
+        let name_at = |&index: &usize| headers.at(index).0;
+        let mut sorted: Vec<usize> = (0..headers.len()).collect();
+        sorted.sort_by_key(name_at);
+        let mut fields: Vec<&[usize]> = sorted.chunk_by(|a, b| name_at(a) == name_at(b)).collect();
+        fields.sort_unstable_by_key(|field| field[0]);
+
         self.name(name);
         self.out.push(b'{');
-        for index in 0..headers.len() {
-            let (name, _) = headers.at(index);
-            if (0..index).any(|before| headers.at(before).0 == name) {
-                continue;
-            }
-            if index > 0 {
+        for (n, field) in fields.into_iter().enumerate() {
+            if n > 0 {
                 self.out.push(b',');
             }
-            quote_latin1(self.out, name);
+            quote_latin1(self.out, name_at(&field[0]));
             self.out.push(b':');
-            let values = (index..headers.len())
-                .map(|i| headers.at(i))
-                .filter(|(n, _)| *n == name);
-            self.array(values.map(|(_, value)| value));
+            self.array(field.iter().map(|&index| headers.at(index).1));
         }
         self.out.push(b'}');
     }

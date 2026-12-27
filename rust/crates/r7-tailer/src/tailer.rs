@@ -561,17 +561,18 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
 
     /// Puts together again what an earlier run had open: each shard is read from the first entry of
     /// its oldest open exchange to its checkpoint, for those exchanges only. Damage there was
-    /// reported by that run. After an I/O error the shard's exchanges stay owed.
+    /// reported by that run. After an I/O error or a stop the
+    /// shard's exchanges stay owed.
     fn reopen_exchanges(&mut self, segments: &[Segment]) -> io::Result<()> {
         let mut result = Ok(());
         for (shard, resume) in std::mem::take(&mut self.owed) {
             self.reassembler.rebuild(Some(resume.request_ids.clone()));
             let replayed = self.replay_shard(segments, shard, resume.from);
             self.reassembler.rebuild(None);
-            if let Err(e) = replayed {
+            if replayed.is_err() || self.stop.is_stopped() {
                 self.reassembler.forget(&resume.request_ids);
                 self.owed.insert(shard, resume);
-                result = Err(e);
+                result = result.and(replayed);
                 continue;
             }
             let ids = &resume.request_ids;
@@ -640,6 +641,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         };
         let source = ReadAhead::new(&file, size);
         let fragments = Fragments::new(&source, limit, preamble.block_size, preamble.codec);
+        let stop = &self.stop;
         let pass = Pass {
             segment: &segment.name,
             from,
@@ -649,7 +651,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             until,
             // As when it was first read: in a sealed segment, past any damage
             active: segment.is_active(&preamble),
-            interrupted: &|| false,
+            interrupted: &|| stop.is_stopped(),
         };
         let passed = pass::read(
             &fragments,
@@ -661,7 +663,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
     }
 
     /// Waits until a shard has committed something since the last tick began, but no longer than
-    /// `timeout`. Says whether one did.
+    /// `timeout`. Says whether one did; after a stop, never.
     ///
     /// Under load it never sleeps, and idle it reads a few counters a millisecond. A shard without a
     /// counter is only looked at every `timeout`.
@@ -673,6 +675,10 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         let start = Instant::now();
         let mut park = FIRST_PARK;
         loop {
+            // First: a busy writer always has news
+            if self.stop.is_stopped() {
+                return false;
+            }
             let news = self
                 .signals
                 .values()
@@ -682,7 +688,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
                 return true;
             }
             let waited = start.elapsed();
-            if waited >= timeout || self.stop.is_stopped() {
+            if waited >= timeout {
                 return false;
             }
             if waited < SPIN {
