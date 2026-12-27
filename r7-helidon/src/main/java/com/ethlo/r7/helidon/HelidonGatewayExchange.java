@@ -14,6 +14,7 @@ import com.ethlo.r7.server.blocking.WireHeaders;
 import com.ethlo.r7.upstream.RequestBodyTooLargeException;
 import io.helidon.http.Header;
 import io.helidon.http.HeaderNames;
+import io.helidon.http.HeaderValues;
 import io.helidon.http.Headers;
 import io.helidon.http.HttpPrologue;
 import io.helidon.http.RequestException;
@@ -151,6 +152,13 @@ final class HelidonGatewayExchange extends BlockingServerExchange
     @Override
     protected void sendNoBody()
     {
+        final int status = this.res.status().code();
+        if ("HEAD".equalsIgnoreCase(method()) && parsedAsHttp1() && status != 204 && status != 304 && !this.res.headers().contains(HeaderNames.CONTENT_LENGTH))
+        {
+            // The upstream did not say how long the body would be. Helidon would say 0; this says
+            // what a GET would be sent (RFC 9112 §6.1)
+            this.res.header(HeaderValues.TRANSFER_ENCODING_CHUNKED);
+        }
         this.res.send();
     }
 

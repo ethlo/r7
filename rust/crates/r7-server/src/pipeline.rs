@@ -110,6 +110,8 @@ pub struct Exchange {
     upstream_head: Option<(std::time::Duration, u16)>,
     upgraded: bool,
     own_answer: bool,
+    /// Whether this answers a HEAD the upstream gave no length for
+    length_unknown: bool,
     /// Tokens left in the client's bucket after the last `RateLimiter` took one
     /// What each `RateLimiter` that ran left in its bucket, by its filter's address
     rate_remaining: Vec<(usize, i64)>,
@@ -213,6 +215,7 @@ impl Exchange {
             upstream_head: None,
             upgraded: false,
             own_answer: false,
+            length_unknown: false,
             rate_remaining: Vec::new(),
             served_static: false,
             rate_limit_key: None,
@@ -279,6 +282,17 @@ impl Exchange {
     /// completes when its body is over.
     fn finish(&mut self, body: RtBody) -> Response<RtBody> {
         self.commit();
+        if matches!(self.status, 204 | 304) {
+            // A response filter may have given the answer a status that has no length to tell
+            self.response.remove("Content-Length");
+        } else if self.method.eq_ignore_ascii_case("HEAD")
+            && !self.length_unknown
+            && !self.response.contains("Content-Length")
+            && let Some(length) = hyper::body::Body::size_hint(&body).exact()
+        {
+            // The length a GET would be sent (RFC 9110 §9.3.2); hyper leaves out one of 0
+            self.response.set("Content-Length", length.to_string());
+        }
         let body = match self.response_route.clone() {
             Some(route) if !route.completed.is_empty() => crate::completion::Completing::wrap(
                 body,
@@ -1327,6 +1341,11 @@ async fn exchange_with(
     let no_body = ex.method.eq_ignore_ascii_case("HEAD") || status == 204 || status == 304;
     if no_body {
         drop(upstream_body);
+        match head.content_length {
+            // What a GET would have sent, which is often what a HEAD is asked for
+            Some(length) => ex.response.set("Content-Length", length.to_string()),
+            None => ex.length_unknown = true,
+        }
         return Attempt::Done(ex.finish(body::empty()));
     }
     if status == 205 {
