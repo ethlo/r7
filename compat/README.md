@@ -234,9 +234,10 @@ inside is not part of it: where a standard or a maintained crate covers the job,
 follows that, and the difference is listed here.
 
 - `RateLimiter` runs on `governor`'s GCRA (one token every `refill_period / refill_tokens`, up to
-  `capacity`), not a Bucket4j port. A bucket that has refilled is dropped, so `max_bucket_ttl` is
-  accepted but changes nothing. Once `max_buckets` clients with tokens spent are tracked, clients
-  not yet seen share one bucket until some refill, instead of evicting another client's bucket.
+  `capacity`), not a Bucket4j port. A bucket that has refilled is dropped, and past `max_buckets`
+  a new client's bucket replaces the one used longest ago. `max_bucket_ttl` was removed from the
+  configuration in both: the right TTL follows from the refill, so the setting only ever made
+  the limit weaker.
 - `JwtAuth` keys follow RFC 7517: a key that is not understood, is missing a member or is out of
   range is left out and the rest of the set used (nimbus refused the whole set over one bad key).
   A key fetch gets 2 s to connect and 5 s in all, reads at most 512 KiB, follows at most 5

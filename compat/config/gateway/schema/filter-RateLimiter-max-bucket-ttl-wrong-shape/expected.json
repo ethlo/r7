@@ -1,5 +1,0 @@
-{
-  "exit" : 1,
-  "stdout" : "",
-  "stderr" : "<case>/routes.yaml:12:7: routes.docs-example.filters[0].RateLimiter.max_bucket_ttl: expected a duration such as 5s, got a list\n<case>/routes.yaml: 1 error\n"
-}

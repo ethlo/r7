@@ -106,11 +106,6 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                          Long maxBuckets,
 
                          @Nullable
-                         @Description("How long a bucket remains in memory after its last access before being purged. "
-                                 + "Defaults to the time an empty bucket takes to refill to capacity, and at least 30s.")
-                         Duration maxBucketTTL,
-
-                         @Nullable
                          @Description("How many leading bits of an IPv6 client address identify one client. "
                                  + "A single subscriber is typically assigned a whole /64 and can use any address in it, "
                                  + "so limiting per full address lets one client take as many buckets as it likes.")
@@ -128,14 +123,13 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
         private static final long DEFAULT_MAX_BUCKETS = 10_000L;
         private static final long MINIMUM_EXPIRY_TIME_MILLIS = Duration.ofSeconds(30).toMillis();
 
-        @Override
-        public Duration maxBucketTTL()
+        /**
+         * How long a bucket stays after its last use: the time an empty bucket takes to refill to
+         * capacity, and at least 30 seconds. Dropped sooner, a merely idle client would come back
+         * to a fresh full bucket; kept longer, a full bucket is the same as a fresh one.
+         */
+        public Duration bucketTtl()
         {
-            if (this.maxBucketTTL != null)
-            {
-                return this.maxBucketTTL;
-            }
-
             if (this.refillPeriod == null || this.capacity == null || this.refillTokens == null || this.refillTokens <= 0)
             {
                 return null;
@@ -176,7 +170,6 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                     .requirePositive("refill_tokens", refillTokens())
                     .requirePositive("refill_period", refillPeriod())
                     .requirePositive("max_buckets", maxBuckets())
-                    .requirePositive("max_bucket_ttl", maxBucketTTL())
                     .ifValid(() ->
                     {
                         try
@@ -217,7 +210,6 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                     .add("refillTokens=" + refillTokens())
                     .add("refillPeriod=" + refillPeriod())
                     .add("maxBuckets=" + maxBuckets())
-                    .add("maxBucketTTL=" + maxBucketTTL())
                     .toString();
         }
     }
@@ -265,7 +257,7 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
             this.capacityString = Long.toString(config.capacity());
             this.buckets = Caffeine.newBuilder()
                     .maximumSize(config.maxBuckets())
-                    .expireAfterAccess(config.maxBucketTTL())
+                    .expireAfterAccess(config.bucketTtl())
                     .build();
 
             this.limit = Bandwidth.builder()

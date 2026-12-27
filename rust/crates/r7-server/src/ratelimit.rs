@@ -1,11 +1,13 @@
 //! `RateLimiter`: a token bucket per client, on `governor`'s GCRA: `capacity` tokens, one more
-//! every `refill_period / refill_tokens`. At most `max_buckets` clients are tracked; a bucket
-//! that has refilled is dropped, since a fresh one is the same. Once `max_buckets` clients with
-//! tokens spent are tracked, clients not yet seen share one bucket until some refill.
+//! every `refill_period / refill_tokens`. A bucket that has refilled is dropped, since a fresh one
+//! is the same. At most `max_buckets` clients are tracked: past that, a new client's bucket
+//! replaces the one used longest ago.
 
+use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use governor::Quota;
@@ -13,14 +15,10 @@ use governor::clock::{Clock, DefaultClock, Reference};
 use governor::middleware::StateInformationMiddleware;
 use governor::nanos::Nanos;
 use governor::state::StateStore;
-use governor::state::keyed::{DashMapStateStore, ShrinkableKeyedStateStore};
+use governor::state::keyed::ShrinkableKeyedStateStore;
 
-/// How often refilled buckets are dropped, and how often at most while the limit of clients is
-/// reached
+/// How often refilled buckets are dropped
 const SWEEP_INTERVAL: Duration = Duration::from_secs(10);
-const FULL_SWEEP_INTERVAL: Duration = Duration::from_millis(100);
-/// The bucket clients share once `max_buckets` are tracked; no client key starts with NUL
-const OVERFLOW_KEY: &str = "\0overflow";
 
 /// What one request took from a bucket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,10 +29,48 @@ pub struct Probe {
     pub wait_nanos: u64,
 }
 
-/// The buckets, at most `max` of them; a client past that uses the overflow bucket.
+/// The buckets (each client's GCRA arrival time), at most `max`, ordered by last use.
 struct Buckets {
-    map: DashMapStateStore<String>,
     max: usize,
+    lru: Mutex<Lru>,
+}
+
+#[derive(Default)]
+struct Lru {
+    /// Each client's arrival time and its place in `order`
+    by_key: HashMap<String, (Nanos, u64)>,
+    order: BTreeMap<u64, String>,
+    next: u64,
+}
+
+impl Buckets {
+    fn lru(&self) -> MutexGuard<'_, Lru> {
+        self.lru.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Lru {
+    /// Records a use of `key`: its place moves to the newest, and a new key past `max` replaces
+    /// the key used longest ago.
+    fn touch(&mut self, key: &str, tat: Nanos, max: usize) {
+        self.next += 1;
+        let place = self.next;
+        match self.by_key.get_mut(key) {
+            Some(entry) => {
+                self.order.remove(&entry.1);
+                *entry = (tat, place);
+            }
+            None => {
+                if self.by_key.len() >= max
+                    && let Some((_, oldest)) = self.order.pop_first()
+                {
+                    self.by_key.remove(&oldest);
+                }
+                self.by_key.insert(key.to_owned(), (tat, place));
+            }
+        }
+        self.order.insert(place, key.to_owned());
+    }
 }
 
 impl StateStore for Buckets {
@@ -44,29 +80,43 @@ impl StateStore for Buckets {
     where
         F: Fn(Option<Nanos>) -> Result<(T, Nanos), E>,
     {
-        if self.map.len() < self.max || self.map.contains_key(key) {
-            self.map.measure_and_replace(key, f)
-        } else {
-            self.map.measure_and_replace(&OVERFLOW_KEY.to_owned(), f)
+        let mut lru = self.lru();
+        let prev = lru.by_key.get(key).map(|(tat, _)| *tat);
+        match f(prev) {
+            Ok((outcome, tat)) => {
+                lru.touch(key, tat, self.max);
+                Ok(outcome)
+            }
+            Err(refused) => {
+                // A refused client is still a client in use
+                if let Some(tat) = prev {
+                    lru.touch(key, tat, self.max);
+                }
+                Err(refused)
+            }
         }
     }
 }
 
 impl ShrinkableKeyedStateStore<String> for Buckets {
     fn retain_recent(&self, drop_below: Nanos) {
-        self.map.retain_recent(drop_below);
-    }
-
-    fn shrink_to_fit(&self) {
-        ShrinkableKeyedStateStore::shrink_to_fit(&self.map);
+        let mut lru = self.lru();
+        let Lru { by_key, order, .. } = &mut *lru;
+        by_key.retain(|_, (tat, place)| {
+            let keep = *tat >= drop_below;
+            if !keep {
+                order.remove(place);
+            }
+            keep
+        });
     }
 
     fn len(&self) -> usize {
-        self.map.len()
+        self.lru().by_key.len()
     }
 
     fn is_empty(&self) -> bool {
-        self.map.is_empty()
+        self.lru().by_key.is_empty()
     }
 }
 
@@ -84,14 +134,11 @@ pub struct RateLimiter<C: Clock = DefaultClock> {
 }
 
 impl RateLimiter {
-    /// `max_bucket_ttl` is accepted for the configuration's sake: a bucket is dropped as soon as
-    /// it has refilled, which no TTL can improve on.
     pub fn new(
         capacity: i64,
         refill_tokens: i64,
         refill_period: Duration,
         max_buckets: i64,
-        _max_bucket_ttl: Duration,
         ipv6_prefix_length: u32,
     ) -> Self {
         Self::with_clock(
@@ -122,8 +169,8 @@ impl<C: Clock + Clone> RateLimiter<C> {
             .allow_burst(burst);
         let max_buckets = usize::try_from(max_buckets.max(1)).unwrap_or(usize::MAX);
         let buckets = Buckets {
-            map: DashMapStateStore::default(),
             max: max_buckets,
+            lru: Mutex::new(Lru::default()),
         };
         let start = clock.now();
         Self {
@@ -154,18 +201,12 @@ impl<C: Clock + Clone> RateLimiter<C> {
         }
     }
 
-    /// Drops the buckets that have refilled: every `SWEEP_INTERVAL`, and more often while the
-    /// limit of clients is reached.
+    /// Drops the buckets that have refilled, every `SWEEP_INTERVAL`.
     fn sweep(&self) {
         let now = Duration::from(self.clock.now().duration_since(self.start));
         let now = u64::try_from(now.as_nanos()).unwrap_or(u64::MAX);
         let swept = self.swept.load(Ordering::Relaxed);
-        let interval = if self.limiter.len() >= self.max_buckets {
-            FULL_SWEEP_INTERVAL
-        } else {
-            SWEEP_INTERVAL
-        };
-        let due = u64::try_from(interval.as_nanos()).unwrap_or(u64::MAX);
+        let due = u64::try_from(SWEEP_INTERVAL.as_nanos()).unwrap_or(u64::MAX);
         if now.saturating_sub(swept) >= due
             && self
                 .swept
@@ -176,7 +217,8 @@ impl<C: Clock + Clone> RateLimiter<C> {
         }
     }
 
-    /// Whether `max_buckets` clients are tracked (the filter's status is then `WARN`).
+    /// Whether `max_buckets` clients are tracked (the filter's status is then `WARN`: buckets are
+    /// replaced before they refill).
     pub fn is_full(&self) -> bool {
         self.limiter.len() >= self.max_buckets
     }
@@ -257,17 +299,19 @@ mod tests {
     }
 
     #[test]
-    fn refilled_buckets_are_dropped_and_past_the_limit_new_clients_share_one() {
+    fn past_the_limit_a_new_client_replaces_the_bucket_used_longest_ago() {
         let (l, clock) = limiter(1, 1, Duration::from_secs(3600), 2);
         assert!(l.try_consume("a").consumed);
         assert!(l.try_consume("b").consumed);
+        assert!(!l.try_consume("a").consumed, "a used again: b is now the oldest");
         assert!(l.is_full());
-        assert!(l.try_consume("c").consumed, "c takes the shared bucket's token");
-        assert!(!l.try_consume("d").consumed, "d shares it");
-        assert!(!l.try_consume("a").consumed, "a keeps its own empty bucket");
+        assert!(l.try_consume("c").consumed, "c has its own bucket");
+        assert!(!l.try_consume("c").consumed);
+        assert!(!l.try_consume("a").consumed, "a kept its empty bucket");
+        assert!(l.try_consume("b").consumed, "b was replaced: a full bucket again");
         clock.advance(Duration::from_secs(2 * 3600 + 1));
-        assert!(l.try_consume("d").consumed, "refilled buckets dropped: d has its own");
-        assert!(!l.is_full());
+        l.try_consume("d");
+        assert!(!l.is_full(), "refilled buckets dropped");
     }
 
     #[test]

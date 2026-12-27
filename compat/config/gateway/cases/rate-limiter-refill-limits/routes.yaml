@@ -21,4 +21,3 @@ routes:
           capacity: 10
           refill_tokens: 1
           refill_period: 110000d
-          max_bucket_ttl: 1h

@@ -245,13 +245,11 @@ impl RtFilter {
             }
             "RateLimiter" => {
                 let c = bind::<configs::RateLimiter>(filter)?;
-                let ttl = c.max_bucket_ttl().unwrap_or(Duration::from_secs(30));
                 RtFilter::RateLimiter(Box::new(crate::ratelimit::RateLimiter::new(
                     c.capacity.unwrap_or(1),
                     c.refill_tokens.unwrap_or(1),
                     c.refill_period.map_or(Duration::from_secs(1), |p| p.0),
                     c.max_buckets.unwrap_or(10_000),
-                    ttl,
                     u32::try_from(c.ipv6_prefix_length.unwrap_or(64)).unwrap_or(64),
                 )))
             }

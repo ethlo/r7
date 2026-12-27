@@ -889,8 +889,7 @@ Provides token-bucket rate limiting. Requests exceeding the limit are rejected w
 | `capacity` | Long | Yes | Maximum number of tokens the bucket can hold. |
 | `refill_tokens` | Long | Yes | Number of tokens added to the bucket per refill period. |
 | `refill_period` | Duration | Yes | The time interval (e.g., `2s`) for the token refill. |
-| `max_buckets` | Long | No | Maximum number of unique identities/buckets to track. Defaults to `10000`. |
-| `max_bucket_ttl` | Duration | No | Time-to-live for idle buckets. Defaults to the time a fully-drained bucket needs to refill to `capacity` (`ceil(capacity / refill_tokens) * refill_period`), floored at `30s`. A shorter TTL would evict an idle client's bucket before it could refill, handing it a fresh full bucket - effectively resetting its limit - the next time it is seen. |
+| `max_buckets` | Long | No | Maximum number of unique identities/buckets to track. Defaults to `10000`. A bucket is dropped once it has refilled, since a fresh one is the same; when `max_buckets` clients with tokens spent are tracked, a new client's bucket replaces the one used longest ago. |
 | `ipv6_prefix_length` | Integer | No | How many leading bits identify one IPv6 client (1-128). Defaults to `64`: a subscriber is typically assigned a whole `/64` and can use any address in it, so limiting per full address would give one client unlimited buckets. IPv4 clients are keyed by their full address. |
 
 #### CircuitBreaker

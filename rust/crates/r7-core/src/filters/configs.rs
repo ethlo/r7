@@ -455,31 +455,7 @@ pub struct RateLimiter {
     pub refill_tokens: Option<i64>,
     pub refill_period: Option<ConfigDuration>,
     pub max_buckets: Option<i64>,
-    #[serde(rename = "max_bucket_ttl")]
-    pub max_bucket_ttl: Option<ConfigDuration>,
     pub ipv6_prefix_length: Option<i32>,
-}
-
-/// The shortest a bucket is kept unused when its expiry is derived from the refill.
-const MINIMUM_EXPIRY_MILLIS: i64 = 30_000;
-
-impl RateLimiter {
-    /// Java's `maxBucketTTL()`: as written, else long enough to refill a full bucket, at least
-    /// 30 s; absent where that cannot be worked out.
-    pub fn max_bucket_ttl(&self) -> Option<Duration> {
-        if let Some(ttl) = self.max_bucket_ttl {
-            return Some(ttl.0);
-        }
-        let (period, capacity, tokens) = (self.refill_period?, self.capacity?, self.refill_tokens?);
-        if tokens <= 0 {
-            return None;
-        }
-        // ceil(capacity / tokens), as -floorDiv(-capacity, tokens)
-        let periods = -((-(capacity as i128)).div_euclid(tokens as i128));
-        let period_millis = i64::try_from(period.0.as_millis()).ok()?;
-        let full = i64::try_from(periods).ok()?.checked_mul(period_millis)?;
-        Some(Duration::from_millis(full.max(MINIMUM_EXPIRY_MILLIS) as u64))
-    }
 }
 
 impl FilterConfig for RateLimiter {
@@ -501,7 +477,6 @@ impl FilterConfig for RateLimiter {
             .require_positive_int("refill_tokens", self.refill_tokens);
         require_positive_duration(v, "refill_period", self.refill_period.map(|d| d.0));
         v.require_positive_int("max_buckets", Some(self.max_buckets.unwrap_or(10_000)));
-        require_positive_duration(v, "max_bucket_ttl", self.max_bucket_ttl());
         if v.has_errors() {
             return;
         }
