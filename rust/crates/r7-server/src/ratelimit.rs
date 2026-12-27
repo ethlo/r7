@@ -97,6 +97,9 @@ impl RateLimiter {
             rounding: 0,
             last_access: now,
         });
+        // Times are read before the lock is had, so a request may bring an older one than the
+        // last: never move the bucket back
+        let now = now.max(bucket.last_access).max(bucket.last_refill);
         bucket.last_access = now;
         self.refill(bucket, now);
         if bucket.available >= 1 {
@@ -187,6 +190,17 @@ mod tests {
         assert!(l.try_consume_at("a", SECOND / 2).consumed);
         // Another client has its own bucket
         assert_eq!(l.try_consume_at("b", SECOND / 2).remaining, 1);
+    }
+
+    #[test]
+    fn a_time_older_than_the_buckets_last_never_refills_twice() {
+        // One token a second; times read before the lock may arrive out of order
+        let l = limiter(1, 1, Duration::from_secs(1));
+        assert!(l.try_consume_at("a", 0).consumed);
+        assert!(!l.try_consume_at("a", 500_000_000).consumed);
+        assert!(!l.try_consume_at("a", 250_000_000).consumed);
+        assert!(!l.try_consume_at("a", 750_000_000).consumed);
+        assert!(l.try_consume_at("a", 1_000_000_000).consumed);
     }
 
     #[test]

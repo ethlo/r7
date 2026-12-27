@@ -100,3 +100,35 @@ async fn an_unreachable_target_falls() {
     assert!(!upstream.has_available_targets());
     monitor.abort();
 }
+
+#[tokio::test]
+async fn a_200_whose_body_is_cut_short_counts_as_down() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(async move {
+                let mut buffer = [0u8; 4096];
+                let _ = socket.read(&mut buffer).await;
+                // Ten bytes promised, two sent, then the connection closes
+                let _ = socket
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nok")
+                    .await;
+            });
+        }
+    });
+    let urls = vec![format!("http://127.0.0.1:{port}")];
+    let upstream = Arc::new(Upstream::new(options(), &urls, true).unwrap());
+    let spec = HealthSpec {
+        path: "/health".to_owned(),
+        interval: Duration::from_millis(50),
+        rise: 2,
+        fall: 2,
+    };
+    let monitor = health::start(upstream.clone(), spec);
+    wait_for(&upstream, 0).await;
+    monitor.abort();
+}

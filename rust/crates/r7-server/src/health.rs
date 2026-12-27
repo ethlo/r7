@@ -54,12 +54,15 @@ pub fn start(upstream: Arc<Upstream>, spec: HealthSpec) -> JoinHandle<()> {
         // as soon after loading as it can be
         let mut ticks = tokio::time::interval(spec.interval.max(Duration::from_millis(1)));
         ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        // Owned here, so stopping the monitor cancels the probes in flight too
+        let mut probes = tokio::task::JoinSet::new();
         loop {
             ticks.tick().await;
+            while probes.try_join_next().is_some() {}
             for target in upstream.targets() {
                 let (upstream, target, counters, spec) =
                     (upstream.clone(), target.clone(), counters.clone(), spec.clone());
-                tokio::spawn(async move {
+                probes.spawn(async move {
                     let healthy = probe(&target, &spec.path).await;
                     record(&upstream, &target.uri, healthy, &spec, &counters);
                 });
@@ -130,8 +133,12 @@ async fn probe(target: &Target, path: &str) -> bool {
             .ok()?;
         let response = conn.sender.send_request(request).await.ok()?;
         let ok = response.status() == http::StatusCode::OK;
-        // Read to the end, as Java's discarding body handler does
-        let _ = response.into_body().collect().await;
+        // Read to the end and thrown away, as Java's discarding body handler does: a body cut
+        // short or badly framed fails the probe
+        let mut body = response.into_body();
+        while let Some(frame) = body.frame().await {
+            frame.ok()?;
+        }
         Some(ok)
     })
     .await

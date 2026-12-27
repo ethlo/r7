@@ -282,6 +282,7 @@ impl Exchange {
                     upgraded: self.upgraded,
                     own_answer: self.own_answer,
                 },
+                self.method == "HEAD" || matches!(self.status, 100..=199 | 204 | 304),
             ),
             _ => body,
         };

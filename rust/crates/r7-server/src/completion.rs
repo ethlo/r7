@@ -89,13 +89,17 @@ impl Completion {
 pub struct Completing {
     inner: RtBody,
     record: Option<Completion>,
+    /// The response carries no body on the wire (`HEAD`, `1xx`, `204`, `304`), so hyper drops
+    /// it unread: that is the exchange delivered, not a client gone
+    bodiless: bool,
 }
 
 impl Completing {
-    pub fn wrap(inner: RtBody, record: Completion) -> RtBody {
+    pub fn wrap(inner: RtBody, record: Completion, bodiless: bool) -> RtBody {
         RtBody::new(Self {
             inner,
             record: Some(record),
+            bodiless,
         })
     }
 
@@ -108,7 +112,7 @@ impl Completing {
 
 impl Drop for Completing {
     fn drop(&mut self) {
-        let ending = if self.inner.is_end_stream() {
+        let ending = if self.bodiless || self.inner.is_end_stream() {
             Ending::Delivered
         } else {
             Ending::ClientAborted
