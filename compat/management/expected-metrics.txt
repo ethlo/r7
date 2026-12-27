@@ -1,0 +1,251 @@
+# HELP r7_info The running r7, by version.
+# TYPE r7_info gauge
+r7_info{version="<version>"} 1
+# HELP r7_start_time_seconds When the process started, in seconds since the epoch.
+# TYPE r7_start_time_seconds gauge
+r7_start_time_seconds <number>
+# HELP r7_gateway_health The gateway in one number: the worst any component reports, a rejected routes.yaml or a journal disk short of two segments per shard counting as WARN, a stopped journal shard as ERROR. 0 OK, 1 WARN, 2 ERROR.
+# TYPE r7_gateway_health gauge
+r7_gateway_health 2
+# HELP r7_routes_config_rejected 1 while the latest edit of routes.yaml was rejected and the previous routes still run.
+# TYPE r7_routes_config_rejected gauge
+r7_routes_config_rejected 0
+# HELP r7_unrouted_requests_total Requests no route matched.
+# TYPE r7_unrouted_requests_total counter
+r7_unrouted_requests_total 1
+# HELP r7_connections_active Open client connections to the gateway port.
+# TYPE r7_connections_active gauge
+r7_connections_active 0
+# HELP r7_journal_available_bytes Free space for journals in the work directory.
+# TYPE r7_journal_available_bytes gauge
+r7_journal_available_bytes <number>
+# HELP r7_journal_bytes_total Bytes the journal placed in its segments, after compression, by shard.
+# TYPE r7_journal_bytes_total counter
+r7_journal_bytes_total{shard="0"} <number>
+r7_journal_bytes_total{shard="1"} <number>
+# HELP r7_route_requests_total Responses sent to clients, by route and status code.
+# TYPE r7_route_requests_total counter
+r7_route_requests_total{route="all-down",code="503"} 1
+r7_route_requests_total{route="half-down",code="200"} 1
+r7_route_requests_total{route="limited",code="200"} 1
+r7_route_requests_total{route="limited",code="429"} 1
+r7_route_requests_total{route="proxied",code="200"} 3
+r7_route_requests_total{route="quoted \"id\"",code="418"} 1
+r7_route_requests_total{route="shared-a",code="503"} 3
+r7_route_requests_total{route="shared-b",code="429"} 1
+# HELP r7_route_upstream_responses_total Responses received from upstreams, by route and status code.
+# TYPE r7_route_upstream_responses_total counter
+r7_route_upstream_responses_total{route="half-down",code="200"} 1
+r7_route_upstream_responses_total{route="proxied",code="200"} 3
+# HELP r7_route_active_requests Requests in progress, by route.
+# TYPE r7_route_active_requests gauge
+r7_route_active_requests{route="all-down"} 0
+r7_route_active_requests{route="half-down"} 0
+r7_route_active_requests{route="limited"} 0
+r7_route_active_requests{route="proxied"} 0
+r7_route_active_requests{route="quoted \"id\""} 0
+r7_route_active_requests{route="shared-a"} 0
+r7_route_active_requests{route="shared-b"} 0
+# HELP r7_route_active_websockets Open WebSocket tunnels, by route.
+# TYPE r7_route_active_websockets gauge
+r7_route_active_websockets{route="all-down"} 0
+r7_route_active_websockets{route="half-down"} 0
+r7_route_active_websockets{route="limited"} 0
+r7_route_active_websockets{route="proxied"} 0
+r7_route_active_websockets{route="quoted \"id\""} 0
+r7_route_active_websockets{route="shared-a"} 0
+r7_route_active_websockets{route="shared-b"} 0
+# HELP r7_route_journal_plain_bytes_total Bytes journaled, by route, before compression: a batch mixes routes, so what each takes on disk is not known (r7_journal_bytes_total).
+# TYPE r7_route_journal_plain_bytes_total counter
+r7_route_journal_plain_bytes_total{route="all-down"} <number>
+r7_route_journal_plain_bytes_total{route="half-down"} <number>
+r7_route_journal_plain_bytes_total{route="limited"} <number>
+r7_route_journal_plain_bytes_total{route="proxied"} <number>
+r7_route_journal_plain_bytes_total{route="quoted \"id\""} <number>
+r7_route_journal_plain_bytes_total{route="shared-a"} <number>
+r7_route_journal_plain_bytes_total{route="shared-b"} <number>
+# HELP r7_route_request_duration_seconds Time from request to response, by route, since the gateway started.
+# TYPE r7_route_request_duration_seconds histogram
+r7_route_request_duration_seconds_bucket{route="all-down",le="0.000256"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="0.000512"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="0.001024"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="0.002048"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="0.004096"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="0.008192"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="0.016384"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="0.032768"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="0.065536"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="0.131072"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="0.262144"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="0.524288"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="1.048576"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="2.097152"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="4.194304"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="8.388608"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="16.777216"} <number>
+r7_route_request_duration_seconds_bucket{route="all-down",le="+Inf"} <number>
+r7_route_request_duration_seconds_sum{route="all-down"} <number>
+r7_route_request_duration_seconds_count{route="all-down"} 1
+r7_route_request_duration_seconds_bucket{route="half-down",le="0.000256"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="0.000512"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="0.001024"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="0.002048"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="0.004096"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="0.008192"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="0.016384"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="0.032768"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="0.065536"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="0.131072"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="0.262144"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="0.524288"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="1.048576"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="2.097152"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="4.194304"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="8.388608"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="16.777216"} <number>
+r7_route_request_duration_seconds_bucket{route="half-down",le="+Inf"} <number>
+r7_route_request_duration_seconds_sum{route="half-down"} <number>
+r7_route_request_duration_seconds_count{route="half-down"} 1
+r7_route_request_duration_seconds_bucket{route="limited",le="0.000256"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="0.000512"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="0.001024"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="0.002048"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="0.004096"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="0.008192"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="0.016384"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="0.032768"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="0.065536"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="0.131072"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="0.262144"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="0.524288"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="1.048576"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="2.097152"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="4.194304"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="8.388608"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="16.777216"} <number>
+r7_route_request_duration_seconds_bucket{route="limited",le="+Inf"} <number>
+r7_route_request_duration_seconds_sum{route="limited"} <number>
+r7_route_request_duration_seconds_count{route="limited"} 2
+r7_route_request_duration_seconds_bucket{route="proxied",le="0.000256"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="0.000512"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="0.001024"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="0.002048"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="0.004096"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="0.008192"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="0.016384"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="0.032768"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="0.065536"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="0.131072"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="0.262144"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="0.524288"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="1.048576"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="2.097152"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="4.194304"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="8.388608"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="16.777216"} <number>
+r7_route_request_duration_seconds_bucket{route="proxied",le="+Inf"} <number>
+r7_route_request_duration_seconds_sum{route="proxied"} <number>
+r7_route_request_duration_seconds_count{route="proxied"} 3
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="0.000256"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="0.000512"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="0.001024"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="0.002048"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="0.004096"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="0.008192"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="0.016384"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="0.032768"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="0.065536"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="0.131072"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="0.262144"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="0.524288"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="1.048576"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="2.097152"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="4.194304"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="8.388608"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="16.777216"} <number>
+r7_route_request_duration_seconds_bucket{route="quoted \"id\"",le="+Inf"} <number>
+r7_route_request_duration_seconds_sum{route="quoted \"id\""} <number>
+r7_route_request_duration_seconds_count{route="quoted \"id\""} 1
+r7_route_request_duration_seconds_bucket{route="shared-a",le="0.000256"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="0.000512"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="0.001024"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="0.002048"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="0.004096"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="0.008192"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="0.016384"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="0.032768"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="0.065536"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="0.131072"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="0.262144"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="0.524288"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="1.048576"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="2.097152"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="4.194304"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="8.388608"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="16.777216"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-a",le="+Inf"} <number>
+r7_route_request_duration_seconds_sum{route="shared-a"} <number>
+r7_route_request_duration_seconds_count{route="shared-a"} 3
+r7_route_request_duration_seconds_bucket{route="shared-b",le="0.000256"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="0.000512"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="0.001024"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="0.002048"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="0.004096"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="0.008192"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="0.016384"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="0.032768"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="0.065536"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="0.131072"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="0.262144"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="0.524288"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="1.048576"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="2.097152"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="4.194304"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="8.388608"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="16.777216"} <number>
+r7_route_request_duration_seconds_bucket{route="shared-b",le="+Inf"} <number>
+r7_route_request_duration_seconds_sum{route="shared-b"} <number>
+r7_route_request_duration_seconds_count{route="shared-b"} 1
+# HELP r7_component_health What a route's filter or upstream reports: 0 OK, 1 WARN, 2 ERROR.
+# TYPE r7_component_health gauge
+r7_component_health{route="",component="RateLimiter",position="2"} 0
+r7_component_health{route="limited",component="RateLimiter",position="3"} 1
+r7_component_health{route="all-down",component="upstream",position="0"} 2
+r7_component_health{route="half-down",component="upstream",position="0"} 1
+r7_component_health{route="shared",component="RateLimiter",position="3"} 0
+r7_component_health{route="shared-a",component="CircuitBreaker",position="4"} 2
+r7_component_health{route="proxied",component="CircuitBreaker",position="3"} 0
+# HELP r7_component_value A number a route's filter or upstream reports, by name.
+# TYPE r7_component_value gauge
+r7_component_value{route="",component="RateLimiter",position="2",name="rejected_requests"} 0
+r7_component_value{route="",component="RateLimiter",position="2",name="tracked_clients"} 1
+r7_component_value{route="limited",component="RateLimiter",position="3",name="rejected_requests"} 1
+r7_component_value{route="limited",component="RateLimiter",position="3",name="tracked_clients"} 1
+r7_component_value{route="all-down",component="upstream",position="0",name="targets_up"} 0
+r7_component_value{route="all-down",component="upstream",position="0",name="targets_down"} 1
+r7_component_value{route="half-down",component="upstream",position="0",name="targets_up"} 1
+r7_component_value{route="half-down",component="upstream",position="0",name="targets_down"} 1
+r7_component_value{route="shared",component="RateLimiter",position="3",name="rejected_requests"} 1
+r7_component_value{route="shared",component="RateLimiter",position="3",name="tracked_clients"} 1
+r7_component_value{route="shared-a",component="CircuitBreaker",position="4",name="consecutive_failures"} 0
+r7_component_value{route="shared-a",component="CircuitBreaker",position="4",name="rejected_requests"} 1
+r7_component_value{route="proxied",component="CircuitBreaker",position="3",name="consecutive_failures"} 0
+r7_component_value{route="proxied",component="CircuitBreaker",position="3",name="rejected_requests"} 0
+# HELP r7_jvm_heap_used_bytes Heap in use.
+# TYPE r7_jvm_heap_used_bytes gauge
+r7_jvm_heap_used_bytes <number>
+# HELP r7_jvm_heap_max_bytes The heap's limit.
+# TYPE r7_jvm_heap_max_bytes gauge
+r7_jvm_heap_max_bytes <number>
+# HELP r7_jvm_direct_used_bytes Direct buffer memory in use.
+# TYPE r7_jvm_direct_used_bytes gauge
+r7_jvm_direct_used_bytes <number>
+# HELP r7_jvm_gc_seconds_total Time spent in garbage collection.
+# TYPE r7_jvm_gc_seconds_total counter
+r7_jvm_gc_seconds_total <number>
+# HELP r7_process_open_fds Open file descriptors.
+# TYPE r7_process_open_fds gauge
+r7_process_open_fds <number>
+# HELP r7_process_max_fds The file descriptor limit.
+# TYPE r7_process_max_fds gauge
+r7_process_max_fds <number>

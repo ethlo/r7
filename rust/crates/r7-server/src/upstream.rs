@@ -305,7 +305,7 @@ impl Upstream {
                 _ => Health::Warn,
             },
             detail: (down > 0).then(|| format!("{down} of {} {targets} down", states.len())),
-            values: BTreeMap::from([("targets_up", up as u64), ("targets_down", down as u64)]),
+            values: vec![("targets_up", up as u64), ("targets_down", down as u64)],
         })
     }
 

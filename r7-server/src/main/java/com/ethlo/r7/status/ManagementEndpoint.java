@@ -349,7 +349,10 @@ public final class ManagementEndpoint
             reading.put("failure", failure != null ? failure.toString() : null);
             shards.add(reading);
         }
-        root.put("journaling", Map.of("available_space", availableSpace, "shards", shards));
+        final Map<String, Object> journaling = new LinkedHashMap<>();
+        journaling.put("available_space", availableSpace);
+        journaling.put("shards", shards);
+        root.put("journaling", journaling);
         root.put("route_metrics", routeReadings.stream().map(RouteReading::metrics).toList());
 
         root.put("unrouted_requests", pipeline.unroutedRequests());

@@ -246,10 +246,10 @@ impl<C: Clock + Clone> RateLimiter<C> {
                     self.max_buckets
                 )
             }),
-            values: BTreeMap::from([
+            values: vec![
                 ("rejected_requests", self.rejected.load(Ordering::Relaxed)),
                 ("tracked_clients", tracked as u64),
-            ]),
+            ],
         }
     }
 

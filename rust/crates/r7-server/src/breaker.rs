@@ -1,7 +1,6 @@
 //! `CircuitBreakerFactory`: stops forwarding to a failing upstream until it recovers, judging
 //! each exchange by how its upstream fared once the exchange is over.
 
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
@@ -162,10 +161,10 @@ impl CircuitBreaker {
         ComponentStatus {
             health,
             detail: Some(detail),
-            values: BTreeMap::from([
+            values: vec![
                 ("consecutive_failures", u64::try_from(phase.failures).unwrap_or(0)),
                 ("rejected_requests", self.rejected.load(Relaxed)),
-            ]),
+            ],
         }
     }
 

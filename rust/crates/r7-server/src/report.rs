@@ -10,8 +10,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use r7_config::human_units::format_duration;
 use r7_config::server::{Environment, ServerConfig};
-use serde::Serialize;
-use serde_json::{Value, json};
+use serde::{Serialize, Serializer};
+use serde_json::{Map, Value, json};
 
 use crate::metrics::RouteMetrics;
 use crate::reload::{Gateway, Status};
@@ -39,7 +39,13 @@ pub enum Health {
 pub struct ComponentStatus {
     pub health: Health,
     pub detail: Option<String>,
-    pub values: BTreeMap<&'static str, u64>,
+    /// Each by its name
+    #[serde(serialize_with = "as_object")]
+    pub values: Vec<(&'static str, u64)>,
+}
+
+fn as_object<S: Serializer>(values: &[(&'static str, u64)], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_map(values.iter().copied())
 }
 
 /// A status, and which part of which route reports it.
@@ -380,9 +386,9 @@ fn count_rule_errors(journal: &mut Value, route: &Route) {
     }
 }
 
-/// Whether each health-checked target is up, by route; a route whose targets are not checked has
+/// Whether each health-checked target is up, in the order they are configured, by route; a route whose targets are not checked has
 /// none.
-fn upstream_health(runtime: &Runtime) -> BTreeMap<&str, BTreeMap<String, bool>> {
+fn upstream_health(runtime: &Runtime) -> BTreeMap<&str, Map<String, Value>> {
     let with_upstream = runtime
         .routes
         .list
@@ -391,7 +397,7 @@ fn upstream_health(runtime: &Runtime) -> BTreeMap<&str, BTreeMap<String, bool>> 
     with_upstream
         .map(|(route, upstream)| {
             let states = upstream.target_states().into_iter();
-            let redacted = states.map(|(uri, up)| (r7_core::view::redact_url_credentials(uri), up));
+            let redacted = states.map(|(uri, up)| (r7_core::view::redact_url_credentials(uri), json!(up)));
             (route.id.as_str(), redacted.collect())
         })
         .collect()

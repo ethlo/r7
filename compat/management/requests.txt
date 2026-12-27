@@ -1,0 +1,13 @@
+GET /limited
+GET /limited
+GET /all-down
+GET /half-down
+GET /shared/a/1
+GET /shared/a/2
+GET /shared/a/3
+GET /shared/b/4
+GET /proxied
+GET /proxied/a?b=c
+POST /proxied
+GET /quoted
+GET /nothing-here

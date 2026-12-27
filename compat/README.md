@@ -28,6 +28,7 @@ the change: it is the user-visible part of it.
 | `vectors/` | `CompatVectorsTest` (r7-server-blocking); `yaml-trees.json`: `YamlTreeVectorsTest` (r7-config); `yaml-binding.json`: `YamlBindingVectorsTest` (r7-server-blocking) |
 | `journal/` | `JournalCompatTest` (r7-tailer) |
 | `http/` | `HttpCompatTest` (r7-helidon) |
+| `management/` | `ManagementCompatTest` (r7-helidon) |
 
 ## Configuration (`config/`)
 
@@ -140,6 +141,7 @@ one script after another. The Rust gateway runs the same scripts the same way in
 | `expected-upstream.txt` | Every request the upstream received, in order, on whichever connection |
 | `expected-response.txt` | What the client received |
 | `expected-journal.json` | The exchanges the gateway journaled, as the JSON tailer writes them with bodies inline, in the order they began. Request ids, times, durations and ports are tokens |
+| `expected-metrics.json` | What the script added to the counters of the management port's status: each by its path, `listener.` for `connector_statistics`, the others by route id. Times, latencies and journal sizes are left out |
 
 The files hold bytes in a text form: every byte as itself, except `\r`, `\n`, `\t`, `\\` and
 `\xHH` for any other byte outside printable ASCII. Line breaks in a file are only for reading and
@@ -197,9 +199,33 @@ Rust runner keep its gateway's journal there, with the time each script began, a
   it through, r7 refuses it itself and has it on record as unrouted.
 - The scripts in `hyper-divergences.txt`.
 
+The counters are compared for every script not in `hyper-divergences.txt`, apart from two of the
+listener's: a request Helidon refuses before the Java gateway sees it, and hyper lets through, is
+counted by the Rust one; and a body read from the upstream but not sent (a filter made the answer a
+`204`) is in Java's `bytes_sent` and not in Rust's.
+
 `hyper-divergences.txt` lists the scripts the Rust gateway answers differently because hyper
 reads HTTP/1.1 differently from Helidon, each with the reason. The Rust runner checks they still
 differ, so the list stays true.
+
+## Management port (`management/`)
+
+The management port of a gateway started from `management/routes.yaml` and
+`management/server.yaml`, with the variables of the HTTP scripts and an upstream that answers every
+request with `200 OK` and `ok`. The runner waits until the health checks have found the dead
+targets, then sends each line of `requests.txt` on a connection of its own, with
+`Host: api.example.com`, `Content-Length: 0` and `Connection: close`. The Rust gateway runs the
+same in `rust/crates/r7-server/tests/management.rs`.
+
+| File | Holds |
+| --- | --- |
+| `expected-status.json` | The status JSON after the requests. Times, durations, sizes that depend on compression or the machine, ports and directories are tokens, and each list of a sparkline is its length |
+| `expected-metrics.txt` | `/metrics` after the requests, with the same values as tokens |
+| `asks.json`, `expected-answers.json` | Requests to the management port, and what it answers: the status, the headers with the hash of the page's script as a token, and whether there is a body |
+
+Everything compares as it is, the order of fields and series included, but for what only one of the
+two has: the `r7_jvm_` series and the fields of `system.memory` are the JVM's, and the Rust gateway
+has `r7_process_resident_bytes` and `resident` instead.
 
 ## Java-isms fixed before the port
 

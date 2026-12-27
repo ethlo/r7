@@ -1,0 +1,17 @@
+server:
+  host: 127.0.0.1
+  port: ${COMPAT_GATEWAY_PORT}
+  max_connections: 500
+management:
+  host: 127.0.0.1
+  port: ${COMPAT_MANAGEMENT_PORT}
+  allowed_hosts: [r7.example.com]
+limits:
+  trusted_proxies: [127.0.0.1/32]
+storage:
+  work_dir: ${COMPAT_WORK_DIR}
+  shard_count: 2
+  shard_size: 1MB
+  journal_security:
+    fingerprint_key: compat-fingerprint-key-of-at-least-32-characters
+    additional_safe_request_headers: [X-Tenant]
