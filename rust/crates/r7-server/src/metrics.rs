@@ -573,6 +573,8 @@ pub struct Registry {
     /// What an earlier process counted, by route, until a request to that route claims it
     earlier: Mutex<HashMap<String, RouteMetrics>>,
     file: Option<PathBuf>,
+    /// Held while `file` is replaced
+    saving: Mutex<()>,
     /// Requests no route matched, which no `SimpleMetrics` sees
     unrouted: AtomicU64,
     /// A bucket was made, which has ticks of its own
@@ -640,6 +642,9 @@ impl Registry {
     /// the routes no request has reached yet, which would otherwise be lost.
     pub fn save(&self) -> std::io::Result<()> {
         let Some(file) = &self.file else { return Ok(()) };
+        // One at a time, from the counters to the file in place: the last save of a stopping gateway
+        // may meet a periodic one, whose older counters must not replace it
+        let _saving = self.saving.lock().unwrap_or_else(PoisonError::into_inner);
         let mut entries = {
             let _buckets = self.buckets();
             self.earlier().values().cloned().collect::<Vec<_>>()

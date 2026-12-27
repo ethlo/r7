@@ -448,6 +448,12 @@
     "all-down" : {
       "http://127.0.0.1:<dead-port>" : false
     },
+    "forced-down" : {
+      "http://127.0.0.1:<upstream-port>" : false
+    },
+    "forced-up" : {
+      "http://127.0.0.1:<dead-port>" : true
+    },
     "half-down" : {
       "http://127.0.0.1:<upstream-port>" : true,
       "http://127.0.0.1:<dead-port>" : false
@@ -457,7 +463,7 @@
     "shared-b" : { }
   },
   "route_version" : "compat-management",
-  "route_source_digest" : "a23a2ea4ec27cc95bc21c0701d8c8fdb4d780e6253437d9175a17a9ec2935f1b",
+  "route_source_digest" : "d2b6e4c4ba65df586d3a953e90c14502bf839c059d70703bd33413f8e8a99513",
   "route_source" : {
     "file" : "<directory>/routes.yaml",
     "loaded_at" : "<time>",
@@ -713,9 +719,161 @@
       }
     }
   }, {
+    "id" : "forced-down",
+    "group" : null,
+    "order" : 4,
+    "match" : {
+      "name" : "PathPrefix",
+      "summary" : "PathPrefix: /forced-down",
+      "children" : [ ]
+    },
+    "journal" : {
+      "request_level" : "METADATA",
+      "response_level" : "METADATA",
+      "request_truncate_body_at" : null,
+      "response_truncate_body_at" : null,
+      "rules" : [ ]
+    },
+    "upstream" : {
+      "targets" : [ "http://127.0.0.1:<upstream-port>" ],
+      "read_timeout" : "30s",
+      "connect_timeout" : "5s",
+      "health_check" : {
+        "path" : "/health",
+        "interval" : "10s",
+        "fall" : 2,
+        "rise" : 2,
+        "override" : "FORCE_DOWN"
+      },
+      "fallback_route_id" : null,
+      "preserve_host" : false
+    },
+    "filters" : [ ],
+    "filter_nodes" : {
+      "name" : "SimpleMetrics",
+      "summary" : "SimpleMetrics",
+      "level" : "root",
+      "on_client_request" : true,
+      "on_upstream_request" : false,
+      "on_client_response" : true,
+      "on_completed" : true,
+      "status" : null,
+      "child" : {
+        "name" : "RateLimiter",
+        "summary" : "RateLimiter[capacity=1000, refill_tokens=1, refill_period=1h]",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : false,
+        "status" : {
+          "health" : "OK",
+          "detail" : null,
+          "values" : {
+            "rejected_requests" : 0,
+            "tracked_clients" : 1
+          }
+        },
+        "child" : {
+          "name" : "upstream",
+          "summary" : "http://127.0.0.1:<upstream-port>",
+          "level" : "route",
+          "on_client_request" : false,
+          "on_upstream_request" : false,
+          "on_client_response" : false,
+          "on_completed" : false,
+          "status" : {
+            "health" : "ERROR",
+            "detail" : "1 of 1 target down",
+            "values" : {
+              "targets_up" : 0,
+              "targets_down" : 1
+            }
+          },
+          "child" : null
+        }
+      }
+    }
+  }, {
+    "id" : "forced-up",
+    "group" : null,
+    "order" : 5,
+    "match" : {
+      "name" : "PathPrefix",
+      "summary" : "PathPrefix: /forced-up",
+      "children" : [ ]
+    },
+    "journal" : {
+      "request_level" : "METADATA",
+      "response_level" : "METADATA",
+      "request_truncate_body_at" : null,
+      "response_truncate_body_at" : null,
+      "rules" : [ ]
+    },
+    "upstream" : {
+      "targets" : [ "http://127.0.0.1:<dead-port>" ],
+      "read_timeout" : "30s",
+      "connect_timeout" : "5s",
+      "health_check" : {
+        "path" : "/health",
+        "interval" : "10s",
+        "fall" : 2,
+        "rise" : 2,
+        "override" : "FORCE_UP"
+      },
+      "fallback_route_id" : null,
+      "preserve_host" : false
+    },
+    "filters" : [ ],
+    "filter_nodes" : {
+      "name" : "SimpleMetrics",
+      "summary" : "SimpleMetrics",
+      "level" : "root",
+      "on_client_request" : true,
+      "on_upstream_request" : false,
+      "on_client_response" : true,
+      "on_completed" : true,
+      "status" : null,
+      "child" : {
+        "name" : "RateLimiter",
+        "summary" : "RateLimiter[capacity=1000, refill_tokens=1, refill_period=1h]",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : false,
+        "status" : {
+          "health" : "OK",
+          "detail" : null,
+          "values" : {
+            "rejected_requests" : 0,
+            "tracked_clients" : 1
+          }
+        },
+        "child" : {
+          "name" : "upstream",
+          "summary" : "http://127.0.0.1:<dead-port>",
+          "level" : "route",
+          "on_client_request" : false,
+          "on_upstream_request" : false,
+          "on_client_response" : false,
+          "on_completed" : false,
+          "status" : {
+            "health" : "OK",
+            "detail" : null,
+            "values" : {
+              "targets_up" : 1,
+              "targets_down" : 0
+            }
+          },
+          "child" : null
+        }
+      }
+    }
+  }, {
     "id" : "shared-a",
     "group" : "shared",
-    "order" : 4,
+    "order" : 6,
     "match" : {
       "name" : "and",
       "summary" : "and",
@@ -826,7 +984,7 @@
   }, {
     "id" : "shared-b",
     "group" : "shared",
-    "order" : 5,
+    "order" : 7,
     "match" : {
       "name" : "and",
       "summary" : "and",
@@ -930,7 +1088,7 @@
   }, {
     "id" : "proxied",
     "group" : null,
-    "order" : 6,
+    "order" : 8,
     "match" : {
       "name" : "PathPrefix",
       "summary" : "PathPrefix: /proxied",
@@ -1052,7 +1210,7 @@
   }, {
     "id" : "quoted \"id\"",
     "group" : null,
-    "order" : 7,
+    "order" : 9,
     "match" : {
       "name" : "PathPrefix",
       "summary" : "PathPrefix: /quoted",
@@ -1157,6 +1315,12 @@
       "position" : 0,
       "health" : "WARN",
       "detail" : "1 of 2 targets down"
+    }, {
+      "route" : "forced-down",
+      "component" : "upstream",
+      "position" : 0,
+      "health" : "ERROR",
+      "detail" : "1 of 1 target down"
     }, {
       "route" : "shared-a",
       "component" : "CircuitBreaker",

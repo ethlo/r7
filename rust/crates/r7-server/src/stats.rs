@@ -92,6 +92,10 @@ impl ListenerStats {
         }
         view
     }
+
+    fn shard(&self) -> &Shard {
+        &self.shards[workers::current() % self.shards.len()]
+    }
 }
 
 /// An open client connection, or the tunnel it became, counted until it is dropped.
@@ -110,7 +114,8 @@ impl Drop for Connected {
     }
 }
 
-/// A request being served, counted when it is dropped, its answer sent or given up on.
+/// A request being served. What it came to is counted when it is dropped, its answer sent or given
+/// up on.
 pub struct Served {
     stats: Arc<ListenerStats>,
     since: Instant,
@@ -125,6 +130,8 @@ pub struct Served {
 impl Served {
     pub fn new(stats: &Arc<ListenerStats>, since: Instant, bytes_received: u64) -> Self {
         stats.requests.up();
+        // Now, not when it is over: a request that is active is one of those counted
+        stats.shard().requests.fetch_add(1, Relaxed);
         Self {
             stats: stats.clone(),
             since,
@@ -139,8 +146,7 @@ impl Served {
 impl Drop for Served {
     fn drop(&mut self) {
         self.stats.requests.down();
-        let shard = &self.stats.shards[workers::current() % self.stats.shards.len()];
-        shard.requests.fetch_add(1, Relaxed);
+        let shard = self.stats.shard();
         if self.status == 500 {
             shard.errors.fetch_add(1, Relaxed);
         }
@@ -152,5 +158,23 @@ impl Drop for Served {
         if nanos > shard.max_nanos.load(Relaxed) {
             shard.max_nanos.fetch_max(nanos, Relaxed);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_is_counted_when_it_starts() {
+        let stats = Arc::new(ListenerStats::default());
+        let served = Served::new(&stats, Instant::now(), 10);
+        assert_eq!((stats.view().request_count, stats.view().active_requests), (1, 1));
+        drop(served);
+        let view = stats.view();
+        assert_eq!(
+            (view.request_count, view.active_requests, view.bytes_received),
+            (1, 0, 10)
+        );
     }
 }

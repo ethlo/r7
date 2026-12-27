@@ -220,7 +220,7 @@ impl Management {
 }
 
 /// Runs the port on a thread of its own, along with what `background` starts there, until the
-/// gateway stops.
+/// gateway stops. Returns once `background` has run: what it is to start, nobody else must.
 pub fn start(
     management: Arc<Management>,
     listener: std::net::TcpListener,
@@ -231,9 +231,11 @@ pub fn start(
         .enable_all()
         .build()
         .map_err(failed)?;
+    let (started, starting) = std::sync::mpsc::channel();
     let run = move || {
         let serving = async {
             background(&management.gateway);
+            let _ = started.send(());
             match tokio::net::TcpListener::from_std(listener) {
                 Ok(listener) => management.clone().serve(listener).await,
                 Err(e) => eprintln!("the management port failed: {e}"),
@@ -243,10 +245,14 @@ pub fn start(
         // Not waiting for a file system that hangs under the reading of routes.yaml
         tokio.shutdown_background();
     };
-    std::thread::Builder::new()
+    let thread = std::thread::Builder::new()
         .name("r7-management".to_owned())
         .spawn(run)
-        .map_err(failed)
+        .map_err(failed)?;
+    starting
+        .recv()
+        .map_err(|_| "the management port stopped while it started".to_owned())?;
+    Ok(thread)
 }
 
 /// Allows the page's one script by its hash, so that a script that got into the page any other

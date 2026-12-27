@@ -41,6 +41,23 @@ routes:
         - url: http://127.0.0.1:${COMPAT_DEAD_PORT}
       health_check: { path: /health, interval: 200ms, fall: 1 }
 
+  # Nothing probes these two, but their state is known
+  - id: forced-down
+    match:
+      - PathPrefix: { prefix: /forced-down }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+      health_check: { path: /health, override: FORCE_DOWN }
+
+  - id: forced-up
+    match:
+      - PathPrefix: { prefix: /forced-up }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_DEAD_PORT}
+      health_check: { path: /health, override: FORCE_UP }
+
   - group: shared
     match:
       - PathPrefix: { prefix: /shared }
