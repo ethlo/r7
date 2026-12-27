@@ -71,6 +71,12 @@ impl Filter for Tenant {
             exchange.set_attribute("place", "caf\u{e9}");
         }
         exchange.limit_request_body(5);
+        let path = exchange.request().path().to_owned();
+        match path.as_str() {
+            "/both" => return Err(Answer::new(204)),
+            "/scheme" => exchange.set_identity("\u{4e00}", tenant, None),
+            _ => {}
+        }
         exchange.attachments().insert(Found(tenant.to_owned()));
         Ok(())
     }
@@ -86,6 +92,10 @@ impl Filter for Tenant {
             Some("remove") => exchange.remove_header("Transfer-Encoding"),
             Some("cookies") => exchange.set_cookie("a", "1; b=2"),
             Some("wide") => exchange.set_attribute("a", "\u{4e00}"),
+            Some("relative") => {
+                exchange.set_path("items");
+                return Ok(());
+            }
             _ => {}
         }
         let path = format!("/{tenant}{}", exchange.request().path());
@@ -105,7 +115,8 @@ impl Filter for Tenant {
         exchange.set_header("X-Upstream", &asked);
         exchange.remove_header("X-Secret");
         if exchange.status() == 202 {
-            exchange.set_status(200);
+            let reset = exchange.request().path() == "/reset";
+            exchange.set_status(if reset { 205 } else { 200 });
         }
         if let Some(value) = exchange.request().header("X-Reflect").map(str::to_owned) {
             // What was sent as two bytes and cannot be a header's text
@@ -119,13 +130,14 @@ impl Filter for Tenant {
             .get::<Found>()
             .map(|Found(tenant)| tenant.as_str());
         let told = format!(
-            "{} {} {} {:?} {:?} {:?}",
+            "{} {} {} {:?} {:?} {:?} {}",
             exchange.route(),
             exchange.request().path(),
             exchange.response().status(),
             found,
             exchange.upstream_outcome(),
             exchange.upstream_status(),
+            if exchange.delivered() { "delivered" } else { "cut off" },
         );
         assert!(exchange.duration() > Duration::ZERO && !exchange.request_id().is_empty());
         TOLD.lock().expect("no panic holds it").push(told);
@@ -384,7 +396,7 @@ fn a_filter_has_a_part_in_every_stage() {
     assert!(!sent.contains("x-key"), "{sent}");
     assert_eq!(
         gateway.told("/orders"),
-        "stages /orders 200 Some(\"acme\") Answered Some(202)"
+        "stages /orders 200 Some(\"acme\") Answered Some(202) delivered"
     );
     assert!(gateway.send("/", "").starts_with("http/1.1 404 "), "the predicate");
     let refused = gateway.send_with("/large", "X-Key: key-of-acme\r\nContent-Length: 6\r\n", "123456");
@@ -400,16 +412,40 @@ fn a_body_said_to_be_too_long_is_refused_at_once() {
     let gateway = start("length");
     let refused = gateway.send("/said?mode=away", "X-Key: key-of-acme\r\nContent-Length: 6\r\n");
     assert!(refused.starts_with("http/1.1 413 "), "{refused}");
+    let refused = gateway.send("/both", "X-Key: key-of-acme\r\nContent-Length: 6\r\n");
+    assert!(
+        refused.starts_with("http/1.1 413 "),
+        "by the filter that answers: {refused}"
+    );
+    gateway.stop();
+}
+
+/// A 205 has no content (RFC 9110 §15.3.6), and the upstream's is read all the same.
+#[test]
+fn a_filter_can_leave_the_client_without_a_body() {
+    let gateway = start("reset");
+    let answer = gateway.send("/reset", "X-Key: key-of-acme\r\n");
+    assert!(answer.starts_with("http/1.1 205 "), "{answer}");
+    assert!(
+        answer.contains("content-length: 0\r\n") && answer.ends_with("\r\n\r\n"),
+        "{answer}"
+    );
+    assert_eq!(
+        gateway.told("/reset"),
+        "reset /reset 205 Some(\"acme\") Answered Some(202) delivered"
+    );
     gateway.stop();
 }
 
 #[test]
 fn what_would_break_the_message_or_the_journal_is_a_500() {
     let gateway = start("refused");
-    for mode in ["length", "remove", "cookies", "wide"] {
+    for mode in ["length", "remove", "cookies", "wide", "relative"] {
         let answer = gateway.send(&format!("/{mode}?mode={mode}"), "X-Key: key-of-acme\r\n");
         assert!(answer.starts_with("http/1.1 500 "), "{mode}: {answer}");
     }
+    let answer = gateway.send("/scheme", "X-Key: key-of-acme\r\n");
+    assert!(answer.starts_with("http/1.1 500 "), "{answer}");
     let answer = gateway.send("/attribute", "X-Key: key-of-acme\r\n");
     assert!(answer.starts_with("http/1.1 200 "), "{answer}");
     assert!(gateway.stop().contains("caf\u{e9}"));
@@ -452,7 +488,7 @@ fn a_filter_answers_in_either_request_stage() {
     assert!(answer.contains("x-content-type-options: nosniff\r\n"), "{answer}");
     assert!(answer.contains("x-upstream: no\r\n"), "{answer}");
     assert!(answer.ends_with("\r\n\r\nwho are you?"), "{answer}");
-    assert_eq!(gateway.told("/who"), "answers /who 401 None NotAsked None");
+    assert_eq!(gateway.told("/who"), "answers /who 401 None NotAsked None delivered");
 
     let answer = gateway.send("/later?mode=away", "X-Key: key-of-acme\r\n");
     assert!(answer.starts_with("http/1.1 204 "), "{answer}");

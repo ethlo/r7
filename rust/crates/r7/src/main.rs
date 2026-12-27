@@ -2,6 +2,9 @@
 
 use std::process::ExitCode;
 
+#[global_allocator]
+static ALLOCATOR: r7::Allocator = r7::Allocator;
+
 fn main() -> ExitCode {
     r7::Gateway::new().run()
 }
