@@ -89,6 +89,7 @@ fn only_expired_sealed_and_quarantined_segments_are_deleted() {
         journals.file("shard-not-a-timestamp.r7f".to_owned()),
         journals.file(".r7_checkpoints".to_owned()),
     ];
+    fs::write(journals.0.join("journals/shard-0.seq"), "12").expect("written");
     let retention = journals.retention(&[]);
     assert_eq!(retention.sweep(NOW), gone.len());
     assert!(gone.iter().all(|p| !p.exists()));

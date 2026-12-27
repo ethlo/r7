@@ -14,7 +14,7 @@ use r7_config::human_units::format_duration;
 use r7_config::server::{Environment, Storage};
 use r7_journal::format::{ACTIVE_EXTENSION, CORRUPT_EXTENSION, SEALED_EXTENSION, SegmentName};
 use r7_journal::progress::Progress;
-use r7_journal::segment::counted;
+use r7_journal::segment;
 
 const INTERVAL: Duration = Duration::from_secs(60);
 
@@ -75,7 +75,7 @@ impl Retention {
     /// caller holds the lock on the directory.
     pub(crate) fn before_open(&self) {
         tracing::info!("{}", self.describe());
-        self.sweep_to(now(), true);
+        self.sweep(now());
     }
 
     pub fn swept(&self) -> Swept {
@@ -85,14 +85,10 @@ impl Retention {
     /// Deletes what is due at `now`, in epoch milliseconds, and says how many segments that was. One
     /// that cannot be deleted is told and left for the next sweep.
     pub fn sweep(&self, now: i64) -> usize {
-        self.sweep_to(now, false)
-    }
-
-    fn sweep_to(&self, now: i64, opening: bool) -> usize {
         let mut told = locked(&self.told);
         let mut deleted = 0;
         let (progress, mut problem) = self.progress(&mut told);
-        if let Err(e) = self.delete(now, opening, progress.as_deref(), &mut told, &mut deleted, &mut problem) {
+        if let Err(e) = self.delete(now, progress.as_deref(), &mut told, &mut deleted, &mut problem) {
             let unread = format!("Could not read {}: {e}", self.journal_dir.display());
             tracing::error!("{unread}");
             problem = Some(unread);
@@ -107,7 +103,6 @@ impl Retention {
     fn delete(
         &self,
         now: i64,
-        opening: bool,
         progress: Option<&[Progress]>,
         told: &mut Told,
         deleted: &mut usize,
@@ -142,14 +137,7 @@ impl Retention {
             } else {
                 continue;
             };
-            // Until its shard is open, the name of a segment the shard has not counted is all that
-            // keeps its number from being given again, to one the tailers would take for this one
-            if opening
-                && !counted(&self.journal_dir, segment.shard).is_ok_and(|n| i128::from(n) >= segment.sequence.into())
-            {
-                continue;
-            }
-            match std::fs::remove_file(&path) {
+            match self.count(&segment).and_then(|()| std::fs::remove_file(&path)) {
                 Ok(()) => {
                     tracing::info!("Deleted {name}: {why}");
                     *deleted += 1;
@@ -163,6 +151,15 @@ impl Retention {
             }
         }
         Ok(())
+    }
+
+    /// With its number given again, the tailers would take another segment for this one.
+    fn count(&self, name: &SegmentName) -> io::Result<()> {
+        match (u32::try_from(name.shard), u64::try_from(name.sequence)) {
+            (Ok(shard), Ok(sequence)) => segment::count(&self.journal_dir, shard, sequence),
+            // No number of the gateway's
+            _ => Ok(()),
+        }
     }
 
     /// Every tailer's progress, or why not. Neither when there are no tailers. Without all of them
