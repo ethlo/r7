@@ -442,7 +442,8 @@ public final class HttpUpstream implements UpstreamHandle
         {
             try
             {
-                return reader.hasBuffered() || socket.getInputStream().available() > 0 || wire.getInputStream().available() > 0;
+                return reader.hasBuffered() || socket.getInputStream().available() > 0
+                        || (wire != socket && wire.getInputStream().available() > 0);
             }
             catch (final IOException e)
             {
