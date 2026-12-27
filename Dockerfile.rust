@@ -87,4 +87,7 @@ COPY --from=dirs --chown=65532:65532 /journals /journals
 ENV R7_MANAGEMENT_HOST=0.0.0.0
 # The mount point the docs use. storage.work_dir in server.yaml wins.
 ENV R7_JOURNAL_DIR=/journals
+# The base image names its own list of public authorities here. r7 has that list, and what a user
+# names in this variable or SSL_CERT_DIR is to be all that is trusted
+ENV SSL_CERT_FILE=
 ENTRYPOINT ["/app/r7"]
