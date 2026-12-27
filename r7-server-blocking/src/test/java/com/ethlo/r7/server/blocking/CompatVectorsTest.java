@@ -10,6 +10,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.TreeSet;
 import java.util.function.Function;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
@@ -260,6 +262,72 @@ class CompatVectorsTest
             c.put("trusted_peer", info.trustedPeer());
         }
         write("remote-addresses.json", root);
+    }
+
+    /**
+     * What {@code java.util.regex} means by the syntax other engines read differently: for each
+     * pattern, the characters it matches as a whole, of those to U+00FF and a few beyond whose
+     * properties are settled; and for each pair, whether the pattern is found in the text.
+     */
+    @Test
+    void regexes()
+    {
+        final int[] characters = IntStream.concat(IntStream.rangeClosed(0, 0xFF),
+                IntStream.of(0x100, 0x3B1, 0x661, 0x1680, 0x180E, 0x2003, 0x200A, 0x2028, 0x2029, 0x20AC, 0x3000, 0x4E00, 0x1F600)).toArray();
+        final ObjectNode root = JSON.createObjectNode();
+        final ArrayNode beyond = root.putArray("beyond_ff");
+        IntStream.of(characters).filter(c -> c > 0xFF).forEach(c -> beyond.add(Integer.toHexString(c)));
+        final ArrayNode classes = root.putArray("classes");
+        for (final String pattern : List.of(
+                ".", "(?s).", "(?d).", "(?s:.)", "(?-s).", "[.]",
+                "\\d", "\\D", "\\w", "\\W", "\\s", "\\S", "\\h", "\\H", "\\v", "\\V", "[\\h]", "[^\\h]", "[\\v]", "[\\H\\d]", "[^\\V]",
+                "\\p{Lower}", "\\p{Upper}", "\\p{ASCII}", "\\p{Alpha}", "\\p{Digit}", "\\p{Alnum}", "\\p{Punct}", "\\p{Graph}", "\\p{Print}", "\\p{Blank}", "\\p{Cntrl}",
+                "\\p{XDigit}", "\\p{Space}", "\\P{Alpha}", "\\P{Punct}", "[\\p{Punct}]", "[^\\p{Alpha}]", "[\\p{Alnum}_-]", "\\p{L1}", "\\p{LD}", "\\p{all}",
+                "\\p{L}", "\\pL", "\\P{L}", "\\p{Lu}", "\\p{IsL}", "\\p{IsAlphabetic}", "\\p{IsLatin}", "\\p{IsDigit}", "\\p{N}", "\\p{Sc}",
+                "(?U)\\w", "(?U)\\d", "(?U)\\s", "(?U)\\h", "(?U)\\p{Lower}", "(?U)\\p{Upper}", "(?U)\\p{Alpha}", "(?U)\\p{Digit}", "(?U)\\p{Alnum}", "(?U)\\p{Punct}",
+                "(?U)\\p{Graph}", "(?U)\\p{Print}", "(?U)\\p{Blank}", "(?U)\\p{Cntrl}", "(?U)\\p{XDigit}", "(?U)\\p{Space}",
+                "[+--]", "[+--9]", "[\\+--]", "[--9]", "[^--9]", "[--]", "[a-c~~b]", "[a~~b]", "[:a]", "[^:]", "[]a]", "[a-]", "[-a]", "[\\-a]", "[a&b]",
+                "[a-z&&[^bc]]", "[a-z&&b-d]", "[a-z&&[b-d]&&c]", "[^a[b]]", "[^a-c&&b]", "[a-c[x-z]]", "[\\w&&[^\\d]]",
+                "\\0101", "\\041", "\\0377", "[\\0101]", "[\\07-\\011]", "\\x41", "\\x{41}", "\\u0041", "\\cA", "[\\x41-\\x43]", "\\a", "\\e", "\\f", "\\t",
+                "\\<", "\\>", "\\-", "\\_", "\\/", "\\@", "\\\"", "\\Q.\\E", "[\\Qa-c\\E]", "(?x)[a b]", "(?x) a b?", "(?iu)k", "(?iu)\u017F"))
+        {
+            classes.addObject().put("pattern", pattern).put("matches", ranges(characters, Pattern.compile(pattern)));
+        }
+        final ArrayNode finds = root.putArray("finds");
+        final String[][] pairs = {
+                {"a.b", "a\rb"}, {"a.b", "a\nb"}, {"(?s)a.b", "a\r\nb"}, {"(?s)a..b", "a\r\nb"}, {"(?s:a.)b.", "a\nb\n"}, {"(?s:a.)b.", "a\nbc"},
+                {"a\\Rb", "a\r\nb"}, {"a\\h+b", "a \tb"}, {"a\\h+b", "acdb"}, {"^[\\h\\v]+$", " \u2028"}, {"\\bab\\b", "x ab."}, {"\\bab\\b", "xab"},
+                {"^\\p{Alnum}+$", "abc1"}, {"^\\p{Alnum}+$", "abæ1"}, {"^(?U)\\p{Alnum}+$", "abæ1"}, {"a\\<b", "a<b"}, {"^a\\Z", "a\n"}, {"^a\\z", "a\n"},
+                {"(?m)^b$", "a\nb\nc"}, {"\\w+@\\w+", "post a@b"}, {"(a)(b)?\\1", "aa"}, {"^(?!/admin).*$", "/admin/x"}, {"^(?!/admin).*$", "/x"}};
+        for (final String[] pair : pairs)
+        {
+            finds.addObject().put("pattern", pair[0]).put("text", pair[1]).put("found", Pattern.compile(pair[0]).matcher(pair[1]).find());
+        }
+        write("regexes.json", root);
+    }
+
+    /** The code points of {@code characters} that {@code pattern} matches, as {@code 30-39 5f}. */
+    private static String ranges(final int[] characters, final Pattern pattern)
+    {
+        final StringBuilder result = new StringBuilder();
+        for (int i = 0; i < characters.length; i++)
+        {
+            if (!pattern.matcher(Character.toString(characters[i])).matches())
+            {
+                continue;
+            }
+            final int from = i;
+            while (i + 1 < characters.length && characters[i + 1] == characters[i] + 1 && pattern.matcher(Character.toString(characters[i + 1])).matches())
+            {
+                i++;
+            }
+            result.append(result.isEmpty() ? "" : " ").append(Integer.toHexString(characters[from]));
+            if (i > from)
+            {
+                result.append('-').append(Integer.toHexString(characters[i]));
+            }
+        }
+        return result.toString();
     }
 
     private static ArrayNode outcomes(final List<String> inputs, final Function<String, Long> parse)

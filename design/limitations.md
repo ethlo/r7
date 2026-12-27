@@ -15,6 +15,10 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
 - **No native image of the JVM gateway** ([`native-image.md`](native-image.md)). The gateway in
   `rust/` is a native program.
 - **No HTTP/2 in the Rust gateway.** `http.enable_http2: true` is refused.
+- **Regular expressions in the Rust gateway** are read as `java.util.regex` reads them, apart from
+  rare corners: `(?i)` and `\b` know letters outside ASCII without `(?u)` and `(?U)`, `$` is the
+  very end of the text and not also the place before a last line break, and `\X`, `\N{…}`,
+  `\p{java…}` and `\p{In…}` are refused at startup (`compat/vectors/regexes.json`).
 - **HTTP/1.1 to upstreams.** Clients may use h2c, but the upstream hop is always HTTP/1.1.
   There is no HTTP/3, because neither Níma nor the JDK has an HTTP/3 server
   ([`upstream.md`](upstream.md)).
