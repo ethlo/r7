@@ -28,6 +28,7 @@ import com.ethlo.r7.compat.GoldenFiles;
 import com.ethlo.r7.journal.api.BodyChecksum;
 import com.ethlo.r7.journal.api.ExchangeCompletionListener;
 import com.ethlo.r7.journal.api.JournalExchange;
+import com.ethlo.r7.journal.api.JournalIntegrityListener;
 import com.ethlo.r7.journal.api.JournalLevel;
 import com.ethlo.r7.journal.api.ReassemblyOptions;
 import com.ethlo.r7.r7f.R7Tailer;
@@ -104,7 +105,7 @@ class CheckpointCompatTest
                 delivered.add(exchange.getRequestId() + ": " + body + "\n");
             }
         };
-        final R7Tailer tailer = new R7Tailer(journals, checkpoints, listener, null, ReassemblyOptions.DEFAULTS.withMaxAge(Duration.ofDays(3650)));
+        final R7Tailer tailer = new R7Tailer(journals, checkpoints, listener, JournalIntegrityListener.NOOP, ReassemblyOptions.DEFAULTS.withMaxAge(Duration.ofDays(3650)));
         tailer.runTick();
         tailer.shutdown();
         return delivered;
@@ -149,7 +150,7 @@ class CheckpointCompatTest
         {
             Files.delete(file);
         }
-        try (R7fJournal journal = new R7fJournal(new R7fJournalProvider(directory, 0, 128 * 1024, true, compressionLevel)))
+        try (R7fJournal journal = new R7fJournal(new R7fJournalProvider(directory, 0, 128 * 1024, false, compressionLevel)))
         {
             begin(journal, "done");
             end(journal, "done");
@@ -163,7 +164,7 @@ class CheckpointCompatTest
             begin(journal, "after");
             end(journal, "after");
         }
-        try (R7fJournal journal = new R7fJournal(new R7fJournalProvider(directory, 0, 128 * 1024, true, compressionLevel)))
+        try (R7fJournal journal = new R7fJournal(new R7fJournalProvider(directory, 0, 128 * 1024, false, compressionLevel)))
         {
             body(journal, "open-1", "three");
             end(journal, "open-1");

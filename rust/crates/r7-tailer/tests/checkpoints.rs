@@ -14,7 +14,10 @@ use r7_tailer::tailer::Stop;
 /// ones is without its sequence, which may be that of any that began in the batch.
 fn entries(file: &Path) -> (BTreeMap<String, String>, BTreeSet<String>) {
     let mut entries = parse_properties(&std::fs::read(file).expect("read")).expect("valid");
-    let ids = entries.extract_if(|key, _| key.starts_with("open.0.")).map(|(_, id)| id).collect();
+    let ids = entries
+        .extract_if(.., |key, _| key.starts_with("open.0."))
+        .map(|(_, id)| id)
+        .collect();
     let start = entries.get_mut("open.0").expect("exchanges are open");
     start.truncate(start.rfind(':').expect("a sequence"));
     (entries.into_iter().collect(), ids)
@@ -37,9 +40,13 @@ fn read(dir: &Path, refuse: &[&str]) -> String {
 #[test]
 fn a_tailer_carries_on_from_the_checkpoints_of_the_other() {
     for name in ["codec0", "codec2"] {
-        let case = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../compat/checkpoints").join(name);
+        let case = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../compat/checkpoints")
+            .join(name);
         let expected = |file: &str| std::fs::read_to_string(case.join(file)).expect(file);
-        let [first, second] = segments(&case.join("segments"), ".r7f").try_into().expect("two segments");
+        let [first, second] = segments(&case.join("segments"), ".r7f")
+            .try_into()
+            .expect("two segments");
         let dir = TempDir::new(&format!("checkpoints-{name}"));
         let add = |segment: &Path| {
             std::fs::copy(segment, dir.join(segment.file_name().expect("named"))).expect("copied");
