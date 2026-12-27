@@ -1442,6 +1442,8 @@ does the same, under the <code>unrouted</code> section with the reason <code>fai
 keeps that rule from firing.</p>
 <p>The dashboard lists the names of an extension's settings and never their values, since only its
 author knows which are secrets. <code>summary()</code> is the line to show there instead.</p>
+<p>Log with <code>r7::tracing::warn!("…")</code>. <code>R7_LOG</code> sets what is logged: <code>info</code> unless set, or by crate as
+in <code>info,block_token=debug</code>.</p>
 <h3 id="building-the-image">Building the image</h3>
 <p>List the crates in <code>plugins.toml</code>, each as Cargo's <code>[dependencies]</code> names one:</p>
 <div class="language-toml highlight"><span class="filename">plugins.toml</span><pre><span></span><code><span id="True-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">block-token</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"block-token"</span><span class="w"> </span><span class="p">}</span>
