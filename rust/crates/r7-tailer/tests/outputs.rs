@@ -209,7 +209,10 @@ fn a_body_that_is_not_archived_is_in_the_line() {
     for (case, in_line) in [("whole", false), ("damaged", true), ("without its head", true)] {
         match case {
             "damaged" => exchange.end.as_mut().expect("ended").response_checksum = Checksum::Recorded(1),
-            "without its head" => exchange.client_response.start_line = None,
+            "without its head" => {
+                exchange.end = Some(End::default());
+                exchange.client_response.start_line = None;
+            }
             _ => {}
         }
         let line = Line::default();
