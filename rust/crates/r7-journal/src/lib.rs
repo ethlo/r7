@@ -3,12 +3,15 @@
 //!
 //! The FlatBuffer payload of an entry is opaque here; what goes in it is the gateway's.
 
+pub mod events;
 pub mod format;
+pub mod journal;
 pub mod reader;
 pub mod recovery;
 pub mod segment;
 pub mod shard;
 
+pub use journal::{Journal, JournalConfig};
 pub use reader::{Entry, Integrity, Record, Scan};
 pub use shard::{JournalError, Shard, ShardConfig};
 
