@@ -1154,7 +1154,7 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> Opti
                 let probe = limiter.try_consume(&key);
                 ex.rate_remaining.push((Arc::as_ptr(filter) as usize, probe.remaining));
                 if !probe.consumed {
-                    let wait_seconds = probe.wait_nanos / 1_000_000_000 + 1;
+                    let wait_seconds = probe.wait_nanos.div_ceil(1_000_000_000).max(1);
                     ex.short = Some(ShortCircuit {
                         status: 429,
                         headers: vec![
@@ -1904,8 +1904,8 @@ async fn exchange_with(
     let status = response.status().as_u16();
     let head = match upstream::response_head(status, std::mem::take(response.headers_mut())) {
         Ok(head) => head,
-        Err(_) => {
-            target.failed(&ex.request_id, "its response head cannot be relayed");
+        Err(reason) => {
+            target.failed(&ex.request_id, reason);
             return Attempt::Failed((502, "Upstream failed"));
         }
     };
