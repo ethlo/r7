@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwapOption;
@@ -50,6 +51,8 @@ pub struct Management {
     limits: Limits,
     security_headers: [(HeaderName, HeaderValue); 5],
     rendered: ArcSwapOption<Rendered>,
+    /// Whether the log has said that the journal's disk is filling up, not to say it at every render.
+    told_of_disk: AtomicBool,
 }
 
 impl Management {
@@ -84,6 +87,7 @@ impl Management {
                 (header::CONTENT_SECURITY_POLICY, policy),
             ],
             rendered: ArcSwapOption::empty(),
+            told_of_disk: AtomicBool::new(false),
         };
         // Now, so that the port has an answer from the moment it listens
         this.render();
@@ -102,6 +106,11 @@ impl Management {
         // Its age is that of its oldest reading, not of the end of a slow rendering
         let at = Instant::now();
         let report = Report::render(&self.gateway, &self.fixed);
+        let short = report.health.journal_disk();
+        let told = self.told_of_disk.swap(short.is_some(), Ordering::Relaxed);
+        if let Some(short) = short.filter(|_| !told) {
+            tracing::warn!("{short}");
+        }
         let health = serde_json::json!({
             "status": "UP",
             "health": report.health.health,

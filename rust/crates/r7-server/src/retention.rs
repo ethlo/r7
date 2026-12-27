@@ -1,5 +1,6 @@
-//! Deletes the journal's segments: once they are older than `ttl`, whether anything read them or
-//! not, or earlier once every tailer listed is done with them (`storage.retention`).
+//! Deletes the journal's segments once every tailer listed is done with them, or, only where a
+//! `ttl` is set, once they are older than that, whether anything read them or not
+//! (`storage.retention`).
 //!
 //! Sealed segments and quarantined ones only. A segment still being written is its shard's,
 //! whatever its age.
@@ -20,7 +21,7 @@ const INTERVAL: Duration = Duration::from_secs(60);
 
 pub struct Retention {
     journal_dir: PathBuf,
-    ttl: Duration,
+    ttl: Option<Duration>,
     /// Checkpoint directories.
     tailers: Vec<PathBuf>,
     min_age: Duration,
@@ -65,7 +66,9 @@ impl Retention {
     /// Sweeps now and every minute, or as often as `ttl` when that is shorter, for as long as the
     /// process lives. On a thread of its own: deleting a large file can take the disk a while.
     pub fn run(&self) -> ! {
-        let interval = self.ttl.clamp(Duration::from_secs(1), INTERVAL);
+        let interval = self
+            .ttl
+            .map_or(INTERVAL, |ttl| ttl.clamp(Duration::from_secs(1), INTERVAL));
         loop {
             self.sweep(now());
             std::thread::sleep(interval);
@@ -75,7 +78,14 @@ impl Retention {
     /// The sweep before the shards open, which takes space that a full disk does not have. The
     /// caller holds the lock on the directory.
     pub(crate) fn before_open(&self) {
-        tracing::info!("{}", self.describe());
+        if self.ttl.is_none() && self.tailers.is_empty() {
+            tracing::warn!(
+                "Nothing deletes the journal segments in {}, which grow until the disk is full: name the checkpoint directories of the tailers that read them in storage.retention.tailers, or set storage.retention.ttl",
+                self.journal_dir.display()
+            );
+        } else {
+            tracing::info!("{}", self.describe());
+        }
         self.sweep(now());
     }
 
@@ -131,16 +141,20 @@ impl Retention {
             };
             // A quarantined segment is never done with: nothing reads it
             let done = |tailers: &[Progress]| tailers.iter().all(|t| t.is_done_with(segment.shard, segment.sequence));
-            let why = if older_than(self.ttl) {
-                "older than ttl"
-            } else if sealed && older_than(self.min_age) && progress.is_some_and(done) {
-                "every tailer is done with it"
-            } else {
+            let read = sealed && progress.is_some_and(done);
+            let expired = self.ttl.is_some_and(older_than);
+            if !(expired || read && older_than(self.min_age)) {
                 continue;
-            };
+            }
             match self.count(&segment).and_then(|()| std::fs::remove_file(&path)) {
                 Ok(()) => {
-                    tracing::info!("Deleted {name}: {why}");
+                    if read {
+                        tracing::info!("Deleted {name}: every tailer is done with it");
+                    } else if self.tailers.is_empty() {
+                        tracing::info!("Deleted {name}: older than ttl");
+                    } else {
+                        tracing::warn!("Deleted {name}: older than ttl, and not read to its end by every tailer");
+                    }
                     *deleted += 1;
                 }
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -164,7 +178,7 @@ impl Retention {
     }
 
     /// Every tailer's progress, or why not. Neither when there are no tailers. Without all of them
-    /// nothing is proven, and only age counts.
+    /// nothing is proven, and only a ttl deletes.
     fn progress(&self, told: &mut Told) -> (Option<Vec<Progress>>, Option<String>) {
         if self.tailers.is_empty() {
             return (None, None);
@@ -174,7 +188,8 @@ impl Retention {
             match Progress::read(tailer) {
                 Ok(progress) => all.push(progress),
                 Err(e) => {
-                    let problem = format!("{}; deleting by age only until there is one", unreadable(tailer, &e));
+                    let only = self.ttl.map_or("nothing", |_| "by ttl only");
+                    let problem = format!("{}; deleting {only} until there is one", unreadable(tailer, &e));
                     if !std::mem::replace(&mut told.of_progress, true) {
                         tracing::warn!("{problem}");
                     }
@@ -187,20 +202,22 @@ impl Retention {
     }
 
     fn describe(&self) -> String {
-        let early = if self.tailers.is_empty() {
-            String::new()
-        } else {
+        let read = (!self.tailers.is_empty()).then(|| {
             let tailers: Vec<String> = self.tailers.iter().map(|t| t.display().to_string()).collect();
             format!(
-                ", or once {} old and done with by the tailers with checkpoints in {}",
+                "once {} old and done with by the tailers with checkpoints in {}",
                 format_duration(self.min_age),
                 tailers.join(" and ")
             )
-        };
+        });
+        let expired = self
+            .ttl
+            .map(|ttl| format!("once older than {}, read or not", format_duration(ttl)));
+        let when: Vec<String> = read.into_iter().chain(expired).collect();
         format!(
-            "Deleting the journal segments in {} older than {}{early}",
+            "Deleting the journal segments in {} {}",
             self.journal_dir.display(),
-            format_duration(self.ttl)
+            when.join(", or ")
         )
     }
 }
