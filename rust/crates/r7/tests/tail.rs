@@ -242,6 +242,7 @@ fn what_fails_is_tried_again_each_interval() {
         }
         // The file is still open, and will be full. The checkpoints are written as a segment is
         // finished. No name can be given to one without its directory
+        let moved = Instant::now();
         std::fs::rename(program.dir.join(name), program.dir.join("away")).expect("moved");
         let mut state = 1_u64;
         for id in 0..40 {
@@ -257,7 +258,7 @@ fn what_fails_is_tried_again_each_interval() {
         }
 
         // Not at once on a disk that takes its time to sync
-        wait_until("it fails", || failed.load(Ordering::SeqCst) > 0);
+        wait_until("it is tried again", || failed.load(Ordering::SeqCst) > 1);
         let begun = Instant::now();
         let mut id = 0;
         while begun.elapsed() < Duration::from_millis(600) {
@@ -269,7 +270,7 @@ fn what_fails_is_tried_again_each_interval() {
             std::thread::sleep(Duration::from_millis(1));
         }
         running.kill().expect("killed");
-        let intervals = usize::try_from(begun.elapsed().as_millis() / 50).expect("few") + 2;
+        let intervals = usize::try_from(moved.elapsed().as_millis() / 50).expect("few") + 2;
         running.wait().expect("waited");
         reader.join().expect("read to the end");
         let failed = failed.load(Ordering::SeqCst);
