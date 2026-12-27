@@ -41,8 +41,8 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
   "The lock on Níma").
 - **Page cache fills a container's memory limit within seconds at full load.** It is
   reclaimable on disk, but journals on tmpfs (`emptyDir: {medium: Memory}`, `--tmpfs`) are not.
-  The gateway does not delete segments itself, so on tmpfs, without a reaper or tailer
-  deleting sealed segments, the container is OOM-killed. `pre_fault` loses 30 to 40% of
+  The reaper, and the Rust gateway for itself, delete sealed segments once a minute, which on
+  tmpfs does not keep up with full load: the container is OOM-killed. `pre_fault` loses 30 to 40% of
   throughput under a memory limit, which is why it is off by default
   (`docs/performance_tuning.md`).
 - **Fault-ahead needs Linux 5.14 or later.** Elsewhere the writer takes its page faults while

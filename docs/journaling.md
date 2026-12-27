@@ -627,6 +627,28 @@ volumes:
 
 ```
 
+### In the Rust gateway
+
+The [Rust gateway](rust.md) deletes its own segments, and there is no reaper beside it. What `reaper.yaml` says goes into its
+`server.yaml`, with the same meaning and the same defaults:
+
+<!-- docs-check: skip -->
+```yaml title="server.yaml"
+storage:
+  retention:
+    ttl: 7d
+    tailers:
+      - /checkpoints
+    min_age: 1h
+```
+
+`journal_dir` is the gateway's own `work_dir`, and it looks at start and every minute. It deletes by `ttl` without
+any of this set. The tailer still mounts the journal read-only; the gateway mounts the tailers' checkpoints read-only,
+and writes nothing of theirs.
+
+The dashboard shows how many segments it deleted and when it last looked. What it could not do, such as read a
+tailer's checkpoints, is in the log and in `journaling.retention.problem` of the status JSON.
+
 ## 5. Where the data goes next
 
 The JSON lines go to any log shipper and on to ClickHouse, Loki or an OpenTelemetry backend; the

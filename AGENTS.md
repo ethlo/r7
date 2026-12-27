@@ -53,7 +53,8 @@ a fat jar: the AOT cache cannot hold classes from nested jars.
 
 Data plane defaults to `:8888`, management/status/dashboard to `:18888`.
 
-Images: every merge to main publishes `ghcr.io/ethlo/r7-{gateway,tailer,reaper}:main`. A release
+Images: every merge to main publishes `ghcr.io/ethlo/r7-{gateway,tailer,reaper}:main`, and
+`ghcr.io/ethlo/r7:main` with `r7-builder:main` from `rust/` (`Dockerfile.rust`). A release
 is a `v1.0.0-beta.1`-style tag on a main commit: `build-push.yml` sets the version from the tag for
 that build (the pom stays `1.0-SNAPSHOT`), runs every test (as every main build does), pushes the images under that exact
 version and creates the GitHub release. Pre-releases never get `latest` or other floating tags.
@@ -92,6 +93,8 @@ which must read the same config and write the same data as the Java modules. The
 golden files in `compat/` (see `compat/README.md`): the Java tests write them with
 `-Dr7.compat.write=true`, and the Rust tests read them. Change Java behaviour first, regenerate
 `compat/`, then make the Rust side match. The Java modules stay.
+One thing is Rust's alone: the gateway deletes its own journal segments (`storage.retention`), so there is no Rust
+reaper. The crate `r7` is the one program: the gateway, and the tailer as `r7 tail`.
 
 ```bash
 cd rust && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked

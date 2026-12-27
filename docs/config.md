@@ -1336,6 +1336,7 @@ While the snapshot is fresh, both paths answer with the gateway's health, so one
 | `r7_connections_active` | gauge | | Open client connections to the gateway port. |
 | `r7_journal_available_bytes` | gauge | | Free space for journals in `work_dir`. |
 | `r7_journal_bytes_total` | counter | `shard` | Bytes the journal placed in its segments, after compression. |
+| `r7_journal_segments_deleted_total` | counter | | The Rust gateway only: segments `storage.retention` deleted since it started. |
 | `r7_route_requests_total` | counter | `route`, `code` | Responses sent to clients. |
 | `r7_route_upstream_responses_total` | counter | `route`, `code` | Responses received from upstreams. A proxied request no upstream answered is not counted here; its `502`, `503` or `504` is r7's, in `r7_route_requests_total`. |
 | `r7_route_active_requests` | gauge | `route` | Requests in progress. |
@@ -1409,6 +1410,7 @@ Configures the disk-backed storage mechanism used for high-speed request and res
 | `pre_fault` | Boolean | Touch every page of each segment before the writer gets it. Defaults to `false`, and best left so on Linux 5.14 and later. See [Performance tuning](performance_tuning.md#journal-storage-shard_count-pre_fault-and-where-segments-live). |
 | `compression` | String | `zstd` (the default) or `none`. Where zstd's native library cannot be loaded, the journal is written uncompressed and a warning is logged. See [Performance tuning](performance_tuning.md#journal-compression-compression-and-compression_level). |
 | `compression_level` | Integer | zstd level, `1` to `19`. Defaults to `1`. Ignored when `compression` is `none`. |
+| `retention` | Object | The Rust gateway only: when it deletes journal segments. After `7d` unless set. See [Retention](journaling.md#in-the-rust-gateway). |
 | `journal_security` | Object | Which header and query parameter values are journaled in plain text, and the fingerprint key. See below. |
 
 #### Journal Redaction (`storage.journal_security`)

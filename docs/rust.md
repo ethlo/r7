@@ -1,37 +1,69 @@
-# The Rust images
+# The Rust image
 
-r7 exists as a program for the JVM and as one written in Rust. Both read the same `routes.yaml`, `server.yaml`,
-`tailer.yaml` and `reaper.yaml`, write the same journal, and give clients and upstreams the same
-answers and requests. A shared corpus of configurations, raw requests and journals holds them to that in CI.
+r7 exists as a program for the JVM and as one written in Rust. Both read the same `routes.yaml`, `server.yaml` and
+`tailer.yaml`, write the same journal, and give clients and upstreams the same answers and requests. A shared
+corpus of configurations, raw requests and journals holds them to that in CI.
 
-The Rust images start faster, use a fraction of the memory, and need no JVM settings.
+The Rust one starts faster, uses a fraction of the memory, and needs no JVM settings. It is one image, `ghcr.io/ethlo/r7`:
 
-| Image | Rust | JVM |
+| | Rust | JVM |
 |---|---|---|
-| Gateway | `ghcr.io/ethlo/r7-gateway:main-rust` | `ghcr.io/ethlo/r7-gateway:main` |
-| Tailer | `ghcr.io/ethlo/r7-tailer:main-rust` | `ghcr.io/ethlo/r7-tailer:main` |
-| Reaper | `ghcr.io/ethlo/r7-reaper:main-rust` | `ghcr.io/ethlo/r7-reaper:main` |
-| [Builder, for plug-ins](extensibility.md#building-the-image) | `ghcr.io/ethlo/r7-builder:main-rust` | |
+| Gateway | `ghcr.io/ethlo/r7:main` | `ghcr.io/ethlo/r7-gateway:main` |
+| Tailer | The same image, with the argument `tail` | `ghcr.io/ethlo/r7-tailer:main` |
+| Retention | The gateway, by [`storage.retention`](journaling.md#in-the-rust-gateway) | `ghcr.io/ethlo/r7-reaper:main` |
+| [Builder, for plug-ins](extensibility.md#building-the-image) | `ghcr.io/ethlo/r7-builder:main` | |
 
-A release has the same tag with `-rust` after the version. The images are for amd64 and arm64.
+A release has the same version as tag on all of them. The images are for amd64 and arm64.
+
+```yaml title="docker-compose.yaml"
+services:
+  r7:
+    image: ghcr.io/ethlo/r7:main
+    environment:
+      R7_FINGERPRINT_KEY: ${R7_FINGERPRINT_KEY}
+    ports:
+      - "8888:8888"
+      - "127.0.0.1:18888:18888"
+    volumes:
+      - ./config:/app/config:ro
+      - r7-journals:/journals
+      - r7-checkpoints:/checkpoints:ro   # what the tailer is done with, for storage.retention.tailers
+
+  r7-tailer:
+    image: ghcr.io/ethlo/r7:main
+    command: ["tail"]
+    volumes:
+      - ./config:/app/config:ro
+      - r7-journals:/journals:ro
+      - r7-checkpoints:/checkpoints
+      - r7-warc:/warc
+
+volumes:
+  r7-journals:
+  r7-checkpoints:
+  r7-warc:
+```
 
 ## Switching
 
-1. Check your configuration against the Rust gateway:
+1. **Move `reaper.yaml` into `server.yaml`**, as [`storage.retention`](journaling.md#in-the-rust-gateway), and take the
+   reaper out. The gateway deletes segments older than 7 days unless told otherwise: if your `ttl` is longer, set
+   it before the Rust gateway starts on that journal.
+2. Check your configuration:
 
     ```bash
-    docker run --rm -v "$PWD/config:/app/config:ro" \
-      -e R7_FINGERPRINT_KEY \
-      ghcr.io/ethlo/r7-gateway:main-rust --validate-only
+    docker run --rm -v "$PWD/config:/app/config:ro" -e R7_FINGERPRINT_KEY ghcr.io/ethlo/r7:main --validate-only
+    docker run --rm -v "$PWD/config:/app/config:ro" ghcr.io/ethlo/r7:main tail --validate-only
     ```
 
-2. Go through [what is different](#what-is-different).
-3. Change the image's tag. Mounts, ports, environment variables, the user the image runs as (UID 65532) and the
-   signals it stops on stay as they are.
+3. Go through [what is different](#what-is-different).
+4. Change the images, and give the tailer the command `tail`. Mounts, ports, environment variables, the user the image runs as
+   (UID 65532) and the signals it stops on stay as they are.
 
-Switch back the same way. A journal written by one is read by the other, and the tailers keep their progress
-in the same checkpoint file, so each carries on where the other stopped. The gateway, the tailer and the
-reaper can be switched one at a time, in any order.
+To switch back, change the images again, take `storage.retention` out of `server.yaml`, which the JVM gateway refuses,
+and start the reaper. A journal written by one is read by the other, and the tailers keep their progress in the same
+checkpoint file, so each carries on where the other stopped. The gateway and the tailer can be switched one at a
+time, in any order.
 
 **Stop one gateway before you start the other on the same journal directory.** Two gateways never share a
 `work_dir`. The Rust gateway refuses to start where another Rust gateway is running, but neither notices one of the
@@ -42,8 +74,8 @@ other kind.
 ### Logging
 
 The log goes to standard error, one line a message, with the time in UTC, the level, and the part of r7 it comes
-from. `logback.xml` is not read. The environment variable `R7_LOG` says what is logged, for the gateway, the
-tailer and the reaper:
+from. `logback.xml` is not read. The environment variable `R7_LOG` says what is logged, for the gateway and
+the tailer:
 
 | `R7_LOG` | Logs |
 |---|---|
@@ -92,6 +124,10 @@ There is no `r7_jvm_*`. `r7_process_resident_bytes` is the memory the gateway ho
 
 Patterns are written as before, look-around and back-references included. A pattern without those two runs in time
 linear in its input, whatever the input. Use them only where nothing else does the job.
+
+They mean what they mean to the JVM gateway, apart from rare corners: `(?i)` and `\b` know letters outside ASCII without
+`(?u)` and `(?U)`, `$` is the very end of the text and not also the place before a last line break, and `\X`, `\N{…}`,
+`\p{java…}` and `\p{In…}` are refused at startup.
 
 ### Request parsing
 
