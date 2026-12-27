@@ -191,3 +191,42 @@ fn settings_that_are_wrong_end_the_program_with_what_is_wrong() {
         "mine.yaml:2:3: json.output: expected one of stdout, file, got 'kafka'\nmine.yaml: 1 error\n"
     );
 }
+
+/// Not at the pace the gateway writes, which wakes a tailer that has nothing else to wait for.
+#[test]
+fn a_file_that_cannot_be_finished_is_tried_again_each_interval() {
+    let program = Program::new(
+        "program-finish",
+        "warc:\n  output_dir: warc\n  max_file_age: 20ms\njson:\n  enabled: false\n",
+    );
+    let mut running = command(&program.dir).stderr(Stdio::piped()).spawn().expect("started");
+    let mut told = BufReader::new(running.stderr.take().expect("piped")).lines();
+    program.write(0..1);
+    let warc = program.dir.join("warc");
+    wait_until("a file is begun", || !files(&warc).is_empty());
+    // To be moved, a file needs its directory
+    std::fs::rename(&warc, program.dir.join("away")).expect("moved");
+
+    let begun = Instant::now();
+    let mut id = 0;
+    while begun.elapsed() < Duration::from_millis(600) {
+        id += 1;
+        let id = format!("no-body-{id}");
+        request(&program.journal, &id);
+        end(&program.journal, &id);
+        program.journal.flush().expect("flushed");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    running.kill().expect("killed");
+    let intervals = usize::try_from(begun.elapsed().as_millis() / 50).expect("few") + 1;
+    running.wait().expect("waited");
+    let failed = told
+        .by_ref()
+        .map(|l| l.expect("read"))
+        .filter(|l| l.starts_with("Could not finish an output file"))
+        .count();
+    assert!(
+        (1..=intervals).contains(&failed),
+        "{failed} times in {intervals} intervals"
+    );
+}
