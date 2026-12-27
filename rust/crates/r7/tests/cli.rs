@@ -121,20 +121,26 @@ fn no_arguments_serve_the_routes() {
         .current_dir(&dir)
         .env_clear()
         .env(KEY.0, KEY.1)
-        .stderr(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    let mut stream = loop {
-        match std::net::TcpStream::connect(("127.0.0.1", port)) {
-            Ok(stream) => break stream,
-            Err(_) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(50)),
-            Err(e) => {
-                let _ = child.kill();
-                panic!("the gateway did not listen: {e}");
+    // Until it says it listens, and not until the port answers: a process another test is
+    // starting may still hold the socket that found the port free, and answer with a reset
+    let (listening, told) = std::sync::mpsc::channel();
+    let stderr = child.stderr.take().unwrap();
+    std::thread::spawn(move || {
+        use std::io::BufRead;
+        for line in std::io::BufReader::new(stderr).lines().map_while(Result::ok) {
+            if line.contains("listening on") {
+                let _ = listening.send(());
             }
         }
-    };
+    });
+    if let Err(e) = told.recv_timeout(std::time::Duration::from_secs(10)) {
+        let _ = child.kill();
+        panic!("the gateway did not listen: {e}");
+    }
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     stream
         .write_all(b"GET / HTTP/1.1\r\nHost: a.example\r\nConnection: close\r\n\r\n")
         .unwrap();
