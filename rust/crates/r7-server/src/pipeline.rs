@@ -35,6 +35,7 @@ const NOSNIFF: &str = "nosniff";
 const X_CONTENT_TYPE_OPTIONS: &str = "X-Content-Type-Options";
 
 /// `ErrorMessages`.
+const RESPONSE_UNRECORDED: &str = "Internal Server Error: the response cannot be recorded";
 const JOURNAL_UNAVAILABLE: &str = "Service Unavailable: the request cannot be recorded";
 /// The body was refused by the journal: r7's failure, not the upstream's.
 const NOT_RECORDED: &str = "Internal Server Error";
@@ -315,7 +316,6 @@ impl Exchange {
     /// The exchange's records as far as its head decides them.
     fn finished(&mut self) -> Option<Arc<Finished>> {
         let recording = self.recording.take()?;
-        self.response_route.as_ref()?;
         let unsent = (self.proxy_started.is_some() && recording.sent.is_none()).then(|| {
             let line = format!("{} {} HTTP/1.1", self.method, self.forward_target());
             (text_bytes(&line), self.headers.clone())
@@ -356,15 +356,7 @@ impl Exchange {
     /// completes when its body is over.
     fn finish(&mut self, mut body: RtBody) -> Response<RtBody> {
         if !self.commit() {
-            // Nothing of the answer that cannot be recorded reaches the client
-            self.recording = None;
-            self.own_answer = true;
-            self.upstream_failed = false;
-            self.upgraded = false;
-            self.close_after = true;
-            self.status = 500;
-            self.response = Headers::new();
-            body = body::empty();
+            body = self.replace_unrecorded(body);
         }
         if matches!(self.status, 204 | 304) && !self.head_as_is {
             // A response filter gave the answer a status that carries no body: nothing is left
@@ -379,17 +371,7 @@ impl Exchange {
         let body = match self.response_route.clone() {
             Some(route) if !route.completed.is_empty() || journal.is_some() => crate::completion::Completing::wrap(
                 body,
-                crate::completion::Completion {
-                    route,
-                    marks: std::mem::take(&mut self.marks),
-                    proxied: self.proxy_started.is_some(),
-                    upstream_failed: self.upstream_failed,
-                    head: self.upstream_head,
-                    upgraded: self.upgraded,
-                    own_answer: self.own_answer,
-                    journal,
-                    relayed: self.relayed,
-                },
+                self.completion(route, journal),
                 self.method == "HEAD" || matches!(self.status, 100..=199 | 204 | 304),
             ),
             _ => body,
@@ -409,6 +391,40 @@ impl Exchange {
         self.response
             .write_to(headers, |name| name.eq_ignore_ascii_case("Transfer-Encoding"));
         response
+    }
+
+    /// `GatewayPipeline.replaceUnrecordedResponse`: r7's own 500 where a response stood that cannot
+    /// be journaled. Nothing of that response goes out, but an upstream's is still read to its end,
+    /// so that a circuit breaker judges the upstream by what the upstream did.
+    fn replace_unrecorded(&mut self, body: RtBody) -> RtBody {
+        self.recording = None;
+        if let Some(route) = self.response_route.take()
+            && !route.completed.is_empty()
+        {
+            let judged = crate::completion::Completing::wrap(body, self.completion(route, None), false);
+            tokio::spawn(crate::completion::drain(judged));
+        }
+        self.upgraded = false;
+        self.relayed = false;
+        self.head_as_is = false;
+        self.status = 500;
+        self.response = Headers::new();
+        self.set_text_plain();
+        body::full(RESPONSE_UNRECORDED)
+    }
+
+    fn completion(&mut self, route: Arc<Route>, journal: Option<Arc<Finished>>) -> crate::completion::Completion {
+        crate::completion::Completion {
+            route,
+            marks: std::mem::take(&mut self.marks),
+            proxied: self.proxy_started.is_some(),
+            upstream_failed: self.upstream_failed,
+            head: self.upstream_head,
+            upgraded: self.upgraded,
+            own_answer: self.own_answer,
+            journal,
+            relayed: self.relayed,
+        }
     }
 
     fn set_text_plain(&mut self) {
@@ -615,6 +631,26 @@ fn transfer_encoding_acceptable(headers: &Headers) -> bool {
     match values.next() {
         None => true,
         Some(first) => values.next().is_none() && first.trim().eq_ignore_ascii_case("chunked"),
+    }
+}
+
+/// An exchange still without an answer when the gateway stops: its client gets none, but what was
+/// asked is on record, with the status Java's interrupted relay would have answered.
+impl Drop for Exchange {
+    fn drop(&mut self) {
+        if self.recording.is_none() {
+            return;
+        }
+        self.status = 502;
+        self.response = Headers::new();
+        self.set_text_plain();
+        self.relayed = false;
+        self.upgraded = false;
+        if self.commit()
+            && let Some(finished) = self.finished()
+        {
+            finished.complete(false);
+        }
     }
 }
 
