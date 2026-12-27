@@ -1244,7 +1244,7 @@ retry points at the same records and bodies. Either way, a line never points at 
 overwritten.</p>
 <p><strong>Configuration:</strong> like the gateway, the tailer reads a YAML file: <code>tailer.yaml</code> in the working
 directory by default (<code>/app/config</code> in the image), or the path in the <code>TAILER_CONFIG</code>
-environment variable. It supports the same <code>${VAR:default}</code> interpolation as
+environment variable, which must then exist. It supports the same <code>${VAR:default}</code> interpolation as
 <code>routes.yaml</code>/<code>server.yaml</code>. Without a file, every field takes its default, so a bare container
 tails <code>/journals</code> to standard output as JSON lines without bodies, and archives the exchanges
 that have a captured body in WARC files under <code>/warc</code>.</p>
@@ -1860,7 +1860,8 @@ segment whose name the reaper cannot parse is left alone rather than guessed at 
 mtime — it is simply never a deletion candidate.</p>
 </div>
 <p><strong>Configuration:</strong> same YAML config mechanism as the tailers — <code>reaper.yaml</code> by default,
-overridable via the <code>REAPER_CONFIG</code> env var.</p>
+overridable via the <code>REAPER_CONFIG</code> env var. A file the variable names must exist; without the
+variable and without a <code>reaper.yaml</code>, every field takes its default.</p>
 <table>
 <thead>
 <tr>
