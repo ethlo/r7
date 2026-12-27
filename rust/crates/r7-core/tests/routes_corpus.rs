@@ -105,7 +105,7 @@ fn routes_yaml_as_java_builds_it() {
                 request: &request,
                 response: &response,
             };
-            let got = Value::Object(view::routes(snapshot, &safe));
+            let got = serde_json::to_value(view::Routes::of(snapshot, &safe)).expect("JSON");
             let got: Value = serde_json::from_str(&got.to_string().replace(&case_dir, "<case>")).unwrap();
             let mut want = want.clone();
             want.remove("configuration");

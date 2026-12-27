@@ -1,7 +1,7 @@
 //! The upstream side: targets and their pools of hyper connections, and the heads r7 sends and
 //! relays (Java's `HttpUpstream`, `TargetAddress` and `Http1`).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
@@ -14,6 +14,7 @@ use tokio::time::timeout;
 
 use crate::body::RtBody;
 use crate::headers::Headers;
+use crate::report::{ComponentStatus, Health};
 
 /// Largest upstream response head, and most header lines in one (Java's `UpstreamOptions`).
 pub const MAX_HEAD_BYTES: usize = 64 * 1024;
@@ -275,6 +276,37 @@ impl Upstream {
 
     pub fn targets(&self) -> &[Arc<Target>] {
         &self.all
+    }
+
+    /// Whether each target is up, by address; none when their health is not checked, since then
+    /// nothing is known of it.
+    pub fn target_states(&self) -> Vec<(&str, bool)> {
+        if self.health.is_none() {
+            return Vec::new();
+        }
+        let up = self.up.read().map(|up| up.clone()).unwrap_or_default();
+        let is_up = |target: &Arc<Target>| up.iter().any(|t| t.uri == target.uri);
+        self.all.iter().map(|t| (t.uri.as_str(), is_up(t))).collect()
+    }
+
+    /// A warning while some targets are down, an error while all are.
+    pub fn status(&self) -> Option<ComponentStatus> {
+        let states: BTreeMap<&str, bool> = self.target_states().into_iter().collect();
+        if states.is_empty() {
+            return None;
+        }
+        let up = states.values().filter(|up| **up).count();
+        let down = states.len() - up;
+        let targets = if states.len() == 1 { "target" } else { "targets" };
+        Some(ComponentStatus {
+            health: match (up, down) {
+                (_, 0) => Health::Ok,
+                (0, _) => Health::Error,
+                _ => Health::Warn,
+            },
+            detail: (down > 0).then(|| format!("{down} of {} {targets} down", states.len())),
+            values: BTreeMap::from([("targets_up", up as u64), ("targets_down", down as u64)]),
+        })
     }
 
     pub fn has_available_targets(&self) -> bool {

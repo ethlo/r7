@@ -15,6 +15,7 @@ use hyper::body::{Body, Frame, SizeHint};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 
 use crate::body::{BoxError, RtBody};
+use crate::stats::Served;
 
 /// What a connection is doing, read by its watchdog.
 pub struct Activity {
@@ -157,11 +158,16 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Watched<S> {
 pub struct Tracked {
     inner: RtBody,
     activity: Arc<Activity>,
+    served: Option<Served>,
 }
 
 impl Tracked {
-    pub fn wrap(inner: RtBody, activity: Arc<Activity>) -> RtBody {
-        RtBody::new(Self { inner, activity })
+    pub fn wrap(inner: RtBody, activity: Arc<Activity>, served: Option<Served>) -> RtBody {
+        RtBody::new(Self {
+            inner,
+            activity,
+            served,
+        })
     }
 }
 
@@ -176,7 +182,11 @@ impl Body for Tracked {
     type Error = BoxError;
 
     fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
-        Pin::new(&mut self.inner).poll_frame(cx)
+        let frame = Pin::new(&mut self.inner).poll_frame(cx);
+        if let (Poll::Ready(Some(Ok(frame))), Some(served)) = (&frame, &mut self.served) {
+            served.body_bytes_sent += frame.data_ref().map_or(0, |data| data.len() as u64);
+        }
+        frame
     }
 
     fn is_end_stream(&self) -> bool {

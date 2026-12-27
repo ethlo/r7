@@ -16,5 +16,8 @@ tokio = { version = "1.55", features = ["net", "rt", "signal"] }
 # its CPU in the benchmark
 mimalloc = { version = "0.1", default-features = false }
 
+[dev-dependencies]
+serde_json.workspace = true
+
 [lints]
 workspace = true

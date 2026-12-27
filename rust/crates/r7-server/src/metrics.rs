@@ -184,48 +184,46 @@ impl Bucket {
     }
 
     /// Continues from what an earlier process counted. What was under way in it is not.
-    fn restore(&self, entry: &RouteMetrics) {
+    fn restore(&self, earlier: &RouteMetrics) {
         let shard = self.shard();
-        if let Some(requests) = &entry.request_statistics {
-            shard.total.store(requests.total, Relaxed);
-            shard.websocket_total.store(requests.websocket_total, Relaxed);
-            shard.upstream.store(requests.upstream, Relaxed);
-            if let Some(at) = requests.last_active {
-                self.last_active_millis
-                    .store(u64::try_from(at.as_millisecond()).unwrap_or(0), Relaxed);
-            }
-            for (counts, seen) in [
-                (&shard.client, &requests.client_statuses),
-                (&shard.upstream_statuses, &requests.upstream_statuses),
-            ] {
-                seen.iter().flatten().for_each(|(status, n)| counts.add(*status, *n));
-            }
+        let requests = &earlier.request_statistics;
+        shard.total.store(requests.total, Relaxed);
+        shard.websocket_total.store(requests.websocket_total, Relaxed);
+        shard.upstream.store(requests.upstream, Relaxed);
+        if let Some(at) = requests.last_active {
+            self.last_active_millis
+                .store(u64::try_from(at.as_millisecond()).unwrap_or(0), Relaxed);
         }
-        if let Some(traffic) = &entry.traffic_flow {
-            shard.journal_bytes.store(traffic.journal_storage_bytes, Relaxed);
-            if let Some(ingress) = &traffic.ingress {
-                shard.request_head_bytes.store(ingress.header_bytes, Relaxed);
-                shard.request_body_bytes.store(ingress.body_bytes, Relaxed);
-            }
-            if let Some(egress) = &traffic.egress {
-                shard.response_head_bytes.store(egress.header_bytes, Relaxed);
-                shard.response_body_bytes.store(egress.body_bytes, Relaxed);
-            }
+        for (counts, seen) in [
+            (&shard.client, &requests.client_statuses),
+            (&shard.upstream_statuses, &requests.upstream_statuses),
+        ] {
+            seen.iter().for_each(|(status, n)| counts.add(*status, *n));
         }
-        let average = entry
+        let Traffic {
+            ingress,
+            egress,
+            journal_storage_bytes,
+        } = &earlier.traffic_flow;
+        shard.journal_bytes.store(*journal_storage_bytes, Relaxed);
+        shard.request_head_bytes.store(ingress.header_bytes, Relaxed);
+        shard.request_body_bytes.store(ingress.body_bytes, Relaxed);
+        shard.response_head_bytes.store(egress.header_bytes, Relaxed);
+        shard.response_body_bytes.store(egress.body_bytes, Relaxed);
+        let average = earlier
             .performance_telemetry
-            .as_ref()
-            .and_then(|p| p.average_latency.as_ref())
-            .and_then(|text| text.parse::<jiff::SignedDuration>().ok())
-            .and_then(|average| u64::try_from(average.as_nanos()).ok());
-        if let (Some(average), Some(requests)) = (average, &entry.request_statistics) {
-            shard
-                .duration_nanos
-                .store(average.saturating_mul(requests.total), Relaxed);
-        }
-        if let Some(sparkline) = &entry.sparkline_data {
-            self.window().restore(sparkline);
-        }
+            .average_latency
+            .parse::<jiff::SignedDuration>();
+        let average = average.ok().and_then(|a| u64::try_from(a.as_nanos()).ok()).unwrap_or(0);
+        shard
+            .duration_nanos
+            .store(average.saturating_mul(requests.total), Relaxed);
+        self.window().restore(&earlier.sparkline_data);
+    }
+
+    /// The route's metrics as the management port shows them.
+    pub fn view(&self, id: &str) -> RouteMetrics {
+        self.entry(id, format_duration)
     }
 
     /// The route's metrics, with durations as `duration` writes them.
@@ -233,15 +231,15 @@ impl Bucket {
         let statuses = |of: fn(&Shard) -> &Statuses| {
             let mut sums = BTreeMap::new();
             self.shards().for_each(|s| of(s).add_to(&mut sums));
-            Some(sums)
+            sums
         };
         let flow = |head: fn(&Shard) -> &AtomicU64, body: fn(&Shard) -> &AtomicU64| {
             let (header_bytes, body_bytes) = (self.sum(head), self.sum(body));
-            Some(Flow {
+            Flow {
                 header_bytes,
                 body_bytes,
                 total_bytes: header_bytes + body_bytes,
-            })
+            }
         };
         let total = self.sum(|s| &s.total);
         let last_active = match self.last_active_millis.load(Relaxed) {
@@ -254,7 +252,7 @@ impl Bucket {
         let window = self.window();
         RouteMetrics {
             id: id.to_owned(),
-            request_statistics: Some(Requests {
+            request_statistics: Requests {
                 total,
                 active: self.gauge(|s| &s.active),
                 websocket_total: self.sum(|s| &s.websocket_total),
@@ -263,21 +261,22 @@ impl Bucket {
                 upstream_statuses: statuses(|s| &s.upstream_statuses),
                 client_statuses: statuses(|s| &s.client),
                 upstream: self.sum(|s| &s.upstream),
-            }),
-            traffic_flow: Some(Traffic {
+            },
+            traffic_flow: Traffic {
                 ingress: flow(|s| &s.request_head_bytes, |s| &s.request_body_bytes),
                 egress: flow(|s| &s.response_head_bytes, |s| &s.response_body_bytes),
                 journal_storage_bytes: self.sum(|s| &s.journal_bytes),
-            }),
-            performance_telemetry: Some(Performance {
-                average_latency: Some(duration(Duration::from_nanos(average))),
-            }),
-            sparkline_data: Some(window.sparkline(self.interval, duration)),
-            latency: Some(window.latency()),
+            },
+            performance_telemetry: Performance {
+                average_latency: duration(Duration::from_nanos(average)),
+            },
+            sparkline_data: window.sparkline(self.interval, duration),
+            latency: window.latency(),
         }
     }
 
-    /// The response times since this process started, as the samples of a Prometheus histogram.
+    /// The response times since this process started, as the samples of a Prometheus histogram;
+    /// `route` as a label's value is written there.
     pub fn histogram(&self, name: &str, route: &str, out: &mut String) {
         use std::fmt::Write;
         let counts = self.latencies();
@@ -426,9 +425,7 @@ impl Window {
     fn restore(&mut self, sparkline: &Sparkline) {
         let capacity = self.answers.len();
         let kinds = [&sparkline.success, &sparkline.client_error, &sparkline.server_error];
-        if sparkline.metadata.as_ref().is_some_and(|m| m.capacity == capacity)
-            && kinds.iter().all(|k| k.len() == capacity)
-        {
+        if sparkline.metadata.capacity == capacity && kinds.iter().all(|k| k.len() == capacity) {
             self.answers = (0..capacity).map(|i| kinds.map(|k| k[i])).collect();
             self.head = 0;
         }
@@ -450,10 +447,10 @@ impl Window {
         let (client_error_rate, client_error) = kind(1);
         let (server_error_rate, server_error) = kind(2);
         Sparkline {
-            metadata: Some(SparklineMetadata {
+            metadata: SparklineMetadata {
                 capacity: self.answers.len(),
-                interval: Some(duration(interval)),
-            }),
+                interval: duration(interval),
+            },
             success_rate,
             success,
             client_error_rate,
@@ -488,11 +485,11 @@ impl Window {
 #[serde(default)]
 pub struct RouteMetrics {
     pub id: String,
-    pub request_statistics: Option<Requests>,
-    pub traffic_flow: Option<Traffic>,
-    pub performance_telemetry: Option<Performance>,
-    pub sparkline_data: Option<Sparkline>,
-    pub latency: Option<Latency>,
+    pub request_statistics: Requests,
+    pub traffic_flow: Traffic,
+    pub performance_telemetry: Performance,
+    pub sparkline_data: Sparkline,
+    pub latency: Latency,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -503,8 +500,8 @@ pub struct Requests {
     pub websocket_total: u64,
     pub websocket_active: i64,
     pub last_active: Option<jiff::Timestamp>,
-    pub upstream_statuses: Option<BTreeMap<u16, u64>>,
-    pub client_statuses: Option<BTreeMap<u16, u64>>,
+    pub upstream_statuses: BTreeMap<u16, u64>,
+    pub client_statuses: BTreeMap<u16, u64>,
     /// How many of them an upstream was asked for
     pub upstream: u64,
 }
@@ -512,8 +509,8 @@ pub struct Requests {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Traffic {
-    pub ingress: Option<Flow>,
-    pub egress: Option<Flow>,
+    pub ingress: Flow,
+    pub egress: Flow,
     pub journal_storage_bytes: u64,
 }
 
@@ -528,13 +525,13 @@ pub struct Flow {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Performance {
-    pub average_latency: Option<String>,
+    pub average_latency: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Sparkline {
-    pub metadata: Option<SparklineMetadata>,
+    pub metadata: SparklineMetadata,
     pub success_rate: u64,
     pub success: Vec<u64>,
     pub client_error_rate: u64,
@@ -547,7 +544,7 @@ pub struct Sparkline {
 #[serde(default)]
 pub struct SparklineMetadata {
     pub capacity: usize,
-    pub interval: Option<String>,
+    pub interval: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -639,15 +636,6 @@ impl Registry {
         self.buckets().iter().map(|(id, b)| (id.clone(), b.clone())).collect()
     }
 
-    /// Every route's metrics as the management port shows them.
-    pub fn view(&self) -> Vec<RouteMetrics> {
-        self.entries(format_duration)
-    }
-
-    fn entries(&self, duration: fn(Duration) -> String) -> Vec<RouteMetrics> {
-        self.all().iter().map(|(id, b)| b.entry(id, duration)).collect()
-    }
-
     /// Writes `telemetry.json`: every route's metrics, and what an earlier process counted for
     /// the routes no request has reached yet, which would otherwise be lost.
     pub fn save(&self) -> std::io::Result<()> {
@@ -657,7 +645,7 @@ impl Registry {
             self.earlier().values().cloned().collect::<Vec<_>>()
         };
         entries.sort_by(|a, b| a.id.cmp(&b.id));
-        entries.extend(self.entries(iso_duration));
+        entries.extend(self.all().iter().map(|(id, b)| b.entry(id, iso_duration)));
         // Moved into place whole: a half-written file would stop the next start
         let written = file.with_file_name(format!("telemetry.json.{}.tmp", std::process::id()));
         std::fs::write(&written, serde_json::to_vec(&entries)?)
@@ -800,11 +788,7 @@ mod tests {
         let count = |registry: &Registry, route| {
             let bucket = registry.bucket(route, 2, Duration::from_secs(1));
             bucket.request_started();
-            bucket
-                .entry(route, iso_duration)
-                .request_statistics
-                .expect("requests")
-                .total
+            bucket.entry(route, iso_duration).request_statistics.total
         };
         let first = Registry::open(&dir).expect("opens");
         assert_eq!((count(&first, "a"), count(&first, "b")), (1, 1));
@@ -836,7 +820,7 @@ mod tests {
             tokio::task::yield_now().await;
         }
         running.abort();
-        let sparkline = bucket.entry("a", iso_duration).sparkline_data.expect("a sparkline");
+        let sparkline = bucket.entry("a", iso_duration).sparkline_data;
         assert!(sparkline.success.iter().all(|n| (1..=60).contains(n)), "{sparkline:?}");
     }
 }

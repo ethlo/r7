@@ -15,6 +15,7 @@ use r7_core::filters::template::{self, Groups, Part};
 
 use crate::matching::{OverBudget, Pattern};
 use crate::metrics::Registry;
+use crate::report::ComponentStatus;
 
 pub const TEXT_PLAIN_UTF8: &str = "text/plain; charset=utf-8";
 
@@ -404,6 +405,15 @@ impl RtFilter {
             }
             other => return Err(format!("the {other} filter does not run in the Rust gateway yet")),
         })
+    }
+
+    /// What the filter reports of itself, if it does.
+    pub fn status(&self) -> Option<ComponentStatus> {
+        match self {
+            RtFilter::CircuitBreaker(breaker) => Some(breaker.status()),
+            RtFilter::RateLimiter(limiter) => Some(limiter.status()),
+            _ => None,
+        }
     }
 
     /// The filter's name in routes.yaml.

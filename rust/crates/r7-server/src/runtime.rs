@@ -9,6 +9,7 @@ use r7_config::cidr::CidrRange;
 use r7_config::server::ServerConfig;
 use r7_core::build::{BuiltRoute, Level, Snapshot};
 use r7_core::routes::{TargetStateOverride, UNROUTED_ROUTE_ID};
+use r7_core::view;
 
 use crate::filters::{RtFilter, SimpleMetrics};
 use crate::health::HealthSpec;
@@ -17,6 +18,7 @@ use crate::matching::{Cond, OverBudget, RequestView};
 use crate::metrics::{Bucket, Registry};
 use crate::recording::Journaling;
 use crate::remote::RemoteAddressResolver;
+use crate::stats::ListenerStats;
 use crate::upstream::{Options, Upstream};
 
 /// What `server.yaml` sets for the data plane.
@@ -36,6 +38,17 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// What the gateway port asks of its connections.
+    pub fn limits(&self) -> crate::server::Limits {
+        crate::server::Limits {
+            max_connections: self.max_connections,
+            idle_timeout: self.idle_timeout,
+            request_parse_timeout: self.request_parse_timeout,
+            max_header_count: self.max_header_count,
+            max_head_bytes: self.max_head_bytes,
+        }
+    }
+
     pub fn of(config: &ServerConfig) -> Result<Self, String> {
         if config.http().enable_http2() {
             return Err("http.enable_http2: HTTP/2 does not run in the Rust gateway yet".to_owned());
@@ -384,6 +397,7 @@ pub struct Shared {
     /// May only be left out for routes that journal nothing
     pub journaling: Option<Arc<Journaling>>,
     pub metrics: Arc<Registry>,
+    pub listener: Arc<ListenerStats>,
 }
 
 impl Shared {
@@ -394,6 +408,7 @@ impl Shared {
         Ok(Self {
             journaling: Some(journaling),
             metrics: Arc::new(metrics),
+            listener: Arc::default(),
         })
     }
 }
@@ -403,6 +418,8 @@ pub struct Runtime {
     pub settings: Settings,
     pub routes: Routes,
     pub shared: Shared,
+    /// The routes as the management port shows them, before anything has happened to them
+    pub view: view::Routes,
     /// The health monitors of these routes' upstreams, stopped with the runtime
     monitors: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
@@ -416,10 +433,19 @@ impl Runtime {
         {
             return Err(format!("route '{}' is journaled, and no journal is open", route.id));
         }
+        let security = config.storage().journal_security();
+        let view = view::Routes::of(
+            snapshot,
+            &view::SafeHeaders {
+                request: &security.safe_request_headers(),
+                response: &security.safe_response_headers(),
+            },
+        );
         Ok(Self {
             settings,
             routes,
             shared,
+            view,
             monitors: std::sync::Mutex::new(Vec::new()),
         })
     }

@@ -29,6 +29,8 @@ use crate::remote::{self, RemoteInfo};
 use crate::rules::ResponseView;
 use crate::runtime::{Route, Runtime};
 use crate::sanitize::sanitize;
+use crate::server::Answer;
+use crate::stats::Served;
 use crate::upstream::{self, ConnectError, Forward, Target, Upstream, latin1};
 use r7_core::filters::configs::stays_on_template_origin;
 use r7_core::filters::template::{Component, Part};
@@ -152,6 +154,8 @@ pub struct Exchange {
     tunnels: Vec<Tunnel>,
     /// What became of the client's body, once it was to be read
     client_body: Option<ClientOutcome>,
+    /// The exchange as the listener counts it, until its answer or its tunnel takes that over
+    served: Option<Served>,
     committed: bool,
     upstream_uri: Option<String>,
     request_id: String,
@@ -275,6 +279,7 @@ impl Exchange {
             counted: Vec::new(),
             tunnels: Vec::new(),
             client_body: None,
+            served: None,
             committed: false,
             upstream_uri: None,
             request_id: String::new(),
@@ -492,7 +497,7 @@ impl Exchange {
                 since: self.started,
                 status: self.status,
                 request_head_bytes: self.header_bytes,
-                request_body: self.client_body.take(),
+                request_body: self.client_body.clone(),
                 response_head_bytes: head_bytes(&self.response),
                 response_body_bytes: 0,
             });
@@ -508,6 +513,15 @@ impl Exchange {
             journal,
             relayed: self.relayed,
         }
+    }
+
+    /// What the listener counts of this exchange once it is over, for whoever sees it end.
+    fn served(&mut self) -> Option<Served> {
+        let mut served = self.served.take()?;
+        served.status = self.status;
+        served.head_bytes_sent = head_bytes(&self.response);
+        served.body = self.client_body.clone();
+        Some(served)
     }
 
     fn set_text_plain(&mut self) {
@@ -711,16 +725,18 @@ fn refusal(status: u16) -> Response<RtBody> {
 }
 
 /// `BlockingGateway.handle`.
-pub async fn handle(rt: &Runtime, request: Request<Incoming>, peer: SocketAddr) -> Response<RtBody> {
+pub async fn handle(rt: &Runtime, request: Request<Incoming>, peer: SocketAddr) -> Answer {
     if let Some(status) = refused_by_http_layer(&request, rt.settings.max_head_bytes) {
-        return refusal(status);
+        return (refusal(status), None);
     }
     let mut ex = Exchange::new(request, peer);
+    ex.served = Some(Served::new(&rt.shared.listener, ex.started, ex.header_bytes));
     ex.idle_timeout = rt.settings.idle_timeout;
-    if let Some(refused) = within_limits(rt, &mut ex) {
-        return refused;
-    }
-    pipeline(rt, &mut ex).await
+    let response = match within_limits(rt, &mut ex) {
+        Some(refused) => refused,
+        None => pipeline(rt, &mut ex).await,
+    };
+    (response, ex.served())
 }
 
 fn within_limits(rt: &Runtime, ex: &mut Exchange) -> Option<Response<RtBody>> {
@@ -1776,7 +1792,7 @@ fn switch_protocols(
         return Attempt::Done(answer);
     }
     let tunnelled = ex.tunnelled.take().map(Tunnelled::new);
-    let counted = std::mem::take(&mut ex.tunnels);
+    let counted = (std::mem::take(&mut ex.tunnels), ex.served());
     tokio::spawn(async move {
         use crate::watch::Carried;
         // Both places count until the tunnel closes: the upstream's and the client's

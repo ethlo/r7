@@ -17,6 +17,8 @@ use governor::nanos::Nanos;
 use governor::state::StateStore;
 use governor::state::keyed::ShrinkableKeyedStateStore;
 
+use crate::report::{ComponentStatus, Health};
+
 /// How often refilled buckets are dropped
 const SWEEP_INTERVAL: Duration = Duration::from_secs(10);
 
@@ -131,6 +133,7 @@ pub struct RateLimiter<C: Clock = DefaultClock> {
     pub ipv6_prefix_length: u32,
     max_buckets: usize,
     limiter: Gcra<C>,
+    rejected: AtomicU64,
     clock: C,
     start: C::Instant,
     /// When refilled buckets were last dropped, in nanoseconds since `start`
@@ -185,6 +188,7 @@ impl<C: Clock + Clone> RateLimiter<C> {
             ipv6_prefix_length,
             max_buckets,
             limiter: Gcra::new(quota, buckets, clock.clone()),
+            rejected: AtomicU64::new(0),
             clock,
             start,
             swept: AtomicU64::new(0),
@@ -200,11 +204,15 @@ impl<C: Clock + Clone> RateLimiter<C> {
                 remaining: i64::from(snapshot.remaining_burst_capacity()),
                 wait_nanos: 0,
             },
-            Err(not_until) => Probe {
-                consumed: false,
-                remaining: 0,
-                wait_nanos: u64::try_from(not_until.wait_time_from(self.clock.now()).as_nanos()).unwrap_or(u64::MAX),
-            },
+            Err(not_until) => {
+                self.rejected.fetch_add(1, Ordering::Relaxed);
+                Probe {
+                    consumed: false,
+                    remaining: 0,
+                    wait_nanos: u64::try_from(not_until.wait_time_from(self.clock.now()).as_nanos())
+                        .unwrap_or(u64::MAX),
+                }
+            }
         }
     }
 
@@ -224,10 +232,25 @@ impl<C: Clock + Clone> RateLimiter<C> {
         }
     }
 
-    /// Whether `max_buckets` clients are tracked (the filter's status is then `WARN`: buckets are
-    /// replaced before they refill).
-    pub fn is_full(&self) -> bool {
-        self.limiter.len() >= self.max_buckets
+    /// A warning once `max_buckets` clients are tracked: buckets are then replaced before they
+    /// refill.
+    pub fn status(&self) -> ComponentStatus {
+        self.sweep();
+        let tracked = self.limiter.len();
+        let full = tracked >= self.max_buckets;
+        ComponentStatus {
+            health: if full { Health::Warn } else { Health::Ok },
+            detail: full.then(|| {
+                format!(
+                    "Tracking max_buckets ({}) clients: idle ones are evicted early",
+                    self.max_buckets
+                )
+            }),
+            values: BTreeMap::from([
+                ("rejected_requests", self.rejected.load(Ordering::Relaxed)),
+                ("tracked_clients", tracked as u64),
+            ]),
+        }
     }
 
     /// The bucket key for a client address: an IPv4 address as is, an IPv6 address by its
@@ -311,14 +334,16 @@ mod tests {
         assert!(l.try_consume("a").consumed);
         assert!(l.try_consume("b").consumed);
         assert!(!l.try_consume("a").consumed, "a used again: b is now the oldest");
-        assert!(l.is_full());
+        let status = l.status();
+        assert_eq!(status.health, Health::Warn);
+        assert!(status.detail.is_some_and(|d| d.starts_with("Tracking max_buckets (")));
         assert!(l.try_consume("c").consumed, "c has its own bucket");
         assert!(!l.try_consume("c").consumed);
         assert!(!l.try_consume("a").consumed, "a kept its empty bucket");
         assert!(l.try_consume("b").consumed, "b was replaced: a full bucket again");
         clock.advance(Duration::from_secs(2 * 3600 + 1));
         l.try_consume("d");
-        assert!(!l.is_full(), "refilled buckets dropped");
+        assert_eq!(l.status().health, Health::Ok, "refilled buckets dropped");
     }
 
     #[test]

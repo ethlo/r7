@@ -1,8 +1,12 @@
 //! `CircuitBreakerFactory`: stops forwarding to a failing upstream until it recovers, judging
 //! each exchange by how its upstream fared once the exchange is over.
 
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
+
+use crate::report::{ComponentStatus, Health, instant};
 
 /// How an exchange fared with its upstream (`UpstreamOutcome.Kind`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,7 +91,8 @@ pub struct CircuitBreaker {
     cooldown_millis: u64,
     slow_call: Option<Duration>,
     phase: Mutex<Phase>,
-    probes: std::sync::atomic::AtomicU64,
+    rejected: AtomicU64,
+    probes: AtomicU64,
 }
 
 impl CircuitBreaker {
@@ -97,7 +102,8 @@ impl CircuitBreaker {
             cooldown_millis: u64::try_from(cooldown.as_millis()).unwrap_or(u64::MAX),
             slow_call,
             phase: Mutex::new(CLOSED),
-            probes: std::sync::atomic::AtomicU64::new(0),
+            rejected: AtomicU64::new(0),
+            probes: AtomicU64::new(0),
         }
     }
 
@@ -123,7 +129,7 @@ impl CircuitBreaker {
             phase.probe_started_at
         };
         if now.saturating_sub(since) >= self.cooldown_millis {
-            let probe = self.probes.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            let probe = self.probes.fetch_add(1, Relaxed) + 1;
             *phase = Phase {
                 state: State::HalfOpen,
                 opened_at: phase.opened_at,
@@ -133,7 +139,34 @@ impl CircuitBreaker {
             };
             return Admit::Probe(probe);
         }
+        self.rejected.fetch_add(1, Relaxed);
         Admit::Reject
+    }
+
+    pub fn status(&self) -> ComponentStatus {
+        let phase = *self.phase();
+        let (health, detail) = match phase.state {
+            State::Closed => (Health::Ok, "Closed".to_owned()),
+            State::HalfOpen => (
+                Health::Warn,
+                "Half-open: one request is probing the upstream".to_owned(),
+            ),
+            State::Open => {
+                let open_for = Duration::from_millis(now_millis().saturating_sub(phase.opened_at));
+                let since = SystemTime::now()
+                    .checked_sub(open_for)
+                    .unwrap_or(SystemTime::UNIX_EPOCH);
+                (Health::Error, format!("Open since {}", instant(since)))
+            }
+        };
+        ComponentStatus {
+            health,
+            detail: Some(detail),
+            values: BTreeMap::from([
+                ("consecutive_failures", u64::try_from(phase.failures).unwrap_or(0)),
+                ("rejected_requests", self.rejected.load(Relaxed)),
+            ]),
+        }
     }
 
     /// `onCompleted`.
