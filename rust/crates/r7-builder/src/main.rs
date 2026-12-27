@@ -54,11 +54,11 @@ fn run() -> Result<(), String> {
     }
 
     let target = host()?;
-    // The tailer and reaper beside it are built already. They are named because Cargo chooses the
-    // features of what they share for all it is asked to build: without them those crates would
+    // The tailer beside it is built already. It is named because Cargo chooses the
+    // features of what they share for all it is asked to build: without it those crates would
     // be others than the compiled ones, and than those the profile was made of
     let build = ["build", "--locked", "--release", "--target", &target];
-    let packages = ["-p", NAME, "-p", "r7-tailer", "-p", "r7-reaper"];
+    let packages = ["-p", NAME, "-p", "r7-tailer"];
     cargo(&[&build[..], &packages].concat(), Stdio::inherit())?;
     let built = Path::new(WORKSPACE)
         .join("target")

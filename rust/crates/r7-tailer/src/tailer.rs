@@ -2,7 +2,7 @@
 //! restarts.
 //!
 //! A tailer never deletes, renames or writes anything in the journal directory; the gateway owns
-//! it, and retention is the reaper's. What it has read is in `.r7_checkpoints` in a directory of
+//! it, and retention is the gateway's. What it has read is in `.r7_checkpoints` in a directory of
 //! its own, which is how more than one tailer can follow the same journal.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -374,7 +374,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             .unwrap_or_else(|| File::open(&segment.path))
         {
             Ok(file) => file,
-            // Deleted since the listing, as a reaper may
+            // Deleted since the listing, as the gateway may
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(e) => return Err(named(&segment.path, e)),
         };
@@ -827,7 +827,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         let temporary = self.checkpoint_file.with_extension("tmp");
         let mut file = File::create(&temporary)?;
         file.write_all(&progress::write_properties("R7 Tailer Progress", &entries))?;
-        // On disk before the rename and the rename after it: the reaper deletes by what this says
+        // On disk before the rename and the rename after it: the gateway deletes by what this says
         file.sync_all()?;
         std::fs::rename(&temporary, &self.checkpoint_file)?;
         if let Some(dir) = self.checkpoint_file.parent() {

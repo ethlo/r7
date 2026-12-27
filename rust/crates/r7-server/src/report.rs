@@ -60,6 +60,9 @@ struct Component {
     status: ComponentStatus,
 }
 
+/// The component a problem of the journal names.
+const JOURNAL: &str = "journal";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Problem {
     route: Option<String>,
@@ -118,6 +121,14 @@ impl GatewayHealth {
             health: problems.iter().map(|p| p.health).max().unwrap_or(Health::Ok),
             problems,
         }
+    }
+}
+
+impl GatewayHealth {
+    /// What is said of a disk the journal is about to fill.
+    pub fn journal_disk(&self) -> Option<&str> {
+        let short = |p: &&Problem| p.component == JOURNAL && p.health == Health::Warn;
+        self.problems.iter().find(short)?.detail.as_deref()
     }
 }
 
@@ -209,7 +220,7 @@ impl Report {
         let mut journal_problems = Vec::new();
         if let Some(available) = available.filter(|a| *a < fixed.journal_needs) {
             journal_problems.push(Problem::of_gateway(
-                "journal",
+                JOURNAL,
                 Health::Warn,
                 format!(
                     "Journal disk has {} free, less than two more segments per shard ({}); journaling stops when it is full",
@@ -223,7 +234,7 @@ impl Report {
             let failure = journal.failure();
             if let Some(failure) = &failure {
                 journal_problems.push(Problem::of_gateway(
-                    "journal",
+                    JOURNAL,
                     Health::Error,
                     format!(
                         "Shard {shard} stopped ({failure}); requests it would journal fail until the gateway restarts"
@@ -236,6 +247,14 @@ impl Report {
                 failure,
             });
         }
+        let swept = shared.journaling.as_ref().map(|j| j.retention.swept());
+        let retention = swept.as_ref().map(|swept| {
+            json!({
+                "last_sweep": swept.at.map(instant),
+                "segments_deleted": swept.deleted,
+                "problem": swept.problem,
+            })
+        });
         let (route_configs, components) = live_routes(&runtime);
         let health = GatewayHealth::of(&routes_status, journal_problems, &components);
         let process = Process::now();
@@ -258,7 +277,7 @@ impl Report {
                 "memory": process,
             },
             "connector_statistics": connections,
-            "journaling": {"available_space": available, "shards": shards},
+            "journaling": {"available_space": available, "shards": shards, "retention": retention},
             "route_metrics": metrics,
             "unrouted_requests": unrouted_requests,
             "unrouted_journal": unrouted_journal,
@@ -320,6 +339,14 @@ impl Report {
         for shard in &shards {
             let number = shard.shard.to_string();
             out.sample("r7_journal_bytes_total", &[("shard", &number)], shard.bytes_placed);
+        }
+        if let Some(swept) = &swept {
+            out.metric(
+                "r7_journal_segments_deleted_total",
+                "counter",
+                "Journal segments storage.retention deleted.",
+            )
+            .sample("r7_journal_segments_deleted_total", &[], swept.deleted);
         }
         out.routes(&metrics, &histograms);
         out.components(&components);

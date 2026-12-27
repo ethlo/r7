@@ -1,7 +1,7 @@
 # Dockerfile.rust
 #
-# The gateway, the tailer and the reaper in Rust, one target each, and the builder for a gateway
-# with plug-ins:
+# The gateway and the tailer in Rust, one target each, and the builder for a gateway with
+# plug-ins. There is no reaper: the gateway deletes its own segments (storage.retention).
 #   docker build -f Dockerfile.rust --target gateway .
 # They take the place of the Java images as they are: the same ports, mounts, user and variables.
 # Builds from the sources alone, for the platform it runs on: a profile of the program at work goes
@@ -32,8 +32,8 @@ COPY --from=profile /r7.profdata /r7.profdata
 ARG R7_VERSION
 ENV R7_VERSION=${R7_VERSION} RUSTFLAGS=-Cprofile-use=/r7.profdata
 RUN target="$(rustc -vV | sed -n 's/^host: //p')" \
-    && cargo build --locked --release --target "$target" -p r7 -p r7-tailer -p r7-reaper \
-    && mkdir /app && cd "target/$target/release" && mv r7 r7-tailer r7-reaper /app/
+    && cargo build --locked --release --target "$target" -p r7 -p r7-tailer \
+    && mkdir /app && cd "target/$target/release" && mv r7 r7-tailer /app/
 
 # Builds a gateway with plug-ins, on top of everything compiled above: rust/crates/example-plugin has a
 # Dockerfile that uses it, and docs/extensibility.md explains it. The example itself goes: a copy
@@ -54,7 +54,7 @@ RUN mkdir -p /journals /checkpoints /warc /json /bodies && chown 65532:65532 /jo
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS runtime
 USER 65532:65532
 # Settings are read from the working directory, where the docs mount them. A file that is named
-# (R7_ROUTES_CONFIG, R7_SERVER_CONFIG, TAILER_CONFIG, REAPER_CONFIG) still wins.
+# (R7_ROUTES_CONFIG, R7_SERVER_CONFIG, TAILER_CONFIG) still wins.
 WORKDIR /app/config
 
 FROM runtime AS tailer
@@ -65,22 +65,18 @@ COPY --from=dirs --chown=65532:65532 /warc /warc
 COPY --from=dirs --chown=65532:65532 /json /json
 COPY --from=dirs --chown=65532:65532 /bodies /bodies
 # /journals:    the volume shared with the gateway; mount it read-only.
-# /checkpoints: the tailer's progress, which the reaper reads.
+# /checkpoints: the tailer's progress, which the gateway reads to delete what it is done with.
 # /warc, /json, /bodies: where the files go unless tailer.yaml says otherwise.
 VOLUME ["/journals", "/checkpoints", "/warc", "/json", "/bodies"]
 ENTRYPOINT ["/app/r7-tailer"]
-
-FROM runtime AS reaper
-COPY --from=build /app/r7-reaper /app/r7-reaper
-COPY --from=dirs --chown=65532:65532 /journals /journals
-# Read-write here, and here alone besides the gateway: this is what deletes from it
-VOLUME ["/journals"]
-ENTRYPOINT ["/app/r7-reaper"]
 
 # Last, so that it is what a build without --target makes
 FROM runtime AS gateway
 COPY --from=build /app/r7 /app/r7
 COPY --from=dirs --chown=65532:65532 /journals /journals
+# Where a tailer's checkpoints are mounted, for storage.retention.tailers. Here too, because the
+# container that is created first gives a new volume its owner
+COPY --from=dirs --chown=65532:65532 /checkpoints /checkpoints
 # All interfaces inside the container, where loopback could not be published: publish the port on
 # loopback (127.0.0.1:19999:18888), not on every interface of the host. management.host in
 # server.yaml wins.

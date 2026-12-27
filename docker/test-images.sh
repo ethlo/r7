@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Runs the three images together as docs/quickstart.md does, on named volumes that start empty:
-#   docker/test-images.sh <gateway image> <tailer image> <reaper image>
-# A request goes through the gateway, the tailer prints it, and the reaper deletes the segment it
-# was journaled in. Works for the Java images and for the Rust ones.
+# Runs the Rust images together, on named volumes that start empty:
+#   docker/test-images.sh <gateway image> <tailer image>
+# A request goes through the gateway, the tailer prints it, and once that is done with the segment
+# the request was journaled in, the gateway deletes it.
 set -euo pipefail
 
-[[ $# == 3 ]] || { echo "Usage: $0 <gateway image> <tailer image> <reaper image>" >&2; exit 2; }
+[[ $# == 2 ]] || { echo "Usage: $0 <gateway image> <tailer image>" >&2; exit 2; }
 name="r7-test-$$"
 settings="$(mktemp -d)"
-containers=("$name-gateway" "$name-tailer" "$name-reaper")
+containers=("$name-gateway" "$name-tailer")
 volumes=("$name-journals" "$name-checkpoints" "$name-warc")
 
 finish() {
@@ -44,6 +44,10 @@ logged() {
   docker logs "$1" 2>&1 | grep -E "$2"
 }
 
+finished() {
+  docker cp "$name-tailer:/checkpoints/.r7_checkpoints" - | grep -aE '^journal-[0-9]+-[0-9]+=-1'
+}
+
 # stop <container>: it must end by itself, as asked
 stop() {
   docker stop --time 20 "$1" >/dev/null
@@ -69,15 +73,18 @@ routes:
       response:
         level: FULL
 YAML
-cat > "$settings/reaper.yaml" <<'YAML'
-ttl: 1s
-poll_interval: 1s
+cat > "$settings/server.yaml" <<'YAML'
+storage:
+  retention:
+    tailers: [/checkpoints]
+    min_age: 0s
 YAML
 chmod -R a+rX "$settings"
 
 docker run -d --name "$name-gateway" -p 127.0.0.1::8888 -p 127.0.0.1::18888 \
   -e R7_FINGERPRINT_KEY="only-for-this-test-and-long-enough" \
-  -v "$settings/routes.yaml:/app/config/routes.yaml:ro" -v "$name-journals:/journals" "$1" >/dev/null
+  -v "$settings/routes.yaml:/app/config/routes.yaml:ro" -v "$settings/server.yaml:/app/config/server.yaml:ro" \
+  -v "$name-journals:/journals" -v "$name-checkpoints:/checkpoints:ro" "$1" >/dev/null
 docker run -d --name "$name-tailer" \
   -v "$name-journals:/journals:ro" -v "$name-checkpoints:/checkpoints" -v "$name-warc:/warc" "$2" >/dev/null
 
@@ -87,8 +94,9 @@ wait_for "the gateway answers" curl -fsS "$gateway/first"
 wait_for "the management port is reachable" curl -fsS "http://$(docker port "$name-gateway" 18888/tcp)/health"
 wait_for "the tailer prints the exchange" logged "$name-tailer" '"path":"/second"'
 stop "$name-gateway"
-docker run -d --name "$name-reaper" \
-  -v "$settings/reaper.yaml:/app/config/reaper.yaml:ro" -v "$name-journals:/journals" "$3" >/dev/null
-wait_for "the reaper deletes the segment" logged "$name-reaper" '(Deleted|Reaped) shard-.*\.r7f'
+# It sealed its segments, which the tailer reads to their end
+wait_for "the tailer is done with a segment" finished
+docker start "$name-gateway" >/dev/null
+wait_for "the gateway deletes the segment" logged "$name-gateway" 'Deleted shard-.*\.r7f: every tailer is done with it'
 stop "$name-tailer"
-stop "$name-reaper"
+stop "$name-gateway"

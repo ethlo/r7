@@ -298,6 +298,16 @@ fn highest_existing_sequence(dir: &Path, shard: u32) -> io::Result<u64> {
     Ok(highest)
 }
 
+/// Sees to it that `shard` never numbers a segment `sequence` again, before the one that has the
+/// number is deleted. Its counter says so already, unless it was lost or segments were restored
+/// without it. The caller holds the directory for this process.
+pub fn count(dir: &Path, shard: u32, sequence: u64) -> io::Result<()> {
+    if read_persisted_sequence(&sequence_path(dir, shard))? < sequence {
+        persist_sequence(dir, shard, sequence)?;
+    }
+    Ok(())
+}
+
 fn read_persisted_sequence(path: &Path) -> io::Result<u64> {
     match fs::read_to_string(path) {
         Ok(text) => text.trim().parse().map_err(|_| {

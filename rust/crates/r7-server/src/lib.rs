@@ -22,6 +22,7 @@ pub mod recording;
 pub mod reload;
 pub mod remote;
 pub mod report;
+pub mod retention;
 pub mod rules;
 pub mod runtime;
 pub mod sanitize;
