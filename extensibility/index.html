@@ -1356,7 +1356,7 @@ only the plugin's jars:</p>
 <p>The gateway will boot, the ServiceLoader will scan the plugins directory, and your custom YAML keys (<code>HasHeader</code> and <code>BlockToken</code>) will be fully operational alongside the native r7 filters.</p>
 <hr />
 <h2 id="5-the-rust-gateway">5. The Rust Gateway</h2>
-<p>The Rust gateway, published beside the Java one as <code>ghcr.io/ethlo/r7-gateway:main-rust</code>, runs the
+<p>The Rust gateway, published as <code>ghcr.io/ethlo/r7:main</code>, runs the
 same <code>routes.yaml</code> and has the same stages, but a program in Rust loads no code at run time. An
 extension is a crate, compiled into a gateway of your own; the builder image does that without a
 Rust toolchain on your machine.</p>
@@ -1431,6 +1431,8 @@ Rust toolchain on your machine.</p>
 one the struct does not have, and an <code>Err</code> from <code>new</code> refuse the configuration with the line in
 the file. Declare the crate's dependency on r7 as <code>r7 = { git = "https://github.com/ethlo/r7" }</code>;
 the builder uses its own version of r7 for it, whatever the branch or tag.</p>
+<p><code>register</code> only names what the crate adds. It runs at every start of the program, <code>r7 tail</code> and
+<code>--validate-only</code> included, so anything that needs a setting or a file belongs in <code>new</code>.</p>
 <p>A condition implements <code>Predicate</code>, or <code>ResponsePredicate</code> for the journal's <code>on_response</code> rules,
 and is registered with <code>gateway.predicate::&lt;HasHeader&gt;()</code> or <code>gateway.response_predicate::&lt;…&gt;()</code>.
 Values go from one stage or filter to the next in <code>exchange.attachments()</code>, by their type. A filter
@@ -1449,16 +1451,16 @@ in <code>info,block_token=debug</code>.</p>
 <div class="language-toml highlight"><span class="filename">plugins.toml</span><pre><span></span><code><span id="True-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">block-token</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"block-token"</span><span class="w"> </span><span class="p">}</span>
 </span><span id="True-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="n">geo</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">git</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://github.com/you/r7-geo"</span><span class="p">,</span><span class="w"> </span><span class="n">tag</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"1.2.0"</span><span class="w"> </span><span class="p">}</span>
 </span></code></pre></div>
-<p>Beside it, a Dockerfile that builds them into the gateway and puts the result in the published
+<p>Beside it, a Dockerfile that builds them into r7 and puts the result in the published
 image:</p>
-<div class="language-dockerfile highlight"><span class="filename">Dockerfile</span><pre><span></span><code><span id="True-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7-builder:main-rust</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">build</span>
+<div class="language-dockerfile highlight"><span class="filename">Dockerfile</span><pre><span></span><code><span id="True-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7-builder:main</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">build</span>
 </span><span id="True-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="k">COPY</span><span class="w"> </span>.<span class="w"> </span>/plugins
 </span><span id="True-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="k">RUN</span><span class="w"> </span>r7-build
 </span><span id="True-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>
-</span><span id="True-13-5"><a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7-gateway:main-rust</span>
+</span><span id="True-13-5"><a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7:main</span>
 </span><span id="True-13-6"><a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>build<span class="w"> </span>/out/r7<span class="w"> </span>/app/r7
 </span></code></pre></div>
-<p><code>docker build -t my-gateway .</code> makes an image that runs as the published one does, with the names
+<p><code>docker build -t my-r7 .</code> makes an image that runs as the published one does, <code>tail</code> included, with the names
 <code>BlockToken</code> and whatever <code>geo</code> registers known to <code>routes.yaml</code>. Use one version for both images. A
 complete example is in
 <a href="https://github.com/ethlo/r7/tree/main/rust/crates/example-plugin"><code>rust/crates/example-plugin</code></a>.</p>
