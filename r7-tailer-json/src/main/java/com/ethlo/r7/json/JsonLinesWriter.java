@@ -179,7 +179,7 @@ public class JsonLinesWriter implements ExchangeCompletionListener
      */
     public void writeComplete(final JournalExchange exchange, final WarcPointer warc)
     {
-        writeComplete(exchange, warc, true);
+        writeComplete(exchange, warc, true, true);
     }
 
     /**
@@ -188,13 +188,15 @@ public class JsonLinesWriter implements ExchangeCompletionListener
      * at most.
      *
      * @param warc         where the records are, or {@code null} when no WARC file holds them
-     * @param bodiesInWarc whether those records store the bodies; ignored without {@code warc}
+     * @param requestBodyInWarc whether those records store the request's body; ignored without {@code warc}
+     * @param responseBodyInWarc and the response's
      */
-    public void writeComplete(final JournalExchange exchange, final WarcPointer warc, final boolean bodiesInWarc)
+    public void writeComplete(final JournalExchange exchange, final WarcPointer warc, final boolean requestBodyInWarc,
+                              final boolean responseBodyInWarc)
     {
         try
         {
-            writeLine(exchange, null, warc, bodies && (warc == null || !bodiesInWarc));
+            writeLine(exchange, null, warc, bodies && (warc == null || !requestBodyInWarc), bodies && (warc == null || !responseBodyInWarc));
         }
         catch (IOException e)
         {
@@ -207,17 +209,19 @@ public class JsonLinesWriter implements ExchangeCompletionListener
      * fails, the bodies are taken back before the failure is rethrown, so the retry stores them
      * once; they are remembered for deduplication only once the line is written.
      *
-     * @param storeBodies whether this line's bodies are stored, in the line or in body files
+     * @param storeRequestBody whether this line's request body is stored, in the line or in body files
+     * @param storeResponseBody and its response body
      */
     private void writeLine(final JournalExchange exchange, final IncompleteReason reason, final WarcPointer warc,
-                           final boolean storeBodies) throws IOException
+                           final boolean storeRequestBody, final boolean storeResponseBody) throws IOException
     {
-        final BodyFiles.Written stored = storeBodies && bodyFiles != null
-                ? bodyFiles.write(exchange.getRequestBodyFragments(), exchange.getResponseBodyFragments())
+        final BodyFiles.Written stored = (storeRequestBody || storeResponseBody) && bodyFiles != null
+                ? bodyFiles.write(storeRequestBody ? exchange.getRequestBodyFragments() : null,
+                storeResponseBody ? exchange.getResponseBodyFragments() : null)
                 : null;
         try
         {
-            writeExchangeObject(exchange, reason, warc, storeBodies && bodyFiles == null, stored);
+            writeExchangeObject(exchange, reason, warc, storeRequestBody && bodyFiles == null, storeResponseBody && bodyFiles == null, stored);
         }
         catch (final IOException | RuntimeException e)
         {
@@ -287,7 +291,7 @@ public class JsonLinesWriter implements ExchangeCompletionListener
     {
         try
         {
-            writeLine(exchange, reason, null, bodies);
+            writeLine(exchange, reason, null, bodies, bodies);
         }
         catch (IOException e)
         {
@@ -325,7 +329,7 @@ public class JsonLinesWriter implements ExchangeCompletionListener
     {
         try
         {
-            writeLine(exchange, reason, null, bodies);
+            writeLine(exchange, reason, null, bodies, bodies);
         }
         catch (final IOException | RuntimeException e)
         {
@@ -462,11 +466,13 @@ public class JsonLinesWriter implements ExchangeCompletionListener
      *
      * @param reason null for a complete record, otherwise why it is not one
      * @param warc        where a WARC file holds the exchange, written as {@code "warc"}; null for none
-     * @param writeBodies whether the captured bodies go into this line
+     * @param writeRequestBody whether the captured request body goes into this line
+     * @param writeResponseBody and the response body
      * @param stored      where body files hold this line's bodies, written as {@code body_ref}; null for none
      */
     private void writeExchangeObject(final JournalExchange exchange, final IncompleteReason reason, final WarcPointer warc,
-                                     final boolean writeBodies, final BodyFiles.Written stored) throws IOException
+                                     final boolean writeRequestBody, final boolean writeResponseBody,
+                                     final BodyFiles.Written stored) throws IOException
     {
         final boolean hasEndEvent = reason == null || reason.hasEndEvent();
 
@@ -504,7 +510,7 @@ public class JsonLinesWriter implements ExchangeCompletionListener
         writeMap("headers", GatewayUtils.toMap(exchange.getClientRequestHeaders()));
         writeSizes(hasEndEvent, exchange.getRequestHeaderBytes(), exchange.getRequestBodyBytes());
         writeTruncated(exchange.isRequestBodyTruncated());
-        if (writeBodies)
+        if (writeRequestBody)
         {
             writeBody(exchange.getRequestBodyFragments());
         }
@@ -552,7 +558,7 @@ public class JsonLinesWriter implements ExchangeCompletionListener
         writeMap("headers", GatewayUtils.toMap(exchange.getClientResponseHeaders()));
         writeSizes(hasEndEvent, exchange.getResponseHeaderBytes(), exchange.getResponseBodyBytes());
         writeTruncated(exchange.isResponseBodyTruncated());
-        if (writeBodies)
+        if (writeResponseBody)
         {
             writeBody(exchange.getResponseBodyFragments());
         }

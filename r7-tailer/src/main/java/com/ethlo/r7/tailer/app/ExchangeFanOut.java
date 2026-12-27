@@ -99,9 +99,13 @@ final class ExchangeFanOut implements ExchangeCompletionListener
         {
             try
             {
+                // The records are of the heads that were journaled: a body whose head was lost is in none
+                final boolean bodiesInWarc = warc != null && warc.storesBodies();
                 json.writeComplete(exchange, written != null
-                        ? new JsonLinesWriter.WarcPointer(written.location().file(), written.location().offset(), written.location().length())
-                        : null, warc != null && warc.storesBodies() && headsJournaled(exchange));
+                                ? new JsonLinesWriter.WarcPointer(written.location().file(), written.location().offset(), written.location().length())
+                                : null,
+                        bodiesInWarc && exchange.getClientRequestStartLine() != null,
+                        bodiesInWarc && exchange.getClientResponseStartLine() != null);
             }
             catch (final JsonLinesWriter.LineMayHaveGotOutException e)
             {
@@ -131,16 +135,6 @@ final class ExchangeFanOut implements ExchangeCompletionListener
         {
             written.commit();
         }
-    }
-
-    /**
-     * Whether each body there is has a record. One whose head is missing from the journal has none,
-     * so it belongs in the line.
-     */
-    private static boolean headsJournaled(final JournalExchange exchange)
-    {
-        return (exchange.getClientRequestStartLine() != null || !hasBytes(exchange.getRequestBodyFragments()))
-                && (exchange.getClientResponseStartLine() != null || !hasBytes(exchange.getResponseBodyFragments()));
     }
 
     private void discard(final JournalExchange exchange, final WarcExchangeWriter.Written written, final RuntimeException cause)

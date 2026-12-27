@@ -190,6 +190,7 @@ public final class R7Tailer
     private long lastSaveNanos;
     private boolean savedOnce;
     private boolean saveFailed;
+    private boolean deliveryStalled;
 
     public R7Tailer(final Path logDir, final ExchangeCompletionListener output)
     {
@@ -290,6 +291,7 @@ public final class R7Tailer
             totalBytesRead = 0;
             totalMissingEntries = 0;
             totalCorruptEntries = 0;
+            deliveryStalled = false;
             orphanedEndsBefore = reassembler.getOrphanedEndCount();
             orphanedBodiesBefore = reassembler.getOrphanedBodyCount();
             metaCache.clear();
@@ -320,14 +322,14 @@ public final class R7Tailer
     }
 
     /**
-     * Whether the checkpoints could not be written when they last were to be. The next tick
-     * writes them again.
+     * Whether the last tick left something the next does again: an exchange the listener refused,
+     * or checkpoints that could not be written. Another tick at once would only fail again.
      */
-    public boolean isSaveFailing()
+    public boolean hasFailedWork()
     {
         synchronized (lock)
         {
-            return saveFailed;
+            return deliveryStalled || saveFailed;
         }
     }
 
@@ -769,6 +771,7 @@ public final class R7Tailer
                     Integer.MAX_VALUE,
                     scratch);
 
+            deliveryStalled |= stats.stalled();
             totalBytesRead += before - processingBuffer.remaining();
             totalMissingEntries += stats.missingEntries();
             totalCorruptEntries += stats.corruptEntriesSkipped();

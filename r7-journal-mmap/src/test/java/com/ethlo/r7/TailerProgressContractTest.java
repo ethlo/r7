@@ -78,12 +78,37 @@ class TailerProgressContractTest
         Files.move(checkpoints, dir.resolve("away"));
 
         tailer.runTick();
-        assertThat(tailer.isSaveFailing()).isTrue();
+        assertThat(tailer.hasFailedWork()).isTrue();
 
         Files.createDirectory(checkpoints);
         tailer.runTick();
-        assertThat(tailer.isSaveFailing()).isFalse();
+        assertThat(tailer.hasFailedWork()).isFalse();
         assertThat(TailerProgress.read(checkpoints).isDoneWith(0, 1)).isTrue();
+    }
+
+    @Test
+    void anExchangeThatWasRefusedIsToldUntilItIsTaken() throws IOException
+    {
+        final Path journals = Files.createDirectory(dir.resolve("journals"));
+        try (R7fJournal journal = new R7fJournal(new R7fJournalProvider(journals, 0, 256 * 1024, false)))
+        {
+            write(journal, "done", true);
+        }
+        final boolean[] full = {true};
+        final R7Tailer tailer = new R7Tailer(journals, dir.resolve("checkpoints"), (exchange) ->
+        {
+            if (full[0])
+            {
+                throw new IllegalStateException("No space left on device");
+            }
+        }, JournalIntegrityListener.NOOP, ReassemblyOptions.DEFAULTS);
+
+        tailer.runTick();
+        assertThat(tailer.hasFailedWork()).isTrue();
+
+        full[0] = false;
+        tailer.runTick();
+        assertThat(tailer.hasFailedWork()).isFalse();
     }
 
     private static void write(final R7fJournal journal, final String reqId, final boolean end) throws IOException

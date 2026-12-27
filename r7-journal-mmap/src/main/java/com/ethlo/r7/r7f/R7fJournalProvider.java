@@ -405,11 +405,24 @@ this.sequenceMarkerPath = java.util.Objects.requireNonNull(tempDir, "tempDir").r
      */
     private static void forceDirectory(final Path directory)
     {
-        if (directory != null && !JournalFiles.forceDirectory(directory))
+        if (directory == null)
         {
-            log.warn("Could not fsync the journal directory {}; the segment sequence marker is written but "
-                    + "its directory entry may not survive a power loss on this platform", directory);
+            return;
         }
+        String problem = "this platform cannot";
+        try
+        {
+            if (JournalFiles.forceDirectory(directory))
+            {
+                return;
+            }
+        }
+        catch (final IOException e)
+        {
+            problem = e.toString();
+        }
+        log.warn("Could not fsync the journal directory {}; the segment sequence marker is written but "
+                + "its directory entry may not survive a power loss: {}", directory, problem);
     }
 
     private static long sequenceOf(final String fileName)

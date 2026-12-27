@@ -57,19 +57,25 @@ public final class JournalFiles
      * after a power loss. Not every platform can open a directory for this (Windows cannot); there
      * a rename is as durable as the file system makes it.
      *
-     * @return whether it was done
+     * @return false where the platform cannot do it
+     * @throws IOException when it can, and it failed: the names may not be durable
      */
-    public static boolean forceDirectory(final Path directory)
+    public static boolean forceDirectory(final Path directory) throws IOException
     {
-        try (FileChannel channel = FileChannel.open(directory, StandardOpenOption.READ))
+        final FileChannel channel;
+        try
         {
-            channel.force(true);
-            return true;
+            channel = FileChannel.open(directory, StandardOpenOption.READ);
         }
         catch (final IOException | UnsupportedOperationException e)
         {
             return false;
         }
+        try (channel)
+        {
+            channel.force(true);
+        }
+        return true;
     }
 
     private static boolean isPosix(final Path path)

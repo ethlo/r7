@@ -95,7 +95,7 @@ public final class TailerRunner
 
         while (!Thread.currentThread().isInterrupted())
         {
-            if (tick(tailer::runTick, output, journalDir) && !tailer.isSaveFailing())
+            if (tick(tailer::runTick, output, journalDir) && !tailer.hasFailedWork())
             {
                 // Returns as soon as the gateway commits something, or after poll_interval.
                 tailer.awaitNewData(config.pollInterval());
