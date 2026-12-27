@@ -2,6 +2,8 @@
 //! its rules, records held until a level says they are written, headers and query values
 //! redacted, bodies capped and checksummed over exactly what the journal kept.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
 use r7_config::safe_headers::HeaderNameSet;
@@ -82,30 +84,46 @@ pub struct Policy {
     pub on_response: Vec<Arc<Rule>>,
 }
 
+/// The rules compiled for one configuration, by declaration: every route that inherits a rule
+/// has the same one, with one count of its failures and one warning.
+#[derive(Default)]
+pub struct Rules(HashMap<*const r7_core::build::JournalRule, Arc<Rule>>);
+
+impl Rules {
+    fn compiled(&mut self, declared: &[Arc<r7_core::build::JournalRule>]) -> Result<Vec<Arc<Rule>>, String> {
+        declared
+            .iter()
+            .map(|rule| match self.0.entry(Arc::as_ptr(rule)) {
+                Entry::Occupied(known) => Ok(known.get().clone()),
+                Entry::Vacant(new) => Ok(new.insert(Arc::new(Rule::build(rule)?)).clone()),
+            })
+            .collect()
+    }
+}
+
 impl Policy {
-    pub fn build(policy: &JournalPolicy) -> Result<Policy, String> {
-        let rules = |rules: &[Arc<r7_core::build::JournalRule>]| {
-            rules
-                .iter()
-                .map(|r| Rule::build(r).map(Arc::new))
-                .collect::<Result<Vec<_>, _>>()
-        };
+    /// `rules`: those compiled so far for this configuration, which outlives the build.
+    pub fn build(policy: &JournalPolicy, rules: &mut Rules) -> Result<Policy, String> {
         Ok(Policy {
             request: crate::rules::level(policy.request),
             response: crate::rules::level(policy.response),
             request_truncate_at: policy.request_truncate_at,
             response_truncate_at: policy.response_truncate_at,
-            on_request: rules(&policy.on_request)?,
-            on_response: rules(&policy.on_response)?,
+            on_request: rules.compiled(&policy.on_request)?,
+            on_response: rules.compiled(&policy.on_response)?,
         })
     }
 
-    /// Whether anything could be journaled: a level above NONE, or a rule that could raise one.
+    /// Whether anything could be journaled: a level above NONE, the policy's own or a rule's.
     pub fn may_journal(&self) -> bool {
-        self.request != Level::None
-            || self.response != Level::None
-            || !self.on_request.is_empty()
-            || !self.on_response.is_empty()
+        let raises = |level: Option<Level>| level.is_some_and(|l| l != Level::None);
+        raises(Some(self.request))
+            || raises(Some(self.response))
+            || self
+                .on_request
+                .iter()
+                .chain(&self.on_response)
+                .any(|rule| raises(rule.request) || raises(rule.response))
     }
 }
 
