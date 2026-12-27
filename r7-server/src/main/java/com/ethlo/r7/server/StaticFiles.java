@@ -152,8 +152,15 @@ public final class StaticFiles
             final Path base = e.getFile() != null ? baseOf(request, Path.of(e.getFile())) : request.directories().getFirst();
             if (warnedDenied.add(base))
             {
-                logger.warn("Static content under {} is not readable by the user r7 runs as ({}): {}. "
-                        + "Make it readable to that user, e.g. chmod -R a+rX, or run the container as the owner.", base, System.getProperty("user.name"), e.getFile());
+                if (e.getReason() != null)
+                {
+                    logger.warn("Static content under {} is refused: {}: {}", base, e.getReason(), e.getFile());
+                }
+                else
+                {
+                    logger.warn("Static content under {} is not readable by the user r7 runs as ({}): {}. "
+                            + "Make it readable to that user, e.g. chmod -R a+rX, or run the container as the owner.", base, System.getProperty("user.name"), e.getFile());
+                }
             }
             target.answer(403, new byte[0]);
         }
@@ -478,8 +485,7 @@ public final class StaticFiles
         {
             if (!(directory instanceof SecureDirectoryStream<Path> secure))
             {
-                final SeekableByteChannel channel = Files.newByteChannel(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
-                return opened(channel, () -> Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
+                return openWithoutDirectoryHandles(file, relative);
             }
             SecureDirectoryStream<Path> current = secure;
             for (int i = 0; i < relative.getNameCount() - 1; i++)
@@ -498,6 +504,23 @@ public final class StaticFiles
         {
             directory.close();
         }
+    }
+
+    /**
+     * Where the file system offers no directory handles to open relative to (Windows), only the
+     * last name can be opened without following a link. A directory above it could be swapped
+     * for a link between the check and the open, so a file below a subdirectory is refused
+     * rather than served on trust.
+     */
+    static OpenFile openWithoutDirectoryHandles(final Path file, final Path relative) throws IOException
+    {
+        if (relative.getNameCount() > 1)
+        {
+            throw new AccessDeniedException(file.toString(), null,
+                    "this file system cannot open a file below a subdirectory without following links; set follow_symlinks: true to serve it");
+        }
+        final SeekableByteChannel channel = Files.newByteChannel(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
+        return opened(channel, () -> Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
     }
 
     private interface Attributes
