@@ -28,6 +28,7 @@ the change: it is the user-visible part of it.
 | `vectors/` | `CompatVectorsTest` (r7-server-blocking); `yaml-trees.json`: `YamlTreeVectorsTest` (r7-config); `yaml-binding.json`: `YamlBindingVectorsTest` (r7-server-blocking); `url-keys.json`: `OutputsCompatTest` (r7-tailer) |
 | `journal/` | `JournalCompatTest` (r7-tailer) |
 | `outputs/` | `OutputsCompatTest` (r7-tailer) |
+| `checkpoints/` | `CheckpointCompatTest` (r7-tailer) |
 | `http/` | `HttpCompatTest` (r7-helidon) |
 | `management/` | `ManagementCompatTest` (r7-helidon) |
 
@@ -151,6 +152,21 @@ point at the right frames is checked before they are replaced. The Rust tailer d
 
 `-Dr7.compat.outputs.generate=true` writes a new segment; the expected files must then be
 regenerated too.
+
+## Checkpoints (`checkpoints/`)
+
+Either tailer can carry on where the other stopped, so each must leave the same checkpoint file
+and read it. The cases are one journal uncompressed (`codec0`) and as zstd batches (`codec2`), of
+two sealed segments. A first run sees only the first segment, and its consumer refuses the
+exchange `refused`; a second run starts from the file and sees both.
+
+| File | Holds |
+| --- | --- |
+| `checkpoints.properties` | What the first run leaves in `.r7_checkpoints`, in order and without the time. Where two exchanges began in one batch, the last number of `open.0` may be the sequence of either |
+| `expected-before.txt`, `expected-after.txt` | The exchanges each run delivers, with their request bodies |
+
+The segments are inputs: `-Dr7.compat.checkpoints.generate=true` writes new ones. The Rust tailer
+does the same in `rust/crates/r7-tailer/tests/checkpoints.rs`.
 
 ## HTTP scripts (`http/`)
 
