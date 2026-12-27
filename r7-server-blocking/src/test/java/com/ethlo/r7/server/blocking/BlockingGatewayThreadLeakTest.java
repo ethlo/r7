@@ -8,13 +8,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
 import java.util.concurrent.ForkJoinWorkerThread;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.ethlo.r7.ShardedJournalWriter;
 import com.ethlo.r7.config.ConfigurationException;
+import com.ethlo.r7.journal.api.JournalNotStoppedException;
+import com.ethlo.r7.r7f.R7fJournal;
+import com.ethlo.r7.r7f.R7fJournalProvider;
 
 /**
  * A servlet container creates a gateway on every deploy and closes it on every undeploy, in a
@@ -55,6 +60,21 @@ class BlockingGatewayThreadLeakTest
         assertNoThreadsBeyond(before);
     }
 
+    /**
+     * It would seal or delete the segments the first is writing.
+     */
+    @Test
+    void aSecondGatewayOnTheSameWorkDirIsRefused() throws IOException
+    {
+        final Path routes = Files.writeString(this.dir.resolve("routes.yaml"), ROUTES);
+        final Path server = serverFile();
+        final BlockingGateway first = new BlockingGateway(routes, server);
+        assertThatThrownBy(() -> new BlockingGateway(routes, server))
+                .hasMessageStartingWith("another gateway is using the journal in ");
+        first.close();
+        new BlockingGateway(routes, server).close();
+    }
+
     @Test
     void aGatewayThatFailsToStartLeavesNoThreadsBehind() throws IOException
     {
@@ -71,6 +91,38 @@ class BlockingGatewayThreadLeakTest
         }
 
         assertNoThreadsBeyond(before);
+    }
+
+    @Test
+    void anInterruptedStartStillWaitsForTheJournalToOpenAndClose()
+    {
+        final FutureTask<ShardedJournalWriter<R7fJournal>> opening = new FutureTask<>(() -> {
+            Thread.sleep(200);
+            return new ShardedJournalWriter<>(1, _ -> new R7fJournal(new R7fJournalProvider(this.dir, 0, 1 << 20, false)));
+        });
+        Thread.ofPlatform().daemon().start(opening);
+        Thread.currentThread().interrupt();
+        final boolean stopped = BlockingGateway.abandon(opening);
+        // Kept for the caller, and cleared for the next test
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(stopped).isTrue();
+        assertThat(this.dir.toFile().list((_, name) -> name.endsWith(".flux"))).isEmpty();
+    }
+
+    @Test
+    void aJournalThatDidNotOpenSaysWhetherAnyOfItGoesOn()
+    {
+        assertThat(BlockingGateway.abandon(failed(new IllegalStateException("no room")))).isTrue();
+        assertThat(BlockingGateway.abandon(failed(new JournalNotStoppedException("still writing")))).isFalse();
+    }
+
+    private static FutureTask<ShardedJournalWriter<R7fJournal>> failed(final RuntimeException failure)
+    {
+        final FutureTask<ShardedJournalWriter<R7fJournal>> opening = new FutureTask<>(() -> {
+            throw failure;
+        });
+        opening.run();
+        return opening;
     }
 
     private Path serverFile() throws IOException

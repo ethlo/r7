@@ -1,0 +1,13 @@
+{
+  "echo.client_statuses.205" : 3,
+  "echo.egress.header_bytes" : 48,
+  "echo.egress.total_bytes" : 48,
+  "echo.ingress.header_bytes" : 173,
+  "echo.ingress.total_bytes" : 173,
+  "echo.total" : 3,
+  "echo.upstream" : 3,
+  "echo.upstream_statuses.205" : 3,
+  "listener.bytes_received" : 173,
+  "listener.bytes_sent" : 48,
+  "listener.request_count" : 3
+}
