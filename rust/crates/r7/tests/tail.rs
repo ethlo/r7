@@ -35,8 +35,8 @@ impl Program {
         Program { dir, journal }
     }
 
-    fn start(&self) -> Child {
-        command(&self.dir).spawn().expect("started")
+    fn start(&self) -> Running {
+        Running(command(&self.dir).spawn().expect("started"))
     }
 
     fn write(&self, ids: std::ops::Range<usize>) {
@@ -56,6 +56,30 @@ impl Program {
             ids.extend(text.split_inclusive('\n').filter(|l| l.ends_with('\n')).map(id_of));
         }
         ids
+    }
+}
+
+/// Does not outlive a test that fails.
+struct Running(Child);
+
+impl std::ops::Deref for Running {
+    type Target = Child;
+
+    fn deref(&self) -> &Child {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Running {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.0
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 
@@ -164,12 +188,12 @@ fn no_exchange_is_lost_to_a_kill() {
             running.wait().expect("waited");
         });
     }
-    let running = program.start();
+    let mut running = program.start();
     let all = ids(0..4 * EACH);
     let last = all.last().expect("some");
     wait_until("the last line is written", || program.lines_in_files().contains(last));
     send(&running, Signal::TERM);
-    assert_eq!(running.wait_with_output().expect("waited").status.code(), Some(143));
+    assert_eq!(running.wait().expect("waited").code(), Some(143));
 
     let lines = program.lines_in_files();
     let missing: Vec<&String> = all.iter().filter(|id| !lines.contains(id)).collect();
@@ -224,7 +248,7 @@ fn what_fails_is_tried_again_each_interval() {
             &format!("program-retried-{name}"),
             "warc:\n  output_dir: warc\n  max_file_size: 64KB\njson:\n  enabled: false\n",
         );
-        let mut running = command(&program.dir).stderr(Stdio::piped()).spawn().expect("started");
+        let mut running = Running(command(&program.dir).stderr(Stdio::piped()).spawn().expect("started"));
         let stderr = BufReader::new(running.stderr.take().expect("piped"));
         let failed = Arc::new(AtomicUsize::new(0));
         let counted = failed.clone();
