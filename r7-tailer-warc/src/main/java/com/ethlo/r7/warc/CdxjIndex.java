@@ -1,7 +1,9 @@
 package com.ethlo.r7.warc;
 
+import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.net.URI;
@@ -17,6 +19,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.netpreserve.jwarc.MediaType;
+import org.netpreserve.jwarc.ParsingException;
 import org.netpreserve.jwarc.URIs;
 import org.netpreserve.jwarc.WarcCaptureRecord;
 import org.netpreserve.jwarc.WarcReader;
@@ -25,6 +28,8 @@ import org.netpreserve.jwarc.WarcRequest;
 import org.netpreserve.jwarc.WarcResponse;
 import org.netpreserve.jwarc.WarcRevisit;
 import org.netpreserve.jwarc.cdx.CdxFormat;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.ethlo.r7.r7f.JournalFiles;
 import com.github.luben.zstd.Zstd;
@@ -49,6 +54,8 @@ import com.github.luben.zstd.ZstdInputStream;
  */
 public final class CdxjIndex
 {
+    private static final Logger logger = LoggerFactory.getLogger(CdxjIndex.class);
+
     private CdxjIndex()
     {
     }
@@ -153,16 +160,16 @@ public final class CdxjIndex
                 }
                 pending = null;
 
-                if (record instanceof WarcRequest request)
+                if (isRequest(record))
                 {
                     // The first request record of an exchange is the client's; a second one is
                     // the forwarded request to the upstream.
-                    final String exchange = request.headers().first("WARC-R7-Request-Id").orElse(null);
+                    final String exchange = record.headers().first("WARC-R7-Request-Id").orElse(null);
                     if (exchange == null || !exchange.equals(clientRequestExchange))
                     {
                         clientRequestExchange = exchange;
-                        clientRequestId = request.id();
-                        clientRequestMethod = request.http().method();
+                        clientRequestId = record.id();
+                        clientRequestMethod = method(record);
                     }
                 }
                 else if (record instanceof WarcResponse || record instanceof WarcRevisit)
@@ -170,7 +177,7 @@ public final class CdxjIndex
                     final WarcCaptureRecord capture = (WarcCaptureRecord) record;
                     // Status and mime come from the HTTP header block: parse it while the
                     // record is still open.
-                    if (capture.contentType().base().equals(MediaType.HTTP))
+                    try
                     {
                         if (capture instanceof WarcResponse response)
                         {
@@ -180,6 +187,13 @@ public final class CdxjIndex
                         {
                             ((WarcRevisit) capture).http();
                         }
+                    }
+                    catch (final ParsingException e)
+                    {
+                        // One response left out of the index, rather than a file that can never be
+                        // sealed and a tailer that stops with it.
+                        logger.warn("The response at offset {} of {} is not indexed: its HTTP head cannot be parsed", offset, filename, e);
+                        return;
                     }
                     pending = capture;
                     pendingOffset = offset;
@@ -200,12 +214,28 @@ public final class CdxjIndex
     }
 
     /**
+     * Whether {@code record} holds a request: a {@code request} record, or the {@code revisit} a
+     * request with an already archived body becomes.
+     */
+    private static boolean isRequest(final WarcRecord record) throws IOException
+    {
+        return record instanceof WarcRequest
+                || (record instanceof WarcRevisit && record.contentType().equals(MediaType.HTTP_REQUEST));
+    }
+
+    private static String method(final WarcRecord request) throws IOException
+    {
+        final String startLine = new BufferedReader(new InputStreamReader(request.body().stream(), StandardCharsets.ISO_8859_1)).readLine();
+        return startLine == null ? null : startLine.split(" ", 2)[0];
+    }
+
+    /**
      * True when {@code next} is the client response written directly after the upstream
      * response {@code upstream}, naming it in {@code WARC-Concurrent-To}.
      */
-    private static boolean isClientResponseOf(final WarcRecord next, final WarcCaptureRecord upstream)
+    private static boolean isClientResponseOf(final WarcRecord next, final WarcCaptureRecord upstream) throws IOException
     {
-        return (next instanceof WarcResponse || next instanceof WarcRevisit)
+        return (next instanceof WarcResponse || next instanceof WarcRevisit) && !isRequest(next)
                 && ((WarcCaptureRecord) next).concurrentTo().contains(upstream.id());
     }
 
