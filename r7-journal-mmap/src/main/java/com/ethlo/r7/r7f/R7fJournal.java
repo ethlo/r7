@@ -33,6 +33,7 @@ import com.ethlo.r7.api.IpSource;
 import com.ethlo.r7.journal.api.BodyChecksum;
 import com.ethlo.r7.journal.api.Journal;
 import com.ethlo.r7.journal.api.JournalLevel;
+import com.ethlo.r7.journal.api.JournalNotStoppedException;
 import com.ethlo.r7.r7f.fbs.ClientRequest;
 import com.ethlo.r7.r7f.fbs.DeltaBase;
 import com.ethlo.r7.r7f.fbs.DeltaOp;
@@ -266,8 +267,25 @@ public final class R7fJournal implements Journal
         this.faultAhead = FaultAhead.create(provider.isPreFault());
         this.compressionLevel = provider.getCompressionLevel();
         this.codec = compressionLevel > 0 ? R7fConstants.CODEC_ZSTD_BATCH : R7fConstants.CODEC_NONE;
-        this.commitSignal = provider.openCommitSignal();
-        rotateSegment();
+        try
+        {
+            this.commitSignal = provider.openCommitSignal();
+            rotateSegment();
+        }
+        catch (final RuntimeException | Error e)
+        {
+            // Its warmer would go on creating segments
+            try
+            {
+                provider.close();
+            }
+            catch (final JournalNotStoppedException stillRunning)
+            {
+                stillRunning.addSuppressed(e);
+                throw stillRunning;
+            }
+            throw e;
+        }
         this.batcher = compressionLevel > 0 ? new Batcher(provider.getShardId()) : null;
     }
 
@@ -1527,7 +1545,7 @@ public final class R7fJournal implements Journal
             // Sealing now would close the segment under a writer that may still place a
             // batch, and that batch would be refused and lost. Left open, the segment stays
             // .flux and recovery seals it after what the writer did place.
-            return;
+            throw new IOException("Journal shard " + provider.getShardId() + "'s writer thread did not stop in time");
         }
         closeSegments();
     }
@@ -1615,6 +1633,7 @@ if (finalizer.isAlive())
             catch (final InterruptedException e)
             {
                 Thread.currentThread().interrupt();
+                finalizerFailure = new IOException("Interrupted while waiting for rotated segments to be finalized", e);
                 logger.warn("Interrupted while waiting for rotated segments to be finalized");
                 return;
             }

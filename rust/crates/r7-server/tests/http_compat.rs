@@ -699,12 +699,19 @@ fn check_counters(
     // What Helidon refuses never reaches the Java gateway; what hyper lets through and r7 refuses
     // is a request its listener counts
     let refused_by_helidon = expected.is_empty();
-    // Read from the upstream, and not sent: a 204 or 304 has no body. Java counts it as sent
-    let unsent = expected.keys().any(|n| n.ends_with(".client_statuses.204"));
+    // Read from the upstream, and not sent: a filter made the answer a 204 or 205, which has no
+    // body. Java counts it as sent
+    let unsent: i64 = (expected.keys())
+        .filter_map(|n| {
+            n.strip_suffix(".client_statuses.204")
+                .or_else(|| n.strip_suffix(".client_statuses.205"))
+        })
+        .filter_map(|route| expected.get(&format!("{route}.egress.body_bytes")))
+        .sum();
     for name in names {
         let (java, rust) = (expected.get(name).unwrap_or(&0), added.get(name).unwrap_or(&0));
         let allowed = name.starts_with("listener.") && refused_by_helidon
-            || name == "listener.bytes_sent" && unsent && rust < java;
+            || name == "listener.bytes_sent" && java - rust == unsent;
         if java != rust && !allowed {
             problems.push(format!("{name}: expected {java}, was {rust}"));
         }

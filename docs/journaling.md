@@ -588,7 +588,7 @@ mounts enforce it:
 
 | | `r7-journals` | a tailer's checkpoints | a tailer's output |
 | --- | --- | --- | --- |
-| gateway | writes (segments, `.seq`, `.ctl`) | — | — |
+| gateway | writes (segments, `.seq`, `.ctl`, `gateway.lock`) | — | — |
 | tailer | reads | writes its own | writes its own |
 | reaper | deletes sealed and quarantined segments | reads | — |
 
