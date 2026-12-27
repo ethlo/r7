@@ -256,8 +256,14 @@ fn status_and_metrics_are_java_s_after_the_same_requests() {
     std::thread::sleep(Duration::from_millis(200));
     let mut status = gateway.status();
     let settings = json!({"ttl": "7d", "tailers": [], "min_age": "1h"});
+    let mut retention = take_retention(&mut status);
+    let last_sweep = retention[2]["last_sweep"].take();
+    assert!(
+        last_sweep.is_string(),
+        "it swept before the journal opened: {last_sweep}"
+    );
     let swept = json!({"last_sweep": null, "segments_deleted": 0, "problem": null});
-    assert_eq!(take_retention(&mut status), [settings.clone(), settings, swept]);
+    assert_eq!(retention, [settings.clone(), settings, swept]);
     let status = normalised(status);
     let expected: Value = serde_json::from_str(&read("expected-status.json")).expect("JSON");
     let pretty = |value: &Value| serde_json::to_string_pretty(value).expect("JSON");
