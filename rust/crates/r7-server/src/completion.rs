@@ -13,6 +13,7 @@ use hyper::body::{Body, Frame, SizeHint};
 use crate::body::{BoxError, RtBody};
 use crate::breaker::{Mark, Outcome, OutcomeKind};
 use crate::filters::RtFilter;
+use crate::recording::Finished;
 use crate::runtime::Route;
 
 /// What the completed filters are told about one exchange.
@@ -29,6 +30,10 @@ pub struct Completion {
     pub upgraded: bool,
     /// Whether the client got r7's own answer after the relay failed, even past a head
     pub own_answer: bool,
+    /// What is journaled of the exchange, if anything
+    pub journal: Option<Arc<Finished>>,
+    /// Whether the client gets the upstream's response, and not r7's own
+    pub relayed: bool,
 }
 
 /// How the response body ended.
@@ -74,6 +79,9 @@ impl Completion {
 
     /// Runs the completed filters, in reverse.
     pub fn complete(self, ending: Ending) {
+        if let Some(journal) = &self.journal {
+            journal.complete(self.relayed && ending == Ending::Delivered);
+        }
         let outcome = self.outcome(ending);
         for filter in self.route.completed.iter().rev() {
             if let RtFilter::CircuitBreaker(breaker) = filter.as_ref() {
@@ -121,8 +129,12 @@ impl Drop for Completing {
             let Some(record) = self.record.take() else { return };
             match tokio::runtime::Handle::try_current() {
                 Ok(handle) => {
-                    let body = std::mem::replace(&mut self.inner, crate::body::empty());
-                    handle.spawn(async move { record.complete(drain(body).await) });
+                    let rest = Completing {
+                        inner: std::mem::replace(&mut self.inner, crate::body::empty()),
+                        record: Some(record),
+                        bodiless: false,
+                    };
+                    handle.spawn(async move { drain(RtBody::new(rest)).await });
                 }
                 Err(_) => record.complete(Ending::Delivered),
             }
@@ -153,7 +165,19 @@ impl Body for Completing {
         match &polled {
             Poll::Ready(None) => self.end(Ending::Delivered),
             Poll::Ready(Some(Err(_))) => self.end(Ending::BodyFailed),
-            _ => {}
+            Poll::Ready(Some(Ok(frame))) => {
+                if let Some(data) = frame.data_ref()
+                    && let Some(record) = &mut self.record
+                    && let Some(journal) = &record.journal
+                    && !journal.recorder().response_body(data)
+                {
+                    // Not the upstream's failure: the client gets no more than was recorded
+                    record.own_answer = true;
+                    self.end(Ending::BodyFailed);
+                    return Poll::Ready(Some(Err("response body not journaled".into())));
+                }
+            }
+            Poll::Pending => {}
         }
         polled
     }

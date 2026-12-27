@@ -1,12 +1,15 @@
 //! The r7 gateway. Without arguments it runs the data plane; `--validate-only` checks a
-//! configuration and exits. The journal and the management listener come in later milestones.
+//! configuration and exits. The management listener comes in a later milestone.
 
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 
 use r7_core::check;
+use r7_server::recording::Journaling;
 use r7_server::reload::Gateway;
 use r7_server::runtime::Runtime;
+use tokio::signal::unix::{SignalKind, signal};
 
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -55,7 +58,14 @@ fn run() -> ExitCode {
     // One worker per core this process may run on (its cpuset or affinity, not the host's)
     let workers = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     r7_server::workers::configure(workers);
-    let runtime = match Runtime::new(&loaded.server, &loaded.snapshot) {
+    let journaling = match Journaling::open(&loaded.server, &env) {
+        Ok(journaling) => journaling,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::from(1);
+        }
+    };
+    let runtime = match Runtime::new(&loaded.server, &loaded.snapshot, Some(journaling.clone())) {
         Ok(runtime) => runtime,
         Err(message) => {
             eprintln!("{message}");
@@ -71,28 +81,26 @@ fn run() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    eprintln!("r7 gateway listening on {address}");
     let gateway = Gateway::new(runtime);
     let first = listeners.remove(0);
-    for (index, listener) in listeners.into_iter().enumerate() {
-        let gateway = gateway.clone();
-        let spawned = std::thread::Builder::new()
-            .name(format!("r7-worker-{}", index + 1))
-            .spawn(move || {
-                if let Err(message) = worker(index + 1, listener, gateway, |_| {}) {
-                    eprintln!("{message}");
-                    std::process::exit(1);
-                }
-            });
-        if let Err(e) = spawned {
-            eprintln!("cannot start a worker: {e}");
-            return ExitCode::from(1);
-        }
-    }
-    // Worker 0 is this thread, and it also watches routes.yaml
+    // Worker 0 is this thread, and it also watches routes.yaml and waits for the signal to stop
+    let others = Arc::new(Mutex::new(Vec::new()));
     let server = loaded.server.clone();
     let (routes_modified, routes_bytes) = (loaded.routes_modified, loaded.routes_bytes);
-    let reloads = move |gateway: &Arc<Gateway>| {
+    // Kept until the journal is closed: it holds the lock on the journal's directory
+    let held = journaling.clone();
+    let signalled = Arc::new(AtomicU8::new(0));
+    let signal = signalled.clone();
+    let workers = others.clone();
+    let also = move |gateway: &Arc<Gateway>| {
+        // Before anything is served: a signal that nobody waits for ends the process at once,
+        // with exchanges open and the journal unsealed
+        stop_on_signals(gateway, &signal)?;
+        for (index, listener) in listeners.into_iter().enumerate() {
+            let thread = spawn_worker(index + 1, listener, gateway.clone())?;
+            workers.lock().unwrap_or_else(|e| e.into_inner()).push(thread);
+        }
+        eprintln!("r7 gateway listening on {address}");
         let env: r7_server::reload::Env =
             Arc::new(|name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned()));
         let routes = r7_core::check::routes_file(&|name| env(name));
@@ -103,36 +111,80 @@ fn run() -> ExitCode {
                 modified: routes_modified,
                 content: &routes_bytes,
             },
-            r7_server::reload::builder(server, env),
+            r7_server::reload::builder(server, env, Some(journaling)),
         ));
+        Ok(())
     };
-    match worker(0, first, gateway, reloads) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            eprintln!("{message}");
-            ExitCode::from(1)
-        }
+    if let Err(message) = worker(0, first, gateway, also) {
+        eprintln!("{message}");
+        return ExitCode::from(1);
     }
+    let others = std::mem::take(&mut *others.lock().unwrap_or_else(|e| e.into_inner()));
+    for thread in others {
+        let _ = thread.join();
+    }
+    // Every worker is gone, and with it every exchange: nothing is written after this
+    if let Err(e) = held.journal.close() {
+        eprintln!("the journal was not closed cleanly, and is recovered at the next start: {e}");
+    }
+    ExitCode::from(128 + signalled.load(Ordering::Relaxed))
 }
 
-/// One worker: a single-threaded runtime serving `listener` until it fails; `also` starts more
-/// on it first.
+/// Stops the gateway on SIGTERM or SIGINT, and says which it was in `signalled`: the exit status
+/// is then 128 more, as a shell's and Java's is.
+fn stop_on_signals(gateway: &Arc<Gateway>, signalled: &Arc<AtomicU8>) -> Result<(), String> {
+    for kind in [SignalKind::terminate(), SignalKind::interrupt()] {
+        let mut signals = signal(kind).map_err(|e| format!("cannot listen for signals: {e}"))?;
+        let (gateway, signalled) = (gateway.clone(), signalled.clone());
+        tokio::spawn(async move {
+            signals.recv().await;
+            let number = u8::try_from(kind.as_raw_value()).unwrap_or(0);
+            let _ = signalled.compare_exchange(0, number, Ordering::Relaxed, Ordering::Relaxed);
+            gateway.stop();
+        });
+    }
+    Ok(())
+}
+
+/// A worker on a thread of its own; the gateway does not go on without one of them.
+fn spawn_worker(
+    index: usize,
+    listener: std::net::TcpListener,
+    gateway: Arc<Gateway>,
+) -> Result<std::thread::JoinHandle<()>, String> {
+    std::thread::Builder::new()
+        .name(format!("r7-worker-{index}"))
+        .spawn(move || {
+            if let Err(message) = worker(index, listener, gateway, |_| Ok(())) {
+                eprintln!("{message}");
+                std::process::exit(1);
+            }
+        })
+        .map_err(|e| format!("cannot start a worker: {e}"))
+}
+
+/// One worker: a single-threaded runtime serving `listener` until the gateway stops or it fails;
+/// `also` starts more on it first.
 fn worker(
     index: usize,
     listener: std::net::TcpListener,
     gateway: Arc<Gateway>,
-    also: impl FnOnce(&Arc<Gateway>),
+    also: impl FnOnce(&Arc<Gateway>) -> Result<(), String>,
 ) -> Result<(), String> {
     r7_server::workers::enter(index);
     let tokio = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| format!("cannot start the runtime: {e}"))?;
-    tokio.block_on(async move {
+    let served = tokio.block_on(async move {
         let listener = tokio::net::TcpListener::from_std(listener).map_err(|e| format!("the listener failed: {e}"))?;
-        also(&gateway);
+        also(&gateway)?;
         r7_server::server::serve_gateway(listener, gateway)
             .await
             .map_err(|e| format!("the listener failed: {e}"))
-    })
+    });
+    // Ends the exchanges still open, which records them, but does not wait for blocking work: a
+    // password check or a file system that hangs would keep the journal from being sealed
+    tokio.shutdown_background();
+    served
 }

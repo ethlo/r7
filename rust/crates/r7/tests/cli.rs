@@ -98,10 +98,20 @@ fn no_arguments_without_a_routes_file_exit_1() {
     );
 }
 
-#[test]
-fn no_arguments_serve_the_routes() {
-    use std::io::{Read, Write};
-    let dir = scratch("serve");
+/// The gateway as a process of its own, once it says it listens.
+struct Serving {
+    child: std::process::Child,
+    port: u16,
+    dir: PathBuf,
+}
+
+fn serve(name: &str) -> Serving {
+    serve_behind(name, "")
+}
+
+/// `filters`: before the one that answers.
+fn serve_behind(name: &str, filters: &str) -> Serving {
+    let dir = scratch(name);
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -109,12 +119,12 @@ fn no_arguments_serve_the_routes() {
         .port();
     std::fs::write(
         dir.join("routes.yaml"),
-        "routes:\n  - id: hello\n    match:\n      - PathPrefix:\n          prefix: /\n    filters:\n      - ReturnResponse:\n          status: 200\n          body: hello\n",
+        format!("routes:\n  - id: hello\n    match:\n      - PathPrefix:\n          prefix: /\n    filters:\n{filters}      - ReturnResponse:\n          status: 200\n          body: hello\n    journal:\n      response:\n        level: METADATA\n"),
     )
     .unwrap();
     std::fs::write(
         dir.join("server.yaml"),
-        format!("server:\n  host: 127.0.0.1\n  port: {port}\n"),
+        format!("server:\n  host: 127.0.0.1\n  port: {port}\nstorage:\n  work_dir: {0}/journal\n  shard_count: 1\n  shard_size: 1MB\n", dir.display()),
     )
     .unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_r7"))
@@ -140,15 +150,92 @@ fn no_arguments_serve_the_routes() {
         let _ = child.kill();
         panic!("the gateway did not listen: {e}");
     }
-    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-    stream
-        .write_all(b"GET / HTTP/1.1\r\nHost: a.example\r\nConnection: close\r\n\r\n")
-        .unwrap();
-    let mut response = String::new();
-    let read = stream.read_to_string(&mut response);
-    let _ = child.kill();
-    let _ = child.wait();
-    read.unwrap();
+    Serving { child, port, dir }
+}
+
+impl Serving {
+    fn get(&self) -> String {
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream
+            .write_all(b"GET / HTTP/1.1\r\nHost: a.example\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        response
+    }
+}
+
+impl Serving {
+    fn signal(&self, name: &str) {
+        let pid = self.child.id().to_string();
+        assert!(
+            Command::new("kill")
+                .args(["-s", name, &pid])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+
+    fn assert_sealed(&self) {
+        let files: Vec<String> = std::fs::read_dir(self.dir.join("journal"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        let ending = |extension: &str| files.iter().filter(|f| f.ends_with(extension)).count();
+        assert_eq!((ending(".r7f"), ending(".flux")), (1, 0), "{files:?}");
+    }
+}
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn no_arguments_serve_the_routes() {
+    let response = serve("serve").get();
     assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
     assert!(response.ends_with("\r\n\r\nhello"), "{response}");
+}
+
+#[test]
+fn a_signal_stops_it_with_the_journal_sealed() {
+    for (signal, status) in [("TERM", 143), ("INT", 130)] {
+        let mut gateway = serve(&format!("signal-{signal}"));
+        gateway.get();
+        gateway.signal(signal);
+        assert_eq!(gateway.child.wait().unwrap().code(), Some(status));
+        gateway.assert_sealed();
+    }
+}
+
+/// A password check that takes minutes must not keep the journal from being sealed.
+#[test]
+fn a_stop_does_not_wait_for_blocking_work() {
+    use std::io::Write;
+    // A hash of "secret" with its cost raised from 4
+    let hash = "$2y$22$AsEmuDaPRbhrusg7umS7.uTETPid/I.NLn1aoR7Q2absOf0.cY1WS";
+    let mut gateway = serve_behind(
+        "blocking",
+        &format!("      - BasicAuth: {{realm: Members, users: [\"alice:{hash}\"]}}\n"),
+    );
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", gateway.port)).unwrap();
+    stream
+        .write_all(b"GET / HTTP/1.1\r\nHost: a.example\r\nAuthorization: Basic YWxpY2U6YQ==\r\n\r\n")
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let stopped = std::time::Instant::now();
+    gateway.signal("TERM");
+    assert_eq!(gateway.child.wait().unwrap().code(), Some(143));
+    assert!(
+        stopped.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        stopped.elapsed()
+    );
+    gateway.assert_sealed();
 }

@@ -7,11 +7,13 @@ use std::sync::Arc;
 use r7_config::cidr::CidrRange;
 use r7_config::server::ServerConfig;
 use r7_core::build::{BuiltRoute, Level, Snapshot};
-use r7_core::routes::TargetStateOverride;
+use r7_core::routes::{TargetStateOverride, UNROUTED_ROUTE_ID};
 
 use crate::filters::RtFilter;
 use crate::health::HealthSpec;
+use crate::journaling::{Policy, Rules};
 use crate::matching::{Cond, OverBudget, RequestView};
+use crate::recording::Journaling;
 use crate::remote::RemoteAddressResolver;
 use crate::upstream::{Options, Upstream};
 
@@ -65,6 +67,9 @@ impl Settings {
 /// A route as requests run through it.
 pub struct Route {
     pub id: String,
+    pub group: Option<String>,
+    /// What is journaled of its requests; `None` when nothing can be, whatever the rules decide.
+    pub journal: Option<Arc<Policy>>,
     pub group_match: Option<Arc<Cond>>,
     pub own_match: Arc<Cond>,
     /// Every filter, in order; root and group filters are shared with the routes that share them.
@@ -94,6 +99,8 @@ impl Route {
         let of = |phase: fn(&RtFilter) -> bool| filters.iter().filter(|f| phase(f)).cloned().collect();
         Self {
             id,
+            group: None,
+            journal: None,
             group_match,
             own_match,
             client_request: of(RtFilter::on_client_request),
@@ -120,9 +127,18 @@ impl Route {
 /// The routes of one configuration generation.
 pub struct Routes {
     pub list: Vec<Arc<Route>>,
+    /// What answers a request refused before any route was chosen, with an `unrouted` section:
+    /// a route without filters, for its journal.
+    pub unrouted: Option<Arc<Route>>,
     by_id: HashMap<String, Arc<Route>>,
     /// Fallback routes, by (route, fallback) id.
     fallbacks: HashMap<(String, String), Arc<Route>>,
+}
+
+/// The compiled policy, or `None` for one that can record nothing.
+fn journal_policy(policy: &r7_core::build::JournalPolicy, rules: &mut Rules) -> Result<Option<Arc<Policy>>, String> {
+    let policy = Policy::build(policy, rules)?;
+    Ok(policy.may_journal().then(|| Arc::new(policy)))
 }
 
 fn contains(list: &[Arc<RtFilter>], filter: &Arc<RtFilter>) -> bool {
@@ -144,6 +160,7 @@ impl Routes {
         let mut root: Option<Vec<Arc<RtFilter>>> = None;
         let mut groups: HashMap<String, Vec<Arc<RtFilter>>> = HashMap::new();
         let mut upstreams: HashMap<String, Arc<Upstream>> = HashMap::new();
+        let mut rules = Rules::default();
         let mut list = Vec::new();
         for built in &snapshot.routes {
             list.push(Arc::new(Self::route(
@@ -152,6 +169,7 @@ impl Routes {
                 &mut root,
                 &mut groups,
                 &mut upstreams,
+                &mut rules,
             )?));
         }
         let by_id: HashMap<String, Arc<Route>> = list.iter().map(|r| (r.id.clone(), r.clone())).collect();
@@ -164,7 +182,28 @@ impl Routes {
                 );
             }
         }
-        Ok(Self { list, by_id, fallbacks })
+        let unrouted = match &snapshot.unrouted {
+            None => None,
+            Some(policy) => {
+                let mut route = Route::new(
+                    UNROUTED_ROUTE_ID.to_owned(),
+                    None,
+                    Arc::new(Cond::Const(false)),
+                    Vec::new(),
+                    0,
+                    None,
+                    None,
+                );
+                route.journal = journal_policy(policy, &mut rules).map_err(|e| format!("unrouted: {e}"))?;
+                Some(Arc::new(route))
+            }
+        };
+        Ok(Self {
+            list,
+            unrouted,
+            by_id,
+            fallbacks,
+        })
     }
 
     fn route(
@@ -173,6 +212,7 @@ impl Routes {
         root: &mut Option<Vec<Arc<RtFilter>>>,
         groups: &mut HashMap<String, Vec<Arc<RtFilter>>>,
         upstreams: &mut HashMap<String, Arc<Upstream>>,
+        rules: &mut Rules,
     ) -> Result<Route, String> {
         let in_route = |e: String| format!("route '{}': {e}", built.id);
         let own_match = Arc::new(Cond::build(&built.own_match).map_err(in_route)?);
@@ -258,15 +298,10 @@ impl Routes {
             .and_then(|u| u.fallback.as_ref())
             .and_then(|f| f.route_id.clone())
             .filter(|id| !id.trim().is_empty());
-        Ok(Route::new(
-            built.id.clone(),
-            group_match,
-            own_match,
-            filters,
-            0,
-            upstream,
-            fallback,
-        ))
+        let mut route = Route::new(built.id.clone(), group_match, own_match, filters, 0, upstream, fallback);
+        route.group = built.group.clone();
+        route.journal = journal_policy(&built.journal, rules).map_err(in_route)?;
+        Ok(route)
     }
 
     /// `route` falling back to `fallback` (`DefaultGatewayRoute.asFallbackOfThis`): the filters
@@ -287,6 +322,7 @@ impl Routes {
         let mut chain = carried.clone();
         chain.extend(fallback.filters.iter().filter(|f| !contains(&carried, f)).cloned());
         let started_count = carried.iter().filter(|f| contains(&started, f)).count();
+        // Its journal is never asked for: the exchange's was opened by the route first matched
         Route::new(
             fallback.id.clone(),
             fallback.group_match.clone(),
@@ -333,17 +369,29 @@ impl Routes {
 pub struct Runtime {
     pub settings: Settings,
     pub routes: Routes,
+    pub journaling: Option<Arc<Journaling>>,
     /// The health monitors of these routes' upstreams, stopped with the runtime
     monitors: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 impl Runtime {
-    pub fn new(config: &ServerConfig, snapshot: &Snapshot) -> Result<Self, String> {
+    /// `journaling` may only be left out for routes that journal nothing.
+    pub fn new(
+        config: &ServerConfig,
+        snapshot: &Snapshot,
+        journaling: Option<Arc<Journaling>>,
+    ) -> Result<Self, String> {
         let settings = Settings::of(config)?;
         let routes = Routes::build(snapshot, &settings)?;
+        if journaling.is_none()
+            && let Some(route) = routes.list.iter().chain(&routes.unrouted).find(|r| r.journal.is_some())
+        {
+            return Err(format!("route '{}' is journaled, and no journal is open", route.id));
+        }
         Ok(Self {
             settings,
             routes,
+            journaling,
             monitors: std::sync::Mutex::new(Vec::new()),
         })
     }
@@ -396,7 +444,7 @@ impl Drop for Runtime {
 
 impl Runtime {
     /// The runtime for `routes.yaml` and `server.yaml` as they are written, with `env` for the
-    /// `${...}` references; `Err` with a message an operator reads.
+    /// `${...}` references, with its journal opened; `Err` with a message an operator reads.
     pub fn load(
         routes: (&std::path::Path, &str),
         server: (&std::path::Path, Option<&str>),
@@ -404,6 +452,7 @@ impl Runtime {
     ) -> Result<Self, String> {
         let config = r7_config::server::load(server.0, server.1, env).map_err(|e| e.to_string())?;
         let snapshot = r7_core::build::build_from(routes.0, routes.1, env).map_err(|e| e.to_string())?;
-        Self::new(&config, &snapshot)
+        let journaling = crate::recording::Journaling::open(&config, env)?;
+        Self::new(&config, &snapshot, Some(journaling))
     }
 }

@@ -26,7 +26,7 @@ fn seed() -> u64 {
 }
 
 /// xorshift64*: ids need to be unpredictable enough not to collide, not secret.
-fn next_random() -> u64 {
+pub(crate) fn next_random() -> u64 {
     STATE.with(|state| {
         let mut x = state.get();
         x ^= x >> 12;

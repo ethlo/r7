@@ -386,6 +386,46 @@ impl RtFilter {
         })
     }
 
+    /// The filter's name in routes.yaml.
+    pub fn name(&self) -> &'static str {
+        match self {
+            RtFilter::BasicAuth(_) => "BasicAuth",
+            RtFilter::StaticContent(_) => "StaticContent",
+            RtFilter::JwtAuth(_) => "JwtAuth",
+            RtFilter::CircuitBreaker(_) => "CircuitBreaker",
+            RtFilter::RateLimiter(_) => "RateLimiter",
+            RtFilter::StripPathPrefix { .. } => "StripPathPrefix",
+            RtFilter::AddRequestHeader { .. } => "AddRequestHeader",
+            RtFilter::SetRequestHeader { .. } => "SetRequestHeader",
+            RtFilter::RemoveRequestHeader { .. } => "RemoveRequestHeader",
+            RtFilter::AddResponseHeader { .. } => "AddResponseHeader",
+            RtFilter::SetResponseHeader { .. } => "SetResponseHeader",
+            RtFilter::RemoveResponseHeader { .. } => "RemoveResponseHeader",
+            RtFilter::AddQueryParameter { .. } => "AddQueryParameter",
+            RtFilter::SetQueryParameter { .. } => "SetQueryParameter",
+            RtFilter::RemoveQueryParameter { .. } => "RemoveQueryParameter",
+            RtFilter::SetRequestCookie { .. } => "SetRequestCookie",
+            RtFilter::RemoveRequestCookie { .. } => "RemoveRequestCookie",
+            RtFilter::InjectBasicAuth { .. } => "InjectBasicAuth",
+            RtFilter::SetStatus { .. } => "SetStatus",
+            RtFilter::SetResponseCookie { .. } => "SetResponseCookie",
+            RtFilter::AddCorrelationId { .. } => "AddCorrelationId",
+            RtFilter::RequestSizeLimit { .. } => "RequestSizeLimit",
+            RtFilter::ReturnResponse { .. } => "ReturnResponse",
+            RtFilter::Cors(_) => "Cors",
+            RtFilter::RewritePath { .. } => "RewritePath",
+            RtFilter::TemplateRedirect { .. } => "TemplateRedirect",
+            RtFilter::Require { check, .. } => match check {
+                Required::Cookie => "RequireCookie",
+                Required::QueryParameter => "RequireQueryParameter",
+                Required::RequestHeader => "RequireRequestHeader",
+                Required::MatchCookie(_) => "RequireMatchCookie",
+                Required::MatchQueryParameter(_) => "RequireMatchQueryParameter",
+                Required::MatchRequestHeader(_) => "RequireMatchRequestHeader",
+            },
+        }
+    }
+
     /// Runs on the client request (`ClientRequestGatewayFilter`).
     pub fn on_client_request(&self) -> bool {
         matches!(

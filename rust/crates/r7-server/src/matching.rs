@@ -168,7 +168,7 @@ fn all_equal<'a>(values: impl Iterator<Item = &'a str>, expected: &str) -> bool 
 }
 
 impl Pred {
-    fn build(predicate: &Predicate) -> Result<Self, String> {
+    pub(crate) fn build(predicate: &Predicate) -> Result<Self, String> {
         Ok(match predicate {
             Predicate::PathPrefix { prefix } => Pred::PathPrefix(prefix.clone()),
             Predicate::Path { path } => Pred::Path(path.clone()),
@@ -207,7 +207,7 @@ impl Pred {
         })
     }
 
-    fn matches(&self, r: &RequestView<'_>) -> Result<bool, OverBudget> {
+    pub(crate) fn matches(&self, r: &RequestView<'_>) -> Result<bool, OverBudget> {
         Ok(match self {
             Pred::PathPrefix(prefix) => r.path.starts_with(prefix.as_str()),
             Pred::Path(path) => r.path == path,

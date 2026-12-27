@@ -188,9 +188,31 @@ impl Body for Tracked {
     }
 }
 
+/// Counts the bytes one direction of a tunnel carried on the client's side of it: those read from
+/// the client, or those written to it.
+#[derive(Clone, Copy)]
+pub enum Carried<'a> {
+    Read(&'a std::sync::atomic::AtomicU64),
+    Written(&'a std::sync::atomic::AtomicU64),
+}
+
+impl Carried<'_> {
+    fn read(self, bytes: usize) {
+        if let Self::Read(count) = self {
+            count.fetch_add(bytes as u64, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    fn written(self, bytes: usize) {
+        if let Self::Written(count) = self {
+            count.fetch_add(bytes as u64, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
 /// Copies one direction of a tunnel, each transfer a sign of life; ends with a shutdown of the
 /// writing side once the reading side closes.
-pub async fn pump<R, W>(mut from: R, mut to: W, activity: &Activity) -> std::io::Result<()>
+pub async fn pump<R, W>(mut from: R, mut to: W, activity: &Activity, carried: Carried<'_>) -> std::io::Result<()>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -201,7 +223,16 @@ where
         if read == 0 {
             return to.shutdown().await;
         }
-        to.write_all(&buffer[..read]).await?;
+        carried.read(read);
+        let mut rest = &buffer[..read];
+        while !rest.is_empty() {
+            let written = to.write(rest).await?;
+            if written == 0 {
+                return Err(std::io::ErrorKind::WriteZero.into());
+            }
+            carried.written(written);
+            rest = &rest[written..];
+        }
         to.flush().await?;
         activity.touch();
     }

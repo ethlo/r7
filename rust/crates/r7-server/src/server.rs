@@ -12,7 +12,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::OwnedSemaphorePermit;
 
 use crate::pipeline;
-use crate::reload::Gateway;
+use crate::reload::{Gateway, SHUTDOWN_GRACE};
 use crate::runtime::Runtime;
 use crate::watch::{Activity, Expired, Tracked, Watched};
 
@@ -129,20 +129,25 @@ pub async fn serve(listener: TcpListener, runtime: Arc<Runtime>) -> std::io::Res
 pub async fn serve_gateway(listener: TcpListener, gateway: Arc<Gateway>) -> std::io::Result<()> {
     gateway.current().start_health_checks();
     let open = gateway.connection_places();
+    let stopping = gateway.stopping();
+    tokio::pin!(stopping);
     loop {
-        let (stream, peer) = match listener.accept().await {
-            Ok(accepted) => accepted,
-            Err(_) => {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-                continue;
-            }
+        let accepted = tokio::select! {
+            accepted = listener.accept() => accepted,
+            () = stopping.as_mut() => break,
+        };
+        let Ok((stream, peer)) = accepted else {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            continue;
         };
         // Accepted first, then placed: a listener waiting for a place holds one connection,
         // never a place another listener's client needs. At most one connection per listener
         // waits here past max_connections; the rest stay in the backlog.
-        let Ok(permit) = open.clone().acquire_owned().await else {
-            return Ok(());
+        let permit = tokio::select! {
+            permit = open.clone().acquire_owned() => permit,
+            () = stopping.as_mut() => break,
         };
+        let Ok(permit) = permit else { break };
         tokio::spawn(connection(
             gateway.clone(),
             stream,
@@ -150,6 +155,9 @@ pub async fn serve_gateway(listener: TcpListener, gateway: Arc<Gateway>) -> std:
             ConnectionSlot(Arc::new(permit)),
         ));
     }
+    drop(listener);
+    gateway.drained(SHUTDOWN_GRACE).await;
+    Ok(())
 }
 
 async fn connection(gateway: Arc<Gateway>, stream: TcpStream, peer: SocketAddr, slot: ConnectionSlot) {
@@ -177,6 +185,7 @@ async fn connection(gateway: Arc<Gateway>, stream: TcpStream, peer: SocketAddr, 
         // A client that sends its request and then shuts its side (`nc -N`, some HTTP/1.0
         // clients) still gets the answer, as from Java: a FIN only says nothing more is coming
         .half_close(true);
+    let stopping = gateway.stopping();
     let activity = Activity::new();
     let watched = activity.clone();
     let service = service_fn(move |mut request: hyper::Request<hyper::body::Incoming>| {
@@ -193,7 +202,8 @@ async fn connection(gateway: Arc<Gateway>, stream: TcpStream, peer: SocketAddr, 
     let connection = builder
         .serve_connection(TokioIo::new(Watched::new(stream, activity.clone())), service)
         .with_upgrades();
-    tokio::pin!(connection);
+    tokio::pin!(connection, stopping);
+    let mut stopped = false;
     loop {
         let wait = match activity.check(idle, head) {
             Ok(wait) => wait,
@@ -209,6 +219,11 @@ async fn connection(gateway: Arc<Gateway>, stream: TcpStream, peer: SocketAddr, 
             _ = connection.as_mut() => return,
             () = tokio::time::sleep(wait) => {}
             () = activity.head_begun() => {}
+            // The request being served is answered, and nothing after it
+            () = stopping.as_mut(), if !stopped => {
+                stopped = true;
+                connection.as_mut().graceful_shutdown();
+            }
         }
     }
 }
