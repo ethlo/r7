@@ -453,6 +453,15 @@ routes:
       targets:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
 
+  - id: f-reset-content
+    match:
+      - PathPrefix: { prefix: /f/reset-content }
+    filters:
+      - SetStatus: { status: 205 }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
   - group: two-limiters
     match:
       - PathPrefix: { prefix: /f/two-limiters }

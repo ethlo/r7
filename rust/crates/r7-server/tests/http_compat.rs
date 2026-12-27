@@ -699,8 +699,8 @@ fn check_counters(
     // What Helidon refuses never reaches the Java gateway; what hyper lets through and r7 refuses
     // is a request its listener counts
     let refused_by_helidon = expected.is_empty();
-    // Read from the upstream, and not sent: a 204 or 304 has no body. Java counts it as sent
-    let unsent = expected.keys().any(|n| n.ends_with(".client_statuses.204"));
+    // Read from the upstream, and not sent: a 204, 205 or 304 has no body. Java counts it as sent
+    let unsent = (expected.keys()).any(|n| n.ends_with(".client_statuses.204") || n.ends_with(".client_statuses.205"));
     for name in names {
         let (java, rust) = (expected.get(name).unwrap_or(&0), added.get(name).unwrap_or(&0));
         let allowed = name.starts_with("listener.") && refused_by_helidon

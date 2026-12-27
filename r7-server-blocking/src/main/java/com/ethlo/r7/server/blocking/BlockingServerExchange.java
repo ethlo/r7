@@ -162,7 +162,7 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
     protected abstract void send(byte[] body) throws IOException;
 
     /**
-     * Ends a response that has no body (HEAD, 204, 304) after {@link #writeHead}.
+     * Ends a response that has no body (HEAD, 204, 205, 304) after {@link #writeHead}.
      */
     protected abstract void sendNoBody() throws IOException;
 
@@ -699,11 +699,11 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
 
     /**
      * Whether the committed response has a status that carries no body (RFC 9110 §15.3.5,
-     * §15.4.5); its body framing headers are removed, since there is no body they could frame.
+     * §15.3.6, §15.4.5); its body framing headers are removed, since there is no body they could frame.
      */
     private boolean forbidsBody(final MutableGatewayResponse response)
     {
-        if (response.status() != 204 && response.status() != 304)
+        if (response.status() != 204 && response.status() != 205 && response.status() != 304)
         {
             return false;
         }
