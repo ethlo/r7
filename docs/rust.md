@@ -70,6 +70,8 @@ volumes:
    as (UID 65532) and the signals it stops on stay as they are.
    The image declares no volumes of its own, as the JVM ones do: whatever you had not mounted by name, such as the tailer's
    `/checkpoints` and `/warc`, needs a mount now, with what the old volume holds copied into it.
+   It sets `R7_JOURNAL_DIR=/journals`, for the tailer too: a `tailer.yaml` that reads this variable no longer gets its own
+   fallback.
 
 To switch back, move the settings in `storage.retention` to `reaper.yaml` again, since the JVM gateway refuses them. **The
 reaper deletes after 7 days, read or not, unless told otherwise**: if the journal has older segments that no tailer has read, set
