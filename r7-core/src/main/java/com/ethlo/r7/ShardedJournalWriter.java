@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.ethlo.r7.journal.api.Journal;
+import com.ethlo.r7.journal.api.JournalNotStoppedException;
 
 public final class ShardedJournalWriter<T extends Journal>
 {
@@ -14,6 +15,10 @@ public final class ShardedJournalWriter<T extends Journal>
     private final T[] shards;
     private final int mask;
 
+    /**
+     * @throws JournalNotStoppedException if a shard did not open and something of the journal is
+     *                                    still running
+     */
     @SuppressWarnings("unchecked")
     public ShardedJournalWriter(int shardCount, IntFunction<T> shardFactory)
     {
@@ -35,7 +40,10 @@ public final class ShardedJournalWriter<T extends Journal>
         catch (final RuntimeException | Error e)
         {
             // Nobody else knows of the ones that did open
-            shutdown();
+            if (!shutdown())
+            {
+                throw new JournalNotStoppedException("A journal shard did not open, and one that did is still running", e);
+            }
             throw e;
         }
     }

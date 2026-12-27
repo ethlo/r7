@@ -17,6 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.ethlo.r7.ShardedJournalWriter;
 import com.ethlo.r7.config.ConfigurationException;
+import com.ethlo.r7.journal.api.JournalNotStoppedException;
 import com.ethlo.r7.r7f.R7fJournal;
 import com.ethlo.r7.r7f.R7fJournalProvider;
 
@@ -106,6 +107,22 @@ class BlockingGatewayThreadLeakTest
         assertThat(Thread.interrupted()).isTrue();
         assertThat(stopped).isTrue();
         assertThat(this.dir.toFile().list((_, name) -> name.endsWith(".flux"))).isEmpty();
+    }
+
+    @Test
+    void aJournalThatDidNotOpenSaysWhetherAnyOfItGoesOn()
+    {
+        assertThat(BlockingGateway.abandon(failed(new IllegalStateException("no room")))).isTrue();
+        assertThat(BlockingGateway.abandon(failed(new JournalNotStoppedException("still writing")))).isFalse();
+    }
+
+    private static FutureTask<ShardedJournalWriter<R7fJournal>> failed(final RuntimeException failure)
+    {
+        final FutureTask<ShardedJournalWriter<R7fJournal>> opening = new FutureTask<>(() -> {
+            throw failure;
+        });
+        opening.run();
+        return opening;
     }
 
     private Path serverFile() throws IOException

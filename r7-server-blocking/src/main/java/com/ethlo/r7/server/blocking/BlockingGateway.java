@@ -25,6 +25,7 @@ import com.ethlo.r7.config.RouteGenerationListener;
 import com.ethlo.r7.config.RouteRegistry;
 import com.ethlo.r7.core.StandardErrorHandler;
 import com.ethlo.r7.r7f.JournalFiles;
+import com.ethlo.r7.journal.api.JournalNotStoppedException;
 import com.ethlo.r7.r7f.JournalLock;
 import com.ethlo.r7.r7f.R7fJournal;
 import com.ethlo.r7.r7f.R7fJournalProvider;
@@ -182,8 +183,8 @@ public final class BlockingGateway implements AutoCloseable
         }
         catch (final ExecutionException e)
         {
-            // It never opened, and closed what it had
-            return true;
+            // It never opened, and says so if it could not close what it had
+            return !(e.getCause() instanceof JournalNotStoppedException);
         }
         finally
         {

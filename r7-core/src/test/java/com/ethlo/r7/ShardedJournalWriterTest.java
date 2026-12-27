@@ -12,6 +12,7 @@ import java.io.IOException;
 import org.junit.jupiter.api.Test;
 
 import com.ethlo.r7.journal.api.Journal;
+import com.ethlo.r7.journal.api.JournalNotStoppedException;
 
 class ShardedJournalWriterTest
 {
@@ -39,5 +40,19 @@ class ShardedJournalWriterTest
             return opened;
         })).hasMessage("no room");
         verify(opened).close();
+    }
+
+    @Test
+    void aShardThatGoesOnAfterAnotherDidNotOpenIsTold() throws Exception
+    {
+        final Journal opened = mock(Journal.class);
+        doThrow(new IOException("still writing")).when(opened).close();
+        assertThatThrownBy(() -> new ShardedJournalWriter<>(2, i -> {
+            if (i == 1)
+            {
+                throw new IllegalStateException("no room");
+            }
+            return opened;
+        })).isInstanceOf(JournalNotStoppedException.class).hasRootCauseMessage("no room");
     }
 }
