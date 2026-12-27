@@ -27,7 +27,7 @@ uuid = { version = "1.30", features = ["v4"] }
 zstd = { version = "0.13", default-features = false }
 
 [dev-dependencies]
-rustix = { version = "1", features = ["process"] }
+rustix = { version = "1", features = ["pipe", "process"] }
 serde_json = { workspace = true }
 
 [lints]
