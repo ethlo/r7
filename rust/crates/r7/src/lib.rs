@@ -108,7 +108,8 @@ impl Gateway {
         // Lossy, as Java decodes the environment: a file named by a value that is not UTF-8 is
         // then not found and refused, never taken for an unset variable
         let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
-        let status = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        let _flush = r7_config::logging::FlushAtEnd;
+        match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
             [] => self.installed(serve),
             [VALIDATE_ONLY] => self.installed(|| {
                 let outcome = check::run(&env, &env);
@@ -131,9 +132,7 @@ impl Gateway {
                 eprint!("Unknown arguments: {}\n{USAGE}", args.join(" "));
                 ExitCode::from(USAGE_ERROR)
             }
-        };
-        r7_config::logging::flush();
-        status
+        }
     }
 
     fn installed(&mut self, then: impl FnOnce() -> ExitCode) -> ExitCode {
@@ -145,8 +144,7 @@ impl Gateway {
 }
 
 fn failed(message: &str) -> ExitCode {
-    r7_config::logging::flush();
-    eprintln!("{message}");
+    r7_config::logging::say(message);
     ExitCode::from(1)
 }
 
@@ -299,8 +297,7 @@ fn spawn_worker(
         .name(format!("r7-worker-{index}"))
         .spawn(move || {
             if let Err(message) = worker(index, listener, gateway, |_| Ok(())) {
-                r7_config::logging::flush();
-                eprintln!("{message}");
+                r7_config::logging::say(&message);
                 std::process::exit(1);
             }
         })

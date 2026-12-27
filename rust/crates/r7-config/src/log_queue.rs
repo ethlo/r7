@@ -73,15 +73,13 @@ impl Write for LogQueue {
 /// may get through.
 fn write_all(waiting: &Receiver<Entry>, left_out: &AtomicU64, mut output: impl Write) {
     for entry in waiting {
-        match entry {
+        let asked = match entry {
             Entry::Message(message) => {
                 let _ = output.write_all(&message);
+                None
             }
-            Entry::Flush(done) => {
-                let _ = output.flush();
-                let _ = done.try_send(());
-            }
-        }
+            Entry::Flush(done) => Some(done),
+        };
         let missing = left_out.swap(0, Ordering::Relaxed);
         if missing > 0 {
             let _ = writeln!(
@@ -89,6 +87,10 @@ fn write_all(waiting: &Receiver<Entry>, left_out: &AtomicU64, mut output: impl W
                 "{:.3}  WARN r7_config::logging: {missing} messages left out: standard error did not take them in time",
                 Timestamp::now()
             );
+        }
+        if let Some(done) = asked {
+            let _ = output.flush();
+            let _ = done.try_send(());
         }
     }
 }

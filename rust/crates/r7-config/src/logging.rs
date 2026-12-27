@@ -1,6 +1,6 @@
 //! What a running r7 process says of itself: a line on standard error for each message, with its
 //! time in UTC, its level and the part of the program that says it. A thread of its own writes them
-//! ([`LogQueue`]), so `flush` before the process ends.
+//! ([`LogQueue`]), and the end of the process waits for it a while ([`FlushAtEnd`], [`say`]).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -105,12 +105,32 @@ pub fn start(env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
     Ok(())
 }
 
-/// Waits for what was logged to be written, before the process ends or writes to standard error
-/// itself. Not for long: a standard error that takes nothing must not keep the process from ending.
-pub fn flush() {
-    if let Some(queue) = QUEUE.get() {
-        queue.flush(Duration::from_secs(2));
+/// How long the end of the process waits for standard error to take what is left: one that takes
+/// nothing must not keep it from ending.
+const AT_THE_END: Duration = Duration::from_secs(2);
+
+/// Waits, when it goes, for what was logged to be written, also when a panic ends the process.
+pub struct FlushAtEnd;
+
+impl Drop for FlushAtEnd {
+    fn drop(&mut self) {
+        if let Some(queue) = QUEUE.get() {
+            queue.flush(AT_THE_END);
+        }
     }
+}
+
+/// Says why the process ends, as it is and after all that was logged. Before `start` there is
+/// nothing to come after.
+pub fn say(message: &str) {
+    let Some(queue) = QUEUE.get() else {
+        eprintln!("{message}");
+        return;
+    };
+    // First, to have room for it
+    queue.flush(AT_THE_END);
+    let _ = queue.clone().write_all(format!("{message}\n").as_bytes());
+    queue.flush(AT_THE_END);
 }
 
 fn levels(value: Option<&str>) -> Result<Targets, String> {
