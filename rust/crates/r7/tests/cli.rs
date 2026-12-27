@@ -87,8 +87,62 @@ fn other_arguments_exit_2_with_the_usage() {
 }
 
 #[test]
-fn no_arguments_exit_2_until_the_gateway_runs() {
-    let out = r7(&[], &scratch("none"), &[]);
-    assert_eq!(out.status.code(), Some(2));
-    assert!(text(&out.stderr).starts_with(USAGE));
+fn no_arguments_without_a_routes_file_exit_1() {
+    let dir = scratch("none");
+    let out = r7(&[], &dir, &[KEY]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        text(&out.stderr).starts_with("No routes file at "),
+        "{}",
+        text(&out.stderr)
+    );
+}
+
+#[test]
+fn no_arguments_serve_the_routes() {
+    use std::io::{Read, Write};
+    let dir = scratch("serve");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    std::fs::write(
+        dir.join("routes.yaml"),
+        "routes:\n  - id: hello\n    match:\n      - PathPrefix:\n          prefix: /\n    filters:\n      - ReturnResponse:\n          status: 200\n          body: hello\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("server.yaml"),
+        format!("server:\n  host: 127.0.0.1\n  port: {port}\n"),
+    )
+    .unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_r7"))
+        .current_dir(&dir)
+        .env_clear()
+        .env(KEY.0, KEY.1)
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut stream = loop {
+        match std::net::TcpStream::connect(("127.0.0.1", port)) {
+            Ok(stream) => break stream,
+            Err(_) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(e) => {
+                let _ = child.kill();
+                panic!("the gateway did not listen: {e}");
+            }
+        }
+    };
+    stream
+        .write_all(b"GET / HTTP/1.1\r\nHost: a.example\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut response = String::new();
+    let read = stream.read_to_string(&mut response);
+    let _ = child.kill();
+    let _ = child.wait();
+    read.unwrap();
+    assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
+    assert!(response.ends_with("\r\n\r\nhello"), "{response}");
 }

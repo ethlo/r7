@@ -1,0 +1,309 @@
+//! The routes and settings a running gateway works from, built from `routes.yaml` and
+//! `server.yaml` as loaded by `r7-core` and `r7-config`.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use r7_config::cidr::CidrRange;
+use r7_config::server::ServerConfig;
+use r7_core::build::{BuiltRoute, Snapshot};
+use r7_core::predicates::Condition;
+use r7_core::routes::TargetStateOverride;
+
+use crate::filters::RtFilter;
+use crate::matching::{self, RequestView};
+use crate::remote::RemoteAddressResolver;
+use crate::request::HeadLimits;
+use crate::upstream::{Options, Upstream};
+
+/// What `server.yaml` sets for the data plane.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    pub head_limits: HeadLimits,
+    pub max_head_bytes: u64,
+    pub max_header_count: usize,
+    pub max_entity: u64,
+    pub resolver: RemoteAddressResolver,
+    pub max_request_time: std::time::Duration,
+    pub max_connections_per_target: usize,
+    pub max_queue_per_target: usize,
+    pub idle_ttl: std::time::Duration,
+}
+
+impl Settings {
+    pub fn of(config: &ServerConfig) -> Result<Self, String> {
+        let limits = config.limits();
+        let proxy = config.proxy();
+        let max_head = limits.max_header_size();
+        let trusted = limits
+            .trusted_proxies
+            .iter()
+            .flatten()
+            .flatten()
+            .map(|cidr| CidrRange::parse(cidr))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self {
+            head_limits: HeadLimits {
+                max_prologue: max_head as usize,
+                max_headers: max_head as usize,
+            },
+            max_head_bytes: max_head,
+            max_header_count: limits.max_header_count().max(0) as usize,
+            max_entity: limits.max_entity_size(),
+            resolver: RemoteAddressResolver::new(trusted),
+            max_request_time: proxy.max_request_time(),
+            max_connections_per_target: proxy.max_connections_per_target().max(1) as usize,
+            max_queue_per_target: proxy.max_queue_size().max(0) as usize,
+            idle_ttl: proxy.ttl(),
+        })
+    }
+}
+
+/// A route as requests run through it.
+pub struct Route {
+    pub id: String,
+    pub group_match: Option<Arc<Condition>>,
+    pub own_match: Arc<Condition>,
+    /// Every filter, in order; root and group filters are shared with the routes that share them.
+    pub filters: Vec<Arc<RtFilter>>,
+    pub client_request: Vec<Arc<RtFilter>>,
+    pub upstream_request: Vec<Arc<RtFilter>>,
+    pub response: Vec<Arc<RtFilter>>,
+    /// For a route built as another's fallback: how many of its client request filters ran on
+    /// the route that fell back.
+    pub started_client_request: usize,
+    /// Whether the route has an upstream configured, and its targets.
+    pub upstream: Option<Arc<Upstream>>,
+    pub fallback: Option<String>,
+}
+
+impl Route {
+    fn new(
+        id: String,
+        group_match: Option<Arc<Condition>>,
+        own_match: Arc<Condition>,
+        filters: Vec<Arc<RtFilter>>,
+        started_client_request: usize,
+        upstream: Option<Arc<Upstream>>,
+        fallback: Option<String>,
+    ) -> Self {
+        let of = |phase: fn(&RtFilter) -> bool| filters.iter().filter(|f| phase(f)).cloned().collect();
+        Self {
+            id,
+            group_match,
+            own_match,
+            client_request: of(RtFilter::on_client_request),
+            upstream_request: of(RtFilter::on_upstream_request),
+            response: of(RtFilter::on_response),
+            filters,
+            started_client_request,
+            upstream,
+            fallback,
+        }
+    }
+
+    pub fn matches(&self, request: &RequestView<'_>) -> bool {
+        self.group_match.as_ref().is_none_or(|g| matching::matches(g, request))
+            && matching::matches(&self.own_match, request)
+    }
+}
+
+/// The routes of one configuration generation.
+pub struct Routes {
+    pub list: Vec<Arc<Route>>,
+    by_id: HashMap<String, Arc<Route>>,
+    /// Fallback routes, by (route, fallback) id.
+    fallbacks: HashMap<(String, String), Arc<Route>>,
+}
+
+fn contains(list: &[Arc<RtFilter>], filter: &Arc<RtFilter>) -> bool {
+    list.iter().any(|f| Arc::ptr_eq(f, filter))
+}
+
+impl Routes {
+    pub fn build(snapshot: &Snapshot, settings: &Settings) -> Result<Self, String> {
+        let mut root: Option<Vec<Arc<RtFilter>>> = None;
+        let mut groups: HashMap<String, Vec<Arc<RtFilter>>> = HashMap::new();
+        let mut list = Vec::new();
+        for built in &snapshot.routes {
+            list.push(Arc::new(Self::route(built, settings, &mut root, &mut groups)?));
+        }
+        let by_id: HashMap<String, Arc<Route>> = list.iter().map(|r| (r.id.clone(), r.clone())).collect();
+        let mut fallbacks = HashMap::new();
+        for route in &list {
+            if let Some(fallback) = route.fallback.as_ref().and_then(|id| by_id.get(id)) {
+                fallbacks.insert(
+                    (route.id.clone(), fallback.id.clone()),
+                    Arc::new(Self::fallback_of(route, fallback)),
+                );
+            }
+        }
+        Ok(Self { list, by_id, fallbacks })
+    }
+
+    fn route(
+        built: &BuiltRoute,
+        settings: &Settings,
+        root: &mut Option<Vec<Arc<RtFilter>>>,
+        groups: &mut HashMap<String, Vec<Arc<RtFilter>>>,
+    ) -> Result<Route, String> {
+        let in_route = |e: String| format!("route '{}': {e}", built.id);
+        if let Some(name) = matching::unsupported(&built.own_match)
+            .or_else(|| built.group_match.as_deref().and_then(matching::unsupported))
+        {
+            return Err(in_route(format!(
+                "the {name} predicate does not run in the Rust gateway yet"
+            )));
+        }
+        let build = |range: &[r7_core::filters::Filter]| {
+            range
+                .iter()
+                .map(|f| RtFilter::build(f).map(Arc::new))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(in_route)
+        };
+        let (root_end, group_end) = (built.root_filters, built.root_filters + built.group_filters);
+        let mut filters = match root {
+            Some(shared) => shared.clone(),
+            None => {
+                let shared = build(&built.filters[..root_end])?;
+                *root = Some(shared.clone());
+                shared
+            }
+        };
+        match &built.group {
+            Some(group) if built.group_filters > 0 => {
+                if !groups.contains_key(group) {
+                    groups.insert(group.clone(), build(&built.filters[root_end..group_end])?);
+                }
+                filters.extend(groups[group].iter().cloned());
+            }
+            _ => filters.extend(build(&built.filters[root_end..group_end])?),
+        }
+        filters.extend(build(&built.filters[group_end..])?);
+        let upstream = match &built.upstream {
+            None => None,
+            Some(config) => {
+                let urls: Vec<String> = config
+                    .targets
+                    .iter()
+                    .flat_map(|t| t.iter())
+                    .filter_map(|t| t.url.clone())
+                    .collect();
+                if let Some(secure) = urls.iter().find(|u| u.to_ascii_lowercase().starts_with("https:")) {
+                    return Err(in_route(format!(
+                        "the target {secure} needs TLS, which the Rust gateway has not got yet"
+                    )));
+                }
+                let timeouts = config.timeouts.unwrap_or_default();
+                let options = Options {
+                    read_timeout: timeouts.read(),
+                    connect_timeout: timeouts.connect(),
+                    idle_ttl: settings.idle_ttl,
+                    max_connections_per_target: settings.max_connections_per_target,
+                    max_queue_per_target: settings.max_queue_per_target,
+                    max_request_time: settings.max_request_time,
+                    preserve_host: config.preserve_host.unwrap_or(false),
+                };
+                let force_down = match config.health_check.as_ref().map(|h| h.r#override) {
+                    None => false,
+                    Some(Some(TargetStateOverride::ForceDown)) => true,
+                    Some(Some(TargetStateOverride::ForceUp)) => false,
+                    Some(_) => {
+                        return Err(in_route(
+                            "active health checks do not run in the Rust gateway yet".to_owned(),
+                        ));
+                    }
+                };
+                Some(Arc::new(Upstream::new(options, &urls, !force_down).map_err(in_route)?))
+            }
+        };
+        let fallback = built
+            .upstream
+            .as_ref()
+            .and_then(|u| u.fallback.as_ref())
+            .and_then(|f| f.route_id.clone())
+            .filter(|id| !id.trim().is_empty());
+        Ok(Route::new(
+            built.id.clone(),
+            built.group_match.clone(),
+            built.own_match.clone(),
+            filters,
+            0,
+            upstream,
+            fallback,
+        ))
+    }
+
+    /// `route` falling back to `fallback` (`DefaultGatewayRoute.asFallbackOfThis`): the filters
+    /// whose request phase already ran, those the two share, then the fallback's own.
+    fn fallback_of(route: &Route, fallback: &Route) -> Route {
+        let started: Vec<Arc<RtFilter>> = route
+            .filters
+            .iter()
+            .filter(|f| f.on_client_request())
+            .cloned()
+            .collect();
+        let carried: Vec<Arc<RtFilter>> = route
+            .filters
+            .iter()
+            .filter(|f| contains(&started, f) || contains(&fallback.filters, f))
+            .cloned()
+            .collect();
+        let mut chain = carried.clone();
+        chain.extend(fallback.filters.iter().filter(|f| !contains(&carried, f)).cloned());
+        let started_count = carried.iter().filter(|f| contains(&started, f)).count();
+        Route::new(
+            fallback.id.clone(),
+            fallback.group_match.clone(),
+            fallback.own_match.clone(),
+            chain,
+            started_count,
+            fallback.upstream.clone(),
+            fallback.fallback.clone(),
+        )
+    }
+
+    /// The first route whose `match` the request meets.
+    pub fn find(&self, request: &RequestView<'_>) -> Option<Arc<Route>> {
+        self.list.iter().find(|r| r.matches(request)).cloned()
+    }
+
+    pub fn by_id(&self, id: &str) -> Option<&Arc<Route>> {
+        self.by_id.get(id)
+    }
+
+    /// `route`'s fallback, built for falling back from it.
+    pub fn fallback_of_route(&self, route: &Route) -> Option<Arc<Route>> {
+        let id = route.fallback.as_ref()?;
+        self.fallbacks.get(&(route.id.clone(), id.clone())).cloned()
+    }
+}
+
+/// Everything a request is handled with.
+pub struct Runtime {
+    pub settings: Settings,
+    pub routes: Routes,
+}
+
+impl Runtime {
+    pub fn new(config: &ServerConfig, snapshot: &Snapshot) -> Result<Self, String> {
+        let settings = Settings::of(config)?;
+        let routes = Routes::build(snapshot, &settings)?;
+        Ok(Self { settings, routes })
+    }
+}
+
+impl Runtime {
+    /// The runtime for `routes.yaml` and `server.yaml` as they are written, with `env` for the
+    /// `${...}` references; `Err` with a message an operator reads.
+    pub fn load(
+        routes: (&std::path::Path, &str),
+        server: (&std::path::Path, Option<&str>),
+        env: r7_config::server::Environment<'_>,
+    ) -> Result<Self, String> {
+        let config = r7_config::server::load(server.0, server.1, env).map_err(|e| e.to_string())?;
+        let snapshot = r7_core::build::build_from(routes.0, routes.1, env).map_err(|e| e.to_string())?;
+        Self::new(&config, &snapshot)
+    }
+}

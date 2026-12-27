@@ -1,9 +1,11 @@
-//! The r7 gateway. So far it only checks a configuration (`--validate-only`); the gateway itself
-//! comes with the data plane.
+//! The r7 gateway. Without arguments it runs the data plane; `--validate-only` checks a
+//! configuration and exits. The journal and the management listener come in later milestones.
 
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use r7_core::check;
+use r7_server::runtime::Runtime;
 
 const VALIDATE_ONLY: &str = "--validate-only";
 /// Java's `R7Helidon.USAGE_ERROR`: arguments this does not understand.
@@ -24,15 +26,59 @@ fn main() -> ExitCode {
         eprint!("{}", outcome.err);
         return ExitCode::from(u8::try_from(outcome.status).unwrap_or(1));
     }
-    if !args.is_empty() {
-        eprintln!("Unknown arguments: {}", args.join(" "));
+    if args.is_empty() {
+        return run();
     }
+    eprintln!("Unknown arguments: {}", args.join(" "));
     eprintln!("Usage: r7 [{VALIDATE_ONLY}]");
     eprintln!(
         "  {VALIDATE_ONLY}  load and validate routes.yaml and server.yaml as at startup, then exit: 0 if valid, 1 if not"
     );
-    if args.is_empty() {
-        eprintln!("This Rust build does not run the gateway yet: only {VALIDATE_ONLY} is available.");
-    }
     ExitCode::from(USAGE_ERROR)
+}
+
+/// Loads the configuration as Java's `BlockingGateway.fromEnvironment` does and serves until
+/// the process is stopped; 1 when the configuration is refused or the port cannot be had.
+fn run() -> ExitCode {
+    let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
+    let loaded = match check::load(&env, &env) {
+        Ok(loaded) => loaded,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::from(1);
+        }
+    };
+    let runtime = match Runtime::new(&loaded.server, &loaded.snapshot) {
+        Ok(runtime) => runtime,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::from(1);
+        }
+    };
+    let core = loaded.server.server();
+    let address = format!("{}:{}", core.host(), core.port());
+    let tokio = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(tokio) => tokio,
+        Err(e) => {
+            eprintln!("cannot start the runtime: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    tokio.block_on(async move {
+        let listener = match tokio::net::TcpListener::bind(&address).await {
+            Ok(listener) => listener,
+            Err(e) => {
+                eprintln!("cannot listen on {address}: {e}");
+                return ExitCode::from(1);
+            }
+        };
+        eprintln!("r7 gateway listening on {address}");
+        match r7_server::server::serve(listener, Arc::new(runtime)).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("the listener failed: {e}");
+                ExitCode::from(1)
+            }
+        }
+    })
 }

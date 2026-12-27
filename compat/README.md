@@ -123,7 +123,8 @@ regenerated too).
 
 Raw requests sent to the gateway in front of a recording upstream, and the bytes each side saw.
 Every script runs against one gateway started from `http/routes.yaml` and `http/server.yaml`,
-one script after another.
+one script after another. The Rust gateway runs the same scripts the same way in
+`rust/crates/r7-server/tests/http_compat.rs`.
 
 | File | Holds |
 | --- | --- |
