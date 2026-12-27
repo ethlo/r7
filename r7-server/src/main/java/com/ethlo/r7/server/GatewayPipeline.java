@@ -5,6 +5,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -34,6 +35,7 @@ import com.ethlo.r7.api.GatewayFilter;
 import com.ethlo.r7.api.GatewayHeaders;
 import com.ethlo.r7.api.GatewayRoute;
 import com.ethlo.r7.api.MutableGatewayHeaders;
+import com.ethlo.r7.api.MutableGatewayResponse;
 import com.ethlo.r7.api.StateKey;
 import com.ethlo.r7.api.UpstreamRequestGatewayFilter;
 import com.ethlo.r7.condition.UnroutedReason;
@@ -507,10 +509,6 @@ public final class GatewayPipeline
         // websocket, including ones the upstream answered with a plain error.
         final boolean upgraded = !ex.isShortCircuited() && ex.clientResponse().status() == SWITCHING_PROTOCOLS && ex.webSocketRequested;
         ex.webSocketUpgraded = upgraded;
-        if (upgraded)
-        {
-            attachWebSocketLifecycleTracking(ex);
-        }
 
         // Reverse iteration on the way out (onion): the filter declared first is closest to the
         // client and gets the final say.
@@ -543,7 +541,12 @@ public final class GatewayPipeline
             // stopped since. The head is not out yet, so the client does not get this answer.
             if (journal.isAtLeastMetadata() && journal.failure() != null)
             {
-                throw new IllegalStateException("Request " + ex.requestId() + " cannot be journaled", journal.failure());
+                replaceUnrecordedResponse(ex);
+                return;
+            }
+            if (upgraded)
+            {
+                attachWebSocketLifecycleTracking(ex);
             }
             // A refused upgrade is an ordinary response whose body can be captured: only a 101 tunnel has none
             if (journal.responseLevel() == JournalLevel.FULL && !ex.webSocketUpgraded)
@@ -552,6 +555,25 @@ public final class GatewayPipeline
                 ex.teeResponseBody(buffer -> journal.responseBody(requestId, buffer));
             }
         }
+    }
+
+    /**
+     * Puts r7's own 500 where a response stood that cannot be journaled. Nothing of that response
+     * goes out. An upstream's is still read to its end, and {@code upstreamResponse()} keeps its
+     * status, so that a circuit breaker judges the upstream by what the upstream did.
+     */
+    private static void replaceUnrecordedResponse(final ServerExchange ex)
+    {
+        ex.responseUnrecorded = true;
+        ex.webSocketUpgraded = false;
+        ex.journal = null;
+        final MutableGatewayResponse response = ex.clientResponse();
+        final Set<String> names = new HashSet<>();
+        response.headers().forEach((name, value) -> names.add(name));
+        names.forEach(response.headers()::remove);
+        response.status(HttpStatuses.INTERNAL_SERVER_ERROR);
+        response.headers().set(CONTENT_TYPE, MediaTypes.TEXT_PLAIN_UTF8);
+        response.headers().set(X_CONTENT_TYPE_OPTIONS, NOSNIFF);
     }
 
     private static void shortCircuit(final GatewayFilter reasonFilter, final ServerExchange ex, final DefaultGatewayRoute route)

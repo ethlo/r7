@@ -9,8 +9,17 @@ import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.lang.reflect.Field;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -18,6 +27,8 @@ import org.junit.jupiter.api.Test;
 import com.ethlo.r7.ShardedJournalWriter;
 import com.ethlo.r7.server.blocking.BlockingGateway;
 
+import io.restassured.RestAssured;
+import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 
 /**
@@ -27,10 +38,15 @@ import io.restassured.response.Response;
  */
 public class JournalStoppedTest extends AbstractR7IntegrationTest
 {
+    private static ServerSocket switchingUpstream;
+
     @BeforeAll
     public static void setupTopology() throws Exception
     {
         Assumptions.assumeTrue(System.getProperty("r7.test.mode", "in-process").equals("in-process"), "stops the gateway's journal by reflection");
+        switchingUpstream = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        Thread.ofVirtual().start(JournalStoppedTest::switchProtocols);
+        System.setProperty("SWITCHING_PORT", Integer.toString(switchingUpstream.getLocalPort()));
         startGateway("configs/journal-stopped/routes.yaml");
         final BlockingGateway gateway = (BlockingGateway) fieldOf(IN_PROCESS_SERVER, "gateway");
         final ShardedJournalWriter<?> writer = gateway.pipeline().journalWriter();
@@ -41,6 +57,48 @@ public class JournalStoppedTest extends AbstractR7IntegrationTest
             failure.setAccessible(true);
             failure.set(batcher, new IOException("No space left on device"));
         }
+    }
+
+    @AfterAll
+    public static void stopSwitchingUpstream() throws IOException
+    {
+        System.clearProperty("SWITCHING_PORT");
+        if (switchingUpstream != null)
+        {
+            switchingUpstream.close();
+        }
+    }
+
+    /**
+     * An upstream that answers every request with a 101 and then waits for the connection to close.
+     */
+    private static void switchProtocols()
+    {
+        while (!switchingUpstream.isClosed())
+        {
+            try (Socket socket = switchingUpstream.accept())
+            {
+                final InputStream in = socket.getInputStream();
+                readHead(in);
+                socket.getOutputStream().write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nX-Upstream: yes\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+                in.transferTo(OutputStream.nullOutputStream());
+            }
+            catch (final IOException e)
+            {
+                // The next connection, or the end of the test
+            }
+        }
+    }
+
+    private static String readHead(final InputStream in) throws IOException
+    {
+        final StringBuilder head = new StringBuilder();
+        int b;
+        while (head.indexOf("\r\n\r\n") < 0 && (b = in.read()) != -1)
+        {
+            head.append((char) b);
+        }
+        return head.toString();
     }
 
     private static Object fieldOf(final Object owner, final String name) throws ReflectiveOperationException
@@ -79,5 +137,61 @@ public class JournalStoppedTest extends AbstractR7IntegrationTest
         assertThat(response.statusCode()).isEqualTo(500);
         assertThat(response.getHeader("X-Upstream")).isNull();
         assertThat(response.asString()).doesNotContain("secret");
+    }
+
+    @Test
+    public void theUpstreamsFailureStillCountsAgainstIt()
+    {
+        UPSTREAM_SERVER.stubFor(get(urlPathEqualTo("/guarded/broken")).willReturn(aResponse().withStatus(502).withBody("secret")));
+        given().when().get("/guarded/broken").then().statusCode(500);
+        given().when().get("/guarded/broken").then().statusCode(500);
+        // The first answer opened the circuit
+        UPSTREAM_SERVER.verify(1, getRequestedFor(urlPathEqualTo("/guarded/broken")));
+    }
+
+    @Test
+    public void aSwitchThatCannotBeJournaledIsRefusedAndNotLeftOpen() throws Exception
+    {
+        try (Socket socket = new Socket("localhost", RestAssured.port))
+        {
+            socket.setSoTimeout(5_000);
+            socket.getOutputStream().write(("GET /switching/a HTTP/1.1\r\n"
+                    + "Host: localhost\r\n"
+                    + "Connection: Upgrade\r\n"
+                    + "Upgrade: websocket\r\n"
+                    + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" // gitleaks:allow (RFC 6455 sample nonce)
+                    + "Sec-WebSocket-Version: 13\r\n"
+                    + "\r\n").getBytes(StandardCharsets.ISO_8859_1));
+            final String answer = new String(socket.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
+            assertThat(answer).startsWith("HTTP/1.1 500 ").endsWith("\r\n\r\nInternal Server Error: the response cannot be recorded");
+            assertThat(answer).doesNotContainIgnoringCase("X-Upstream");
+        }
+
+        final JsonPath statistics = statisticsOf("switching");
+        // The filter counted it as open, and then heard that it was over
+        assertThat(statistics.<Integer>get("websocket_total")).isEqualTo(1);
+        assertThat(statistics.<Integer>get("websocket_active")).isIn(null, 0);
+        assertThat(statistics.<Map<String, Integer>>get("client_statuses")).isEqualTo(Map.of("500", 1));
+        assertThat(statistics.<Map<String, Integer>>get("upstream_statuses")).isEqualTo(Map.of("101", 1));
+    }
+
+    /**
+     * The route's request statistics, once the 2 s snapshot has counted its request.
+     */
+    private static JsonPath statisticsOf(final String route) throws InterruptedException
+    {
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (true)
+        {
+            final JsonPath status = given().accept("application/json").baseUri("http://localhost").port(18888).when().get("/").then().statusCode(200).extract().jsonPath();
+            final String path = "route_metrics.find { it.id == '" + route + "' }.request_statistics";
+            final Number total = status.get(path + ".total");
+            if (total != null && total.longValue() >= 1)
+            {
+                return status.setRootPath(path);
+            }
+            assertThat(System.nanoTime()).as("the request was not counted in time").isLessThan(deadline);
+            Thread.sleep(250);
+        }
     }
 }

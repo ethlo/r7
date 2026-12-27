@@ -93,6 +93,7 @@ public abstract class ServerExchange implements ConditionInput, ClientRequestGat
     // matched or counted as something the upstream sent. Set when the head is read, not when it
     // commits: a head r7 then refuses (a 101 it cannot tunnel) is still the upstream's answer.
     boolean upstreamResponded;
+    boolean responseUnrecorded;
     // Whether the response committing is that head, relayed. If not, r7 answers in its place,
     // and the upstream response is taken from the head as read instead.
     boolean upstreamResponseRelayed;
@@ -442,6 +443,15 @@ public abstract class ServerExchange implements ConditionInput, ClientRequestGat
     protected final void upstreamResponseCommitting()
     {
         this.upstreamResponseRelayed = true;
+    }
+
+    /**
+     * Whether the response being committed was to be journaled and cannot be: r7's own 500 is on
+     * {@link #clientResponse()} instead, and {@link ErrorMessages#RESPONSE_UNRECORDED} is its body.
+     */
+    protected final boolean isResponseUnrecorded()
+    {
+        return this.responseUnrecorded;
     }
 
     /**

@@ -18,5 +18,7 @@ public class ErrorMessages
 
     public static final ByteBuffer JOURNAL_UNAVAILABLE = ByteBuffer.wrap("Service Unavailable: the request cannot be recorded".getBytes(StandardCharsets.UTF_8));
 
+    public static final ByteBuffer RESPONSE_UNRECORDED = ByteBuffer.wrap("Internal Server Error: the response cannot be recorded".getBytes(StandardCharsets.UTF_8));
+
     public static final ByteBuffer REGEX_BUDGET_EXCEEDED = ByteBuffer.wrap("Internal Server Error: a configured regular expression could not be evaluated for this request".getBytes(StandardCharsets.UTF_8));
 }
