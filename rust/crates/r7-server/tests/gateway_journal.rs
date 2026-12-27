@@ -539,7 +539,7 @@ fn rules_that_raise_no_level_leave_a_route_silent() {
                 "a",
                 1,
                 &format!(
-                    "    journal:\n      on_request:\n        - match: [Method: {{methods: [GET]}}]\n          request: {{level: {level}, truncate_body_at: 1KB}}\n"
+                    "    journal:\n      on_request:\n        - match: [Method: {{include: [GET]}}]\n          request: {{level: {level}, truncate_body_at: 1KB}}\n"
                 )
             )
         )
@@ -560,7 +560,7 @@ fn an_inherited_rule_is_compiled_once() {
     let gateway = start(
         "inherited",
         &format!(
-            "journal:\n  on_request:\n    - match: [Method: {{methods: [GET]}}]\n      request: {{level: METADATA}}\nroutes:\n{}{}",
+            "journal:\n  on_request:\n    - match: [Method: {{include: [GET]}}]\n      request: {{level: METADATA}}\nroutes:\n{}{}",
             route("a", 1, ""),
             route("b", 1, "")
         ),
