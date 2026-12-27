@@ -1,0 +1,4 @@
+{
+  "valid" : false,
+  "error" : "<case>/tailer.yaml:3:3: json.body_files: applies only to bodies: files\n<case>/tailer.yaml: 1 error"
+}

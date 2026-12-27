@@ -1,14 +1,12 @@
 package com.ethlo.r7.tailer.app;
 
 import java.time.Duration;
-import java.util.Locale;
 import java.util.Optional;
 
 import com.ethlo.r7.config.model.DataSize;
 import com.ethlo.r7.tailer.files.RollingFilesConfig;
 import com.ethlo.r7.validation.ValidatableConfig;
 import com.ethlo.r7.validation.ValidationResult;
-import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
@@ -67,30 +65,7 @@ public record JsonOutputConfig(
          * each with a {@code body_ref}.
          */
         @JsonProperty("files")
-        FILES;
-
-        /**
-         * Also reads the booleans this setting used to take, to refuse them with what replaced
-         * them rather than a type error.
-         */
-        @JsonCreator
-        static Bodies of(final String value)
-        {
-            for (final Bodies bodies : values())
-            {
-                if (bodies.name().toLowerCase(Locale.ROOT).equals(value))
-                {
-                    return bodies;
-                }
-            }
-            final String hint = switch (value)
-            {
-                case "true" -> "; 'true' is now 'inline'";
-                case "false" -> "; 'false' is now 'none'";
-                default -> "";
-            };
-            throw new IllegalArgumentException("must be none, inline or files, but was '" + value + "'" + hint);
-        }
+        FILES
     }
 
     public static JsonOutputConfig standard()

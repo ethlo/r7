@@ -1,0 +1,37 @@
+{
+  "valid" : true,
+  "effective" : {
+    "journal_dir" : "/var/lib/r7/journals",
+    "checkpoint_dir" : "/var/lib/r7/checkpoints",
+    "poll_interval" : "250ms",
+    "warc" : {
+      "enabled" : true,
+      "exchanges" : "all",
+      "output_dir" : "/archive/warc",
+      "file_prefix" : "gateway-1",
+      "max_file_size" : "512mb",
+      "max_file_age" : "1h",
+      "zstd_level" : 19,
+      "dedup_cache_entries" : 5000,
+      "cdxj_index" : true,
+      "bodies" : false
+    },
+    "json" : {
+      "enabled" : true,
+      "output" : "file",
+      "output_dir" : "/archive/json",
+      "file_prefix" : "gateway-1",
+      "max_file_size" : "64kb",
+      "max_file_age" : "90s",
+      "bodies" : "files",
+      "body_files" : {
+        "output_dir" : "/archive/bodies",
+        "file_prefix" : "gateway-1",
+        "max_file_size" : "2gb",
+        "max_file_age" : "1d",
+        "zstd_level" : 22,
+        "dedup_cache_entries" : 1
+      }
+    }
+  }
+}

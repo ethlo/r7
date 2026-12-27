@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use r7_journal::segment::{FILE_MODE, create_directories, now_millis};
 
 /// A file has to be able to hold a few records, or it is rolled at each.
-pub const MIN_FILE_SIZE: u64 = 64 * 1024;
+pub use r7_config::tailer::MIN_FILE_SIZE;
 
 /// What a file has after its name while it is written.
 pub const OPEN_SUFFIX: &str = ".open";

@@ -32,8 +32,6 @@ pub struct Passed {
     pub position: u64,
     /// The sequence after the last entry read, if one was.
     pub next_sequence: Option<i64>,
-    pub missing: u64,
-    pub corrupt: u64,
     /// Readable bytes given up on after a sequence regression.
     pub undelivered: u64,
     /// The consumer refused an entry, which `position` is at.
@@ -112,7 +110,6 @@ pub fn read<S: Source + ?Sized>(
             }
         };
         if let Some((offset, reason)) = damage.take() {
-            passed.corrupt += 1;
             integrity.corrupt_region(segment, offset, record.start - offset, &reason);
         }
         // A checkpoint inside a batch is the batch's offset and the sequence to deliver next, so
@@ -143,13 +140,11 @@ pub fn read<S: Source + ?Sized>(
                         // over rather than reported on every pass
                         let abandoned = limit - start;
                         passed.undelivered += abandoned;
-                        passed.corrupt += 1;
                         integrity.corrupt_region(segment, start, abandoned, "abandoned after a sequence regression");
                         passed.position = limit;
                     }
                     break 'records;
                 }
-                passed.missing += (sequence - expected) as u64;
                 integrity.entries_missing(segment, start, expected, sequence);
             }
             match event::decode(entry) {
@@ -166,7 +161,6 @@ pub fn read<S: Source + ?Sized>(
                 Err(problem) => {
                     // As the writer wrote it, but nothing this build can read: another attempt
                     // would do no better
-                    passed.corrupt += 1;
                     integrity.corrupt_region(segment, start, 0, &format!("undecodable payload: {problem}"));
                 }
             }
@@ -182,7 +176,6 @@ pub fn read<S: Source + ?Sized>(
             // Stopped while looking for the end of the damage: the next pass finds all of it
             passed.position = offset;
         } else {
-            passed.corrupt += 1;
             integrity.corrupt_region(segment, offset, limit - offset, &reason);
         }
     }

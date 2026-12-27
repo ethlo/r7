@@ -1,0 +1,4 @@
+{
+  "valid" : false,
+  "error" : "<case>/tailer.yaml:3:5: json.body_files.zstd: unknown option 'zstd'; the options here are dedup_cache_entries, file_prefix, max_file_age, max_file_size, output_dir, zstd_level\n<case>/tailer.yaml: 1 error"
+}

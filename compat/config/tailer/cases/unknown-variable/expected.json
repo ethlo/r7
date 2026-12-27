@@ -1,0 +1,4 @@
+{
+  "valid" : false,
+  "error" : "<case>/tailer.yaml:1:1: journal_dir: ${NO_SUCH_VARIABLE} is not set, and the reference gives no default (write ${NO_SUCH_VARIABLE:default} for one)\n<case>/tailer.yaml: 1 error"
+}

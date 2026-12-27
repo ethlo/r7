@@ -7,16 +7,13 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::bind::{ConfigDuration, DataSize, bind};
+use crate::bind::{ConfigDuration, DataSize};
 use crate::cidr::CidrRange;
 use crate::human_units::{format_duration, format_size};
 use crate::problem::{ConfigError, ConfigProblem};
-use crate::source::{Source, interpolate_document};
 use crate::validation::{MAX_INT_MILLIS, Validation, is_blank, java_strip};
-use crate::yaml::parse;
 
-/// Variables the process reads, as a function so a caller can hold them fixed.
-pub type Environment<'a> = &'a dyn Fn(&str) -> Option<String>;
+pub use crate::load::Environment;
 
 const MANAGEMENT_HOST_VARIABLE: &str = "R7_MANAGEMENT_HOST";
 const WORK_DIR_VARIABLE: &str = "R7_JOURNAL_DIR";
@@ -660,31 +657,7 @@ fn decode_for_advice(name: &str) -> Option<String> {
 /// Reads `server.yaml` at `file`, or the built-in defaults when `text` is `None` (no file), and
 /// validates it: the settings, or every problem at its line.
 pub fn load(file: &Path, text: Option<&str>, env: Environment) -> Result<ServerConfig, ConfigError> {
-    let Some(text) = text else {
-        let config = ServerConfig::default();
-        let problems = config.validate(env);
-        return if problems.is_empty() {
-            Ok(config)
-        } else {
-            Err(ConfigError::new(problems))
-        };
-    };
-    let mut document = parse(text).map_err(|p| ConfigError::new(vec![p]).in_file(file, |_| None))?;
-    interpolate_document(&mut document, env).map_err(|e| {
-        let source = Source::new(&document);
-        e.in_file(file, |path| source.position(path))
-    })?;
-    let source = Source::new(&document);
-    let config: ServerConfig = match &document.root {
-        None | Some(crate::yaml::Node::Null) => ServerConfig::default(),
-        Some(root) => bind(root).map_err(|e| e.in_file(file, |path| source.position(path)))?,
-    };
-    let problems = config.validate(env);
-    if problems.is_empty() {
-        Ok(config)
-    } else {
-        Err(ConfigError::new(problems).in_file(file, |path| source.position(path)))
-    }
+    crate::load::load(file, text, env, |config: &ServerConfig| config.validate(env))
 }
 
 fn names(list: &Option<Vec<Option<String>>>) -> impl Iterator<Item = &str> {

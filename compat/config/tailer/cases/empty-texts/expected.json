@@ -1,0 +1,4 @@
+{
+  "valid" : false,
+  "error" : "<case>/tailer.yaml:3:3: json.bodies: expected one of none, inline, files, got ''\n<case>/tailer.yaml: 1 error"
+}
