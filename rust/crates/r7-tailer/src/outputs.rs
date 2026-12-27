@@ -10,7 +10,7 @@ use lru::LruCache;
 use r7_journal::events::Checksum;
 
 use crate::bodies::{BodyFiles, Stored};
-use crate::exchange::{BodyKind, Exchange, ExchangeListener, Incomplete, Refusal};
+use crate::exchange::{Body, BodyKind, Exchange, ExchangeListener, Head, Incomplete, Refusal};
 use crate::json::{Bodies, LineOutput, Location, write_line};
 use crate::rolling::{Format, RollingFiles, Rollover};
 use crate::warc::{WarcWriter, Written};
@@ -76,10 +76,10 @@ impl Lines {
             (None, LineBodies::Inline) if with_bodies => Bodies::Inline,
             _ => Bodies::None,
         };
-        self.line.clear();
         write_line(&mut self.line, exchange, incomplete, bodies, warc);
         let written = self.to.write_line(&self.line);
         // One line with a large body does not hold its memory for good
+        self.line.clear();
         self.line.shrink_to(1024 * 1024);
 
         let may_be_out = !self.to.is_atomic();
@@ -202,7 +202,12 @@ impl ExchangeListener for Outputs {
         let at = kept.as_ref().or(written.as_ref().map(|written| &written.at));
         let line = match &mut self.lines {
             Some(lines) => {
-                let in_warc = at.is_some() && self.warc.as_ref().is_some_and(WarcWriter::stores_bodies);
+                // A head missing from the journal has no record, and then nor has its body
+                let recorded = |head: &Head, body: &Body| head.start_line.is_some() || body.is_empty();
+                let in_warc = at.is_some()
+                    && self.warc.as_ref().is_some_and(WarcWriter::stores_bodies)
+                    && recorded(&exchange.client_request, &exchange.request_body)
+                    && recorded(&exchange.client_response, &exchange.response_body);
                 lines.write(exchange, None, at, !in_warc)
             }
             None => Ok(()),

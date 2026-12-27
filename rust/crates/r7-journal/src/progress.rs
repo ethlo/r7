@@ -55,7 +55,8 @@ impl Progress {
     pub fn is_done_with(&self, shard: i32, sequence: i64) -> bool {
         let finished = self.entries.get(&segment_key(shard, sequence));
         let needed = |&(of, oldest): &(Option<i32>, Option<i64>)| {
-            of.is_none_or(|of| of == shard) && oldest.is_none_or(|oldest| oldest <= sequence)
+            // Of a shard that cannot be read, it could be any segment of any
+            of.is_none_or(|of| of == shard && oldest.is_none_or(|oldest| oldest <= sequence))
         };
         finished.and_then(|v| first_number(v)) == Some(FINISHED) && !self.oldest_open.iter().any(needed)
     }
@@ -234,7 +235,7 @@ mod tests {
 
         let unreadable = format!("{read}open.0=?\n");
         assert!(!done(&unreadable, 0, 1) && done(&unreadable, 1, 2));
-        assert!(!done(&format!("{read}open.x=?\n"), 1, 2), "of no known shard");
+        assert!(!done(&format!("{read}open.x=3:1:1\n"), 1, 2), "of no known shard");
     }
 
     #[test]
