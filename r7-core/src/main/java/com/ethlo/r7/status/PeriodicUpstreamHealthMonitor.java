@@ -32,7 +32,7 @@ public final class PeriodicUpstreamHealthMonitor implements UpstreamHealthMonito
     public PeriodicUpstreamHealthMonitor(final Set<URI> targets, final UpstreamTargetObserver targetObserver, final HealthCheckConfig config)
     {
         this.targetObserver = targetObserver;
-        this.allTargets = Set.copyOf(targets);
+        this.allTargets = java.util.Collections.unmodifiableSet(new java.util.LinkedHashSet<>(targets));
         this.config = config;
         this.healthyTargets = ConcurrentHashMap.newKeySet();
 
