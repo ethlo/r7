@@ -250,6 +250,63 @@
     "pattern" : "[a&b]",
     "matches" : "26 61-62"
   }, {
+    "pattern" : "[\\t--]",
+    "matches" : "9-2d"
+  }, {
+    "pattern" : "[---]",
+    "matches" : "2d"
+  }, {
+    "pattern" : "[a.-]",
+    "matches" : "2d-2e 61"
+  }, {
+    "pattern" : "[]a.]",
+    "matches" : "2e 5d 61"
+  }, {
+    "pattern" : "[^]a.]",
+    "matches" : "0-2d 2f-5c 5e-60 62-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "[[]a]b]",
+    "matches" : "5d 61-62"
+  }, {
+    "pattern" : "[[:alpha:]]",
+    "matches" : "3a 61 68 6c 70"
+  }, {
+    "pattern" : "[^[:digit:]]",
+    "matches" : "0-39 3b-63 65-66 68 6a-73 75-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "[a^]",
+    "matches" : "5e 61"
+  }, {
+    "pattern" : "[a[^b]c]",
+    "matches" : "0-61 63-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "[\\v-\\r]",
+    "matches" : "b-d"
+  }, {
+    "pattern" : "[\\t-\\v]",
+    "matches" : "9-b"
+  }, {
+    "pattern" : "(?x)[ --9]",
+    "matches" : "2d-39"
+  }, {
+    "pattern" : "(?x)[ ^a]",
+    "matches" : "5e 61"
+  }, {
+    "pattern" : "(?x)[[: alpha:]]",
+    "matches" : "3a 61 68 6c 70"
+  }, {
+    "pattern" : "(?x)[a & b]",
+    "matches" : "61-62"
+  }, {
+    "pattern" : "(?x)[a - c]",
+    "matches" : "61-63"
+  }, {
+    "pattern" : "(?x)[a&#x\n&b a]",
+    "matches" : "61"
+  }, {
+    "pattern" : "(?x)[\\ \\#]",
+    "matches" : "20 23"
+  }, {
     "pattern" : "[a-z&&[^bc]]",
     "matches" : "61 64-7a"
   }, {

@@ -53,10 +53,34 @@ fn patterns_are_found_where_java_finds_them() {
     }
 }
 
-/// Java reads these, but as something nobody means by them.
+/// Java takes the first two: what an `&&` with nothing after it matches there depends on how what
+/// is before it is written.
 #[test]
-fn what_would_mean_something_else_is_refused() {
-    for pattern in ["[[:alpha:]]", "[a[:^digit:]]", "[\\d--a]", "[---]", "\\N{DIGIT ONE}"] {
+fn what_is_not_supported_is_refused() {
+    for pattern in ["[a&&]", "[a&&&b]", "\\N{DIGIT ONE}", "[\\N{DIGIT ONE}]"] {
+        assert!(compile(pattern).is_err(), "{pattern}");
+    }
+}
+
+#[test]
+fn malformed_classes_are_refused_as_java_refuses_them() {
+    for pattern in [
+        "[]",
+        "[^]",
+        "[a",
+        "[a[b]",
+        "[b-a]",
+        "[a-\\d]",
+        "[&&a",
+        "[\\p{Alpha]",
+        "\\p{Alpha",
+        "\\P{Digit",
+        "\\p{^L}",
+        "[\\",
+        "\\x{110000}",
+        "[\\x4]",
+        "\\08",
+    ] {
         assert!(compile(pattern).is_err(), "{pattern}");
     }
 }
