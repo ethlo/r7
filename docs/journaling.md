@@ -642,7 +642,7 @@ storage:
     min_age: 1h
 ```
 
-The other two are gone: the directory is the gateway's own `work_dir`, and it looks at start and every minute. It deletes by `ttl` without
+The other two are gone: the directory is the gateway's own `work_dir`, and it looks every minute, and at start before it opens the journal, so that a restart makes room on a full disk. It deletes by `ttl` without
 any of this set. The tailer still mounts the journal read-only; the gateway mounts the tailers' checkpoints read-only,
 and writes nothing of theirs.
 
