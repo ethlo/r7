@@ -1,0 +1,844 @@
+{
+  "cases" : [ {
+    "name" : "traffic",
+    "capacity" : 5,
+    "interval" : "PT1.5S",
+    "history" : null,
+    "events" : [ "tick", "start", "start", 1798300000123, {
+      "ended" : {
+        "client" : 200,
+        "upstream" : 200,
+        "proxied" : true,
+        "requestHead" : 120,
+        "requestBody" : 10,
+        "responseHead" : 210,
+        "responseBody" : 4096,
+        "journal" : 700,
+        "nanos" : 1234567
+      }
+    }, {
+      "ended" : {
+        "client" : 200,
+        "upstream" : 200,
+        "proxied" : true,
+        "requestHead" : 121,
+        "requestBody" : 0,
+        "responseHead" : 211,
+        "responseBody" : 10,
+        "journal" : 0,
+        "nanos" : 3999
+      }
+    }, "tick", "start", {
+      "ended" : {
+        "client" : 404,
+        "upstream" : 0,
+        "proxied" : false,
+        "requestHead" : 80,
+        "requestBody" : 0,
+        "responseHead" : 100,
+        "responseBody" : 9,
+        "journal" : 300,
+        "nanos" : 250000
+      }
+    }, "start", {
+      "ended" : {
+        "client" : 502,
+        "upstream" : 0,
+        "proxied" : true,
+        "requestHead" : 80,
+        "requestBody" : 0,
+        "responseHead" : 100,
+        "responseBody" : 9,
+        "journal" : 300,
+        "nanos" : 3000000000
+      }
+    }, "start", {
+      "ended" : {
+        "client" : 503,
+        "upstream" : 503,
+        "proxied" : true,
+        "requestHead" : 80,
+        "requestBody" : 0,
+        "responseHead" : 100,
+        "responseBody" : 9,
+        "journal" : 300,
+        "nanos" : 17000000000
+      }
+    }, "start", {
+      "ended" : {
+        "client" : 999,
+        "upstream" : 42,
+        "proxied" : true,
+        "requestHead" : 1,
+        "requestBody" : 2,
+        "responseHead" : 3,
+        "responseBody" : 4,
+        "journal" : 5,
+        "nanos" : 0
+      }
+    }, "start", "websocket", "tick", "start", "websocket", "websocket_closed" ],
+    "telemetry" : {
+      "id" : "orders",
+      "request_statistics" : {
+        "total" : 8,
+        "active" : 2,
+        "websocket_total" : 2,
+        "websocket_active" : 1,
+        "last_active" : "2026-12-26T15:46:40.123Z",
+        "upstream_statuses" : {
+          "100" : 1,
+          "200" : 2,
+          "503" : 1
+        },
+        "client_statuses" : {
+          "200" : 2,
+          "404" : 1,
+          "502" : 1,
+          "503" : 1,
+          "599" : 1
+        },
+        "upstream" : 5
+      },
+      "traffic_flow" : {
+        "ingress" : {
+          "header_bytes" : 482,
+          "body_bytes" : 12,
+          "total_bytes" : 494
+        },
+        "egress" : {
+          "header_bytes" : 724,
+          "body_bytes" : 4137,
+          "total_bytes" : 4861
+        },
+        "journal_storage_bytes" : 1605
+      },
+      "performance_telemetry" : {
+        "average_latency" : "PT2.50018607S"
+      },
+      "sparkline_data" : {
+        "metadata" : {
+          "capacity" : 5,
+          "interval" : "PT1.5S"
+        },
+        "success_rate" : 0,
+        "success" : [ 0, 0, 0, 2, 0 ],
+        "client_error_rate" : 1,
+        "client_error" : [ 0, 0, 0, 0, 1 ],
+        "server_error_rate" : 2,
+        "server_error" : [ 0, 0, 0, 0, 3 ]
+      },
+      "latency" : {
+        "window_samples" : 6,
+        "p50_micros" : 256,
+        "p95_micros" : 16777216,
+        "p99_micros" : 16777216,
+        "p99_series_micros" : [ 0, 0, 0, 1280, 16777216 ]
+      }
+    },
+    "view" : {
+      "id" : "orders",
+      "request_statistics" : {
+        "total" : 8,
+        "active" : 2,
+        "websocket_total" : 2,
+        "websocket_active" : 1,
+        "last_active" : "2026-12-26T15:46:40.123Z",
+        "upstream_statuses" : {
+          "100" : 1,
+          "200" : 2,
+          "503" : 1
+        },
+        "client_statuses" : {
+          "200" : 2,
+          "404" : 1,
+          "502" : 1,
+          "503" : 1,
+          "599" : 1
+        },
+        "upstream" : 5
+      },
+      "traffic_flow" : {
+        "ingress" : {
+          "header_bytes" : 482,
+          "body_bytes" : 12,
+          "total_bytes" : 494
+        },
+        "egress" : {
+          "header_bytes" : 724,
+          "body_bytes" : 4137,
+          "total_bytes" : 4861
+        },
+        "journal_storage_bytes" : 1605
+      },
+      "performance_telemetry" : {
+        "average_latency" : "2500186070ns"
+      },
+      "sparkline_data" : {
+        "metadata" : {
+          "capacity" : 5,
+          "interval" : "1500ms"
+        },
+        "success_rate" : 0,
+        "success" : [ 0, 0, 0, 2, 0 ],
+        "client_error_rate" : 1,
+        "client_error" : [ 0, 0, 0, 0, 1 ],
+        "server_error_rate" : 2,
+        "server_error" : [ 0, 0, 0, 0, 3 ]
+      },
+      "latency" : {
+        "window_samples" : 6,
+        "p50_micros" : 256,
+        "p95_micros" : 16777216,
+        "p99_micros" : 16777216,
+        "p99_series_micros" : [ 0, 0, 0, 1280, 16777216 ]
+      }
+    },
+    "histogram" : [ "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.000256\"} 3", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.000512\"} 3", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.001024\"} 3", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.002048\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.004096\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.008192\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.016384\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.032768\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.065536\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.131072\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.262144\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.524288\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"1.048576\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"2.097152\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"4.194304\"} 5", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"8.388608\"} 5", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"16.777216\"} 5", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"+Inf\"} 6", "r7_route_request_duration_seconds_sum{route=\"orders\"} 20.001488566", "r7_route_request_duration_seconds_count{route=\"orders\"} 6" ]
+  }, {
+    "name" : "restarted",
+    "capacity" : 5,
+    "interval" : "PT1.5S",
+    "history" : {
+      "id" : "orders",
+      "request_statistics" : {
+        "total" : 8,
+        "active" : 2,
+        "websocket_total" : 2,
+        "websocket_active" : 1,
+        "last_active" : "2026-12-26T15:46:40.123Z",
+        "upstream_statuses" : {
+          "100" : 1,
+          "200" : 2,
+          "503" : 1
+        },
+        "client_statuses" : {
+          "200" : 2,
+          "404" : 1,
+          "502" : 1,
+          "503" : 1,
+          "599" : 1
+        },
+        "upstream" : 5
+      },
+      "traffic_flow" : {
+        "ingress" : {
+          "header_bytes" : 482,
+          "body_bytes" : 12,
+          "total_bytes" : 494
+        },
+        "egress" : {
+          "header_bytes" : 724,
+          "body_bytes" : 4137,
+          "total_bytes" : 4861
+        },
+        "journal_storage_bytes" : 1605
+      },
+      "performance_telemetry" : {
+        "average_latency" : "PT2.50018607S"
+      },
+      "sparkline_data" : {
+        "metadata" : {
+          "capacity" : 5,
+          "interval" : "PT1.5S"
+        },
+        "success_rate" : 0,
+        "success" : [ 0, 0, 0, 2, 0 ],
+        "client_error_rate" : 1,
+        "client_error" : [ 0, 0, 0, 0, 1 ],
+        "server_error_rate" : 2,
+        "server_error" : [ 0, 0, 0, 0, 3 ]
+      },
+      "latency" : {
+        "window_samples" : 6,
+        "p50_micros" : 256,
+        "p95_micros" : 16777216,
+        "p99_micros" : 16777216,
+        "p99_series_micros" : [ 0, 0, 0, 1280, 16777216 ]
+      }
+    },
+    "events" : [ "tick", "start", 1798300100000, {
+      "ended" : {
+        "client" : 200,
+        "upstream" : 200,
+        "proxied" : true,
+        "requestHead" : 100,
+        "requestBody" : 100,
+        "responseHead" : 100,
+        "responseBody" : 100,
+        "journal" : 100,
+        "nanos" : 512000
+      }
+    }, "tick" ],
+    "telemetry" : {
+      "id" : "orders",
+      "request_statistics" : {
+        "total" : 9,
+        "active" : 0,
+        "websocket_total" : 2,
+        "websocket_active" : 0,
+        "last_active" : "2026-12-26T15:48:20Z",
+        "upstream_statuses" : {
+          "100" : 1,
+          "200" : 3,
+          "503" : 1
+        },
+        "client_statuses" : {
+          "200" : 3,
+          "404" : 1,
+          "502" : 1,
+          "503" : 1,
+          "599" : 1
+        },
+        "upstream" : 6
+      },
+      "traffic_flow" : {
+        "ingress" : {
+          "header_bytes" : 582,
+          "body_bytes" : 112,
+          "total_bytes" : 694
+        },
+        "egress" : {
+          "header_bytes" : 824,
+          "body_bytes" : 4237,
+          "total_bytes" : 5061
+        },
+        "journal_storage_bytes" : 1705
+      },
+      "performance_telemetry" : {
+        "average_latency" : "PT2.222444506S"
+      },
+      "sparkline_data" : {
+        "metadata" : {
+          "capacity" : 5,
+          "interval" : "PT1.5S"
+        },
+        "success_rate" : 1,
+        "success" : [ 0, 2, 0, 0, 1 ],
+        "client_error_rate" : 0,
+        "client_error" : [ 0, 0, 1, 0, 0 ],
+        "server_error_rate" : 0,
+        "server_error" : [ 0, 0, 3, 0, 0 ]
+      },
+      "latency" : {
+        "window_samples" : 1,
+        "p50_micros" : 640,
+        "p95_micros" : 640,
+        "p99_micros" : 640,
+        "p99_series_micros" : [ 0, 0, 0, 0, 640 ]
+      }
+    },
+    "view" : {
+      "id" : "orders",
+      "request_statistics" : {
+        "total" : 9,
+        "active" : 0,
+        "websocket_total" : 2,
+        "websocket_active" : 0,
+        "last_active" : "2026-12-26T15:48:20Z",
+        "upstream_statuses" : {
+          "100" : 1,
+          "200" : 3,
+          "503" : 1
+        },
+        "client_statuses" : {
+          "200" : 3,
+          "404" : 1,
+          "502" : 1,
+          "503" : 1,
+          "599" : 1
+        },
+        "upstream" : 6
+      },
+      "traffic_flow" : {
+        "ingress" : {
+          "header_bytes" : 582,
+          "body_bytes" : 112,
+          "total_bytes" : 694
+        },
+        "egress" : {
+          "header_bytes" : 824,
+          "body_bytes" : 4237,
+          "total_bytes" : 5061
+        },
+        "journal_storage_bytes" : 1705
+      },
+      "performance_telemetry" : {
+        "average_latency" : "2222444506ns"
+      },
+      "sparkline_data" : {
+        "metadata" : {
+          "capacity" : 5,
+          "interval" : "1500ms"
+        },
+        "success_rate" : 1,
+        "success" : [ 0, 2, 0, 0, 1 ],
+        "client_error_rate" : 0,
+        "client_error" : [ 0, 0, 1, 0, 0 ],
+        "server_error_rate" : 0,
+        "server_error" : [ 0, 0, 3, 0, 0 ]
+      },
+      "latency" : {
+        "window_samples" : 1,
+        "p50_micros" : 640,
+        "p95_micros" : 640,
+        "p99_micros" : 640,
+        "p99_series_micros" : [ 0, 0, 0, 0, 640 ]
+      }
+    },
+    "histogram" : [ "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.000256\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.000512\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.001024\"} 1", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.002048\"} 1", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.004096\"} 1", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.008192\"} 1", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.016384\"} 1", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.032768\"} 1", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.065536\"} 1", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.131072\"} 1", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.262144\"} 1", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.524288\"} 1", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"1.048576\"} 1", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"2.097152\"} 1", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"4.194304\"} 1", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"8.388608\"} 1", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"16.777216\"} 1", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"+Inf\"} 1", "r7_route_request_duration_seconds_sum{route=\"orders\"} 0.000512000", "r7_route_request_duration_seconds_count{route=\"orders\"} 1" ]
+  }, {
+    "name" : "restarted_with_another_window",
+    "capacity" : 3,
+    "interval" : "PT1M",
+    "history" : {
+      "id" : "orders",
+      "request_statistics" : {
+        "total" : 8,
+        "active" : 2,
+        "websocket_total" : 2,
+        "websocket_active" : 1,
+        "last_active" : "2026-12-26T15:46:40.123Z",
+        "upstream_statuses" : {
+          "100" : 1,
+          "200" : 2,
+          "503" : 1
+        },
+        "client_statuses" : {
+          "200" : 2,
+          "404" : 1,
+          "502" : 1,
+          "503" : 1,
+          "599" : 1
+        },
+        "upstream" : 5
+      },
+      "traffic_flow" : {
+        "ingress" : {
+          "header_bytes" : 482,
+          "body_bytes" : 12,
+          "total_bytes" : 494
+        },
+        "egress" : {
+          "header_bytes" : 724,
+          "body_bytes" : 4137,
+          "total_bytes" : 4861
+        },
+        "journal_storage_bytes" : 1605
+      },
+      "performance_telemetry" : {
+        "average_latency" : "PT2.50018607S"
+      },
+      "sparkline_data" : {
+        "metadata" : {
+          "capacity" : 5,
+          "interval" : "PT1.5S"
+        },
+        "success_rate" : 0,
+        "success" : [ 0, 0, 0, 2, 0 ],
+        "client_error_rate" : 1,
+        "client_error" : [ 0, 0, 0, 0, 1 ],
+        "server_error_rate" : 2,
+        "server_error" : [ 0, 0, 0, 0, 3 ]
+      },
+      "latency" : {
+        "window_samples" : 6,
+        "p50_micros" : 256,
+        "p95_micros" : 16777216,
+        "p99_micros" : 16777216,
+        "p99_series_micros" : [ 0, 0, 0, 1280, 16777216 ]
+      }
+    },
+    "events" : [ "tick" ],
+    "telemetry" : {
+      "id" : "orders",
+      "request_statistics" : {
+        "total" : 8,
+        "active" : 0,
+        "websocket_total" : 2,
+        "websocket_active" : 0,
+        "last_active" : "2026-12-26T15:46:40.123Z",
+        "upstream_statuses" : {
+          "100" : 1,
+          "200" : 2,
+          "503" : 1
+        },
+        "client_statuses" : {
+          "200" : 2,
+          "404" : 1,
+          "502" : 1,
+          "503" : 1,
+          "599" : 1
+        },
+        "upstream" : 5
+      },
+      "traffic_flow" : {
+        "ingress" : {
+          "header_bytes" : 482,
+          "body_bytes" : 12,
+          "total_bytes" : 494
+        },
+        "egress" : {
+          "header_bytes" : 724,
+          "body_bytes" : 4137,
+          "total_bytes" : 4861
+        },
+        "journal_storage_bytes" : 1605
+      },
+      "performance_telemetry" : {
+        "average_latency" : "PT2.50018607S"
+      },
+      "sparkline_data" : {
+        "metadata" : {
+          "capacity" : 3,
+          "interval" : "PT1M"
+        },
+        "success_rate" : 0,
+        "success" : [ 0, 0, 0 ],
+        "client_error_rate" : 0,
+        "client_error" : [ 0, 0, 0 ],
+        "server_error_rate" : 0,
+        "server_error" : [ 0, 0, 0 ]
+      },
+      "latency" : {
+        "window_samples" : 0,
+        "p50_micros" : 0,
+        "p95_micros" : 0,
+        "p99_micros" : 0,
+        "p99_series_micros" : [ 0, 0, 0 ]
+      }
+    },
+    "view" : {
+      "id" : "orders",
+      "request_statistics" : {
+        "total" : 8,
+        "active" : 0,
+        "websocket_total" : 2,
+        "websocket_active" : 0,
+        "last_active" : "2026-12-26T15:46:40.123Z",
+        "upstream_statuses" : {
+          "100" : 1,
+          "200" : 2,
+          "503" : 1
+        },
+        "client_statuses" : {
+          "200" : 2,
+          "404" : 1,
+          "502" : 1,
+          "503" : 1,
+          "599" : 1
+        },
+        "upstream" : 5
+      },
+      "traffic_flow" : {
+        "ingress" : {
+          "header_bytes" : 482,
+          "body_bytes" : 12,
+          "total_bytes" : 494
+        },
+        "egress" : {
+          "header_bytes" : 724,
+          "body_bytes" : 4137,
+          "total_bytes" : 4861
+        },
+        "journal_storage_bytes" : 1605
+      },
+      "performance_telemetry" : {
+        "average_latency" : "2500186070ns"
+      },
+      "sparkline_data" : {
+        "metadata" : {
+          "capacity" : 3,
+          "interval" : "1m"
+        },
+        "success_rate" : 0,
+        "success" : [ 0, 0, 0 ],
+        "client_error_rate" : 0,
+        "client_error" : [ 0, 0, 0 ],
+        "server_error_rate" : 0,
+        "server_error" : [ 0, 0, 0 ]
+      },
+      "latency" : {
+        "window_samples" : 0,
+        "p50_micros" : 0,
+        "p95_micros" : 0,
+        "p99_micros" : 0,
+        "p99_series_micros" : [ 0, 0, 0 ]
+      }
+    },
+    "histogram" : [ "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.000256\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.000512\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.001024\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.002048\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.004096\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.008192\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.016384\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.032768\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.065536\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.131072\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.262144\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.524288\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"1.048576\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"2.097152\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"4.194304\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"8.388608\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"16.777216\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"+Inf\"} 0", "r7_route_request_duration_seconds_sum{route=\"orders\"} 0.000000000", "r7_route_request_duration_seconds_count{route=\"orders\"} 0" ]
+  }, {
+    "name" : "wraps",
+    "capacity" : 2,
+    "interval" : "PT1S",
+    "history" : null,
+    "events" : [ "tick", "start", {
+      "ended" : {
+        "client" : 200,
+        "upstream" : 200,
+        "proxied" : true,
+        "requestHead" : 1,
+        "requestBody" : 1,
+        "responseHead" : 1,
+        "responseBody" : 1,
+        "journal" : 1,
+        "nanos" : 100000
+      }
+    }, "tick", "start", {
+      "ended" : {
+        "client" : 301,
+        "upstream" : 301,
+        "proxied" : true,
+        "requestHead" : 1,
+        "requestBody" : 1,
+        "responseHead" : 1,
+        "responseBody" : 1,
+        "journal" : 1,
+        "nanos" : 200000
+      }
+    }, "start", {
+      "ended" : {
+        "client" : 201,
+        "upstream" : 201,
+        "proxied" : true,
+        "requestHead" : 1,
+        "requestBody" : 1,
+        "responseHead" : 1,
+        "responseBody" : 1,
+        "journal" : 1,
+        "nanos" : 800000
+      }
+    }, "tick", "start", {
+      "ended" : {
+        "client" : 400,
+        "upstream" : 400,
+        "proxied" : true,
+        "requestHead" : 1,
+        "requestBody" : 1,
+        "responseHead" : 1,
+        "responseBody" : 1,
+        "journal" : 1,
+        "nanos" : 900000
+      }
+    }, "tick" ],
+    "telemetry" : {
+      "id" : "orders",
+      "request_statistics" : {
+        "total" : 4,
+        "active" : 0,
+        "websocket_total" : 0,
+        "websocket_active" : 0,
+        "last_active" : null,
+        "upstream_statuses" : {
+          "200" : 1,
+          "201" : 1,
+          "301" : 1,
+          "400" : 1
+        },
+        "client_statuses" : {
+          "200" : 1,
+          "201" : 1,
+          "301" : 1,
+          "400" : 1
+        },
+        "upstream" : 4
+      },
+      "traffic_flow" : {
+        "ingress" : {
+          "header_bytes" : 4,
+          "body_bytes" : 4,
+          "total_bytes" : 8
+        },
+        "egress" : {
+          "header_bytes" : 4,
+          "body_bytes" : 4,
+          "total_bytes" : 8
+        },
+        "journal_storage_bytes" : 4
+      },
+      "performance_telemetry" : {
+        "average_latency" : "PT0.0005S"
+      },
+      "sparkline_data" : {
+        "metadata" : {
+          "capacity" : 2,
+          "interval" : "PT1S"
+        },
+        "success_rate" : 0,
+        "success" : [ 1, 0 ],
+        "client_error_rate" : 1,
+        "client_error" : [ 0, 1 ],
+        "server_error_rate" : 0,
+        "server_error" : [ 0, 0 ]
+      },
+      "latency" : {
+        "window_samples" : 3,
+        "p50_micros" : 896,
+        "p95_micros" : 1024,
+        "p99_micros" : 1024,
+        "p99_series_micros" : [ 896, 1024 ]
+      }
+    },
+    "view" : {
+      "id" : "orders",
+      "request_statistics" : {
+        "total" : 4,
+        "active" : 0,
+        "websocket_total" : 0,
+        "websocket_active" : 0,
+        "last_active" : null,
+        "upstream_statuses" : {
+          "200" : 1,
+          "201" : 1,
+          "301" : 1,
+          "400" : 1
+        },
+        "client_statuses" : {
+          "200" : 1,
+          "201" : 1,
+          "301" : 1,
+          "400" : 1
+        },
+        "upstream" : 4
+      },
+      "traffic_flow" : {
+        "ingress" : {
+          "header_bytes" : 4,
+          "body_bytes" : 4,
+          "total_bytes" : 8
+        },
+        "egress" : {
+          "header_bytes" : 4,
+          "body_bytes" : 4,
+          "total_bytes" : 8
+        },
+        "journal_storage_bytes" : 4
+      },
+      "performance_telemetry" : {
+        "average_latency" : "500000ns"
+      },
+      "sparkline_data" : {
+        "metadata" : {
+          "capacity" : 2,
+          "interval" : "1s"
+        },
+        "success_rate" : 0,
+        "success" : [ 1, 0 ],
+        "client_error_rate" : 1,
+        "client_error" : [ 0, 1 ],
+        "server_error_rate" : 0,
+        "server_error" : [ 0, 0 ]
+      },
+      "latency" : {
+        "window_samples" : 3,
+        "p50_micros" : 896,
+        "p95_micros" : 1024,
+        "p99_micros" : 1024,
+        "p99_series_micros" : [ 896, 1024 ]
+      }
+    },
+    "histogram" : [ "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.000256\"} 2", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.000512\"} 2", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.001024\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.002048\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.004096\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.008192\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.016384\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.032768\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.065536\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.131072\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.262144\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.524288\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"1.048576\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"2.097152\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"4.194304\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"8.388608\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"16.777216\"} 4", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"+Inf\"} 4", "r7_route_request_duration_seconds_sum{route=\"orders\"} 0.002000000", "r7_route_request_duration_seconds_count{route=\"orders\"} 4" ]
+  }, {
+    "name" : "unused",
+    "capacity" : 1,
+    "interval" : "PT24H",
+    "history" : null,
+    "events" : [ ],
+    "telemetry" : {
+      "id" : "orders",
+      "request_statistics" : {
+        "total" : 0,
+        "active" : 0,
+        "websocket_total" : 0,
+        "websocket_active" : 0,
+        "last_active" : null,
+        "upstream_statuses" : { },
+        "client_statuses" : { },
+        "upstream" : 0
+      },
+      "traffic_flow" : {
+        "ingress" : {
+          "header_bytes" : 0,
+          "body_bytes" : 0,
+          "total_bytes" : 0
+        },
+        "egress" : {
+          "header_bytes" : 0,
+          "body_bytes" : 0,
+          "total_bytes" : 0
+        },
+        "journal_storage_bytes" : 0
+      },
+      "performance_telemetry" : {
+        "average_latency" : "PT0S"
+      },
+      "sparkline_data" : {
+        "metadata" : {
+          "capacity" : 1,
+          "interval" : "PT24H"
+        },
+        "success_rate" : 0,
+        "success" : [ 0 ],
+        "client_error_rate" : 0,
+        "client_error" : [ 0 ],
+        "server_error_rate" : 0,
+        "server_error" : [ 0 ]
+      },
+      "latency" : {
+        "window_samples" : 0,
+        "p50_micros" : 0,
+        "p95_micros" : 0,
+        "p99_micros" : 0,
+        "p99_series_micros" : [ 0 ]
+      }
+    },
+    "view" : {
+      "id" : "orders",
+      "request_statistics" : {
+        "total" : 0,
+        "active" : 0,
+        "websocket_total" : 0,
+        "websocket_active" : 0,
+        "last_active" : null,
+        "upstream_statuses" : { },
+        "client_statuses" : { },
+        "upstream" : 0
+      },
+      "traffic_flow" : {
+        "ingress" : {
+          "header_bytes" : 0,
+          "body_bytes" : 0,
+          "total_bytes" : 0
+        },
+        "egress" : {
+          "header_bytes" : 0,
+          "body_bytes" : 0,
+          "total_bytes" : 0
+        },
+        "journal_storage_bytes" : 0
+      },
+      "performance_telemetry" : {
+        "average_latency" : "0ms"
+      },
+      "sparkline_data" : {
+        "metadata" : {
+          "capacity" : 1,
+          "interval" : "1d"
+        },
+        "success_rate" : 0,
+        "success" : [ 0 ],
+        "client_error_rate" : 0,
+        "client_error" : [ 0 ],
+        "server_error_rate" : 0,
+        "server_error" : [ 0 ]
+      },
+      "latency" : {
+        "window_samples" : 0,
+        "p50_micros" : 0,
+        "p95_micros" : 0,
+        "p99_micros" : 0,
+        "p99_series_micros" : [ 0 ]
+      }
+    },
+    "histogram" : [ "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.000256\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.000512\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.001024\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.002048\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.004096\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.008192\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.016384\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.032768\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.065536\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.131072\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.262144\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"0.524288\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"1.048576\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"2.097152\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"4.194304\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"8.388608\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"16.777216\"} 0", "r7_route_request_duration_seconds_bucket{route=\"orders\",le=\"+Inf\"} 0", "r7_route_request_duration_seconds_sum{route=\"orders\"} 0.000000000", "r7_route_request_duration_seconds_count{route=\"orders\"} 0" ]
+  } ]
+}
