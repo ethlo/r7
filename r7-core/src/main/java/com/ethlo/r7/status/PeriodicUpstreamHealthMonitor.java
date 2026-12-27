@@ -28,6 +28,11 @@ public final class PeriodicUpstreamHealthMonitor implements UpstreamHealthMonito
     private final Map<URI, Integer> consecutiveFailures;
     private final Map<URI, TargetStateOverride> overrides;
     private java.util.concurrent.ScheduledFuture<?> scheduledTask;
+    /**
+     * Targets whose probe has not finished: a target that stalls is not probed again until it
+     * answers or times out, so a short interval cannot pile up connections to it.
+     */
+    private final Set<URI> inFlight = ConcurrentHashMap.newKeySet();
 
     public PeriodicUpstreamHealthMonitor(final Set<URI> targets, final UpstreamTargetObserver targetObserver, final HealthCheckConfig config)
     {
@@ -91,7 +96,7 @@ public final class PeriodicUpstreamHealthMonitor implements UpstreamHealthMonito
 
         for (final URI target : this.allTargets)
         {
-            if (this.overrides.get(target) != TargetStateOverride.NONE)
+            if (this.overrides.get(target) != TargetStateOverride.NONE || !this.inFlight.add(target))
             {
                 continue;
             }
@@ -103,11 +108,10 @@ public final class PeriodicUpstreamHealthMonitor implements UpstreamHealthMonito
                     .build();
 
             this.httpClient.sendAsync(request, HttpResponse.BodyHandlers.discarding())
-                    .thenAccept(res -> this.processProbeResult(target, res.statusCode() == 200))
-                    .exceptionally(ex ->
+                    .whenComplete((res, ex) ->
                     {
-                        this.processProbeResult(target, false);
-                        return null;
+                        this.inFlight.remove(target);
+                        this.processProbeResult(target, ex == null && res.statusCode() == 200);
                     });
         }
     }
