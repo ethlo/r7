@@ -55,6 +55,7 @@ class FragmentReaderBatchTest
     {
         assertDamaged(batch(2, entry(5, 3), entry(7, 3)), "Sequence 7 after 5");
         assertDamaged(batch(2, entry(5, 3), entry(4, 3)), "Sequence 4 after 5");
+        assertDamaged(batch(2, entry(-1, 3), entry(0, 3)), "Sequence 0 after -1");
     }
 
     @Test

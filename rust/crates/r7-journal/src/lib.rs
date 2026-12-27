@@ -80,12 +80,22 @@ pub fn read_segment(path: &Path) -> io::Result<SegmentRead> {
     })
 }
 
+/// The files of `dir` whose name ends in `extension`. An entry that cannot be read is an error: a
+/// list without it would pass for a whole one.
+fn files_ending_in(dir: &Path, extension: &str) -> io::Result<Vec<std::path::PathBuf>> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.to_str().is_some_and(|n| n.ends_with(extension)) {
+            files.push(path);
+        }
+    }
+    Ok(files)
+}
+
 /// The sealed segments of `dir`, oldest first: by shard, then by segment number.
 pub fn sealed_segments(dir: &Path) -> io::Result<Vec<std::path::PathBuf>> {
-    let mut segments: Vec<_> = std::fs::read_dir(dir)?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.to_str().is_some_and(|n| n.ends_with(format::SEALED_EXTENSION)))
-        .collect();
+    let mut segments = files_ending_in(dir, format::SEALED_EXTENSION)?;
     let key = |p: &std::path::PathBuf| {
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
         let parts: Vec<u64> = name.split(['-', '.']).filter_map(|s| s.parse().ok()).collect();

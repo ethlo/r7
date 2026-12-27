@@ -177,7 +177,8 @@ impl<'a, S: Source + ?Sized> Fragments<'a, S> {
     /// or FIRST at a block boundary, past a LAST whose start was lost, or the limit.
     pub fn resync(&self, damaged_at: u64) -> u64 {
         let mut boundary = format::next_boundary(damaged_at, self.block);
-        while boundary + MIN_FRAGMENT_SIZE <= self.limit {
+        // A read that failed has ended the scan: a failing disk is not asked for every block
+        while boundary + MIN_FRAGMENT_SIZE <= self.limit && !self.has_failed() {
             if self.u32_at(boundary) == Ok(FRAGMENT_MAGIC)
                 && let Ok((kind, length)) = self.check(boundary)
             {
@@ -309,7 +310,7 @@ fn inflate_batch(content: &[u8], ceiling: u64) -> Result<Vec<Entry>, String> {
         }
         let entry = parse_entry(&plain[at..end as usize]).expect("lengths checked");
         if let Some(previous) = entries.last().map(|e: &Entry| e.sequence)
-            && entry.sequence != previous.wrapping_add(1)
+            && previous.checked_add(1) != Some(entry.sequence)
         {
             return Err(format!(
                 "batch entry {i} has Sequence {} after {previous}",
@@ -387,7 +388,10 @@ pub fn scan<S: Source + ?Sized>(fragments: &Fragments<'_, S>, tail: Tail, mut vi
         ..Scan::default()
     };
     let mut position = format::PREAMBLE_SIZE;
-    let mut expected = format::FIRST_SEQUENCE;
+    // Signed, as Java reads them, and wide enough not to wrap: no segment holds 2^31 entries, so a
+    // Sequence past that is a step backwards and never the last one before the count starts over
+    let signed = |sequence: u32| i64::from(sequence as i32);
+    let mut expected = signed(format::FIRST_SEQUENCE);
     let mut damage: Option<(u64, String)> = None;
     let unwritten = match tail {
         Tail::Uncommitted => "unwritten region",
@@ -427,27 +431,22 @@ pub fn scan<S: Source + ?Sized>(fragments: &Fragments<'_, S>, tail: Tail, mut vi
             });
         }
         let first = record.entries[0].sequence;
-        if first > expected {
+        if signed(first) > expected {
             scan.integrity.push(Integrity::EntriesMissing {
                 offset: record.start,
-                expected,
+                expected: expected as u32,
                 found: first,
             });
-        } else if first < expected {
+        } else if signed(first) < expected {
             scan.integrity.push(Integrity::SequenceRegression {
                 offset: record.start,
-                expected,
+                expected: expected as u32,
                 found: first,
             });
             scan.stopped_on_regression = true;
             break;
         }
-        expected = record
-            .entries
-            .last()
-            .expect("a record has an entry")
-            .sequence
-            .wrapping_add(1);
+        expected = signed(record.entries.last().expect("a record has an entry").sequence) + 1;
         position = record.end;
         scan.data_end = record.end;
         scan.entry_count += record.entries.len() as u64;
@@ -462,6 +461,6 @@ pub fn scan<S: Source + ?Sized>(fragments: &Fragments<'_, S>, tail: Tail, mut vi
             reason,
         });
     }
-    scan.last_sequence = expected.wrapping_sub(1);
+    scan.last_sequence = (expected - 1) as u32;
     scan
 }
