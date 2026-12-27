@@ -537,3 +537,6 @@ routes:
   - id: f-answers-nothing
     match:
       - PathPrefix: { prefix: /f/answers-nothing }
+    filters:
+      # Not on a failure of r7's own
+      - SetStatus: { status: 200 }

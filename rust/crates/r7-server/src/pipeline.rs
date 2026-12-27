@@ -1328,14 +1328,13 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
             return Next::Done(short_circuit(ex, route, None));
         }
     }
-    ex.response_route = Some(route.clone());
     Next::Done(match &route.upstream {
         None => {
             eprintln!(
                 "route '{}' has no upstream and no filter answered the request",
                 route.id
             );
-            ex.send_own(500, UNEXPECTED_ERROR)
+            ex.fault(route)
         }
         Some(upstream) => match relay(ex, upstream).await {
             Ok(response) => response,

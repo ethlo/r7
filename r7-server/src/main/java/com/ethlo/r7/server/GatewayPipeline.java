@@ -456,7 +456,7 @@ public final class GatewayPipeline
         if (upstreamContext == null)
         {
             logger.error("Request {}: route '{}' has no upstream and no filter answered the request", ex.requestId(), route.id());
-            sendOwnResponse(ex, HttpStatuses.INTERNAL_SERVER_ERROR, ErrorMessages.UNEXPECTED_ERROR.duplicate());
+            answerFault(ex, route);
             return;
         }
 
@@ -514,9 +514,10 @@ public final class GatewayPipeline
     }
 
     /**
-     * Answers with r7's own 500 after an unexpected exception, whatever the response held so far.
-     * The exchange is journaled and completed like any other, but the response filters do not run
-     * (again): one of them may be what failed.
+     * Answers with r7's own 500 after an unexpected exception, or for a route that has nobody to
+     * answer, whatever the response held so far. The exchange is journaled and completed like any
+     * other, but the response filters do not run (again): one of them may be what failed, and none
+     * may make a success of it.
      */
     private static void answerFault(final ServerExchange ex, final DefaultGatewayRoute route)
     {

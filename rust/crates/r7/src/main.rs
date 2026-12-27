@@ -87,7 +87,8 @@ fn run() -> ExitCode {
     let others = Arc::new(Mutex::new(Vec::new()));
     let server = loaded.server.clone();
     let (routes_modified, routes_bytes) = (loaded.routes_modified, loaded.routes_bytes);
-    let journal = journaling.journal.clone();
+    // Kept until the journal is closed: it holds the lock on the journal's directory
+    let held = journaling.clone();
     let signalled = Arc::new(AtomicU8::new(0));
     let signal = signalled.clone();
     let workers = others.clone();
@@ -123,7 +124,7 @@ fn run() -> ExitCode {
         let _ = thread.join();
     }
     // Every worker is gone, and with it every exchange: nothing is written after this
-    if let Err(e) = journal.close() {
+    if let Err(e) = held.journal.close() {
         eprintln!("the journal was not closed cleanly, and is recovered at the next start: {e}");
     }
     ExitCode::from(128 + signalled.load(Ordering::Relaxed))
@@ -175,11 +176,15 @@ fn worker(
         .enable_all()
         .build()
         .map_err(|e| format!("cannot start the runtime: {e}"))?;
-    tokio.block_on(async move {
+    let served = tokio.block_on(async move {
         let listener = tokio::net::TcpListener::from_std(listener).map_err(|e| format!("the listener failed: {e}"))?;
         also(&gateway)?;
         r7_server::server::serve_gateway(listener, gateway)
             .await
             .map_err(|e| format!("the listener failed: {e}"))
-    })
+    });
+    // Ends the exchanges still open, which records them, but does not wait for blocking work: a
+    // password check or a file system that hangs would keep the journal from being sealed
+    tokio.shutdown_background();
+    served
 }
