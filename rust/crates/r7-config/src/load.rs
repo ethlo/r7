@@ -68,7 +68,8 @@ pub fn load_optional<T: DeserializeOwned + Default>(
     let file = optional_file(env, variable, default, "the built-in defaults")?;
     let text = match std::fs::read(&file) {
         Ok(bytes) => Some(decode(&file, bytes)?),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+        // One that the variable names was there a moment ago, and is never left out unseen
+        Err(e) if e.kind() == io::ErrorKind::NotFound && file == Path::new(default) => {
             tracing::info!("There is no {}; running on the built-in defaults", file.display());
             None
         }
