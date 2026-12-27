@@ -112,6 +112,8 @@ pub struct Exchange {
     upstream_head: Option<(std::time::Duration, u16)>,
     upgraded: bool,
     own_answer: bool,
+    /// An unexpected failure ended the exchange: the response filters do not run on r7's own 500
+    faulted: bool,
     /// Whether this answers a HEAD the upstream gave no length for
     length_unknown: bool,
     /// Tokens left in the client's bucket after the last `RateLimiter` took one
@@ -217,6 +219,7 @@ impl Exchange {
             upstream_head: None,
             upgraded: false,
             own_answer: false,
+            faulted: false,
             length_unknown: false,
             rate_remaining: Vec::new(),
             served_static: false,
@@ -240,7 +243,8 @@ impl Exchange {
             return;
         }
         self.committed = true;
-        for filter in route.response.iter().rev() {
+        let filters: &[_] = if self.faulted { &[] } else { &route.response };
+        for filter in filters.iter().rev() {
             match filter.as_ref() {
                 RtFilter::AddResponseHeader { name, value } => self.response.add(name.as_str(), value.as_str()),
                 RtFilter::SetResponseHeader { name, value } => self.response.set(name, value.as_str()),
@@ -340,6 +344,14 @@ impl Exchange {
         self.status = status;
         self.set_text_plain();
         self.finish(body::full(body.as_bytes().to_vec()))
+    }
+
+    /// `GatewayPipeline.answerFault`: r7's own 500 after an unexpected failure, completed like any
+    /// other answer. No response filter runs, which could make it look like a success.
+    fn fault(&mut self, route: &Arc<Route>) -> Response<RtBody> {
+        self.faulted = true;
+        self.response_route = Some(route.clone());
+        self.send_own(500, UNEXPECTED_ERROR)
     }
 
     /// `refuse`: the connection closes after the answer.
@@ -1134,8 +1146,7 @@ async fn serve_static(
     })
     .await;
     let Ok(answer) = answer else {
-        ex.response_route = Some(route.clone());
-        return ex.send_own(500, UNEXPECTED_ERROR);
+        return ex.fault(route);
     };
     ex.short = Some(ShortCircuit {
         status: 200,
