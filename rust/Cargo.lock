@@ -1066,6 +1066,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "r7-reaper"
+version = "0.1.0"
+dependencies = [
+ "r7-config",
+ "r7-journal",
+ "rustix",
+ "signal-hook",
+]
+
+[[package]]
 name = "r7-server"
 version = "0.1.0"
 dependencies = [

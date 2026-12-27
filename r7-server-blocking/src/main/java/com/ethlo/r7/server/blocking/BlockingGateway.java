@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory;
 import com.ethlo.r7.GatewayScheduler;
 import com.ethlo.r7.ShardedJournalWriter;
 import com.ethlo.r7.api.GatewayRoute;
+import com.ethlo.r7.config.ConfigFiles;
 import com.ethlo.r7.config.ConfigurationException;
 import com.ethlo.r7.config.ConfigurationManager;
 import com.ethlo.r7.config.DefaultGatewayRoute;
@@ -215,17 +216,7 @@ public final class BlockingGateway implements AutoCloseable
      */
     public static Path serverFile(final String configured, final String source)
     {
-        if (configured == null || configured.isBlank())
-        {
-            return Paths.get(DEFAULT_SERVER_FILE);
-        }
-        final Path path = Paths.get(configured.strip());
-        if (!Files.isRegularFile(path))
-        {
-            throw new ConfigurationException(source + " names " + path.toAbsolutePath() + ", which is not a file. "
-                    + "Create it, or leave " + source + " unset to run on the built-in server defaults.");
-        }
-        return path;
+        return ConfigFiles.optional(configured, source, DEFAULT_SERVER_FILE, "the built-in server defaults");
     }
 
     static void requireRoutesFile(final Path routesFile)

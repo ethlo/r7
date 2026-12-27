@@ -1,0 +1,174 @@
+//! What a sweep deletes and what it leaves: the cases of Java's `JournalReaperTest` and
+//! `ReaperTailerProgressTest`.
+
+use std::fs::{self, File, FileTimes};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use r7_config::reaper;
+use r7_reaper::Reaper;
+
+const MINUTE: i64 = 60_000;
+const HOUR: i64 = 60 * MINUTE;
+const DAY: i64 = 24 * HOUR;
+const NOW: i64 = 1_800_000_000_000;
+
+/// The journal directory `journals`, and next to it a checkpoint directory for each tailer.
+struct Journals(PathBuf);
+
+impl Journals {
+    fn new(name: &str) -> Journals {
+        let dir = std::env::temp_dir().join(format!("r7-reaper-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("journals")).expect("a directory");
+        Journals(dir)
+    }
+
+    fn file(&self, name: String) -> PathBuf {
+        let path = self.0.join("journals").join(name);
+        fs::write(&path, "").expect("written");
+        path
+    }
+
+    fn sealed(&self, sequence: i64, age: i64) -> PathBuf {
+        let at = NOW - age;
+        self.file(format!("shard-0-{at}-{sequence}-{at}-{at}.r7f"))
+    }
+
+    fn tailer(&self, name: &str, checkpoints: &str) {
+        fs::create_dir_all(self.0.join(name)).expect("a directory");
+        fs::write(self.0.join(name).join(".r7_checkpoints"), checkpoints).expect("written");
+    }
+
+    /// With `ttl` 7d and `min_age` 10m.
+    fn reaper(&self, tailers: &[&str]) -> Reaper {
+        let dir = |name: &str| self.0.join(name).display().to_string();
+        let tailers: Vec<String> = tailers.iter().map(|t| dir(t)).collect();
+        let yaml = format!(
+            "journal_dir: {}\nttl: 7d\nmin_age: 10m\ntailers: {tailers:?}\n",
+            dir("journals")
+        );
+        Reaper::new(&reaper::load(Path::new("reaper.yaml"), Some(&yaml), &|_| None).expect("valid"))
+    }
+
+    fn sweep(&self, tailers: &[&str]) -> usize {
+        self.reaper(tailers).sweep(NOW).expect("swept")
+    }
+}
+
+impl Drop for Journals {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn only_expired_sealed_and_quarantined_segments_are_deleted() {
+    let journals = Journals::new("expired");
+    let old = NOW - 10 * DAY;
+    let gone = [
+        journals.sealed(1, 10 * DAY),
+        journals.sealed(2, 7 * DAY + 1),
+        journals.file(format!("shard-0-{old}-3-{old}-{old}.r7f.corrupt")),
+        journals.file(format!("shard-0-{old}-4-{old}-{old}.r7f.corrupt.2")),
+        journals.file(format!("shard-0-{old}-5.flux.corrupt")),
+        journals.file(format!("shard-0-{old}-6.flux.corrupt.17")),
+    ];
+    let kept = [
+        journals.sealed(7, MINUTE),
+        journals.sealed(8, 7 * DAY),
+        // Written until a minute ago
+        journals.file(format!("shard-0-{old}-9-{old}-{}.r7f", NOW - MINUTE)),
+        journals.file(format!("shard-0-{old}-10.flux")),
+        journals.file(format!("shard-0-{old}-11.flux.corrupt.bak")),
+        journals.file(format!("shard-0-{old}-12.flux.corrupt.")),
+        journals.file(format!("backup-shard-0-{old}-13-{old}-{old}.r7f")),
+        journals.file("shard-0.seq".to_owned()),
+        journals.file("shard-not-a-timestamp.r7f".to_owned()),
+        journals.file(".r7_checkpoints".to_owned()),
+    ];
+    let mut reaper = journals.reaper(&[]);
+    assert_eq!(reaper.sweep(NOW).expect("swept"), gone.len());
+    assert!(gone.iter().all(|p| !p.exists()));
+    assert!(kept.iter().all(|p| p.exists()));
+    assert_eq!(reaper.sweep(NOW).expect("swept"), 0);
+}
+
+#[test]
+fn age_is_what_the_name_says_not_the_files_time() {
+    let journals = Journals::new("age");
+    let restored = journals.sealed(1, 10 * DAY);
+    let fresh = journals.sealed(2, 0);
+    let long_ago = SystemTime::now() - Duration::from_secs(400 * 24 * 60 * 60);
+    let touched = File::options().write(true).open(&fresh).expect("open");
+    touched.set_times(FileTimes::new().set_modified(long_ago)).expect("set");
+    assert_eq!(journals.sweep(&[]), 1);
+    assert!(!restored.exists() && fresh.exists());
+}
+
+#[test]
+fn a_missing_journal_directory_is_waited_for() {
+    let journals = Journals::new("missing");
+    fs::remove_dir(journals.0.join("journals")).expect("removed");
+    assert_eq!(journals.sweep(&[]), 0);
+}
+
+#[test]
+fn what_cannot_be_deleted_does_not_keep_the_rest() {
+    let journals = Journals::new("undeletable");
+    let old = NOW - 10 * DAY;
+    let directory = journals
+        .0
+        .join("journals")
+        .join(format!("shard-0-{old}-1-{old}-{old}.r7f"));
+    fs::create_dir(&directory).expect("a directory");
+    let segments = [journals.sealed(2, 10 * DAY), journals.sealed(3, 10 * DAY)];
+    assert_eq!(journals.sweep(&[]), 2);
+    assert!(directory.exists() && segments.iter().all(|p| !p.exists()));
+}
+
+#[test]
+fn a_segment_every_tailer_finished_goes_early() {
+    let journals = Journals::new("early");
+    journals.tailer(
+        "json",
+        "journal-0-1=-1:5\njournal-0-2=-1:9\njournal-0-3=4096:12\njournal-0-4=-1:15\n",
+    );
+    journals.tailer("warc", "journal-0-1=-1:5\njournal-0-2=8192:7\njournal-0-4=-1:15\n");
+    let done = journals.sealed(1, HOUR);
+    let kept = [
+        journals.sealed(2, HOUR),
+        journals.sealed(3, HOUR),
+        // Younger than min_age
+        journals.sealed(4, MINUTE),
+        // Quarantined
+        journals.file(format!("shard-0-{0}-1-{0}-{0}.r7f.corrupt", NOW - HOUR)),
+    ];
+    assert_eq!(journals.sweep(&["json", "warc"]), 1);
+    assert!(!done.exists() && kept.iter().all(|p| p.exists()));
+}
+
+#[test]
+fn a_segment_holding_the_start_of_an_open_exchange_is_kept() {
+    let journals = Journals::new("open");
+    journals.tailer(
+        "json",
+        "journal-0-1=-1:5\njournal-0-2=-1:9\nopen.0=2\\:2048\\:7\nopen.0.0=req-x\n",
+    );
+    let (before, holding) = (journals.sealed(1, HOUR), journals.sealed(2, HOUR));
+    assert_eq!(journals.sweep(&["json"]), 1);
+    assert!(!before.exists() && holding.exists());
+}
+
+#[test]
+fn a_tailer_without_checkpoints_leaves_age_alone_to_count() {
+    let journals = Journals::new("absent");
+    journals.tailer("json", "journal-0-1=-1:5\n");
+    let (finished_by_one, expired) = (journals.sealed(1, HOUR), journals.sealed(0, 8 * DAY));
+    let mut reaper = journals.reaper(&["json", "warc"]);
+    assert_eq!(reaper.sweep(NOW).expect("swept"), 1);
+    assert!(finished_by_one.exists() && !expired.exists());
+
+    journals.tailer("warc", "journal-0-1=-1:5\n");
+    assert_eq!(reaper.sweep(NOW).expect("swept"), 1, "the tailer is back");
+}

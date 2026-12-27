@@ -1,0 +1,4 @@
+{
+  "valid" : false,
+  "error" : "<case>/reaper.yaml:1:1: poll_interval: must be positive, was 0ms\n<case>/reaper.yaml:2:1: tailers: must not contain a blank entry\n<case>/reaper.yaml:3:1: ttl: must be positive, was 0ms\n<case>/reaper.yaml:4:1: journal_dir: must not be blank\n<case>/reaper.yaml: 4 errors"
+}

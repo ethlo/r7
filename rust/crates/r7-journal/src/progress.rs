@@ -9,6 +9,8 @@
 //! ```
 
 use std::collections::BTreeMap;
+use std::io;
+use std::path::Path;
 
 pub const FILE_NAME: &str = ".r7_checkpoints";
 /// Begins the keys that say where open exchanges began.
@@ -18,6 +20,50 @@ pub const FINISHED: i64 = -1;
 
 pub fn segment_key(shard: i32, sequence: i64) -> String {
     format!("journal-{shard}-{sequence}")
+}
+
+/// How far one tailer has come, for whoever deletes what it no longer needs.
+#[derive(Debug)]
+pub struct Progress {
+    entries: BTreeMap<String, String>,
+    /// By shard, the segment its oldest open exchange began in. `None` for what cannot be read.
+    oldest_open: Vec<(Option<i32>, Option<i64>)>,
+}
+
+impl Progress {
+    /// Of the tailer whose checkpoint directory this is.
+    pub fn read(checkpoint_dir: &Path) -> io::Result<Progress> {
+        let bytes = std::fs::read(checkpoint_dir.join(FILE_NAME))?;
+        let entries = parse_properties(&bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        Ok(Progress::of(entries))
+    }
+
+    fn of(entries: BTreeMap<String, String>) -> Progress {
+        let open = entries
+            .iter()
+            .filter_map(|(key, value)| Some((key.strip_prefix(OPEN_PREFIX)?, value)));
+        let oldest_open = open
+            // `<shard>` says where its oldest open exchange began; `<shard>.<n>` names them
+            .filter(|(shard, _)| !shard.contains('.'))
+            .map(|(shard, value)| (shard.parse().ok(), first_number(value)))
+            .collect();
+        Progress { entries, oldest_open }
+    }
+
+    /// Whether the tailer has read the segment to its end, delivered everything in it, and does not
+    /// need it to rebuild an exchange still open. Anything it cannot tell is a no.
+    pub fn is_done_with(&self, shard: i32, sequence: i64) -> bool {
+        let finished = self.entries.get(&segment_key(shard, sequence));
+        let needed = |&(of, oldest): &(Option<i32>, Option<i64>)| {
+            of.is_none_or(|of| of == shard) && oldest.is_none_or(|oldest| oldest <= sequence)
+        };
+        finished.and_then(|v| first_number(v)) == Some(FINISHED) && !self.oldest_open.iter().any(needed)
+    }
+}
+
+/// The number before the first colon.
+fn first_number(value: &str) -> Option<i64> {
+    value.split(':').next()?.trim().parse().ok()
 }
 
 /// The entries of a properties file; of a repeated key the last. An error for a `\u` escape
@@ -166,6 +212,29 @@ mod tests {
         assert_eq!(read["open.0"], "1:1024:1");
         assert_eq!(read["open.0.0"], "a b\u{e6}");
         assert_eq!(read.len(), 4);
+    }
+
+    #[test]
+    fn a_tailer_is_done_with_what_it_finished_and_does_not_need_again() {
+        let done = |stored: &str, shard, sequence| {
+            let entries = parse_properties(stored.as_bytes()).expect("valid");
+            Progress::of(entries).is_done_with(shard, sequence)
+        };
+        let read = "journal-0-1=-1:5\njournal-0-2=-1:9\njournal-0-3=4096:12\njournal-1-2=-1:4\n";
+        assert!(done(read, 0, 1) && done(read, 0, 2) && done(read, 1, 2));
+        assert!(!done(read, 0, 3), "read in part");
+        assert!(!done(read, 0, 4), "never read");
+        assert!(!done("journal-0-1=-2:5\njournal-0-2=x", 0, 1), "held back");
+        assert!(!done("journal-0-1=-2:5\njournal-0-2=x", 0, 2), "unreadable");
+
+        let open = format!("{read}open.0=2\\:2048\\:7\nopen.0.0=req-x\n");
+        assert!(done(&open, 0, 1), "before the oldest open exchange");
+        assert!(!done(&open, 0, 2), "where the oldest open exchange began");
+        assert!(done(&open, 1, 2), "another shard");
+
+        let unreadable = format!("{read}open.0=?\n");
+        assert!(!done(&unreadable, 0, 1) && done(&unreadable, 1, 2));
+        assert!(!done(&format!("{read}open.x=?\n"), 1, 2), "of no known shard");
     }
 
     #[test]

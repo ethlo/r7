@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use r7_config::ConfigError;
+use r7_config::load::optional_file;
 use r7_config::server::{self, Environment};
 
 use crate::build;
@@ -83,7 +84,13 @@ fn attempt(
     checking: &mut Option<String>,
 ) -> Result<(String, Loaded), Failure> {
     let routes = routes_file(files);
-    let server = server_file(files(SERVER_VARIABLE))?;
+    let server = optional_file(
+        files,
+        SERVER_VARIABLE,
+        DEFAULT_SERVER_FILE,
+        "the built-in server defaults",
+    )
+    .map_err(Failure::Config)?;
     require_routes_file(&routes)?;
     let server_exists = server.exists();
     *checking = Some(if server_exists {
@@ -132,22 +139,6 @@ enum Failure {
 
 fn prefix(checking: Option<&str>) -> String {
     checking.map_or_else(String::new, |c| format!("{c}: "))
-}
-
-/// Java's `BlockingGateway.serverFile`: server.yaml unless the variable names another, which must
-/// then exist, since falling back to the defaults would drop an operator's limits unseen.
-fn server_file(configured: Option<String>) -> Result<PathBuf, Failure> {
-    let Some(configured) = configured.filter(|c| !r7_config::validation::is_blank(c)) else {
-        return Ok(PathBuf::from(DEFAULT_SERVER_FILE));
-    };
-    let path = PathBuf::from(r7_config::validation::java_strip(&configured));
-    if !path.is_file() {
-        return Err(Failure::Message(format!(
-            "{SERVER_VARIABLE} names {}, which is not a file. Create it, or leave {SERVER_VARIABLE} unset to run on the built-in server defaults.",
-            absolute(&path)
-        )));
-    }
-    Ok(path)
 }
 
 /// Java's `BlockingGateway.requireRoutesFile`.
