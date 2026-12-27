@@ -211,8 +211,16 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
         if (this.completionRequested)
         {
             this.completionRequested = false;
-            pipeline().completeJournal(this);
-            pipeline().runCompletedFilters(this);
+            try
+            {
+                pipeline().completeJournal(this);
+            }
+            finally
+            {
+                // Also when the journal refuses the entry: a circuit breaker still has to hear
+                // how its upstream fared
+                pipeline().runCompletedFilters(this);
+            }
         }
     }
 

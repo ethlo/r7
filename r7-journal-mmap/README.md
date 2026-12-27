@@ -298,7 +298,8 @@ Without compression the write that fails is the request's own, and that request 
 compression the batch is placed after its requests have completed, so they cannot be failed.
 A full disk is then the system's failure, and the entries in flight are not the journal's to
 save. The shard stops instead: it logs how many staged entries it could not place, refuses
-every later entry so that those requests fail closed, and reports the failure through
+every later entry, so that the gateway refuses the requests it would have to journal before
+their upstream is asked (`503`), and reports the failure through
 `Journal.failure()`, which the gateway shows as an `ERROR` health problem (`/ready` returns
 `503`) until it restarts. The gateway warns before this happens, when free space falls below
 two more segments per shard.
