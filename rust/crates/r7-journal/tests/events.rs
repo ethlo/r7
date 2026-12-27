@@ -147,7 +147,12 @@ fn decoded_events(dir: &std::path::Path) -> Vec<(Vec<u8>, Vec<u8>)> {
     for segment in r7_journal::sealed_segments(dir).expect("listed") {
         let read = r7_journal::read_segment(&segment).expect("readable");
         assert!(read.scan.integrity.is_empty(), "{:?}", read.scan.integrity);
-        out.extend(read.records.into_iter().flat_map(|r| r.entries).map(|e| (e.fb, e.raw)));
+        out.extend(
+            read.records
+                .into_iter()
+                .flat_map(|r| r.entries)
+                .map(|e| (e.fb.to_vec(), e.raw.to_vec())),
+        );
     }
     out
 }

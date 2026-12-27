@@ -64,7 +64,12 @@ impl Setup {
         let mut out = Vec::new();
         for segment in r7_journal::sealed_segments(&self.dir).expect("listed") {
             let read = r7_journal::read_segment(&segment).expect("readable");
-            out.extend(read.records.into_iter().flat_map(|r| r.entries).map(|e| (e.fb, e.raw)));
+            out.extend(
+                read.records
+                    .into_iter()
+                    .flat_map(|r| r.entries)
+                    .map(|e| (e.fb.to_vec(), e.raw.to_vec())),
+            );
         }
         out
     }

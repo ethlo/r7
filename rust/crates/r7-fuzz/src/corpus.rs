@@ -2,19 +2,19 @@
 
 use std::path::{Path, PathBuf};
 
-pub const TARGETS: [&str; 4] = ["config", "request", "jwt", "paths"];
+pub const TARGETS: [&str; 5] = ["config", "request", "jwt", "paths", "journal"];
 
 fn compat() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../compat")
 }
 
-fn files_named(dir: &Path, name: &str, out: &mut Vec<PathBuf>) {
+fn files_with(dir: &Path, wanted: &dyn Fn(&str) -> bool, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            files_named(&path, name, out);
-        } else if path.file_name().is_some_and(|n| n == name) {
+            files_with(&path, wanted, out);
+        } else if path.file_name().and_then(|n| n.to_str()).is_some_and(wanted) {
             out.push(path);
         }
     }
@@ -22,7 +22,7 @@ fn files_named(dir: &Path, name: &str, out: &mut Vec<PathBuf>) {
 
 fn files(name: &str) -> Vec<Vec<u8>> {
     let mut found = Vec::new();
-    files_named(&compat(), name, &mut found);
+    files_with(&compat(), &|n| n == name, &mut found);
     found.sort();
     found.iter().filter_map(|f| std::fs::read(f).ok()).collect()
 }
@@ -33,6 +33,22 @@ pub fn requests() -> Vec<Vec<u8>> {
         .iter()
         .map(|text| crate::script_bytes(&String::from_utf8_lossy(text)))
         .collect()
+}
+
+/// The segments of compat/journal, sealed and active, and the entries of each.
+fn journals() -> Vec<Vec<u8>> {
+    let mut found = Vec::new();
+    files_with(&compat().join("journal"), &|name| name.ends_with(".r7f"), &mut found);
+    found.sort();
+    let mut out = Vec::new();
+    for file in found {
+        let read = r7_journal::read_segment(&file).expect("a segment");
+        out.push(crate::journal::packed(read.records.iter().flat_map(|r| &r.entries)));
+        let mut segment = std::fs::read(&file).expect("read");
+        segment.truncate(segment.iter().rposition(|&b| b != 0).map_or(0, |last| last + 1));
+        out.extend([0, 1].map(|which| [&[which][..], &segment].concat()));
+    }
+    out
 }
 
 /// The seeds of a target, each as the target takes it (selector byte included).
@@ -82,6 +98,7 @@ pub fn seeds(target: &str) -> Vec<Vec<u8>> {
             );
             out
         }
+        "journal" => journals(),
         other => panic!("no fuzz target {other}"),
     }
 }

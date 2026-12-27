@@ -8,13 +8,15 @@ use crate::format::{
     self, BATCH_HEADER_SIZE, CODEC_ZSTD_BATCH, ENTRY_HEADER_SIZE, FIRST, FRAGMENT_HEADER_SIZE, FRAGMENT_MAGIC, FULL,
     LAST, MIDDLE, MIN_FRAGMENT_SIZE, be_u32,
 };
+use bytes::Bytes;
 
-/// One journal entry: the Sequence, the FlatBuffer `JournalEvent` and the raw payload.
+/// One journal entry: the Sequence, the FlatBuffer `JournalEvent` and the raw payload. Both are
+/// slices of the record they were read in, which they keep alive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub sequence: u32,
-    pub fb: Vec<u8>,
-    pub raw: Vec<u8>,
+    pub fb: Bytes,
+    pub raw: Bytes,
 }
 
 /// A committed record: one entry, or with Codec 2 a batch of them, all at `start`.
@@ -77,6 +79,73 @@ impl Source for std::fs::File {
     }
 }
 
+/// Reads a file front to back in pieces larger than what is asked for. Made for one pass over a
+/// segment: a piece is not read again, so what a writer adds after it was read is not seen.
+pub struct ReadAhead<'a> {
+    file: &'a std::fs::File,
+    size: u64,
+    piece: std::cell::RefCell<Piece>,
+}
+
+struct Piece {
+    at: u64,
+    bytes: Vec<u8>,
+    next: usize,
+}
+
+impl<'a> ReadAhead<'a> {
+    /// What following a live segment reads at a time, doubled with every piece of a longer read.
+    const FIRST: usize = 32 * 1024;
+    const LARGEST: usize = 1024 * 1024;
+
+    pub fn new(file: &'a std::fs::File, size: u64) -> ReadAhead<'a> {
+        ReadAhead {
+            file,
+            size,
+            piece: std::cell::RefCell::new(Piece {
+                at: 0,
+                bytes: Vec::new(),
+                next: Self::FIRST,
+            }),
+        }
+    }
+
+    /// Forgets the piece held, so that the next read sees the file as it is now.
+    pub fn refresh(&self) {
+        self.piece.borrow_mut().bytes.clear();
+    }
+}
+
+impl Source for ReadAhead<'_> {
+    fn len(&self) -> u64 {
+        self.size
+    }
+
+    fn read_at(&self, buf: &mut [u8], at: u64) -> std::io::Result<()> {
+        let piece = &mut *self.piece.borrow_mut();
+        let within = |piece: &Piece| {
+            let from = usize::try_from(at.checked_sub(piece.at)?).ok()?;
+            Some(from..from.checked_add(buf.len())?).filter(|r| r.end <= piece.bytes.len())
+        };
+        if within(piece).is_none() {
+            if buf.len() >= piece.next {
+                return Source::read_at(self.file, buf, at);
+            }
+            let length = (self.size.saturating_sub(at)).min(piece.next as u64) as usize;
+            piece.at = at;
+            piece.bytes.resize(length, 0);
+            if let Err(e) = Source::read_at(self.file, &mut piece.bytes, at) {
+                piece.bytes.clear();
+                return Err(e);
+            }
+            piece.next = (piece.next * 2).min(Self::LARGEST);
+        }
+        let range = within(piece).ok_or(std::io::ErrorKind::UnexpectedEof)?;
+        buf.copy_from_slice(&piece.bytes[range]);
+        Ok(())
+    }
+}
+
 /// Fragments of one segment, up to `limit` (Data End, or the file's length).
 pub struct Fragments<'a, S: Source + ?Sized> {
     file: &'a S,
@@ -108,12 +177,16 @@ impl<'a, S: Source + ?Sized> Fragments<'a, S> {
         self.failed.borrow_mut().take()
     }
 
-    fn has_failed(&self) -> bool {
+    pub fn has_failed(&self) -> bool {
         self.failed.borrow().is_some()
     }
 
     pub fn limit(&self) -> u64 {
         self.limit
+    }
+
+    pub fn block(&self) -> u64 {
+        self.block
     }
 
     fn bytes(&self, at: u64, length: u64) -> Result<Vec<u8>, String> {
@@ -147,16 +220,18 @@ impl<'a, S: Source + ?Sized> Fragments<'a, S> {
         if magic != FRAGMENT_MAGIC {
             return damaged(format!("bad fragment magic 0x{magic:08X}"));
         }
-        let (kind, first_length) = match self.check(start) {
+        // The writer, another process, stamps this magic after everything it commits (§5.1)
+        std::sync::atomic::fence(std::sync::atomic::Ordering::Acquire);
+        let (kind, data) = match self.check(start) {
             Ok(fragment) => fragment,
             Err(problem) => return damaged(problem),
         };
         let (content, end) = match kind {
-            FULL => match self.bytes(start + FRAGMENT_HEADER_SIZE, first_length) {
-                Ok(content) => (content, start + FRAGMENT_HEADER_SIZE + first_length),
-                Err(problem) => return damaged(problem),
-            },
-            FIRST => match self.assemble(start, first_length) {
+            FULL => {
+                let end = start + FRAGMENT_HEADER_SIZE + data.len() as u64;
+                (data, end)
+            }
+            FIRST => match self.assemble(start, data) {
                 Ok(assembled) => assembled,
                 Err(problem) => return damaged(problem),
             },
@@ -165,7 +240,7 @@ impl<'a, S: Source + ?Sized> Fragments<'a, S> {
         let entries = if self.codec == CODEC_ZSTD_BATCH {
             inflate_batch(&content, self.size)
         } else {
-            parse_entry(&content).map(|entry| vec![entry])
+            parse_entry(&Bytes::from(content)).map(|entry| vec![entry])
         };
         match entries {
             Ok(entries) => Read::Record(Record { start, end, entries }),
@@ -180,11 +255,11 @@ impl<'a, S: Source + ?Sized> Fragments<'a, S> {
         // A read that failed has ended the scan: a failing disk is not asked for every block
         while boundary + MIN_FRAGMENT_SIZE <= self.limit && !self.has_failed() {
             if self.u32_at(boundary) == Ok(FRAGMENT_MAGIC)
-                && let Ok((kind, length)) = self.check(boundary)
+                && let Ok((kind, data)) = self.check(boundary)
             {
                 match kind {
                     FULL | FIRST => return boundary,
-                    LAST => return boundary + FRAGMENT_HEADER_SIZE + length,
+                    LAST => return boundary + FRAGMENT_HEADER_SIZE + data.len() as u64,
                     _ => {}
                 }
             }
@@ -197,8 +272,8 @@ impl<'a, S: Source + ?Sized> Fragments<'a, S> {
         Ok(be_u32(&self.bytes(at, 4)?, 0))
     }
 
-    /// The type and Length of a fragment whose magic is in place, or why it does not parse.
-    fn check(&self, at: u64) -> Result<(u8, u64), String> {
+    /// The type and Data of a fragment whose magic is in place, or why it does not parse.
+    fn check(&self, at: u64) -> Result<(u8, Vec<u8>), String> {
         let header = self.bytes(at, FRAGMENT_HEADER_SIZE)?;
         let kind = header[4];
         if !(FULL..=LAST).contains(&kind) {
@@ -215,20 +290,21 @@ impl<'a, S: Source + ?Sized> Fragments<'a, S> {
         if data + length > self.limit {
             return Err("fragment runs past the end of the data".into());
         }
-        let crc = format::fragment_crc(&header, &self.bytes(data, length)?);
+        let data = self.bytes(data, length)?;
+        let crc = format::fragment_crc(&header, &data);
         if crc != be_u32(&header, 12) {
             return Err("checksum mismatch".into());
         }
-        Ok((kind, length))
+        Ok((kind, data))
     }
 
-    /// A split entry's content and end, checked against §4.3's shape.
-    fn assemble(&self, start: u64, first_length: u64) -> Result<(Vec<u8>, u64), String> {
+    /// A split entry's content, which begins with `content`, and its end, checked against §4.3's
+    /// shape.
+    fn assemble(&self, start: u64, mut content: Vec<u8>) -> Result<(Vec<u8>, u64), String> {
         let mut position = format::next_boundary(start, self.block);
-        if start + FRAGMENT_HEADER_SIZE + first_length != position {
+        if start + FRAGMENT_HEADER_SIZE + content.len() as u64 != position {
             return Err("first fragment does not fill its block".into());
         }
-        let mut content = self.bytes(start + FRAGMENT_HEADER_SIZE, first_length)?;
         loop {
             if position + MIN_FRAGMENT_SIZE > self.limit {
                 return Err("split entry runs past the end of the data".into());
@@ -236,10 +312,11 @@ impl<'a, S: Source + ?Sized> Fragments<'a, S> {
             if self.u32_at(position)? != FRAGMENT_MAGIC {
                 return Err(format!("split entry is missing its continuation at offset {position}"));
             }
-            let (kind, length) = self
+            let (kind, data) = self
                 .check(position)
                 .map_err(|problem| format!("continuation at offset {position}: {problem}"))?;
-            content.extend_from_slice(&self.bytes(position + FRAGMENT_HEADER_SIZE, length)?);
+            let length = data.len() as u64;
+            content.extend_from_slice(&data);
             match kind {
                 LAST => return Ok((content, position + FRAGMENT_HEADER_SIZE + length)),
                 MIDDLE if length == format::continuation_capacity(self.block) => position += self.block,
@@ -254,7 +331,7 @@ impl<'a, S: Source + ?Sized> Fragments<'a, S> {
     }
 }
 
-fn parse_entry(content: &[u8]) -> Result<Entry, String> {
+fn parse_entry(content: &Bytes) -> Result<Entry, String> {
     if content.len() < ENTRY_HEADER_SIZE {
         return Err(format!("entry too short to hold its header ({} bytes)", content.len()));
     }
@@ -269,9 +346,15 @@ fn parse_entry(content: &[u8]) -> Result<Entry, String> {
     let fb_end = ENTRY_HEADER_SIZE + fb_len as usize;
     Ok(Entry {
         sequence: be_u32(content, 0),
-        fb: content[ENTRY_HEADER_SIZE..fb_end].to_vec(),
-        raw: content[fb_end..].to_vec(),
+        fb: content.slice(ENTRY_HEADER_SIZE..fb_end),
+        raw: content.slice(fb_end..),
     })
+}
+
+thread_local! {
+    /// zstd's context, kept: a tailer reads a batch or two at a time, thousands of times a second.
+    static DECOMPRESSOR: std::cell::RefCell<Option<zstd::bulk::Decompressor<'static>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// The entries of a Codec 2 batch (§4.4). `ceiling` bounds the declared plain length, as the
@@ -290,8 +373,17 @@ fn inflate_batch(content: &[u8], ceiling: u64) -> Result<Vec<Entry>, String> {
             "inconsistent batch header (plainLength={plain_length}, entryCount={count})"
         ));
     }
-    let plain = match zstd::bulk::decompress(&content[BATCH_HEADER_SIZE..], plain_length as usize) {
-        Ok(plain) if plain.len() == plain_length as usize => plain,
+    let plain = DECOMPRESSOR.with_borrow_mut(|decompressor| {
+        if decompressor.is_none() {
+            *decompressor = zstd::bulk::Decompressor::new().ok();
+        }
+        decompressor
+            .as_mut()?
+            .decompress(&content[BATCH_HEADER_SIZE..], plain_length as usize)
+            .ok()
+    });
+    let plain = match plain {
+        Some(plain) if plain.len() == plain_length as usize => Bytes::from(plain),
         _ => return Err("cannot decompress batch".into()),
     };
     let mut entries = Vec::with_capacity(count as usize);
@@ -308,7 +400,7 @@ fn inflate_batch(content: &[u8], ceiling: u64) -> Result<Vec<Entry>, String> {
                 "inconsistent lengths in batch entry {i} (fbLen={fb_len}, rawLen={raw_len})"
             ));
         }
-        let entry = parse_entry(&plain[at..end as usize]).expect("lengths checked");
+        let entry = parse_entry(&plain.slice(at..end as usize)).expect("lengths checked");
         if let Some(previous) = entries.last().map(|e: &Entry| e.sequence)
             // Nor past i32::MAX, which no segment reaches and `scan` reads as a step backwards
             && (previous.checked_add(1) != Some(entry.sequence) || entry.sequence as i32 <= 0)

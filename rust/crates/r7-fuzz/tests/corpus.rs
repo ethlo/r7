@@ -80,6 +80,11 @@ fn jwt() {
 }
 
 #[test]
+fn journal() {
+    run("journal", r7_fuzz::journal::journal, 500, 512);
+}
+
+#[test]
 fn paths() {
     run("paths", r7_fuzz::paths, 2000, 128);
 }

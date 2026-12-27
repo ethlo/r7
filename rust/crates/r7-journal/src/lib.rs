@@ -6,6 +6,7 @@
 pub mod events;
 pub mod format;
 pub mod journal;
+pub mod progress;
 pub mod reader;
 pub mod recovery;
 pub mod segment;

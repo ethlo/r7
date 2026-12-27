@@ -1,0 +1,23 @@
+[package]
+name = "r7-tailer"
+description = "Reads r7's journal and turns it into exchanges, and those into JSON lines, WARC files and body files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+r7-journal = { path = "../r7-journal" }
+r7-journal-fbs = { path = "../r7-journal-fbs" }
+base64 = "0.23"
+bytes = "1"
+crc32c = "0.6"
+jiff = { version = "1.1.1", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
