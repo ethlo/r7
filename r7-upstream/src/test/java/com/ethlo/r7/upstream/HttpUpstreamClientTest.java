@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -43,6 +44,10 @@ import com.ethlo.r7.util.MutableFastGatewayHeaders;
 class HttpUpstreamClientTest
 {
     private static final String OK = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+    /**
+     * What an upstream sends without being asked, made to pass for the answer to the next request.
+     */
+    private static final String STRAY = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nstray";
 
     @TempDir
     Path dir;
@@ -58,6 +63,61 @@ class HttpUpstreamClientTest
             // Whichever the round robin starts with, both requests end on the live target.
             assertThat(relay(upstream).body()).isEqualTo("ok");
             assertThat(relay(upstream).body()).isEqualTo("ok");
+        }
+    }
+
+    @Test
+    void aBodySentWithTheAnswerToAHeadIsNotTheNextAnswer() throws Exception
+    {
+        try (Upstream live = Upstream.answering("HTTP/1.1 200 OK\r\nContent-Length: " + STRAY.length() + "\r\n\r\n" + STRAY))
+        {
+            final HttpUpstream upstream = new HttpUpstream(UpstreamOptions.defaults());
+            upstream.onTargetUp(URI.create(live.url()));
+            assertThat(relay(upstream, "HEAD").body()).isEmpty();
+            assertThat(relay(upstream).body()).isEqualTo(STRAY);
+        }
+    }
+
+    @Test
+    void whatFollowsAnAnswerIsNotTheNextAnswer() throws Exception
+    {
+        try (Upstream live = Upstream.answering(OK + STRAY))
+        {
+            final HttpUpstream upstream = new HttpUpstream(UpstreamOptions.defaults());
+            upstream.onTargetUp(URI.create(live.url()));
+            assertThat(relay(upstream).body()).isEqualTo("ok");
+            assertThat(relay(upstream).body()).isEqualTo("ok");
+        }
+    }
+
+    @Test
+    void whatArrivesWhileAConnectionIsIdleIsNotTheNextAnswer() throws Exception
+    {
+        try (Upstream live = Upstream.answering(OK))
+        {
+            live.stray = STRAY;
+            final HttpUpstream upstream = new HttpUpstream(UpstreamOptions.defaults());
+            upstream.onTargetUp(URI.create(live.url()));
+            assertThat(relay(upstream).body()).isEqualTo("ok");
+            assertThat(live.straySent.tryAcquire(5, TimeUnit.SECONDS)).isTrue();
+            // It is on the loopback's wire: give it the time to arrive
+            Thread.sleep(100);
+            assertThat(relay(upstream).body()).isEqualTo("ok");
+        }
+    }
+
+    @Test
+    void anIdleConnectionIsUsedAgain() throws Exception
+    {
+        try (Upstream live = Upstream.answering(OK))
+        {
+            final HttpUpstream upstream = new HttpUpstream(UpstreamOptions.defaults());
+            upstream.onTargetUp(URI.create(live.url()));
+            for (int i = 0; i < 3; i++)
+            {
+                assertThat(relay(upstream).body()).isEqualTo("ok");
+            }
+            assertThat(live.connections.get()).isEqualTo(1);
         }
     }
 
@@ -301,7 +361,12 @@ class HttpUpstreamClientTest
 
     private static Captured relay(final HttpUpstream upstream) throws ProxyFailure
     {
-        final CapturingExchange exchange = new CapturingExchange();
+        return relay(upstream, "GET");
+    }
+
+    private static Captured relay(final HttpUpstream upstream, final String method) throws ProxyFailure
+    {
+        final CapturingExchange exchange = new CapturingExchange(method);
         UpstreamRelay.relay(upstream, exchange, "test");
         return new Captured(exchange.response.status, exchange.body.toString(StandardCharsets.ISO_8859_1));
     }
@@ -319,7 +384,13 @@ class HttpUpstreamClientTest
         private final String response;
         private final CountDownLatch release;
         private final java.util.concurrent.Semaphore requests = new java.util.concurrent.Semaphore(0);
+        private final AtomicInteger connections = new AtomicInteger();
+        private final java.util.concurrent.Semaphore straySent = new java.util.concurrent.Semaphore(0);
         private volatile String lastRequest;
+        /**
+         * Sent after an answer, once the client has had the time to read that one.
+         */
+        private volatile String stray;
 
         private Upstream(final ServerSocket server, final String response, final CountDownLatch release)
         {
@@ -377,6 +448,7 @@ class HttpUpstreamClientTest
                 try
                 {
                     final Socket socket = this.server.accept();
+                    this.connections.incrementAndGet();
                     Thread.ofVirtual().start(() -> serve(socket));
                 }
                 catch (final IOException e)
@@ -419,6 +491,13 @@ class HttpUpstreamClientTest
                     }
                     out.write(this.response.getBytes(StandardCharsets.ISO_8859_1));
                     out.flush();
+                    if (this.stray != null)
+                    {
+                        Thread.sleep(100);
+                        out.write(this.stray.getBytes(StandardCharsets.ISO_8859_1));
+                        out.flush();
+                        this.straySent.release();
+                    }
                 }
             }
             catch (final IOException | InterruptedException ignored)
@@ -464,15 +543,18 @@ class HttpUpstreamClientTest
         private final CapturingResponse response = new CapturingResponse();
         private final ByteArrayOutputStream body = new ByteArrayOutputStream();
 
-        CapturingExchange()
+        private final String method;
+
+        CapturingExchange(final String method)
         {
+            this.method = method;
             this.headers.add("Host", "gateway.example");
         }
 
         @Override
         public String forwardMethod()
         {
-            return "GET";
+            return this.method;
         }
 
         @Override

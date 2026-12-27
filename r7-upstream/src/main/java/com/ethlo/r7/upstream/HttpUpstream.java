@@ -309,7 +309,7 @@ public final class HttpUpstream implements UpstreamHandle
             while ((c = idle.pollFirst()) != null)
             {
                 idleCount.decrementAndGet();
-                if (!c.socket.isClosed() && now - c.idleSince < ttl)
+                if (!c.socket.isClosed() && now - c.idleSince < ttl && !c.reader.hasUnread())
                 {
                     c.reused = true;
                     return c;
@@ -366,9 +366,13 @@ public final class HttpUpstream implements UpstreamHandle
             }
         }
 
+        /**
+         * Takes back a connection whose response was read to its end. One that sent more than that
+         * is closed: the rest would be read as the answer to the next request.
+         */
         void release(final Connection c)
         {
-            if (idleCount.get() < MAX_IDLE_PER_TARGET && up.contains(this))
+            if (!c.reader.hasBuffered() && idleCount.get() < MAX_IDLE_PER_TARGET && up.contains(this))
             {
                 c.idleSince = System.nanoTime();
                 idleCount.incrementAndGet();
@@ -602,6 +606,31 @@ public final class HttpUpstream implements UpstreamHandle
             start = pos;
             pos += n;
             return n;
+        }
+
+        /**
+         * Whether bytes were read from the socket that nobody has taken.
+         */
+        boolean hasBuffered()
+        {
+            return pos < limit;
+        }
+
+        /**
+         * Whether there is anything to read without waiting. Between a response and the next
+         * request there must not be.
+         */
+        boolean hasUnread()
+        {
+            try
+            {
+                return hasBuffered() || in.available() > 0;
+            }
+            catch (final IOException e)
+            {
+                // Not a connection to use again
+                return true;
+            }
         }
 
         byte[] buffer()
