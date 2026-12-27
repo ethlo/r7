@@ -55,6 +55,21 @@ class BlockingGatewayThreadLeakTest
         assertNoThreadsBeyond(before);
     }
 
+    /**
+     * It would seal or delete the segments the first is writing.
+     */
+    @Test
+    void aSecondGatewayOnTheSameWorkDirIsRefused() throws IOException
+    {
+        final Path routes = Files.writeString(this.dir.resolve("routes.yaml"), ROUTES);
+        final Path server = serverFile();
+        final BlockingGateway first = new BlockingGateway(routes, server);
+        assertThatThrownBy(() -> new BlockingGateway(routes, server))
+                .hasMessageStartingWith("another gateway is using the journal in ");
+        first.close();
+        new BlockingGateway(routes, server).close();
+    }
+
     @Test
     void aGatewayThatFailsToStartLeavesNoThreadsBehind() throws IOException
     {

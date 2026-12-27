@@ -1,0 +1,89 @@
+package com.ethlo.r7;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import com.ethlo.r7.r7f.JournalLock;
+
+class JournalLockTest
+{
+    @TempDir
+    Path dir;
+
+    @Test
+    void aDirectoryIsHeldForOneGatewayUntilItIsClosed() throws IOException
+    {
+        final JournalLock first = JournalLock.acquire(this.dir);
+        assertInUse(this.dir);
+        // By another name too
+        final Path link = Files.createSymbolicLink(this.dir.resolveSibling(this.dir.getFileName() + "-link"), this.dir);
+        try
+        {
+            assertInUse(link);
+        }
+        finally
+        {
+            Files.delete(link);
+        }
+
+        first.close();
+        final JournalLock second = JournalLock.acquire(this.dir);
+        // Closing the first again must not release what the second holds
+        first.close();
+        assertInUse(this.dir);
+        second.close();
+    }
+
+    @Test
+    void aGatewayInAnotherProcessHoldsItUntilItEnds() throws Exception
+    {
+        final Process other = new ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", System.getProperty("java.class.path"), Holder.class.getName(), this.dir.toString())
+                .redirectError(ProcessBuilder.Redirect.INHERIT)
+                .start();
+        try (BufferedReader output = other.inputReader())
+        {
+            assertThat(output.lines().anyMatch("held"::equals)).isTrue();
+            assertInUse(this.dir);
+        }
+        finally
+        {
+            // Killed, so nothing of its own releases the lock
+            other.destroyForcibly().waitFor();
+        }
+        JournalLock.acquire(this.dir).close();
+    }
+
+    private static void assertInUse(final Path directory)
+    {
+        assertThatThrownBy(() -> JournalLock.acquire(directory))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("another gateway is using the journal in " + directory
+                        + ": give each its own storage.work_dir");
+    }
+
+    static final class Holder
+    {
+        private Holder()
+        {
+        }
+
+        public static void main(final String[] args) throws Exception
+        {
+            try (JournalLock ignored = JournalLock.acquire(Path.of(args[0])))
+            {
+                System.out.println("held");
+                Thread.sleep(60_000);
+            }
+        }
+    }
+}

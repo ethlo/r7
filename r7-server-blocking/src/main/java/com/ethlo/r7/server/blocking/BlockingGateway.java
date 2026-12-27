@@ -25,6 +25,7 @@ import com.ethlo.r7.config.RouteGenerationListener;
 import com.ethlo.r7.config.RouteRegistry;
 import com.ethlo.r7.core.StandardErrorHandler;
 import com.ethlo.r7.r7f.JournalFiles;
+import com.ethlo.r7.r7f.JournalLock;
 import com.ethlo.r7.r7f.R7fJournal;
 import com.ethlo.r7.r7f.R7fJournalProvider;
 import com.ethlo.r7.r7f.R7fRecoveryManager;
@@ -58,6 +59,7 @@ public final class BlockingGateway implements AutoCloseable
 
     private final ServerConfig serverConfig;
     private final GatewayPipeline pipeline;
+    private final JournalLock journalLock;
     private final ShardedJournalWriter<R7fJournal> journalWriter;
     private final GatewayScheduler scheduler;
     private final MetricsRegistry metricsRegistry;
@@ -79,6 +81,7 @@ public final class BlockingGateway implements AutoCloseable
         requireRoutesFile(routesFile);
         final RouteRegistry routeRegistry = new RouteRegistry();
         this.scheduler = new GatewayScheduler(5);
+        JournalLock lock = null;
         FutureTask<ShardedJournalWriter<R7fJournal>> journalOpening = null;
         try
         {
@@ -91,6 +94,9 @@ public final class BlockingGateway implements AutoCloseable
             final ServerConfig.StorageConfig storage = this.serverConfig.storage();
             final Path workDir = Paths.get(storage.workDir());
             JournalFiles.createDirectories(workDir);
+            // Before recovery, which seals or deletes the segments another gateway there is writing
+            lock = JournalLock.acquire(workDir);
+            this.journalLock = lock;
             R7fRecoveryManager.cleanAndRecover(workDir);
             // Opened while the routes load, not before: opening proves zstd works (loading its native
             // library and binding it through FFM), which takes about as long as loading the routes.
@@ -127,6 +133,10 @@ public final class BlockingGateway implements AutoCloseable
             // retries a failed deploy in the same JVM.
             abandon(journalOpening);
             this.scheduler.shutdown();
+            if (lock != null)
+            {
+                lock.close();
+            }
             throw e;
         }
     }
@@ -392,5 +402,7 @@ public final class BlockingGateway implements AutoCloseable
         this.journalWriter.shutdown();
         this.metricsRegistry.close();
         this.scheduler.shutdown();
+        // Last: whoever takes the directory next must find nothing here still writing to it
+        this.journalLock.close();
     }
 }
