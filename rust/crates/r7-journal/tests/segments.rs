@@ -729,12 +729,32 @@ fn started(dir: &Path, codec: u16) -> Segment {
 
 #[test]
 fn nothing_follows_the_highest_sequence_in_a_batch() {
-    let segment = batch_of(&temp_dir("batch-overflow"), &[u32::MAX, 0]);
-    let bytes = fs::read(segment.path()).expect("read");
-    let fragments = Fragments::new(bytes.as_slice(), bytes.len() as u64, BLOCK, format::CODEC_ZSTD_BATCH);
-    assert!(
-        matches!(fragments.read(1024), Read::Damaged { problem, .. } if problem == "batch entry 1 has Sequence 0 after 4294967295")
-    );
+    let highest = i32::MAX as u32;
+    for (sequences, problem) in [
+        ([u32::MAX, 0], "batch entry 1 has Sequence 0 after -1"),
+        (
+            [highest, highest + 1],
+            "batch entry 1 has Sequence -2147483648 after 2147483647",
+        ),
+    ] {
+        let segment = batch_of(&temp_dir("batch-overflow"), &sequences);
+        let bytes = fs::read(segment.path()).expect("read");
+        let fragments = Fragments::new(bytes.as_slice(), bytes.len() as u64, BLOCK, format::CODEC_ZSTD_BATCH);
+        match fragments.read(1024) {
+            Read::Damaged { problem: found, .. } => assert_eq!(found, problem),
+            _ => panic!("{sequences:?} is read"),
+        }
+    }
+}
+
+#[test]
+fn segments_are_found_under_a_directory_whose_name_is_not_utf_8() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = temp_dir("not-utf-8").join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+    r7_journal::segment::create_directories(&dir).expect("temp dir");
+    unsealed(&dir, &[b"one"]);
+    assert_eq!(recovery::recover(&dir).expect("recovered").len(), 1);
+    assert_eq!(r7_journal::sealed_segments(&dir).expect("listed").len(), 1);
 }
 
 /// The count does not start over after the highest Sequence: a duplicate behind it is not read.

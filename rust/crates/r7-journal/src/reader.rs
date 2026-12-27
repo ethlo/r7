@@ -310,11 +310,12 @@ fn inflate_batch(content: &[u8], ceiling: u64) -> Result<Vec<Entry>, String> {
         }
         let entry = parse_entry(&plain[at..end as usize]).expect("lengths checked");
         if let Some(previous) = entries.last().map(|e: &Entry| e.sequence)
-            && previous.checked_add(1) != Some(entry.sequence)
+            // Nor past i32::MAX, which no segment reaches and `scan` reads as a step backwards
+            && (previous.checked_add(1) != Some(entry.sequence) || entry.sequence as i32 <= 0)
         {
             return Err(format!(
-                "batch entry {i} has Sequence {} after {previous}",
-                entry.sequence as i32
+                "batch entry {i} has Sequence {} after {}",
+                entry.sequence as i32, previous as i32
             ));
         }
         entries.push(entry);
