@@ -104,6 +104,8 @@ struct Serving {
     port: u16,
     management: u16,
     dir: PathBuf,
+    /// What it has logged.
+    log: std::sync::Arc<std::sync::Mutex<String>>,
 }
 
 fn free_port() -> u16 {
@@ -144,11 +146,15 @@ fn serve_with(name: &str, filters: &str, storage: &str) -> Serving {
     // Until it says it listens, and not until the port answers: a process another test is
     // starting may still hold the socket that found the port free, and answer with a reset
     let (listening, told) = std::sync::mpsc::channel();
+    let log = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let kept = log.clone();
     let stderr = child.stderr.take().unwrap();
     std::thread::spawn(move || {
         use std::io::BufRead;
         for line in std::io::BufReader::new(stderr).lines().map_while(Result::ok) {
-            if line.contains("listening on") {
+            let started = line.contains("listening on");
+            *kept.lock().unwrap() += &(line + "\n");
+            if started {
                 let _ = listening.send(());
             }
         }
@@ -162,10 +168,15 @@ fn serve_with(name: &str, filters: &str, storage: &str) -> Serving {
         port,
         management,
         dir,
+        log,
     }
 }
 
 impl Serving {
+    fn log(&self) -> String {
+        self.log.lock().unwrap().clone()
+    }
+
     fn get(&self) -> String {
         ask(self.port, "GET / HTTP/1.1\r\nHost: a.example")
     }
@@ -296,13 +307,31 @@ fn what_is_older_than_the_ttl_is_deleted_at_once() {
     std::fs::create_dir_all(&journal).unwrap();
     let expired = journal.join("shard-0-1000-1-1000-2000.r7f");
     std::fs::write(&expired, "").unwrap();
-    let gateway = serve("retention");
+    let gateway = serve_with("retention", "", "  retention:\n    ttl: 7d\n");
+    let log = gateway.log();
+    assert!(log.contains(" once older than 7d, read or not"), "{log}");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while expired.exists() {
         assert!(std::time::Instant::now() < deadline, "not deleted");
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     drop(gateway);
+}
+
+#[test]
+fn nothing_is_deleted_unless_told_and_that_is_said() {
+    let journal = scratch("retention-none").join("journal");
+    std::fs::create_dir_all(&journal).unwrap();
+    let old = journal.join("shard-0-1000-1-1000-2000.r7f");
+    std::fs::write(&old, "").unwrap();
+    // It has swept by the time it listens
+    let gateway = serve("retention-none");
+    assert!(old.exists());
+    let log = gateway.log();
+    assert!(
+        log.contains("WARN") && log.contains("Nothing deletes the journal segments in "),
+        "{log}"
+    );
 }
 
 #[test]

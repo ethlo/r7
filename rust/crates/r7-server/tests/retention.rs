@@ -42,10 +42,14 @@ impl Journals {
 
     /// With `ttl` 7d and `min_age` 10m.
     fn retention(&self, tailers: &[&str]) -> Retention {
+        self.retention_with("ttl: 7d", tailers)
+    }
+
+    fn retention_with(&self, ttl: &str, tailers: &[&str]) -> Retention {
         let dir = |name: &str| self.0.join(name).display().to_string();
         let tailers: Vec<String> = tailers.iter().map(|t| dir(t)).collect();
         let yaml = format!(
-            "storage:\n  work_dir: {}\n  retention:\n    ttl: 7d\n    min_age: 10m\n    tailers: {tailers:?}\n",
+            "storage:\n  work_dir: {}\n  retention:\n    {ttl}\n    min_age: 10m\n    tailers: {tailers:?}\n",
             dir("journals")
         );
         let env = |name: &str| (name == "R7_FINGERPRINT_KEY").then(|| "k".repeat(40));
@@ -176,7 +180,7 @@ fn a_segment_holding_the_start_of_an_open_exchange_is_kept() {
 }
 
 #[test]
-fn a_tailer_without_checkpoints_leaves_age_alone_to_count() {
+fn a_tailer_without_checkpoints_leaves_the_ttl_alone_to_count() {
     let journals = Journals::new("absent");
     journals.tailer("json", "journal-0-1=-1:5\n");
     let (finished_by_one, expired) = (journals.sealed(1, HOUR), journals.sealed(0, 8 * DAY));
@@ -185,9 +189,37 @@ fn a_tailer_without_checkpoints_leaves_age_alone_to_count() {
     assert!(finished_by_one.exists() && !expired.exists());
     let problem = retention.swept().problem.expect("a problem");
     assert!(problem.starts_with("No readable checkpoint file in "), "{problem}");
+    assert!(
+        problem.ends_with("; deleting by ttl only until there is one"),
+        "{problem}"
+    );
 
     journals.tailer("warc", "journal-0-1=-1:5\n");
     assert_eq!(retention.sweep(NOW), 1, "the tailer is back");
     let swept = retention.swept();
     assert!(swept.problem.is_none() && swept.deleted == 2);
+}
+
+#[test]
+fn without_a_ttl_only_what_every_tailer_finished_is_deleted() {
+    let journals = Journals::new("no-ttl");
+    let ages_ago = NOW - 1000 * DAY;
+    let read = journals.sealed(1, 1000 * DAY);
+    let kept = [
+        journals.sealed(2, 1000 * DAY),
+        journals.file(format!("shard-0-{ages_ago}-3-{ages_ago}-{ages_ago}.r7f.corrupt")),
+    ];
+    let nobody_reads = journals.retention_with("", &[]);
+    assert_eq!(nobody_reads.sweep(NOW), 0);
+    assert_eq!(nobody_reads.swept().problem, None);
+
+    let retention = journals.retention_with("", &["json"]);
+    assert_eq!(retention.sweep(NOW), 0);
+    let problem = retention.swept().problem.expect("a problem");
+    assert!(problem.ends_with("; deleting nothing until there is one"), "{problem}");
+
+    journals.tailer("json", "journal-0-1=-1:5\njournal-0-2=4096:9\n");
+    assert_eq!(retention.sweep(NOW), 1);
+    assert_eq!(retention.swept().problem, None);
+    assert!(!read.exists() && kept.iter().all(|p| p.exists()));
 }

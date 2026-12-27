@@ -96,8 +96,8 @@ pub struct Storage {
     pub retention: Option<Retention>,
 }
 
-/// When the gateway deletes the journal's segments. The Rust gateway's own: beside the Java one
-/// this is the reaper's work, and these are the settings of its `reaper.yaml`.
+/// When the gateway deletes the journal's segments: never unless set. The Rust gateway's own:
+/// beside the Java one this is the reaper's work, and these are the settings of its `reaper.yaml`.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Retention {
     pub ttl: Option<ConfigDuration>,
@@ -247,7 +247,7 @@ impl ServerConfig {
                 "compression": storage.compression(),
                 "compression_level": storage.compression_level(),
                 "retention": {
-                    "ttl": format_duration(retention.ttl()),
+                    "ttl": retention.ttl().map(format_duration),
                     "tailers": retention.tailers().collect::<Vec<_>>(),
                     "min_age": format_duration(retention.min_age()),
                 },
@@ -521,24 +521,25 @@ impl Storage {
 }
 
 impl Retention {
-    /// How long a segment is kept, whether it was read or not.
-    pub fn ttl(&self) -> Duration {
-        duration(self.ttl, Duration::from_secs(7 * 24 * 60 * 60))
+    /// How long a segment is kept at most, whether it was read or not. Unless set, one that was not
+    /// read is kept.
+    pub fn ttl(&self) -> Option<Duration> {
+        self.ttl.map(|ttl| ttl.0)
     }
 
     /// The checkpoint directories of the tailers that must all be done with a segment before it is
-    /// deleted ahead of its time.
+    /// deleted.
     pub fn tailers(&self) -> impl Iterator<Item = &str> {
         names(&self.tailers)
     }
 
-    /// How old a segment must be before it is deleted ahead of its time.
+    /// How old a segment the tailers are done with must be before it is deleted.
     pub fn min_age(&self) -> Duration {
         duration(self.min_age, Duration::from_secs(60 * 60))
     }
 
     fn validate(&self, v: &mut Validation<'_>) {
-        if self.ttl().is_zero() {
+        if self.ttl().is_some_and(|ttl| ttl.is_zero()) {
             v.field_error("ttl", "must be positive, was 0ms");
         }
         if list(&self.tailers).iter().any(|t| t.as_deref().is_none_or(is_blank)) {
@@ -745,7 +746,7 @@ mod tests {
     }
 
     #[test]
-    fn retention_is_on_unless_set_and_refuses_what_it_cannot_use() {
+    fn retention_has_no_ttl_unless_set_and_refuses_what_it_cannot_use() {
         let read = |retention: &str| {
             let key = "k".repeat(40);
             let text = format!("storage:\n  journal_security:\n    fingerprint_key: {key}\n{retention}");
@@ -755,7 +756,7 @@ mod tests {
             let config = read(retention).expect("valid");
             config.effective(&|_| None, 1)["storage"]["retention"].clone()
         };
-        assert_eq!(shown(""), json!({"ttl": "7d", "tailers": [], "min_age": "1h"}));
+        assert_eq!(shown(""), json!({"ttl": null, "tailers": [], "min_age": "1h"}));
         assert_eq!(
             shown("  retention:\n    ttl: 36h\n    tailers: [/checkpoints/tailer]\n    min_age: 0s\n"),
             json!({"ttl": "36h", "tailers": ["/checkpoints/tailer"], "min_age": "0ms"})
