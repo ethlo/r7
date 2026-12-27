@@ -10,7 +10,7 @@ use lru::LruCache;
 use r7_journal::events::Checksum;
 
 use crate::bodies::{BodyFiles, Stored};
-use crate::exchange::{Body, BodyKind, Exchange, ExchangeListener, Head, Incomplete, Refusal};
+use crate::exchange::{Body, BodyKind, Exchange, ExchangeListener, Incomplete, Refusal};
 use crate::json::{Bodies, LineOutput, Location, write_line};
 use crate::rolling::{Format, RollingFiles, Rollover};
 use crate::warc::{WarcWriter, Written};
@@ -57,23 +57,31 @@ impl Lines {
         exchange: &Exchange,
         incomplete: Option<Incomplete>,
         warc: Option<&Location>,
-        with_bodies: bool,
+        in_warc: InWarc,
     ) -> Result<(), LineFailed> {
         let failed = |cause| LineFailed {
             cause,
             may_be_out: false,
         };
         let mut stored: Option<Stored> = None;
-        if let (LineBodies::Files(files), true) = (&mut self.bodies, with_bodies) {
-            stored = Some(
-                files
-                    .store(&exchange.request_body, &exchange.response_body)
-                    .map_err(failed)?,
-            );
+        if let LineBodies::Files(files) = &mut self.bodies
+            && !(in_warc.request && in_warc.response)
+        {
+            let none = Body::default();
+            let request = if in_warc.request { &none } else { &exchange.request_body };
+            let response = if in_warc.response {
+                &none
+            } else {
+                &exchange.response_body
+            };
+            stored = Some(files.store(request, response).map_err(failed)?);
         }
         let bodies = match (&stored, &self.bodies) {
             (Some(stored), _) => Bodies::Stored(stored.request.as_ref(), stored.response.as_ref()),
-            (None, LineBodies::Inline) if with_bodies => Bodies::Inline,
+            (None, LineBodies::Inline) => Bodies::Inline {
+                request: !in_warc.request,
+                response: !in_warc.response,
+            },
             _ => Bodies::None,
         };
         write_line(&mut self.line, exchange, incomplete, bodies, warc);
@@ -96,6 +104,13 @@ impl Lines {
         }
         written.map_err(|cause| LineFailed { cause, may_be_out })
     }
+}
+
+/// The bodies that a WARC record has, so that the line need not.
+#[derive(Clone, Copy, Default)]
+struct InWarc {
+    request: bool,
+    response: bool,
 }
 
 /// How often something was told of that is only worth saying once.
@@ -185,7 +200,7 @@ impl Outputs {
     fn not_whole(&mut self, exchange: &Exchange, reason: Incomplete) -> Result<(), Refusal> {
         match &mut self.lines {
             Some(lines) => Ok(lines
-                .write(exchange, Some(reason), None, true)
+                .write(exchange, Some(reason), None, InWarc::default())
                 .map_err(|failed| failed.cause)?),
             None => Ok(()),
         }
@@ -202,13 +217,18 @@ impl ExchangeListener for Outputs {
         let at = kept.as_ref().or(written.as_ref().map(|written| &written.at));
         let line = match &mut self.lines {
             Some(lines) => {
-                // A head missing from the journal has no record, and then nor has its body
-                let recorded = |head: &Head, body: &Body| head.start_line.is_some() || body.is_empty();
-                let in_warc = at.is_some()
-                    && self.warc.as_ref().is_some_and(WarcWriter::stores_bodies)
-                    && recorded(&exchange.client_request, &exchange.request_body)
-                    && recorded(&exchange.client_response, &exchange.response_body);
-                lines.write(exchange, None, at, !in_warc)
+                // A head missing from the journal has no record, and then nor has its body; and
+                // damaged bytes are never archived
+                let stores = at.is_some() && self.warc.as_ref().is_some_and(WarcWriter::stores_bodies);
+                let in_warc = InWarc {
+                    request: stores
+                        && exchange.client_request.start_line.is_some()
+                        && exchange.mismatch(BodyKind::Request).is_none(),
+                    response: stores
+                        && exchange.client_response.start_line.is_some()
+                        && exchange.mismatch(BodyKind::Response).is_none(),
+                };
+                lines.write(exchange, None, at, in_warc)
             }
             None => Ok(()),
         };

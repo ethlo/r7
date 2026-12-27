@@ -9,3 +9,6 @@ benchmark/results/
 **/node_modules/
 .claude/
 .idea/
+rust/target/
+rust/fuzz/target/
+rust/fuzz/corpus/

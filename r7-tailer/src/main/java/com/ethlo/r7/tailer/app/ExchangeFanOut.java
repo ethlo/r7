@@ -99,13 +99,12 @@ final class ExchangeFanOut implements ExchangeCompletionListener
         {
             try
             {
-                // The records are of the heads that were journaled: a body whose head was lost is in none
                 final boolean bodiesInWarc = warc != null && warc.storesBodies();
                 json.writeComplete(exchange, written != null
                                 ? new JsonLinesWriter.WarcPointer(written.location().file(), written.location().offset(), written.location().length())
                                 : null,
-                        bodiesInWarc && exchange.getClientRequestStartLine() != null,
-                        bodiesInWarc && exchange.getClientResponseStartLine() != null);
+                        bodiesInWarc && hasRecord(exchange.getClientRequestStartLine(), exchange.getJournaledRequestChecksum(), exchange.getObservedRequestChecksum()),
+                        bodiesInWarc && hasRecord(exchange.getClientResponseStartLine(), exchange.getJournaledResponseChecksum(), exchange.getObservedResponseChecksum()));
             }
             catch (final JsonLinesWriter.LineMayHaveGotOutException e)
             {
@@ -135,6 +134,15 @@ final class ExchangeFanOut implements ExchangeCompletionListener
         {
             written.commit();
         }
+    }
+
+    /**
+     * Whether the archive has a record with this body: not when its head was lost, as the records
+     * are of the heads that were journaled, and not when it was damaged.
+     */
+    private static boolean hasRecord(final Object startLine, final BodyChecksum journaled, final BodyChecksum observed)
+    {
+        return startLine != null && (!journaled.isRecorded() || journaled.equals(observed));
     }
 
     private void discard(final JournalExchange exchange, final WarcExchangeWriter.Written written, final RuntimeException cause)

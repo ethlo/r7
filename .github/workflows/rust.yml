@@ -38,6 +38,24 @@ jobs:
       - name: Test
         run: cargo test --locked
 
+  # The images as they are published, for this kind of machine
+  images:
+    name: Rust images
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: |
+          for image in gateway tailer reaper; do
+            docker buildx build -f Dockerfile.rust --target "$image" --load -t "r7-$image:built" .
+          done
+      - name: Test
+        run: docker/test-images.sh r7-gateway:built r7-tailer:built r7-reaper:built
+
   # Milestone 4's gate: the Java tailer reads journals the Rust writer made exactly as it reads
   # the Java writer's. The golden entries are written again through the Rust writer, then
   # JournalCompatTest reads them and compares with the lines it expects of the Java cases. Then the

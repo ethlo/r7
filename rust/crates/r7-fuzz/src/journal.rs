@@ -23,7 +23,16 @@ struct Lines(Vec<u8>);
 impl Lines {
     fn write(&mut self, exchange: &Exchange, incomplete: Option<Incomplete>) -> Result<(), Refusal> {
         self.0.clear();
-        write_line(&mut self.0, exchange, incomplete, Bodies::Inline, None);
+        write_line(
+            &mut self.0,
+            exchange,
+            incomplete,
+            Bodies::Inline {
+                request: true,
+                response: true,
+            },
+            None,
+        );
         let line: serde_json::Result<serde::de::IgnoredAny> = serde_json::from_slice(&self.0);
         assert!(line.is_ok(), "not JSON: {:?}", String::from_utf8_lossy(&self.0));
         assert_eq!(self.0.iter().filter(|&&b| b == b'\n').count(), 1, "one line");

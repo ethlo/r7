@@ -65,7 +65,13 @@ fn the_golden_journals_read_as_the_java_tailer_read_them() {
         same_lines(
             &case,
             "expected-with-bodies.jsonl",
-            &lines(&told.exchanges, Bodies::Inline),
+            &lines(
+                &told.exchanges,
+                Bodies::Inline {
+                    request: true,
+                    response: true,
+                },
+            ),
         );
         let report: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(case.join("expected-report.json")).expect("the report"))

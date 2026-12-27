@@ -11,6 +11,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use common::*;
+use r7_journal::events::Checksum;
 use r7_tailer::bodies::BodyFiles;
 use r7_tailer::exchange::{End, Exchange, ExchangeListener};
 use r7_tailer::frames::{Frames, record};
@@ -183,9 +184,10 @@ fn addresses_have_the_keys_java_gives_them() {
     }
 }
 
-/// Its records are of the heads that were journaled, so a body whose head was lost is in none.
+/// Its records are of the heads that were journaled, so a body whose head was lost is in none; and
+/// damaged bytes are never archived.
 #[test]
-fn a_body_whose_head_was_lost_is_in_the_line() {
+fn a_body_that_is_not_archived_is_in_the_line() {
     #[derive(Clone, Default)]
     struct Line(Rc<RefCell<Vec<u8>>>);
     impl std::io::Write for Line {
@@ -199,13 +201,16 @@ fn a_body_whose_head_was_lost_is_in_the_line() {
     let dir = TempDir::new("lost-head");
     let mut exchange = Exchange::new("req-1".to_owned());
     exchange.client_request.start_line = Some(b"GET / HTTP/1.1".to_vec());
+    exchange.request_body.append(b"the question");
     exchange.client_response.start_line = Some(b"HTTP/1.1 200 OK".to_vec());
     exchange.response_body.append(b"the answer");
     exchange.end = Some(End::default());
     let encoded = "dGhlIGFuc3dlcg==";
-    for (lost, in_line) in [(false, false), (true, true)] {
-        if lost {
-            exchange.client_response.start_line = None;
+    for (case, in_line) in [("whole", false), ("damaged", true), ("without its head", true)] {
+        match case {
+            "damaged" => exchange.end.as_mut().expect("ended").response_checksum = Checksum::Recorded(1),
+            "without its head" => exchange.client_response.start_line = None,
+            _ => {}
         }
         let line = Line::default();
         let lines = Lines::new(Box::new(line.clone()), LineBodies::Inline);
@@ -213,6 +218,10 @@ fn a_body_whose_head_was_lost_is_in_the_line() {
         outputs.complete(&exchange).expect("written");
         let line = String::from_utf8(line.0.take()).expect("UTF-8");
         assert!(line.contains("\"warc\""), "{line}");
+        assert!(
+            !line.contains("dGhlIHF1ZXN0aW9u") && !line.contains("the question"),
+            "{line}"
+        );
         assert_eq!(line.contains(encoded) || line.contains("the answer"), in_line, "{line}");
     }
 }

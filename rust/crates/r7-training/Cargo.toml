@@ -1,0 +1,20 @@
+[package]
+name = "r7-training"
+description = "The work r7 and its tailer are profiled doing, for the profile-guided build of the images"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytes = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+rustix = { version = "1", features = ["process"] }
+tokio = { version = "1.55", features = ["macros", "net", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true
