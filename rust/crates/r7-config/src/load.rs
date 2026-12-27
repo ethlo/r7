@@ -58,13 +58,13 @@ pub fn optional_file(env: Environment, variable: &str, default: &str, defaults: 
 }
 
 /// The settings of a process that has only this file: the one the variable names, or `default`, or
-/// what it does without one.
+/// what it does without one. Also the file, and whether it was there to be read.
 pub fn load_optional<T: DeserializeOwned + Default>(
     env: Environment,
     variable: &str,
     default: &str,
     validate: impl Fn(&T) -> Vec<ConfigProblem>,
-) -> Result<T, ConfigError> {
+) -> Result<(T, PathBuf, bool), ConfigError> {
     let file = optional_file(env, variable, default, "the built-in defaults")?;
     let text = match std::fs::read(&file) {
         Ok(bytes) => Some(decode(&file, bytes)?),
@@ -74,5 +74,6 @@ pub fn load_optional<T: DeserializeOwned + Default>(
         }
         Err(e) => return Err(ConfigError::message(format!("cannot read {}: {e}", file.display()))),
     };
-    load(&file, text.as_deref(), env, validate)
+    let config = load(&file, text.as_deref(), env, validate)?;
+    Ok((config, file, text.is_some()))
 }
