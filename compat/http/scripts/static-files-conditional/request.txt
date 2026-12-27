@@ -1,0 +1,46 @@
+GET /static-files/style.css HTTP/1.1\r\n
+Host: api.example.com\r\n
+If-None-Match: "x", "10-6955b900"\r\n
+\r\n
+GET /static-files/style.css HTTP/1.1\r\n
+Host: api.example.com\r\n
+If-None-Match: W/"10-6955b900"\r\n
+\r\n
+GET /static-files/style.css HTTP/1.1\r\n
+Host: api.example.com\r\n
+If-Modified-Since: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+\r\n
+GET /static-files/style.css HTTP/1.1\r\n
+Host: api.example.com\r\n
+If-Modified-Since: Wed, 31 Dec 2025 23:59:59 GMT\r\n
+\r\n
+GET /static-files/style.css HTTP/1.1\r\n
+Host: api.example.com\r\n
+If-Modified-Since: not a date\r\n
+\r\n
+GET /static-files/style.css HTTP/1.1\r\n
+Host: api.example.com\r\n
+Range: bytes=0-3\r\n
+\r\n
+GET /static-files/style.css HTTP/1.1\r\n
+Host: api.example.com\r\n
+Range: bytes=-4\r\n
+\r\n
+GET /static-files/style.css HTTP/1.1\r\n
+Host: api.example.com\r\n
+Range: bytes=99-\r\n
+\r\n
+GET /static-files/style.css HTTP/1.1\r\n
+Host: api.example.com\r\n
+Range: bytes=0-1,4-5\r\n
+\r\n
+GET /static-files/style.css HTTP/1.1\r\n
+Host: api.example.com\r\n
+Range: bytes=0-3\r\n
+If-Range: "other"\r\n
+\r\n
+HEAD /static-files/style.css HTTP/1.1\r\n
+Host: api.example.com\r\n
+Range: bytes=2-5\r\n
+Connection: close\r\n
+\r\n

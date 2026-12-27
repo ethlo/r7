@@ -82,6 +82,11 @@ impl Query {
         }
     }
 
+    /// As it arrived, undecoded
+    pub fn raw(&self) -> &str {
+        &self.raw
+    }
+
     pub fn get_first(&self, name: &str) -> Option<&str> {
         self.pairs.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
     }

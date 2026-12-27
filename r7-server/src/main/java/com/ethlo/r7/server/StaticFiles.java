@@ -1,12 +1,18 @@
 package com.ethlo.r7.server;
 
 import java.io.IOException;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.SecureDirectoryStream;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -105,10 +111,11 @@ public final class StaticFiles
         void answer(int status, byte[] body);
 
         /**
-         * Answers with a status, the headers set so far and {@code length} bytes of the file from
-         * {@code offset}; HEAD sends the headers only.
+         * Answers with a status, the headers set so far and {@code length} bytes of the open
+         * {@code file} from {@code offset}; HEAD sends the headers only. The channel is the
+         * caller's, which closes it once this returns; {@code name} is for messages.
          */
-        void answerFile(int status, Path file, long offset, long length, boolean headOnly) throws IOException;
+        void answerFile(int status, SeekableByteChannel file, Path name, long offset, long length, boolean headOnly) throws IOException;
 
         void header(String name, String value);
     }
@@ -145,8 +152,15 @@ public final class StaticFiles
             final Path base = e.getFile() != null ? baseOf(request, Path.of(e.getFile())) : request.directories().getFirst();
             if (warnedDenied.add(base))
             {
-                logger.warn("Static content under {} is not readable by the user r7 runs as ({}): {}. "
-                        + "Make it readable to that user, e.g. chmod -R a+rX, or run the container as the owner.", base, System.getProperty("user.name"), e.getFile());
+                if (e.getReason() != null)
+                {
+                    logger.warn("Static content under {} is refused: {}: {}", base, e.getReason(), e.getFile());
+                }
+                else
+                {
+                    logger.warn("Static content under {} is not readable by the user r7 runs as ({}): {}. "
+                            + "Make it readable to that user, e.g. chmod -R a+rX, or run the container as the owner.", base, System.getProperty("user.name"), e.getFile());
+                }
             }
             target.answer(403, new byte[0]);
         }
@@ -193,7 +207,7 @@ public final class StaticFiles
             if (attributes.isRegularFile())
             {
                 logger.debug("Static '{}' served from {}", relative, base);
-                serveFile(target, resolved, method.equals("HEAD"));
+                serveFile(target, base, resolved, request.followSymlinks(), method.equals("HEAD"));
                 return;
             }
             if (attributes.isDirectory())
@@ -214,7 +228,7 @@ public final class StaticFiles
                 if (welcome != null)
                 {
                     logger.debug("Static '{}' served from {}", relative, base);
-                    serveFile(target, welcome, method.equals("HEAD"));
+                    serveFile(target, base, welcome, request.followSymlinks(), method.equals("HEAD"));
                     return;
                 }
                 directory = true;
@@ -258,7 +272,7 @@ public final class StaticFiles
             final BasicFileAttributes attributes = file != null ? attributes(file) : null;
             if (attributes != null && attributes.isRegularFile())
             {
-                serveFile(target, file, headOnly);
+                serveFile(target, base, file, request.followSymlinks(), headOnly);
                 return;
             }
         }
@@ -380,17 +394,34 @@ public final class StaticFiles
         return resolved;
     }
 
-    private static void serveFile(final Target target, final Path file, final boolean headOnly) throws IOException
+    private static void serveFile(final Target target, final Path base, final Path file, final boolean followSymlinks, final boolean headOnly) throws IOException
     {
-        if (!Files.isReadable(file))
+        // Opened before anything is answered, HEAD included: a 200 head with no file behind it
+        // is a response cut off half way, and a file the gateway may not read is a 403.
+        final OpenFile open;
+        try
         {
-            // Checked before anything is answered, HEAD included: a 200 head with no file behind it
-            // is a response cut off half way.
-            throw new AccessDeniedException(file.toString());
+            open = open(base, file, followSymlinks);
         }
-        final BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-        final long size = Files.size(file);
-        final Instant modified = attributes.lastModifiedTime().toInstant().truncatedTo(ChronoUnit.SECONDS);
+        catch (final AccessDeniedException e)
+        {
+            throw e;
+        }
+        catch (final IOException e)
+        {
+            // Replaced since it was resolved, by a link that may not be followed or by nothing
+            target.answer(404, new byte[0]);
+            return;
+        }
+        try (SeekableByteChannel channel = open.channel())
+        {
+            serveOpen(target, file, channel, open.modified(), headOnly);
+        }
+    }
+
+    private static void serveOpen(final Target target, final Path file, final SeekableByteChannel channel, final Instant modified, final boolean headOnly) throws IOException
+    {
+        final long size = channel.size();
         final String etag = "\"" + Long.toHexString(size) + "-" + Long.toHexString(modified.getEpochSecond()) + "\"";
 
         target.header("Content-Type", contentType(file));
@@ -412,7 +443,7 @@ public final class StaticFiles
             if (span == null)
             {
                 // Not a single byte range we understand: serve the whole file, as allowed.
-                target.answerFile(200, file, 0, size, headOnly);
+                target.answerFile(200, channel, file, 0, size, headOnly);
                 return;
             }
             if (span.length == 0)
@@ -422,10 +453,101 @@ public final class StaticFiles
                 return;
             }
             target.header("Content-Range", "bytes " + span[0] + "-" + (span[0] + span[1] - 1) + "/" + size);
-            target.answerFile(206, file, span[0], span[1], headOnly);
+            target.answerFile(206, channel, file, span[0], span[1], headOnly);
             return;
         }
-        target.answerFile(200, file, 0, size, headOnly);
+        target.answerFile(200, channel, file, 0, size, headOnly);
+    }
+
+    record OpenFile(SeekableByteChannel channel, Instant modified)
+    {
+    }
+
+    /**
+     * Opens {@code file}, which {@link #resolve} found under {@code base}. Without
+     * {@code followSymlinks}, every directory below the base and the file itself are opened
+     * without following a link, each relative to the one opened before it: a link swapped in
+     * after {@link #resolve} looked fails the open instead of serving what it points at. The
+     * base itself may be a link, as {@link #resolve} allows. Where the file system cannot open
+     * relative to a directory, only the file itself is opened without following a link.
+     */
+    static OpenFile open(final Path base, final Path file, final boolean followSymlinks) throws IOException
+    {
+        if (followSymlinks)
+        {
+            final SeekableByteChannel channel = Files.newByteChannel(file, StandardOpenOption.READ);
+            return opened(channel, () -> Files.readAttributes(file, BasicFileAttributes.class));
+        }
+        final Path root = base.toAbsolutePath().normalize();
+        final Path relative = root.relativize(file.toAbsolutePath().normalize());
+        DirectoryStream<Path> directory = Files.newDirectoryStream(root);
+        try
+        {
+            if (!(directory instanceof SecureDirectoryStream<Path> secure))
+            {
+                return openWithoutDirectoryHandles(file, relative);
+            }
+            SecureDirectoryStream<Path> current = secure;
+            for (int i = 0; i < relative.getNameCount() - 1; i++)
+            {
+                final SecureDirectoryStream<Path> next = current.newDirectoryStream(relative.getName(i), LinkOption.NOFOLLOW_LINKS);
+                directory.close();
+                directory = next;
+                current = next;
+            }
+            final Path name = relative.getFileName();
+            final SecureDirectoryStream<Path> parent = current;
+            final SeekableByteChannel channel = parent.newByteChannel(name, Set.of(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS));
+            return opened(channel, () -> parent.getFileAttributeView(name, BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS).readAttributes());
+        }
+        finally
+        {
+            directory.close();
+        }
+    }
+
+    /**
+     * Where the file system offers no directory handles to open relative to (Windows), only the
+     * last name can be opened without following a link. A directory above it could be swapped
+     * for a link between the check and the open, so a file below a subdirectory is refused
+     * rather than served on trust.
+     */
+    static OpenFile openWithoutDirectoryHandles(final Path file, final Path relative) throws IOException
+    {
+        if (relative.getNameCount() > 1)
+        {
+            throw new AccessDeniedException(file.toString(), null,
+                    "this file system cannot open a file below a subdirectory without following links; set follow_symlinks: true to serve it");
+        }
+        final SeekableByteChannel channel = Files.newByteChannel(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
+        return opened(channel, () -> Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
+    }
+
+    private interface Attributes
+    {
+        BasicFileAttributes read() throws IOException;
+    }
+
+    /**
+     * The open file with its modification time, or closed and refused if what was opened is not
+     * a regular file. The size is the channel's own, so the head always describes the bytes sent.
+     */
+    private static OpenFile opened(final SeekableByteChannel channel, final Attributes attributes) throws IOException
+    {
+        try
+        {
+            final BasicFileAttributes read = attributes.read();
+            if (!read.isRegularFile())
+            {
+                throw new NoSuchFileException("not a regular file");
+            }
+            return new OpenFile(channel, read.lastModifiedTime().toInstant().truncatedTo(ChronoUnit.SECONDS));
+        }
+        catch (final IOException | RuntimeException e)
+        {
+            channel.close();
+            throw e;
+        }
     }
 
     /**
@@ -522,7 +644,15 @@ public final class StaticFiles
 
     public static String withTrailingSlash(final String target)
     {
-        final int query = target.indexOf('?');
-        return query < 0 ? target + "/" : target.substring(0, query) + "/" + target.substring(query);
+        // A path the client sent as //docs would make Location: //docs/, which a browser reads
+        // as the host "docs": the redirect keeps exactly one leading slash, on this origin
+        int start = 0;
+        while (start + 1 < target.length() && target.charAt(start) == '/' && target.charAt(start + 1) == '/')
+        {
+            start++;
+        }
+        final String path = target.substring(start);
+        final int query = path.indexOf('?');
+        return query < 0 ? path + "/" : path.substring(0, query) + "/" + path.substring(query);
     }
 }

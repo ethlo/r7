@@ -1,0 +1,7 @@
+GET /static-sniffable/style.css HTTP/1.1\r\n
+Host: api.example.com\r\n
+\r\n
+GET /static-sniffable/missing.txt HTTP/1.1\r\n
+Host: api.example.com\r\n
+Connection: close\r\n
+\r\n

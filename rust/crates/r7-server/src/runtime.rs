@@ -350,11 +350,17 @@ impl Runtime {
 
     /// Starts the health monitor of every upstream that has one, once per shared upstream.
     /// Called when the routes start being served; needs a Tokio runtime.
+    /// Starts each upstream's health monitor once; a second call (another listener on the same
+    /// runtime) starts nothing more.
     pub fn start_health_checks(&self) {
         let mut started: Vec<*const Upstream> = Vec::new();
         let Ok(mut monitors) = self.monitors.lock() else {
             return;
         };
+        // Once per runtime, however many listeners serve it
+        if !monitors.is_empty() {
+            return;
+        }
         for route in &self.routes.list {
             let Some(upstream) = &route.upstream else { continue };
             let Some(spec) = upstream.health.clone() else { continue };

@@ -13,7 +13,7 @@ r7-config = { path = "../r7-config" }
 r7-core = { path = "../r7-core" }
 fancy-regex = "0.22.0"
 serde.workspace = true
-tokio = { version = "1.55", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 hyper = { version = "1", features = ["server", "client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
@@ -25,6 +25,12 @@ webpki-roots = "1"
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 bcrypt = "0.19.3"
 sha2 = "0.11.3"
+aws-lc-rs = "1.20"
+base64 = "0.23"
+url = "2"
+rustix = { version = "1", features = ["fs"] }
+governor = { version = "0.10", default-features = false, features = ["std"] }
+serde_json.workspace = true
 
 [lints]
 workspace = true

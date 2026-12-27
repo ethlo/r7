@@ -45,7 +45,13 @@ class HttpCompatTest
     private static final Path DIR = GoldenFiles.root().resolve("http");
     private static final Path SCRIPTS = DIR.resolve("scripts");
     private static final List<String> PROPERTIES = List.of("COMPAT_GATEWAY_PORT", "COMPAT_MANAGEMENT_PORT", "COMPAT_UPSTREAM_PORT", "COMPAT_DEAD_PORT",
-            "COMPAT_WORK_DIR");
+            "COMPAT_WORK_DIR", "COMPAT_STATIC_DIR");
+
+    /**
+     * Every file under {@code static/} is given this modification time, 2026-01-01T00:00:00Z, so
+     * that the ETag and Last-Modified of static answers are the same on every checkout.
+     */
+    static final java.nio.file.attribute.FileTime STATIC_MTIME = java.nio.file.attribute.FileTime.fromMillis(1_767_225_600_000L);
 
     /**
      * The upstream's answer when a script has no {@code upstream.txt}.
@@ -84,7 +90,38 @@ class HttpCompatTest
         // Nothing listens there: connections are refused
         System.setProperty("COMPAT_DEAD_PORT", String.valueOf(freePort()));
         System.setProperty("COMPAT_WORK_DIR", workDir.toString());
+        System.setProperty("COMPAT_STATIC_DIR", copyStatic(DIR.resolve("static"), workDir.resolve("static")).toString());
         gateway = new R7Helidon(DIR.resolve("routes.yaml"), DIR.resolve("server.yaml"));
+    }
+
+    /**
+     * The checked-in static files, copied with a fixed modification time.
+     */
+    private static Path copyStatic(final Path from, final Path to) throws IOException
+    {
+        try (java.util.stream.Stream<Path> all = java.nio.file.Files.walk(from))
+        {
+            for (final Path source : all.sorted().toList())
+            {
+                final Path target = to.resolve(from.relativize(source).toString());
+                if (java.nio.file.Files.isDirectory(source))
+                {
+                    java.nio.file.Files.createDirectories(target);
+                }
+                else
+                {
+                    java.nio.file.Files.copy(source, target);
+                }
+            }
+        }
+        try (java.util.stream.Stream<Path> all = java.nio.file.Files.walk(to))
+        {
+            for (final Path path : all.toList())
+            {
+                java.nio.file.Files.setLastModifiedTime(path, STATIC_MTIME);
+            }
+        }
+        return to;
     }
 
     @AfterAll

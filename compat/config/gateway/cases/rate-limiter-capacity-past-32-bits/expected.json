@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:22:11: routes.past.filters[0].RateLimiter.capacity: must be at most 4294967295\n<case>/routes.yaml: 1 error\n"
+}

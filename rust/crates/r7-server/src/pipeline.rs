@@ -96,6 +96,8 @@ pub struct Exchange {
     body_limit: u64,
     /// The user an authentication filter accepted
     identity: Option<String>,
+    /// The claims of the token a `JwtAuth` verified, for the headers it forwards
+    jwt_claims: Option<Arc<crate::jwt::Claims>>,
     /// Whether the client's own `Authorization` was checked here and is not forwarded
     authorization_consumed: bool,
     /// What each `CircuitBreaker` did with this exchange, by its filter's address
@@ -111,6 +113,8 @@ pub struct Exchange {
     /// Tokens left in the client's bucket after the last `RateLimiter` took one
     /// What each `RateLimiter` that ran left in its bucket, by its filter's address
     rate_remaining: Vec<(usize, i64)>,
+    /// StaticContent answered: its headers (nosniff included) are the response filters' to change
+    served_static: bool,
     /// The bucket key an authentication filter set for this client (`RATE_LIMIT_KEY`)
     rate_limit_key: Option<String>,
     /// How long a WebSocket tunnel may carry nothing either way (`server.idle_timeout`)
@@ -201,6 +205,7 @@ impl Exchange {
             close_after: false,
             body_limit: u64::MAX,
             identity: None,
+            jwt_claims: None,
             authorization_consumed: false,
             marks: Vec::new(),
             proxy_started: None,
@@ -209,6 +214,7 @@ impl Exchange {
             upgraded: false,
             own_answer: false,
             rate_remaining: Vec::new(),
+            served_static: false,
             rate_limit_key: None,
             idle_timeout: std::time::Duration::from_secs(30),
             short: None,
@@ -251,7 +257,8 @@ impl Exchange {
                 _ => {}
             }
         }
-        if self.short.is_some() && !self.response.contains(X_CONTENT_TYPE_OPTIONS) {
+        // Static content sets nosniff itself, before the response filters, which may remove it
+        if self.short.is_some() && !self.served_static && !self.response.contains(X_CONTENT_TYPE_OPTIONS) {
             self.response.set(X_CONTENT_TYPE_OPTIONS, NOSNIFF);
         }
     }
@@ -592,9 +599,42 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool
                     }
                 }
             }
+            RtFilter::JwtAuth(auth) => {
+                let values: Vec<String> = ex.client_headers.all("Authorization").map(str::to_owned).collect();
+                let values: Vec<&str> = values.iter().map(String::as_str).collect();
+                match auth.check(&values).await {
+                    crate::jwt::Verdict::Accepted { subject, claims, .. } => {
+                        ex.identity = Some(subject);
+                        ex.jwt_claims = Some(claims);
+                        if !auth.forward_credentials {
+                            ex.authorization_consumed = true;
+                        }
+                    }
+                    crate::jwt::Verdict::Unauthorized(challenge) => {
+                        ex.short = Some(ShortCircuit {
+                            status: 401,
+                            headers: vec![
+                                ("WWW-Authenticate", challenge.to_owned()),
+                                ("Content-Type", TEXT_PLAIN_UTF8.to_owned()),
+                            ],
+                            body: b"Unauthorized".to_vec(),
+                        });
+                    }
+                    crate::jwt::Verdict::Unavailable => {
+                        ex.short = Some(ShortCircuit {
+                            status: 503,
+                            headers: vec![
+                                ("Retry-After", "5".to_owned()),
+                                ("Content-Type", TEXT_PLAIN_UTF8.to_owned()),
+                            ],
+                            body: b"Service Unavailable".to_vec(),
+                        });
+                    }
+                }
+            }
             RtFilter::CircuitBreaker(breaker) => match breaker.admit() {
                 crate::breaker::Admit::Pass => {}
-                crate::breaker::Admit::Probe => ex.mark(filter).probe = true,
+                crate::breaker::Admit::Probe(probe) => ex.mark(filter).probe = Some(probe),
                 crate::breaker::Admit::Reject => {
                     ex.mark(filter).rejected = true;
                     ex.short = Some(ShortCircuit::text(503, b"Service Unavailable - Circuit Open"));
@@ -1004,6 +1044,8 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
             RtFilter::SetRequestCookie { name, value } => params::set_cookie(&mut ex.headers, name, value),
             RtFilter::RemoveRequestCookie { name } => params::remove_cookie(&mut ex.headers, name),
             RtFilter::InjectBasicAuth { header } => ex.headers.set("Authorization", header.as_str()),
+            RtFilter::JwtAuth(auth) => auth.on_upstream_request(&mut ex.headers, ex.jwt_claims.as_deref()),
+            RtFilter::StaticContent(content) => return Next::Done(serve_static(ex, route, content.clone()).await),
             RtFilter::AddCorrelationId { trust_incoming } => {
                 let resolved = match ex.headers.first(X_CORRELATION_ID) {
                     Some(incoming) if *trust_incoming => incoming.to_owned(),
@@ -1061,6 +1103,58 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
             }
         },
     })
+}
+
+/// `StaticContent` short-circuits with 200, and the server answers from the files
+/// (`serveStatic`): its own status and headers are what the response filters then see.
+async fn serve_static(
+    ex: &mut Exchange,
+    route: &Arc<Route>,
+    content: Arc<crate::static_files::StaticContent>,
+) -> Response<RtBody> {
+    use crate::static_files::{AnswerBody, FileBody, Request};
+    let path = match &ex.upstream_uri {
+        Some(uri) => paths::decode(uri.split('?').next().unwrap_or_default()),
+        None => ex.decoded_path.clone(),
+    };
+    let client_target = if ex.client_query.raw().is_empty() {
+        ex.raw_path.clone()
+    } else {
+        format!("{}?{}", ex.raw_path, ex.client_query.raw())
+    };
+    let method = ex.method.clone();
+    let headers = ex.headers.clone();
+    let answer = tokio::task::spawn_blocking(move || {
+        content.serve(&Request {
+            method: &method,
+            path: &path,
+            client_target,
+            headers: &headers,
+        })
+    })
+    .await;
+    let Ok(answer) = answer else {
+        return unhandled();
+    };
+    ex.short = Some(ShortCircuit {
+        status: 200,
+        headers: Vec::new(),
+        body: Vec::new(),
+    });
+    ex.served_static = true;
+    ex.status = answer.status;
+    for (name, value) in answer.headers {
+        ex.response.set(name, value);
+    }
+    ex.response_route = Some(route.clone());
+    match answer.body {
+        AnswerBody::Empty => ex.finish(body::empty()),
+        AnswerBody::Bytes(bytes) => ex.finish(body::full(bytes)),
+        AnswerBody::File { head_only: true, .. } => ex.finish(body::empty()),
+        AnswerBody::File {
+            file, offset, length, ..
+        } => ex.finish(FileBody::body(file, offset, length)),
+    }
 }
 
 type Failed = (u16, &'static str);
@@ -1259,7 +1353,15 @@ async fn exchange_with(
     if let Some(length) = head.content_length {
         ex.response.set("Content-Length", length.to_string());
     }
-    Attempt::Done(ex.finish(upstream_body.boxed()))
+    let mut response = ex.finish(upstream_body.boxed());
+    if ex.method.eq_ignore_ascii_case("HEAD") || matches!(ex.status, 100..=199 | 204 | 304) {
+        // A response filter made it bodiless: the client gets no body, but the upstream's is read
+        // to its end before the answer goes, as Java does, so the exchange is judged on it (and
+        // the connection can be used again) before the client's next request
+        let suppressed = std::mem::replace(response.body_mut(), body::empty());
+        crate::completion::drain(suppressed).await;
+    }
+    Attempt::Done(response)
 }
 
 /// The wait for the response head: until `deadline` (`max_request_time`), and no longer than

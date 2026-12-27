@@ -3,7 +3,7 @@
 //! within two seconds is a success. `rise` successes in a row bring a target back, `fall`
 //! failures in a row take it out. Targets start out up.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -56,15 +56,31 @@ pub fn start(upstream: Arc<Upstream>, spec: HealthSpec) -> JoinHandle<()> {
         ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
         // Owned here, so stopping the monitor cancels the probes in flight too
         let mut probes = tokio::task::JoinSet::new();
+        // A target whose probe is still out is not probed again, so a short interval and a
+        // target that stalls cannot pile up connections to it
+        let in_flight: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
         loop {
             ticks.tick().await;
             while probes.try_join_next().is_some() {}
             for target in upstream.targets() {
-                let (upstream, target, counters, spec) =
-                    (upstream.clone(), target.clone(), counters.clone(), spec.clone());
+                if !in_flight.lock().is_ok_and(|mut set| set.insert(target.uri.clone())) {
+                    continue;
+                }
+                let (upstream, target, counters, spec, in_flight) = (
+                    upstream.clone(),
+                    target.clone(),
+                    counters.clone(),
+                    spec.clone(),
+                    in_flight.clone(),
+                );
                 probes.spawn(async move {
                     let healthy = probe(&target, &spec.path).await;
+                    // Out of flight only once its result is recorded, so a newer probe's result
+                    // never lands before this one's
                     record(&upstream, &target.uri, healthy, &spec, &counters);
+                    if let Ok(mut set) = in_flight.lock() {
+                        set.remove(&target.uri);
+                    }
                 });
             }
         }

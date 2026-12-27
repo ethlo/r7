@@ -108,6 +108,11 @@ impl Target {
         })
     }
 
+    /// A lone target outside any pool, for a one-off request such as a key fetch
+    pub fn single(uri: &str) -> Result<Self, String> {
+        Self::new(uri, 1, 0)
+    }
+
     /// A slot for one more request in flight, waiting until `deadline` behind at most
     /// `max_queue` others; `Err` with the reason when there is none.
     pub async fn acquire_slot(&self, deadline: Instant) -> Result<OwnedSemaphorePermit, String> {

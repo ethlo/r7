@@ -1,0 +1,83 @@
+HTTP/1.1 200 OK\r\n
+Date: <date>\r\n
+Accept-Ranges: bytes\r\n
+Content-Length: 14\r\n
+Content-Type: text/html\r\n
+ETag: "e-6955b900"\r\n
+Last-Modified: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+<h1>main</h1>\n
+HTTP/1.1 200 OK\r\n
+Date: <date>\r\n
+Accept-Ranges: bytes\r\n
+Content-Length: 16\r\n
+Content-Type: text/css\r\n
+ETag: "10-6955b900"\r\n
+Last-Modified: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+body{color:red}\n
+HTTP/1.1 200 OK\r\n
+Date: <date>\r\n
+Accept-Ranges: bytes\r\n
+Content-Length: 11\r\n
+Content-Type: text/plain\r\n
+ETag: "b-6955b900"\r\n
+Last-Modified: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+lower only\n
+HTTP/1.1 200 OK\r\n
+Date: <date>\r\n
+Accept-Ranges: bytes\r\n
+Content-Length: 10\r\n
+Content-Type: application/octet-stream\r\n
+ETag: "a-6955b900"\r\n
+Last-Modified: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+HTTP/1.1 302 Found\r\n
+Date: <date>\r\n
+Content-Length: 0\r\n
+Location: /static-files/docs/?x=1\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+HTTP/1.1 403 Forbidden\r\n
+Date: <date>\r\n
+Content-Length: 0\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+HTTP/1.1 404 Not Found\r\n
+Date: <date>\r\n
+Content-Length: 0\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+HTTP/1.1 404 Not Found\r\n
+Date: <date>\r\n
+Content-Length: 0\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+HTTP/1.1 200 OK\r\n
+Date: <date>\r\n
+Accept-Ranges: bytes\r\n
+Content-Length: 37\r\n
+Content-Type: text/plain\r\n
+ETag: "25-6955b900"\r\n
+Last-Modified: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+Contact: mailto:security@example.com\n
+HTTP/1.1 400 Bad Request\r\n
+Date: <date>\r\n
+Content-Length: 35\r\n
+Content-Type: text/plain; charset=utf-8\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+Bad Request: ambiguous request pathHTTP/1.1 405 Method Not Allowed\r\n
+Date: <date>\r\n
+Allow: GET, HEAD\r\n
+Connection: close\r\n
+Content-Length: 0\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n

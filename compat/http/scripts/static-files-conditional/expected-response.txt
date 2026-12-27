@@ -1,0 +1,106 @@
+HTTP/1.1 304 Not Modified\r\n
+Date: <date>\r\n
+Accept-Ranges: bytes\r\n
+Content-Type: text/css\r\n
+ETag: "10-6955b900"\r\n
+Last-Modified: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+HTTP/1.1 304 Not Modified\r\n
+Date: <date>\r\n
+Accept-Ranges: bytes\r\n
+Content-Type: text/css\r\n
+ETag: "10-6955b900"\r\n
+Last-Modified: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+HTTP/1.1 304 Not Modified\r\n
+Date: <date>\r\n
+Accept-Ranges: bytes\r\n
+Content-Type: text/css\r\n
+ETag: "10-6955b900"\r\n
+Last-Modified: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+HTTP/1.1 200 OK\r\n
+Date: <date>\r\n
+Accept-Ranges: bytes\r\n
+Content-Length: 16\r\n
+Content-Type: text/css\r\n
+ETag: "10-6955b900"\r\n
+Last-Modified: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+body{color:red}\n
+HTTP/1.1 200 OK\r\n
+Date: <date>\r\n
+Accept-Ranges: bytes\r\n
+Content-Length: 16\r\n
+Content-Type: text/css\r\n
+ETag: "10-6955b900"\r\n
+Last-Modified: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+body{color:red}\n
+HTTP/1.1 206 Partial Content\r\n
+Date: <date>\r\n
+Accept-Ranges: bytes\r\n
+Content-Length: 4\r\n
+Content-Range: bytes 0-3/16\r\n
+Content-Type: text/css\r\n
+ETag: "10-6955b900"\r\n
+Last-Modified: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+bodyHTTP/1.1 206 Partial Content\r\n
+Date: <date>\r\n
+Accept-Ranges: bytes\r\n
+Content-Length: 4\r\n
+Content-Range: bytes 12-15/16\r\n
+Content-Type: text/css\r\n
+ETag: "10-6955b900"\r\n
+Last-Modified: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+ed}\n
+HTTP/1.1 416 Requested Range Not Satisfiable\r\n
+Date: <date>\r\n
+Accept-Ranges: bytes\r\n
+Content-Length: 0\r\n
+Content-Range: bytes */16\r\n
+Content-Type: text/css\r\n
+ETag: "10-6955b900"\r\n
+Last-Modified: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+HTTP/1.1 200 OK\r\n
+Date: <date>\r\n
+Accept-Ranges: bytes\r\n
+Content-Length: 16\r\n
+Content-Type: text/css\r\n
+ETag: "10-6955b900"\r\n
+Last-Modified: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+body{color:red}\n
+HTTP/1.1 200 OK\r\n
+Date: <date>\r\n
+Accept-Ranges: bytes\r\n
+Content-Length: 16\r\n
+Content-Type: text/css\r\n
+ETag: "10-6955b900"\r\n
+Last-Modified: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+body{color:red}\n
+HTTP/1.1 206 Partial Content\r\n
+Date: <date>\r\n
+Accept-Ranges: bytes\r\n
+Connection: close\r\n
+Content-Length: 4\r\n
+Content-Range: bytes 2-5/16\r\n
+Content-Type: text/css\r\n
+ETag: "10-6955b900"\r\n
+Last-Modified: Thu, 1 Jan 2026 00:00:00 GMT\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n

@@ -442,3 +442,41 @@ routes:
     upstream:
       targets:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-jwt
+    match:
+      - PathPrefix: { prefix: /f/jwt }
+    filters:
+      - JwtAuth:
+          issuer: https://auth.example.com/realms/tenant-a
+          jwks_url: https://auth.example.com/realms/tenant-a/protocol/openid-connect/certs
+          audience: billing
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: static-files
+    match:
+      - PathPrefix: { prefix: /static-files }
+    filters:
+      - StripPathPrefix: { parts: 1 }
+      - StaticContent:
+          directories: ["${COMPAT_STATIC_DIR}/main", "${COMPAT_STATIC_DIR}/lower"]
+
+  - id: static-sniffable
+    match:
+      - PathPrefix: { prefix: /static-sniffable }
+    filters:
+      - StripPathPrefix: { parts: 1 }
+      - StaticContent:
+          directories: ["${COMPAT_STATIC_DIR}/main"]
+      - RemoveResponseHeader: { name: X-Content-Type-Options }
+
+  - id: static-spa
+    match:
+      - PathPrefix: { prefix: /spa-app }
+    filters:
+      - StripPathPrefix: { parts: 1 }
+      - StaticContent:
+          directories: ["${COMPAT_STATIC_DIR}/spa"]
+          fallback: index.html

@@ -226,3 +226,21 @@ the fixed form becomes the contract, and the files here are regenerated with the
   refused before it is parsed: `a config file holds at most 3145728 characters; this one has N`,
   not the parser's `The incoming YAML document exceeds the limit` at wherever it had read to. Not a vector: the
   input would be 3 MiB; `YamlSizeLimitTest` and the Rust loader's test assert the same line.
+
+## Where the port does not follow Java's libraries
+
+The contract is the configuration, the journal and r7's own answers. How a Java library behaves
+inside is not part of it: where a standard or a maintained crate covers the job, the Rust gateway
+follows that, and the difference is listed here.
+
+- `RateLimiter` runs on `governor`'s GCRA (one token every `refill_period / refill_tokens`, up to
+  `capacity`), not a Bucket4j port. A bucket that has refilled is dropped, and past `max_buckets`
+  a new client's bucket replaces the one used longest ago. `max_bucket_ttl` was removed from the
+  configuration in both: the right TTL follows from the refill, so the setting only ever made
+  the limit weaker.
+- `JwtAuth` keys follow RFC 7517: a key that is not understood, is missing a member or is out of
+  range is left out and the rest of the set used (nimbus refused the whole set over one bad key).
+  A key fetch gets 2 s to connect and 5 s in all, reads at most 512 KiB, follows at most 5
+  redirects within one scheme and is not retried; keys are refreshed in the background in the
+  last tenth of `jwks_cache_duration`. The documented rules hold: `503` with `Retry-After: 5` when
+  keys cannot be had, and an unknown key id fetches again at most twice per 30 seconds, else `401`.

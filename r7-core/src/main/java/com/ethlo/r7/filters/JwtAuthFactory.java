@@ -2,6 +2,8 @@ package com.ethlo.r7.filters;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import java.io.IOException;
+import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
@@ -67,6 +69,7 @@ import com.nimbusds.jose.jwk.source.JWKSetCacheRefreshEvaluator;
 import com.nimbusds.jose.jwk.source.JWKSetSource;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
+import com.nimbusds.jose.util.DefaultResourceRetriever;
 import com.nimbusds.jose.proc.BadJOSEException;
 import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
 import com.nimbusds.jose.proc.JWSVerificationKeySelector;
@@ -175,12 +178,37 @@ public final class JwtAuthFactory implements GatewayFilterFactory<JwtAuthFactory
         // Shortly before the cache expires, the next request starts a refresh on a background
         // thread and is itself still answered from the cached keys.
         final long refreshAheadMillis = Math.max(1, Math.min(MAX_REFRESH_AHEAD.toMillis(), cacheDuration.toMillis() / 2));
-        final JWKSource<SecurityContext> built = JWKSourceBuilder.<SecurityContext>create(jwksUrl)
+        final JWKSource<SecurityContext> built = JWKSourceBuilder.<SecurityContext>create(jwksUrl, new NoPlainRedirects())
                 .cache(cacheDuration.toMillis(), Duration.ofSeconds(30).toMillis())
                 .refreshAheadCache(refreshAheadMillis, null, REFRESH_EXECUTOR, false, null, false)
                 .retrying(true)
                 .build();
         return new KnownKeysFirst<>(((JWKSetBasedJWKSource<SecurityContext>) built).getJWKSetSource());
+    }
+
+    /**
+     * nimbus's retriever, except that a plain {@code http} key URL (allowed for a loopback host
+     * only) follows no redirect: it could lead to another host in cleartext, where whoever can
+     * alter the traffic can substitute the signing keys. An {@code https} URL already never
+     * follows a redirect to {@code http}.
+     */
+    static final class NoPlainRedirects extends DefaultResourceRetriever
+    {
+        NoPlainRedirects()
+        {
+            super(JWKSourceBuilder.DEFAULT_HTTP_CONNECT_TIMEOUT, JWKSourceBuilder.DEFAULT_HTTP_READ_TIMEOUT, JWKSourceBuilder.DEFAULT_HTTP_SIZE_LIMIT);
+        }
+
+        @Override
+        protected HttpURLConnection openHTTPConnection(final URL url) throws IOException
+        {
+            final HttpURLConnection connection = super.openHTTPConnection(url);
+            if ("http".equalsIgnoreCase(url.getProtocol()))
+            {
+                connection.setInstanceFollowRedirects(false);
+            }
+            return connection;
+        }
     }
 
     /**

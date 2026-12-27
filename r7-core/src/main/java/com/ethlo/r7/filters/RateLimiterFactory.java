@@ -106,11 +106,6 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                          Long maxBuckets,
 
                          @Nullable
-                         @Description("How long a bucket remains in memory after its last access before being purged. "
-                                 + "Defaults to the time an empty bucket takes to refill to capacity, and at least 30s.")
-                         Duration maxBucketTTL,
-
-                         @Nullable
                          @Description("How many leading bits of an IPv6 client address identify one client. "
                                  + "A single subscriber is typically assigned a whole /64 and can use any address in it, "
                                  + "so limiting per full address lets one client take as many buckets as it likes.")
@@ -127,15 +122,19 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
 
         private static final long DEFAULT_MAX_BUCKETS = 10_000L;
         private static final long MINIMUM_EXPIRY_TIME_MILLIS = Duration.ofSeconds(30).toMillis();
+        /**
+         * The largest burst: a client allowed more than four billion requests at once is not rate
+         * limited, and the Rust gateway's limiter counts a burst in 32 bits.
+         */
+        static final long MAX_CAPACITY = 0xFFFF_FFFFL;
 
-        @Override
-        public Duration maxBucketTTL()
+        /**
+         * How long a bucket stays after its last use: the time an empty bucket takes to refill to
+         * capacity, and at least 30 seconds. Dropped sooner, a merely idle client would come back
+         * to a fresh full bucket; kept longer, a full bucket is the same as a fresh one.
+         */
+        public Duration bucketTtl()
         {
-            if (this.maxBucketTTL != null)
-            {
-                return this.maxBucketTTL;
-            }
-
             if (this.refillPeriod == null || this.capacity == null || this.refillTokens == null || this.refillTokens <= 0)
             {
                 return null;
@@ -176,12 +175,16 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                     .requirePositive("refill_tokens", refillTokens())
                     .requirePositive("refill_period", refillPeriod())
                     .requirePositive("max_buckets", maxBuckets())
-                    .requirePositive("max_bucket_ttl", maxBucketTTL())
                     .ifValid(() ->
                     {
+                        if (capacity() > MAX_CAPACITY)
+                        {
+                            result.addError("capacity", "must be at most " + MAX_CAPACITY);
+                            return;
+                        }
                         try
                         {
-                            new GF(this).createNewBucket("_config_test");
+                            refillPeriod().toNanos();
                         }
                         catch (final ArithmeticException e)
                         {
@@ -189,6 +192,21 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                                     "refill_period",
                                     "must be at most 292 years, the longest period counted in nanoseconds"
                             );
+                            return;
+                        }
+                        // Before the limiter is built: its bucket expiry is this time, and a time
+                        // past what nanoseconds count has no expiry to build it with
+                        if (fullRefillOverflows())
+                        {
+                            result.addError(
+                                    "capacity",
+                                    "capacity / refill_tokens refill periods must come to at most 292 years, the longest time counted in nanoseconds"
+                            );
+                            return;
+                        }
+                        try
+                        {
+                            new GF(this).createNewBucket("_config_test");
                         }
                         catch (final IllegalArgumentException e)
                         {
@@ -209,6 +227,24 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                     });
         }
 
+        /**
+         * Whether an empty bucket's time to refill, ceil(capacity / refill_tokens) refill periods,
+         * is past what nanoseconds count. The bucket's expiry is that time, so it must be a time.
+         */
+        private boolean fullRefillOverflows()
+        {
+            final long refillPeriods = -Math.floorDiv(-this.capacity, this.refillTokens);
+            try
+            {
+                Math.multiplyExact(refillPeriods, this.refillPeriod.toNanos());
+                return false;
+            }
+            catch (final ArithmeticException e)
+            {
+                return true;
+            }
+        }
+
         @Override
         public String toString()
         {
@@ -217,7 +253,6 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                     .add("refillTokens=" + refillTokens())
                     .add("refillPeriod=" + refillPeriod())
                     .add("maxBuckets=" + maxBuckets())
-                    .add("maxBucketTTL=" + maxBucketTTL())
                     .toString();
         }
     }
@@ -265,7 +300,7 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
             this.capacityString = Long.toString(config.capacity());
             this.buckets = Caffeine.newBuilder()
                     .maximumSize(config.maxBuckets())
-                    .expireAfterAccess(config.maxBucketTTL())
+                    .expireAfterAccess(config.bucketTtl())
                     .build();
 
             this.limit = Bandwidth.builder()

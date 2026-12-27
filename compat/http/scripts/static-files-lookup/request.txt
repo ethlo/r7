@@ -1,0 +1,35 @@
+GET /static-files/ HTTP/1.1\r\n
+Host: api.example.com\r\n
+\r\n
+GET /static-files/style.css HTTP/1.1\r\n
+Host: api.example.com\r\n
+\r\n
+GET /static-files/only-lower.txt HTTP/1.1\r\n
+Host: api.example.com\r\n
+\r\n
+HEAD /static-files/blob HTTP/1.1\r\n
+Host: api.example.com\r\n
+\r\n
+GET /static-files/docs?x=1 HTTP/1.1\r\n
+Host: api.example.com\r\n
+\r\n
+GET /static-files/docs/ HTTP/1.1\r\n
+Host: api.example.com\r\n
+\r\n
+GET /static-files/missing.txt HTTP/1.1\r\n
+Host: api.example.com\r\n
+\r\n
+GET /static-files/.hidden.txt HTTP/1.1\r\n
+Host: api.example.com\r\n
+\r\n
+GET /static-files/.well-known/security.txt HTTP/1.1\r\n
+Host: api.example.com\r\n
+\r\n
+GET /static-files/docs/../style.css HTTP/1.1\r\n
+Host: api.example.com\r\n
+\r\n
+POST /static-files/style.css HTTP/1.1\r\n
+Host: api.example.com\r\n
+Content-Length: 0\r\n
+Connection: close\r\n
+\r\n

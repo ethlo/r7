@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:23:11: routes.past.filters[0].RateLimiter.capacity: capacity / refill_tokens refill periods must come to at most 292 years, the longest time counted in nanoseconds\n<case>/routes.yaml: 1 error\n"
+}

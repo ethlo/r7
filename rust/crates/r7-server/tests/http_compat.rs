@@ -789,6 +789,31 @@ fn check(expected_file: &Path, actual: &[u8], head_request: bool, requests: bool
     }
 }
 
+/// Every file under `static/` gets this modification time, 2026-01-01T00:00:00Z, as in Java's
+/// harness, so that ETag and Last-Modified are the same on every checkout
+const STATIC_MTIME: u64 = 1_767_225_600;
+
+fn copy_static(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("static dir");
+    for entry in std::fs::read_dir(from).expect("static files") {
+        let entry = entry.expect("entry");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("type").is_dir() {
+            copy_static(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).expect("copy");
+        }
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(STATIC_MTIME);
+        std::fs::File::open(&target)
+            .and_then(|f| f.set_modified(time))
+            .expect("modification time");
+    }
+    let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(STATIC_MTIME);
+    std::fs::File::open(to)
+        .and_then(|f| f.set_modified(time))
+        .expect("modification time");
+}
+
 #[test]
 fn compat_http_scripts() {
     let upstream = RecordingUpstream::start();
@@ -796,12 +821,16 @@ fn compat_http_scripts() {
     let gateway_port = listener.local_addr().expect("address").port();
     let work_dir = std::env::temp_dir().join(format!("r7-compat-{}", std::process::id()));
     std::fs::create_dir_all(&work_dir).expect("work dir");
+    let static_dir = work_dir.join("static");
+    let _ = std::fs::remove_dir_all(&static_dir);
+    copy_static(&compat_dir().join("static"), &static_dir);
     let env: HashMap<String, String> = [
         ("COMPAT_GATEWAY_PORT", gateway_port.to_string()),
         ("COMPAT_MANAGEMENT_PORT", free_port().to_string()),
         ("COMPAT_UPSTREAM_PORT", upstream.port.to_string()),
         ("COMPAT_DEAD_PORT", free_port().to_string()),
         ("COMPAT_WORK_DIR", work_dir.display().to_string()),
+        ("COMPAT_STATIC_DIR", static_dir.display().to_string()),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_owned(), v))
