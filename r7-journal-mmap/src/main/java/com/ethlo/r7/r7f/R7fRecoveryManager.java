@@ -137,6 +137,8 @@ public final class R7fRecoveryManager
         boolean uninitialised = false;
         boolean dataRegionIsZero = false;
         long trailingContentBytes = 0L;
+        long sealedEntries = -1L;
+        long sealedDataEnd = 0L;
 
         // A segment file is created and then mapped, and mapping is what gives it its length. A
         // zero-length one was caught between those two steps — by a crash, or by a shutdown that
@@ -188,6 +190,17 @@ public final class R7fRecoveryManager
                                     + "while later data survived");
                 }
             }
+            else if (segment.get(INT_BE, R7fConstants.PREAMBLE_OFF_SEAL_MAGIC) == R7fConstants.SEAL_MAGIC)
+            {
+                // Its writer sealed it and stopped before the rename. The seal record is the
+                // writer's own account of what it wrote, and the only proof of entries a lost
+                // page took with it: kept as it is, for the reader to check against, rather than
+                // replaced by what survived.
+                validatePreamble(segment);
+                sealedEntries = segment.get(LONG_BE, R7fConstants.PREAMBLE_OFF_ENTRY_COUNT);
+                sealedDataEnd = segment.get(LONG_BE, R7fConstants.PREAMBLE_OFF_DATA_END);
+                scanResult = null;
+            }
             else
             {
                 final int blockSize = validatePreamble(segment);
@@ -211,6 +224,14 @@ public final class R7fRecoveryManager
         // The confined arena is closed here, so the mapping is released before the file is
         // renamed and its seal record written through a channel.
 
+        if (sealedEntries >= 0)
+        {
+            final String sealedName = file.getFileName().toString()
+                    .replace(R7fConstants.ACTIVE_FILE_EXTENSION, R7fConstants.R7F_FILE_EXTENSION);
+            Files.move(file, file.resolveSibling(sealedName), StandardCopyOption.ATOMIC_MOVE);
+            integrity.onSegmentRecovered(sealedName, sealedDataEnd, 0L, sealedEntries);
+            return new RecoveryResult(sealedEntries, 0);
+        }
         if (uninitialised)
         {
             logger.debug("Removing unused pre-allocated segment {}", file.getFileName());

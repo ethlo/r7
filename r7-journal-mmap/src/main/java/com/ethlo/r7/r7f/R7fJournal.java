@@ -1155,6 +1155,13 @@ public final class R7fJournal implements Journal
         /** Bumped each time a stage is placed, so {@link #flush} can wait for its own. */
         private long placed;
         private long flushRequested = -1;
+        /**
+         * True while an entry larger than a stage waits to be placed on its own. Nothing is staged
+         * meanwhile: it waits for both stages to be empty, and a steady stream of small entries
+         * would refill one before the other came back, indefinitely. One such entry at a time, so
+         * that a stream of large ones does not shut the small ones out either.
+         */
+        private boolean draining;
         private boolean stopping;
         private volatile Throwable failure;
 
@@ -1199,6 +1206,11 @@ public final class R7fJournal implements Journal
                     final Stage stage = filling;
                     // Once marked full, nobody else gets in, small or not: otherwise a stream of
                     // small entries could keep a larger one waiting for a stage indefinitely
+                    if (draining)
+                    {
+                        stageFree.awaitUninterruptibly();
+                        continue;
+                    }
                     if (!stage.full && stage.plain.remaining() >= length)
                     {
                         if (stage.count == 0)
@@ -1241,12 +1253,23 @@ public final class R7fJournal implements Journal
             // caller's fault, not the shard's
             requireFitsASegment(R7fConstants.BATCH_HEADER_SIZE + compressBound((int) Math.min(length, Integer.MAX_VALUE - 1)));
             enc.fillPlain(fbBuf, rawData);
+            boolean mine = false;
             lock.lock();
             try
             {
                 while (true)
                 {
                     requireOpen();
+                    if (!mine)
+                    {
+                        if (draining)
+                        {
+                            stageFree.awaitUninterruptibly();
+                            continue;
+                        }
+                        draining = true;
+                        mine = true;
+                    }
                     if (filling.count == 0 && spare != null)
                     {
                         break;
@@ -1270,6 +1293,12 @@ public final class R7fJournal implements Journal
             }
             finally
             {
+                if (mine)
+                {
+                    draining = false;
+                    // Whoever held back for this entry, small or another as large
+                    stageFree.signalAll();
+                }
                 lock.unlock();
             }
             if (rawData != null && rawData.hasRemaining())

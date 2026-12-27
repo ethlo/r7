@@ -274,7 +274,7 @@ class JournalBlockFramingTest
         final EntryRef last = entries.getLast();
         assertThat(last.isSplit()).isTrue();
 
-        final byte[] active = Files.readAllBytes(sealed);
+        final byte[] active = R7fTestFraming.withoutSeal(Files.readAllBytes(sealed));
         Arrays.fill(active, last.offset(), last.offset() + Integer.BYTES, (byte) 0);
         final Path activePath = journalDir.resolve(activeNameFor(sealed));
         Files.delete(sealed);

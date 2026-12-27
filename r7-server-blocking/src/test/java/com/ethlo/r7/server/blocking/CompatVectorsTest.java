@@ -187,13 +187,22 @@ class CompatVectorsTest
         root.put("key", KEY);
         final ArrayNode cases = root.putArray("cases");
         final List<String> queries = List.of("page=2&api_key=s3cret&q=shoes", "q=a+b", "q=a%20b", "p%61ge=3", "Page=3", "PAGE=3&page=4", "s3cret-token", "q=", "=v", "&&", "page", "a=1&a=2&a=3",
-                "q=%ZZ", "q=%E2%82%AC", "q=a=b", "");
+                "q=%ZZ", "q=%E2%82%AC", "q=a=b", "",
+                // Values that are fingerprinted as decoded: malformed escapes are kept as written,
+                // a sign in an escape is not hex either, and bad UTF-8 decodes to U+FFFD
+                "k=%ZZ", "k=%", "k=a%2", "k=%+1", "k=%-1", "k=%-0", "k=%FF", "k=%C3%A6", "k=\u00e6", "k=a+b", "k=%2B%26",
+                "%71=1", "%6B=v", "q%3D=1", "s%3Cret", "k%=1", "\u00e6=1",
+                // How many U+FFFD malformed UTF-8 becomes: a surrogate's three bytes are one
+                "k=%ED%A0%80", "k=%ED%A0", "k=%ED%A0A", "k=%E0%80%80", "k=%F0%9F%98", "k=%F4%90%80%80",
+                // Letters that are equal ignoring case by a simple mapping only
+                "L%C4%B0MIT=1", "limit=1", "%F0%90%90%80=1", "%F0%90%90%A8=1", "%E1%BE%88=1", "stra%C3%9Fe=1", "STRASSE=1");
+        final List<String> safeNames = List.of("page", "q", "limit", "\ud801\udc28", "\u1f80", "stra\u00dfe");
         for (final boolean caseSensitive : List.of(false, true))
         {
-            final QueryParameterNameSet safe = QueryParameterNameSet.of(List.of("page", "q"), !caseSensitive);
+            final QueryParameterNameSet safe = QueryParameterNameSet.of(safeNames, !caseSensitive);
             for (final String query : queries)
             {
-                cases.addObject().put("query", query).putPOJO("safe", List.of("page", "q")).put("case_sensitive", caseSensitive)
+                cases.addObject().put("query", query).putPOJO("safe", safeNames).put("case_sensitive", caseSensitive)
                         .put("redacted", RedactingQuery.redact(query, safe, fingerprint));
             }
         }

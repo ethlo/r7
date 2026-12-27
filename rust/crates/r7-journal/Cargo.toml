@@ -1,0 +1,22 @@
+[package]
+name = "r7-journal"
+description = "r7's journal: r7f v2 segments (FORMAT.md), written and read"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+r7-journal-fbs = { path = "../r7-journal-fbs" }
+crc32c = "0.6"
+zstd = { version = "0.13", default-features = false }
+rustix = { version = "1", features = ["fs"] }
+
+[lints]
+workspace = true
+
+
+[dev-dependencies]
+zstd = { version = "0.13", default-features = false }

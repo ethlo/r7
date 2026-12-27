@@ -29,6 +29,16 @@ final class R7fTestFraming
 {
     static final int HEADER = 16;
 
+    /**
+     * The bytes of a sealed segment as its writer had them before sealing: the seal record
+     * cleared, as an active segment carries none.
+     */
+    static byte[] withoutSeal(final byte[] sealed)
+    {
+        Arrays.fill(sealed, R7fConstants.PREAMBLE_OFF_SEAL_MAGIC, R7fConstants.PREAMBLE_OFF_BLOCK_SIZE, (byte) 0);
+        return sealed;
+    }
+
     private R7fTestFraming()
     {
     }
