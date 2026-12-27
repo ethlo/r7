@@ -132,3 +132,30 @@ async fn a_200_whose_body_is_cut_short_counts_as_down() {
     wait_for(&upstream, 0).await;
     monitor.abort();
 }
+
+#[tokio::test]
+async fn a_stalled_target_is_not_probed_again_while_its_probe_is_out() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let accepted = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = accepted.clone();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((socket, _)) = listener.accept().await {
+            counted.fetch_add(1, Ordering::SeqCst);
+            held.push(socket);
+        }
+    });
+    let urls = vec![format!("http://127.0.0.1:{port}")];
+    let upstream = Arc::new(Upstream::new(options(), &urls, true).unwrap());
+    let spec = HealthSpec {
+        path: "/health".to_owned(),
+        interval: Duration::from_millis(10),
+        rise: 2,
+        fall: 3,
+    };
+    let monitor = health::start(upstream.clone(), spec);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    monitor.abort();
+    assert_eq!(accepted.load(Ordering::SeqCst), 1);
+}

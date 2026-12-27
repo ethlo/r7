@@ -630,7 +630,7 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool
             }
             RtFilter::CircuitBreaker(breaker) => match breaker.admit() {
                 crate::breaker::Admit::Pass => {}
-                crate::breaker::Admit::Probe => ex.mark(filter).probe = true,
+                crate::breaker::Admit::Probe(probe) => ex.mark(filter).probe = Some(probe),
                 crate::breaker::Admit::Reject => {
                     ex.mark(filter).rejected = true;
                     ex.short = Some(ShortCircuit::text(503, b"Service Unavailable - Circuit Open"));
@@ -1348,7 +1348,15 @@ async fn exchange_with(
     if let Some(length) = head.content_length {
         ex.response.set("Content-Length", length.to_string());
     }
-    Attempt::Done(ex.finish(upstream_body.boxed()))
+    let mut response = ex.finish(upstream_body.boxed());
+    if ex.method.eq_ignore_ascii_case("HEAD") || matches!(ex.status, 100..=199 | 204 | 304) {
+        // A response filter made it bodiless: the client gets no body, but the upstream's is read
+        // to its end before the answer goes, as Java does, so the exchange is judged on it (and
+        // the connection can be used again) before the client's next request
+        let suppressed = std::mem::replace(response.body_mut(), body::empty());
+        crate::completion::drain(suppressed).await;
+    }
+    Attempt::Done(response)
 }
 
 /// The wait for the response head: until `deadline` (`max_request_time`), and no longer than

@@ -32,7 +32,9 @@ pub struct Outcome {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Mark {
     pub rejected: bool,
-    pub probe: bool,
+    /// The probe this exchange was let through as; its verdict counts only while that probe
+    /// still holds the half-open phase, not after a later one replaced it
+    pub probe: Option<u64>,
     pub fell_back: bool,
 }
 
@@ -49,6 +51,8 @@ struct Phase {
     opened_at: u64,
     probe_started_at: u64,
     failures: i32,
+    /// Which probe holds the half-open phase
+    probe: u64,
 }
 
 const CLOSED: Phase = Phase {
@@ -56,6 +60,7 @@ const CLOSED: Phase = Phase {
     opened_at: 0,
     probe_started_at: 0,
     failures: 0,
+    probe: 0,
 };
 
 enum Verdict {
@@ -68,7 +73,7 @@ enum Verdict {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Admit {
     Pass,
-    Probe,
+    Probe(u64),
     Reject,
 }
 
@@ -82,6 +87,7 @@ pub struct CircuitBreaker {
     cooldown_millis: u64,
     slow_call: Option<Duration>,
     phase: Mutex<Phase>,
+    probes: std::sync::atomic::AtomicU64,
 }
 
 impl CircuitBreaker {
@@ -91,6 +97,7 @@ impl CircuitBreaker {
             cooldown_millis: u64::try_from(cooldown.as_millis()).unwrap_or(u64::MAX),
             slow_call,
             phase: Mutex::new(CLOSED),
+            probes: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
@@ -116,13 +123,15 @@ impl CircuitBreaker {
             phase.probe_started_at
         };
         if now.saturating_sub(since) >= self.cooldown_millis {
+            let probe = self.probes.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             *phase = Phase {
                 state: State::HalfOpen,
                 opened_at: phase.opened_at,
                 probe_started_at: now,
                 failures: 0,
+                probe,
             };
-            return Admit::Probe;
+            return Admit::Probe(probe);
         }
         Admit::Reject
     }
@@ -139,10 +148,11 @@ impl CircuitBreaker {
             return;
         }
         let mut phase = self.phase();
+        let probing = phase.state == State::HalfOpen && mark.probe == Some(phase.probe);
         match self.verdict(mark, outcome) {
             Verdict::Failure => match phase.state {
                 // Only the probe resolves half-open
-                State::HalfOpen if mark.probe => *phase = self.opened(now),
+                State::HalfOpen if probing => *phase = self.opened(now),
                 State::Closed => {
                     let failures = phase.failures.saturating_add(1);
                     *phase = if failures >= self.failure_threshold {
@@ -154,19 +164,20 @@ impl CircuitBreaker {
                 _ => {}
             },
             Verdict::Success => match phase.state {
-                State::HalfOpen if mark.probe => *phase = CLOSED,
+                State::HalfOpen if probing => *phase = CLOSED,
                 State::Closed => *phase = CLOSED,
                 _ => {}
             },
             Verdict::Neither => {
                 // A probe that proved nothing must not leave the circuit half-open: open again,
                 // its opening time kept, so the next request probes
-                if mark.probe && phase.state == State::HalfOpen {
+                if probing {
                     *phase = Phase {
                         state: State::Open,
                         opened_at: phase.opened_at,
                         probe_started_at: 0,
                         failures: 0,
+                        probe: 0,
                     };
                 }
             }
@@ -179,6 +190,7 @@ impl CircuitBreaker {
             opened_at: now,
             probe_started_at: 0,
             failures: 0,
+            probe: 0,
         }
     }
 
@@ -223,10 +235,12 @@ mod tests {
         assert_eq!(b.admit_at(3), Admit::Pass, "a success reset the count");
         b.completed_at(None, answered(500), 3);
         assert_eq!(b.admit_at(4), Admit::Reject);
-        assert_eq!(b.admit_at(103), Admit::Probe);
+        let Admit::Probe(id) = b.admit_at(103) else {
+            panic!("no probe")
+        };
         assert_eq!(b.admit_at(104), Admit::Reject, "one probe at a time");
         let probe = Mark {
-            probe: true,
+            probe: Some(id),
             ..Mark::default()
         };
         b.completed_at(Some(probe), answered(200), 105);
@@ -237,21 +251,50 @@ mod tests {
     fn a_failed_probe_opens_again_and_one_that_proved_nothing_lets_the_next_probe() {
         let b = CircuitBreaker::new(1, Duration::from_millis(100), None);
         b.completed_at(None, answered(502), 0);
-        assert_eq!(b.admit_at(100), Admit::Probe);
+        let Admit::Probe(id) = b.admit_at(100) else {
+            panic!("no probe")
+        };
         let probe = Mark {
-            probe: true,
+            probe: Some(id),
             ..Mark::default()
         };
         b.completed_at(Some(probe), answered(502), 150);
         assert_eq!(b.admit_at(200), Admit::Reject, "opened again at 150");
-        assert_eq!(b.admit_at(250), Admit::Probe);
+        let Admit::Probe(id) = b.admit_at(250) else {
+            panic!("no probe")
+        };
+        let probe = Mark {
+            probe: Some(id),
+            ..Mark::default()
+        };
         let nothing = Outcome {
             kind: OutcomeKind::ClientAborted,
             head: None,
             status: None,
         };
         b.completed_at(Some(probe), nothing, 260);
-        assert_eq!(b.admit_at(261), Admit::Probe);
+        assert!(matches!(b.admit_at(261), Admit::Probe(_)));
+    }
+
+    #[test]
+    fn a_replaced_probe_cannot_resolve_the_circuit() {
+        let b = CircuitBreaker::new(1, Duration::from_millis(100), None);
+        b.completed_at(None, answered(500), 0);
+        let Admit::Probe(first) = b.admit_at(100) else {
+            panic!("no probe")
+        };
+        let Admit::Probe(second) = b.admit_at(200) else {
+            panic!("no replacing probe")
+        };
+        let mark = |probe| Mark {
+            probe: Some(probe),
+            ..Mark::default()
+        };
+        b.completed_at(Some(mark(first)), answered(200), 201);
+        assert_eq!(b.admit_at(202), Admit::Reject, "still half-open");
+        b.completed_at(Some(mark(second)), answered(500), 203);
+        assert_eq!(b.admit_at(204), Admit::Reject, "the current probe reopened it");
+        assert!(matches!(b.admit_at(303), Admit::Probe(_)));
     }
 
     #[test]

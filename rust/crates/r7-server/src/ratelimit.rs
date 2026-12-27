@@ -2,7 +2,7 @@
 //! (`refill_tokens` spread evenly over every `refill_period`), the buckets bounded in number
 //! (`max_buckets`) and dropped after `max_bucket_ttl` unused.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::net::IpAddr;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -38,7 +38,33 @@ pub struct RateLimiter {
     max_buckets: usize,
     ttl_nanos: u64,
     pub ipv6_prefix_length: u32,
-    buckets: Mutex<HashMap<String, Bucket>>,
+    buckets: Mutex<Buckets>,
+}
+
+/// The buckets, with an index by last use so expiry and eviction take the oldest first instead
+/// of scanning every bucket
+#[derive(Default)]
+struct Buckets {
+    by_key: HashMap<String, Bucket>,
+    by_access: BTreeSet<(u64, String)>,
+}
+
+impl Buckets {
+    fn remove(&mut self, key: &str) {
+        if let Some(bucket) = self.by_key.remove(key) {
+            self.by_access.remove(&(bucket.last_access, key.to_owned()));
+        }
+    }
+
+    fn remove_oldest(&mut self) {
+        if let Some((_, key)) = self.by_access.pop_first() {
+            self.by_key.remove(&key);
+        }
+    }
+
+    fn oldest(&self) -> Option<u64> {
+        self.by_access.first().map(|(last_access, _)| *last_access)
+    }
 }
 
 impl RateLimiter {
@@ -57,7 +83,7 @@ impl RateLimiter {
             max_buckets: usize::try_from(max_buckets.max(1)).unwrap_or(usize::MAX),
             ttl_nanos: u64::try_from(ttl.as_nanos()).unwrap_or(u64::MAX),
             ipv6_prefix_length,
-            buckets: Mutex::new(HashMap::new()),
+            buckets: Mutex::new(Buckets::default()),
         }
     }
 
@@ -74,33 +100,37 @@ impl RateLimiter {
                 wait_nanos: 0,
             };
         };
-        let expired = |b: &Bucket| now.saturating_sub(b.last_access) >= self.ttl_nanos;
-        if buckets.get(key).is_some_and(expired) {
+        let expired = |last_access: u64| now.saturating_sub(last_access) >= self.ttl_nanos;
+        if buckets.by_key.get(key).is_some_and(|b| expired(b.last_access)) {
             buckets.remove(key);
         }
-        if !buckets.contains_key(key) && buckets.len() >= self.max_buckets {
-            buckets.retain(|_, b| !expired(b));
-            if buckets.len() >= self.max_buckets {
+        if !buckets.by_key.contains_key(key) && buckets.by_key.len() >= self.max_buckets {
+            while buckets.oldest().is_some_and(expired) {
+                buckets.remove_oldest();
+            }
+            if buckets.by_key.len() >= self.max_buckets {
                 // Full of live buckets: the one unused longest goes
-                if let Some(oldest) = buckets
-                    .iter()
-                    .min_by_key(|(_, b)| b.last_access)
-                    .map(|(k, _)| k.clone())
-                {
-                    buckets.remove(&oldest);
-                }
+                buckets.remove_oldest();
             }
         }
-        let bucket = buckets.entry(key.to_owned()).or_insert_with(|| Bucket {
-            available: self.capacity,
-            last_refill: now,
-            rounding: 0,
-            last_access: now,
-        });
+        let Buckets { by_key, by_access } = &mut *buckets;
+        let bucket = match by_key.get_mut(key) {
+            Some(bucket) => {
+                by_access.remove(&(bucket.last_access, key.to_owned()));
+                bucket
+            }
+            None => by_key.entry(key.to_owned()).or_insert(Bucket {
+                available: self.capacity,
+                last_refill: now,
+                rounding: 0,
+                last_access: now,
+            }),
+        };
         // Times are read before the lock is had, so a request may bring an older one than the
         // last: never move the bucket back
         let now = now.max(bucket.last_access).max(bucket.last_refill);
         bucket.last_access = now;
+        by_access.insert((now, key.to_owned()));
         self.refill(bucket, now);
         if bucket.available >= 1 {
             bucket.available -= 1;
@@ -225,6 +255,19 @@ mod tests {
             l.try_consume_at("a", 14 * SECOND).consumed,
             "a was the oldest and was evicted"
         );
+    }
+
+    #[test]
+    fn a_bucket_used_again_is_no_longer_the_oldest() {
+        let l = RateLimiter::new(1, 1, Duration::from_secs(3600), 2, Duration::from_secs(60), 64);
+        assert!(l.try_consume_at("a", 0).consumed);
+        assert!(l.try_consume_at("b", SECOND).consumed);
+        assert!(!l.try_consume_at("a", 2 * SECOND).consumed, "a used again");
+        assert!(l.try_consume_at("c", 3 * SECOND).consumed, "b goes, not a");
+        assert!(!l.try_consume_at("a", 4 * SECOND).consumed, "a kept its empty bucket");
+        assert!(l.try_consume_at("b", 5 * SECOND).consumed, "b came back full");
+        let buckets = l.buckets.lock().unwrap();
+        assert_eq!(buckets.by_key.len(), buckets.by_access.len());
     }
 
     #[test]

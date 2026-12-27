@@ -112,12 +112,35 @@ impl Completing {
 
 impl Drop for Completing {
     fn drop(&mut self) {
-        let ending = if self.bodiless || self.inner.is_end_stream() {
-            Ending::Delivered
+        if self.inner.is_end_stream() {
+            self.end(Ending::Delivered);
+        } else if self.bodiless {
+            // The client gets no body, but the upstream may still be sending one (a response
+            // filter set 204 or 304): read it to its end, as Java does, so the verdict is the
+            // upstream's and its connection can be used again
+            let Some(record) = self.record.take() else { return };
+            match tokio::runtime::Handle::try_current() {
+                Ok(handle) => {
+                    let body = std::mem::replace(&mut self.inner, crate::body::empty());
+                    handle.spawn(async move { record.complete(drain(body).await) });
+                }
+                Err(_) => record.complete(Ending::Delivered),
+            }
         } else {
-            Ending::ClientAborted
-        };
-        self.end(ending);
+            self.end(Ending::ClientAborted);
+        }
+    }
+}
+
+/// Reads a body nobody will see to its end.
+pub async fn drain(mut body: RtBody) -> Ending {
+    use http_body_util::BodyExt;
+    loop {
+        match body.frame().await {
+            None => return Ending::Delivered,
+            Some(Err(_)) => return Ending::BodyFailed,
+            Some(Ok(_)) => {}
+        }
     }
 }
 
@@ -141,5 +164,33 @@ impl Body for Completing {
 
     fn size_hint(&self) -> SizeHint {
         self.inner.size_hint()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use http_body_util::BodyExt;
+
+    #[tokio::test]
+    async fn a_suppressed_body_is_judged_by_how_it_ends() {
+        assert_eq!(drain(crate::body::full("unseen")).await, Ending::Delivered);
+        assert_eq!(drain(Broken(false).boxed()).await, Ending::BodyFailed);
+    }
+
+    /// One frame, then a failure.
+    struct Broken(bool);
+
+    impl Body for Broken {
+        type Data = Bytes;
+        type Error = BoxError;
+
+        fn poll_frame(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
+            if self.0 {
+                return Poll::Ready(Some(Err("cut".into())));
+            }
+            self.0 = true;
+            Poll::Ready(Some(Ok(Frame::data(Bytes::from_static(b"part")))))
+        }
     }
 }
