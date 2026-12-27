@@ -24,27 +24,30 @@ impl FormatTime for Utc {
 }
 
 /// Keeps what a message holds from passing for a line of its own: what follows a line break in
-/// it is indented, which no line's start is, and other control characters are written out.
+/// it is indented, which no line's start is, and other control characters are written out, as are
+/// the line breaks only some readers know.
 struct Tidy<W>(W);
 
 impl<W: Write> Write for Tidy<W> {
     /// Called once for each message, line break and all.
     fn write(&mut self, message: &[u8]) -> io::Result<usize> {
         let text = message.strip_suffix(b"\n").unwrap_or(message);
-        if !text.iter().any(u8::is_ascii_control) {
+        if text.iter().all(|&byte| byte == b' ' || byte.is_ascii_graphic()) {
             return self.0.write_all(message).map(|()| message.len());
         }
-        let mut tidy = Vec::with_capacity(message.len() + 32);
-        for &byte in text {
-            match byte {
-                b'\n' => tidy.extend_from_slice(b"\n    "),
-                b'\t' => tidy.push(byte),
-                byte if byte.is_ascii_control() => write!(tidy, "\\x{byte:02x}")?,
-                byte => tidy.push(byte),
+        let mut tidy = String::with_capacity(message.len() + 32);
+        for c in String::from_utf8_lossy(text).chars() {
+            match c {
+                '\n' => tidy.push_str("\n    "),
+                '\t' => tidy.push(c),
+                c if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') => {
+                    tidy.extend(c.escape_unicode());
+                }
+                c => tidy.push(c),
             }
         }
-        tidy.push(b'\n');
-        self.0.write_all(&tidy).map(|()| message.len())
+        tidy.push('\n');
+        self.0.write_all(tidy.as_bytes()).map(|()| message.len())
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -101,13 +104,18 @@ mod tests {
     #[test]
     fn a_message_cannot_pass_for_another_line() {
         let mut out = Vec::new();
-        for message in ["plain\n", "one\ntwo\r\x1b[2J\tthree\n", "none"] {
+        for message in [
+            "plain\n",
+            "one\ntwo\r\x1b[2J\tthree\n",
+            "blåbær\u{85}a\u{2028}b\u{2029}c\n",
+            "none",
+        ] {
             assert_eq!(
                 Tidy(&mut out).write(message.as_bytes()).expect("written"),
                 message.len()
             );
         }
-        let expected = "plain\none\n    two\\x0d\\x1b[2J\tthree\nnone";
+        let expected = "plain\none\n    two\\u{d}\\u{1b}[2J\tthree\nblåbær\\u{85}a\\u{2028}b\\u{2029}c\nnone";
         assert_eq!(String::from_utf8(out).expect("UTF-8"), expected);
     }
 

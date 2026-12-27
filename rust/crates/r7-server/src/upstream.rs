@@ -373,39 +373,48 @@ impl Upstream {
         Some(up[i].clone())
     }
 
+    // What is logged is logged once the lock is let go: a standard error nobody reads would
+    // otherwise hold up the requests to every other target
+
     pub fn on_target_up(&self, uri: &str) {
-        if let Ok(mut up) = self.up.write()
-            && !up.iter().any(|t| t.uri == uri)
-            && let Some(t) = self.all.iter().find(|t| t.uri == uri)
-        {
-            up.push(t.clone());
-            tracing::info!("{} is up: requests go to it again", t.uri);
+        let Some(target) = self.all.iter().find(|t| t.uri == uri) else {
+            return;
+        };
+        match self.up.write() {
+            Ok(mut up) if !up.iter().any(|t| t.uri == uri) => up.push(target.clone()),
+            _ => return,
         }
+        tracing::info!("{} is up: requests go to it again", target.uri);
     }
 
     pub fn on_target_down(&self, uri: &str) {
-        if let Ok(mut up) = self.up.write() {
-            up.retain(|t| {
-                let keep = t.uri != uri;
-                if !keep {
-                    tracing::warn!("{} is down: no request goes to it", t.uri);
-                    t.close_idle();
-                }
-                keep
-            });
+        let Ok(mut up) = self.up.write() else {
+            return;
+        };
+        let (down, still_up): (Vec<Arc<Target>>, Vec<_>) = up.drain(..).partition(|t| t.uri == uri);
+        *up = still_up;
+        drop(up);
+        for target in down {
+            target.close_idle();
+            tracing::warn!("{} is down: no request goes to it", target.uri);
         }
     }
 }
 
-/// An error with what caused it, which hyper's own message leaves out.
-pub fn reason(error: &dyn std::error::Error) -> String {
-    let mut reason = error.to_string();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        reason += &format!(": {cause}");
-        source = cause.source();
+/// An error with what caused it, which hyper's own message leaves out. Put into words only when
+/// it is logged.
+pub struct Reason<'a>(pub &'a (dyn std::error::Error + 'a));
+
+impl std::fmt::Display for Reason<'_> {
+    fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(to, "{}", self.0)?;
+        let mut source = self.0.source();
+        while let Some(cause) = source {
+            write!(to, ": {cause}")?;
+            source = cause.source();
+        }
+        Ok(())
     }
-    reason
 }
 
 /// Whether a method may be sent again after the first try reached the upstream.
