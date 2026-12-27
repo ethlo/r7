@@ -9,6 +9,7 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.ethlo.r7.config.ConfigFiles;
 import com.ethlo.r7.config.YamlConfigSupport;
 import com.ethlo.r7.journal.api.ExchangeCompletionListener;
 import com.ethlo.r7.journal.api.ReassemblyOptions;
@@ -31,11 +32,12 @@ public final class TailerRunner
     }
 
     /**
-     * The config file named by {@code envVar}, or {@code defaultFile} in the working directory.
+     * The config file named by {@code envVar}, which must then exist, or {@code defaultFile} in the
+     * working directory, which need not.
      */
     public static Path configFile(final String envVar, final String defaultFile)
     {
-        return Paths.get(System.getenv().getOrDefault(envVar, defaultFile));
+        return ConfigFiles.optional(System.getenv(envVar), envVar, defaultFile, "the built-in defaults");
     }
 
     /**

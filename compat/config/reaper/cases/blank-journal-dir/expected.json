@@ -1,0 +1,4 @@
+{
+  "valid" : false,
+  "error" : "<case>/reaper.yaml:1:1: journal_dir: must not be blank\n<case>/reaper.yaml: 1 error"
+}

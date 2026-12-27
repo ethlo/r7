@@ -4,8 +4,6 @@ use std::io;
 use std::num::NonZeroUsize;
 use std::path::Path;
 
-use r7_config::ConfigError;
-use r7_config::load::Environment;
 use r7_config::tailer::{self as config, Exchanges, Files, Output, TailerConfig};
 
 use crate::bodies::BodyFiles;
@@ -17,25 +15,6 @@ use crate::rolling::Rollover;
 use crate::stdout::Stdout;
 use crate::tailer::{Stop, Tailer};
 use crate::warc::{WarcOptions, WarcWriter};
-
-const CONFIG_VARIABLE: &str = "TAILER_CONFIG";
-const CONFIG_FILE: &str = "tailer.yaml";
-
-/// The settings in the file `TAILER_CONFIG` names, or `tailer.yaml` in the working directory, or the
-/// defaults without that file.
-pub fn configuration(env: Environment) -> Result<TailerConfig, ConfigError> {
-    let name = env(CONFIG_VARIABLE).unwrap_or_else(|| CONFIG_FILE.to_owned());
-    let file = Path::new(&name);
-    let text = match std::fs::read(file) {
-        Ok(bytes) => Some(r7_config::yaml::decode(file, bytes)?),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            eprintln!("There is no {name}; the tailer runs with its defaults");
-            None
-        }
-        Err(e) => return Err(ConfigError::message(format!("cannot read {name}: {e}"))),
-    };
-    config::load(file, text.as_deref(), env)
-}
 
 /// Opens the outputs, which finishes files an earlier run left open.
 pub fn outputs(config: &TailerConfig, stop: &Stop) -> io::Result<Outputs> {

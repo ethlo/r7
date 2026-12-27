@@ -9,6 +9,7 @@ import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.ethlo.r7.config.ConfigFiles;
 import com.ethlo.r7.config.ConfigurationException;
 import com.ethlo.r7.config.YamlConfigSupport;
 import tools.jackson.databind.ObjectMapper;
@@ -32,11 +33,10 @@ public final class ReaperMain
 
     public static void main(final String[] args) throws InterruptedException
     {
-        final Path configFile = Paths.get(System.getenv().getOrDefault("REAPER_CONFIG", "reaper.yaml"));
         final ReaperConfig config;
         try
         {
-            config = loadConfig(configFile);
+            config = loadConfig(ConfigFiles.optional(System.getenv("REAPER_CONFIG"), "REAPER_CONFIG", "reaper.yaml", "the built-in defaults"));
         }
         catch (final ConfigurationException e)
         {

@@ -1,0 +1,10 @@
+{
+  "valid" : true,
+  "effective" : {
+    "journal_dir" : "/journals",
+    "ttl" : "36h",
+    "tailers" : [ ],
+    "min_age" : "1h",
+    "poll_interval" : "1m"
+  }
+}

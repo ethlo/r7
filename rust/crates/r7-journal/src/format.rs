@@ -62,6 +62,31 @@ pub const SEALED_EXTENSION: &str = ".r7f";
 /// `.corrupt`: a file recovery could not read at all, set aside.
 pub const CORRUPT_EXTENSION: &str = ".corrupt";
 
+/// What a segment's file name says: `shard-<shard>-<created>-<sequence>` while it is written, with
+/// `-<first event>-<last event>` appended once sealed. Times are epoch milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SegmentName {
+    pub shard: i32,
+    pub created: i64,
+    pub sequence: i64,
+    pub last_event: Option<i64>,
+}
+
+impl SegmentName {
+    /// Of a file name without its extensions; `None` for a name the gateway does not give.
+    pub fn parse(stem: &str) -> Option<SegmentName> {
+        let mut parts = stem.strip_prefix("shard-")?.split('-');
+        let shard = parts.next()?.parse().ok()?;
+        let numbers: Vec<i64> = parts.map(str::parse).collect::<Result<_, _>>().ok()?;
+        Some(SegmentName {
+            shard,
+            created: *numbers.first()?,
+            sequence: *numbers.get(1)?,
+            last_event: numbers.get(3).copied(),
+        })
+    }
+}
+
 pub fn is_valid_block_size(size: u64) -> bool {
     (u64::from(MIN_BLOCK_SIZE)..=u64::from(MAX_BLOCK_SIZE)).contains(&size) && size.is_power_of_two()
 }

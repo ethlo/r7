@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use r7_journal::format::{self, PREAMBLE_SIZE, Preamble};
+use r7_journal::format::{self, PREAMBLE_SIZE, Preamble, SegmentName};
 use r7_journal::progress::{self, FINISHED, OPEN_PREFIX};
 use r7_journal::reader::{Fragments, ReadAhead};
 use r7_journal::segment::SIGNAL_MAGIC;
@@ -107,8 +107,7 @@ impl std::fmt::Display for Checkpoint {
     }
 }
 
-/// A segment as its file name says: `shard-<shard>-<created>-<sequence>.flux` while it is written,
-/// and `-<first time>-<last time>.r7f` appended once sealed.
+/// A segment as its file name says.
 #[derive(Clone, Debug)]
 struct Segment {
     path: PathBuf,
@@ -127,10 +126,7 @@ impl Segment {
         let stem = name
             .strip_suffix(format::ACTIVE_EXTENSION)
             .or_else(|| name.strip_suffix(format::SEALED_EXTENSION))?;
-        let mut parts = stem.strip_prefix("shard-")?.split('-');
-        let shard = parts.next()?.parse().ok()?;
-        let numbers: Vec<i64> = parts.map(str::parse).collect::<Result<_, _>>().ok()?;
-        let sequence = *numbers.get(1)?;
+        let SegmentName { shard, sequence, .. } = SegmentName::parse(stem)?;
         Some(Segment {
             key: progress::segment_key(shard, sequence),
             path,

@@ -1,13 +1,15 @@
 //! Reads one configuration file: parsed, its variables filled in, bound and validated.
 
-use std::path::Path;
+use std::io;
+use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
 
 use crate::bind::bind;
 use crate::problem::{ConfigError, ConfigProblem};
 use crate::source::{Source, interpolate_document};
-use crate::yaml::{Node, parse};
+use crate::validation::{is_blank, java_strip};
+use crate::yaml::{Node, decode, parse};
 
 /// Variables the process reads, as a function so a caller can hold them fixed.
 pub type Environment<'a> = &'a dyn Fn(&str) -> Option<String>;
@@ -36,4 +38,41 @@ pub fn load<T: DeserializeOwned + Default>(
         let source = Source::new(&document);
         e.in_file(file, |path| source.position(path))
     })
+}
+
+/// Java's `ConfigFiles.optional`: `default` in the working directory, which may be absent, unless
+/// the variable names another file. That one must exist, since falling back to `defaults` would drop
+/// an operator's settings unseen.
+pub fn optional_file(env: Environment, variable: &str, default: &str, defaults: &str) -> Result<PathBuf, ConfigError> {
+    let Some(configured) = env(variable).filter(|c| !is_blank(c)) else {
+        return Ok(PathBuf::from(default));
+    };
+    let path = PathBuf::from(java_strip(&configured));
+    if !path.is_file() {
+        return Err(ConfigError::message(format!(
+            "{variable} names {}, which is not a file. Create it, or leave {variable} unset to run on {defaults}.",
+            std::path::absolute(&path).unwrap_or_else(|_| path.clone()).display()
+        )));
+    }
+    Ok(path)
+}
+
+/// The settings of a process that has only this file: the one the variable names, or `default`, or
+/// what it does without one.
+pub fn load_optional<T: DeserializeOwned + Default>(
+    env: Environment,
+    variable: &str,
+    default: &str,
+    validate: impl Fn(&T) -> Vec<ConfigProblem>,
+) -> Result<T, ConfigError> {
+    let file = optional_file(env, variable, default, "the built-in defaults")?;
+    let text = match std::fs::read(&file) {
+        Ok(bytes) => Some(decode(&file, bytes)?),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            eprintln!("There is no {}; running on the built-in defaults", file.display());
+            None
+        }
+        Err(e) => return Err(ConfigError::message(format!("cannot read {}: {e}", file.display()))),
+    };
+    load(&file, text.as_deref(), env, validate)
 }

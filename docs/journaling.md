@@ -275,7 +275,7 @@ overwritten.
 
 **Configuration:** like the gateway, the tailer reads a YAML file: `tailer.yaml` in the working
 directory by default (`/app/config` in the image), or the path in the `TAILER_CONFIG`
-environment variable. It supports the same `${VAR:default}` interpolation as
+environment variable, which must then exist. It supports the same `${VAR:default}` interpolation as
 `routes.yaml`/`server.yaml`. Without a file, every field takes its default, so a bare container
 tails `/journals` to standard output as JSON lines without bodies, and archives the exchanges
 that have a captured body in WARC files under `/warc`.
@@ -562,7 +562,8 @@ journal volume.
     mtime — it is simply never a deletion candidate.
 
 **Configuration:** same YAML config mechanism as the tailers — `reaper.yaml` by default,
-overridable via the `REAPER_CONFIG` env var.
+overridable via the `REAPER_CONFIG` env var. A file the variable names must exist; without the
+variable and without a `reaper.yaml`, every field takes its default.
 
 | Field           | Default     | Meaning                                                                 |
 |------------------|-------------|--------------------------------------------------------------------------|

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::bind::{ConfigDuration, DataSize};
 use crate::human_units::{format_duration, format_size};
-use crate::load::{Environment, load as load_file};
+use crate::load::{self, Environment};
 use crate::problem::{ConfigError, ConfigProblem};
 use crate::validation::Validation;
 
@@ -358,5 +358,11 @@ impl BodyFiles {
 
 /// Reads `tailer.yaml` at `file`, or the defaults when `text` is `None` (no file).
 pub fn load(file: &Path, text: Option<&str>, env: Environment) -> Result<TailerConfig, ConfigError> {
-    load_file(file, text, env, TailerConfig::validate)
+    load::load(file, text, env, TailerConfig::validate)
+}
+
+/// The settings in the file `TAILER_CONFIG` names, or `tailer.yaml` in the working directory, or the
+/// defaults without that file.
+pub fn find(env: Environment) -> Result<TailerConfig, ConfigError> {
+    load::load_optional(env, "TAILER_CONFIG", "tailer.yaml", TailerConfig::validate)
 }
