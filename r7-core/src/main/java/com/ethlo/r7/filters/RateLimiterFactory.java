@@ -184,7 +184,7 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                         }
                         try
                         {
-                            new GF(this).createNewBucket("_config_test");
+                            refillPeriod().toNanos();
                         }
                         catch (final ArithmeticException e)
                         {
@@ -192,6 +192,21 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                                     "refill_period",
                                     "must be at most 292 years, the longest period counted in nanoseconds"
                             );
+                            return;
+                        }
+                        // Before the limiter is built: its bucket expiry is this time, and a time
+                        // past what nanoseconds count has no expiry to build it with
+                        if (fullRefillOverflows())
+                        {
+                            result.addError(
+                                    "capacity",
+                                    "capacity / refill_tokens refill periods must come to at most 292 years, the longest time counted in nanoseconds"
+                            );
+                            return;
+                        }
+                        try
+                        {
+                            new GF(this).createNewBucket("_config_test");
                         }
                         catch (final IllegalArgumentException e)
                         {
@@ -208,13 +223,6 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                             {
                                 throw e;
                             }
-                        }
-                        if (!result.hasErrors() && fullRefillOverflows())
-                        {
-                            result.addError(
-                                    "capacity",
-                                    "capacity / refill_tokens refill periods must come to at most 292 years, the longest time counted in nanoseconds"
-                            );
                         }
                     });
         }

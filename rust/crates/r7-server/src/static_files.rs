@@ -186,7 +186,14 @@ impl StaticContent {
                 continue;
             };
             if attributes.is_file() {
-                return serve_file(request, &resolved, head_only, std::mem::take(headers));
+                return serve_file(
+                    request,
+                    base,
+                    &resolved,
+                    self.follow_symlinks,
+                    head_only,
+                    std::mem::take(headers),
+                );
             }
             if attributes.is_dir() {
                 if !searchable(&resolved) {
@@ -197,7 +204,14 @@ impl StaticContent {
                     return Ok(answer(302, std::mem::take(headers), AnswerBody::Empty));
                 }
                 if let Some(welcome) = welcome_file(&resolved, self.follow_symlinks)? {
-                    return serve_file(request, &welcome, head_only, std::mem::take(headers));
+                    return serve_file(
+                        request,
+                        base,
+                        &welcome,
+                        self.follow_symlinks,
+                        head_only,
+                        std::mem::take(headers),
+                    );
                 }
                 directory = true;
             }
@@ -234,7 +248,7 @@ impl StaticContent {
             if let Some(file) = file
                 && attributes(&file)?.is_some_and(|a| a.is_file())
             {
-                return serve_file(request, &file, head_only, headers);
+                return serve_file(request, base, &file, self.follow_symlinks, head_only, headers);
             }
         }
         Ok(answer(404, headers, AnswerBody::Empty))
@@ -307,6 +321,37 @@ pub fn resolve(base: &Path, relative: &str, follow_symlinks: bool) -> Option<Pat
     Some(resolved)
 }
 
+/// Opens `file`, which [`resolve`] found under `base`. Without `follow_symlinks`, every
+/// directory below the base and the file itself are opened without following a link, each
+/// relative to the one opened before it, so a link swapped in after [`resolve`] looked fails
+/// the open instead of serving what it points at. The base itself may be a link.
+fn open(base: &Path, file: &Path, follow_symlinks: bool) -> io::Result<std::fs::File> {
+    use rustix::fs::{Mode, OFlags};
+    if follow_symlinks {
+        return std::fs::File::open(file);
+    }
+    let root = normalize(&absolute_of(base));
+    let relative = file
+        .strip_prefix(&root)
+        .map_err(|_| io::Error::from(io::ErrorKind::NotFound))?;
+    let names: Vec<_> = relative.components().collect();
+    let Some((last, directories)) = names.split_last() else {
+        return Err(io::ErrorKind::NotFound.into());
+    };
+    let directory = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let mut current = rustix::fs::open(&root, directory, Mode::empty())?;
+    for name in directories {
+        current = rustix::fs::openat(&current, name.as_os_str(), directory | OFlags::NOFOLLOW, Mode::empty())?;
+    }
+    let fd = rustix::fs::openat(
+        &current,
+        last.as_os_str(),
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    Ok(std::fs::File::from(fd))
+}
+
 /// The attributes of `path`, following links; none when nothing is there. A path the gateway
 /// may not look at is not taken for absent.
 fn attributes(path: &Path) -> Result<Option<std::fs::Metadata>, Failure> {
@@ -350,16 +395,25 @@ fn welcome_file(directory: &Path, follow_symlinks: bool) -> Result<Option<PathBu
 
 fn serve_file(
     request: &Request<'_>,
+    base: &Path,
     file: &Path,
+    follow_symlinks: bool,
     head_only: bool,
     mut headers: Vec<(&'static str, String)>,
 ) -> Result<Answer, Failure> {
-    // Opened before anything is answered, HEAD included (Java checks isReadable here, then
-    // opens the file before the head goes out)
-    let opened = std::fs::File::open(file).map_err(|e| denied_at(e, file))?;
+    // Opened before anything is answered, HEAD included
+    let opened = match open(base, file, follow_symlinks) {
+        Ok(opened) => opened,
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return Err(Failure::Denied(file.to_path_buf())),
+        // Replaced since it was resolved, by a link that may not be followed or by nothing
+        Err(_) => return Ok(answer(404, headers, AnswerBody::Empty)),
+    };
     // Size and time from the open handle, so they describe the file served even if the path is
     // replaced (an atomic rename, a swapped link) in between
     let own = opened.metadata().map_err(|e| denied_at(e, file))?;
+    if !own.is_file() {
+        return Ok(answer(404, headers, AnswerBody::Empty));
+    }
     let size = own.len();
     let modified = own
         .modified()
@@ -813,6 +867,39 @@ mod tests {
         assert!(resolve(&base, "linked/a.txt", false).is_none());
         assert!(resolve(&base, "linked/a.txt", true).is_some());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_link_swapped_in_after_resolving_is_not_opened_unless_links_may_be_followed() {
+        let root = std::env::temp_dir().join(format!("r7-static-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("www/sub")).unwrap();
+        std::fs::create_dir_all(root.join("outside")).unwrap();
+        std::fs::write(root.join("outside/secret.txt"), "secret").unwrap();
+        std::fs::write(root.join("www/sub/page.html"), "page").unwrap();
+        // resolve() saw a directory and a file here; they are links out of the base now
+        std::os::unix::fs::symlink(root.join("outside"), root.join("www/assets")).unwrap();
+        std::os::unix::fs::symlink(root.join("outside/secret.txt"), root.join("www/sub/index.html")).unwrap();
+        let www = root.join("www");
+        assert!(open(&www, &www.join("assets/secret.txt"), false).is_err());
+        assert!(open(&www, &www.join("sub/index.html"), false).is_err());
+        assert!(open(&www, &www.join("assets/secret.txt"), true).is_ok());
+        assert_eq!(
+            std::io::read_to_string(open(&www, &www.join("sub/page.html"), false).unwrap()).unwrap(),
+            "page"
+        );
+        // The base itself may be a link
+        std::os::unix::fs::symlink(&www, root.join("current")).unwrap();
+        let current = root.join("current");
+        assert!(
+            open(
+                &current,
+                &normalize(&absolute_of(&current)).join("sub/page.html"),
+                false
+            )
+            .is_ok()
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

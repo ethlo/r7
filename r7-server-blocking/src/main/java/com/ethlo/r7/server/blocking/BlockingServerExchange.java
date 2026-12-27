@@ -7,7 +7,7 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
-import java.nio.channels.FileChannel;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -452,38 +452,33 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
         }
 
         @Override
-        public void answerFile(final int status, final Path file, final long offset, final long length, final boolean headOnly) throws IOException
+        public void answerFile(final int status, final SeekableByteChannel file, final Path name, final long offset, final long length, final boolean headOnly) throws IOException
         {
-            // Opened before the head goes out: a file that cannot be opened is still a clean
-            // answer, not a 200 cut off after its head.
-            try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ))
+            clientResponse().status(status);
+            clientResponse().headers().set("Content-Length", Long.toString(length));
+            commit();
+            writeHead();
+            if (headOnly)
             {
-                clientResponse().status(status);
-                clientResponse().headers().set("Content-Length", Long.toString(length));
-                commit();
-                writeHead();
-                if (headOnly)
+                sendNoBody();
+                return;
+            }
+            try (OutputStream out = responseBody())
+            {
+                file.position(offset);
+                final InputStream in = Channels.newInputStream(file);
+                final byte[] buffer = new byte[64 * 1024];
+                long remaining = length;
+                while (remaining > 0)
                 {
-                    sendNoBody();
-                    return;
-                }
-                try (OutputStream out = responseBody())
-                {
-                    channel.position(offset);
-                    final InputStream in = Channels.newInputStream(channel);
-                    final byte[] buffer = new byte[64 * 1024];
-                    long remaining = length;
-                    while (remaining > 0)
+                    final int n = in.read(buffer, 0, (int) Math.min(buffer.length, remaining));
+                    if (n == -1)
                     {
-                        final int n = in.read(buffer, 0, (int) Math.min(buffer.length, remaining));
-                        if (n == -1)
-                        {
-                            throw new IOException("File " + file + " shrank while it was being served");
-                        }
-                        onResponseBody(buffer, 0, n);
-                        out.write(buffer, 0, n);
-                        remaining -= n;
+                        throw new IOException("File " + name + " shrank while it was being served");
                     }
+                    onResponseBody(buffer, 0, n);
+                    out.write(buffer, 0, n);
+                    remaining -= n;
                 }
             }
         }

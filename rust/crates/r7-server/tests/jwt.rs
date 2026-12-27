@@ -149,12 +149,38 @@ async fn es512_and_ps256_verify() {
 
 #[tokio::test]
 async fn a_numeric_subject_reads_as_text() {
-    let mut c = claims();
-    c["sub"] = json!(42);
-    match verdict(&fixture().auth, &token(c)).await {
-        Verdict::Accepted { subject, .. } => assert_eq!(subject, "42"),
-        _ => panic!("refused"),
+    // A whole number as written, any other as Java's Double.toString writes it
+    for (sub, text) in [
+        ("42", "42"),
+        ("1.5", "1.5"),
+        ("100.0", "100.0"),
+        ("1e7", "1.0E7"),
+        ("1.5e20", "1.5E20"),
+        ("0.0001", "1.0E-4"),
+    ] {
+        let payload = claims()
+            .to_string()
+            .replacen("\"sub\":\"6f1c2d3e\"", &format!("\"sub\":{sub}"), 1);
+        assert!(payload.contains(&format!("\"sub\":{sub}")), "{payload}");
+        let t = sign(json!({"alg": "RS256", "kid": "k1"}), &payload);
+        match verdict(&fixture().auth, &t).await {
+            Verdict::Accepted { subject, .. } => assert_eq!(subject, text, "{sub}"),
+            _ => panic!("refused {sub}"),
+        }
     }
+}
+
+#[tokio::test]
+async fn a_token_without_kid_finds_its_key_past_an_ec_key_on_another_curve() {
+    let p256 = EcdsaKeyPair::generate(&signature::ECDSA_P256_SHA256_FIXED_SIGNING).unwrap();
+    let ec = |crv: &str, point: &[u8]| {
+        let half = (point.len() - 1) / 2;
+        json!({"kty": "EC", "crv": crv, "x": B64.encode(&point[1..=half]), "y": B64.encode(&point[half + 1..])})
+    };
+    let set = json!({"keys": [ec("P-256", p256.public_key().as_ref()), ec("P-521", keys().ec.public_key().as_ref())]});
+    let t = sign(json!({"alg": "ES512"}), &claims().to_string());
+    let fixture = fixture_with(vec![Ok(set.to_string())], Vec::new());
+    assert!(matches!(verdict(&fixture.auth, &t).await, Verdict::Accepted { .. }));
 }
 
 #[tokio::test]
