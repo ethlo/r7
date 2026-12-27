@@ -341,6 +341,20 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
     protected void sendBody(final ByteBuffer body)
     {
         commit();
+        if (forbidsBody(clientResponse()))
+        {
+            // A response filter gave r7's own answer a status that carries no body (SetStatus 204)
+            writeHead();
+            try
+            {
+                sendNoBody();
+            }
+            catch (final IOException e)
+            {
+                throw new java.io.UncheckedIOException(e);
+            }
+            return;
+        }
         writeHead();
         final byte[] bytes = new byte[body.remaining()];
         body.duplicate().get(bytes);
@@ -641,6 +655,21 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
         this.responseHeaderBytes = headBytes(clientResponse());
     }
 
+    /**
+     * Whether the committed response has a status that carries no body (RFC 9110 §15.3.5,
+     * §15.4.5); its body framing headers are removed, since there is no body they could frame.
+     */
+    private static boolean forbidsBody(final MutableGatewayResponse response)
+    {
+        if (response.status() != 204 && response.status() != 304)
+        {
+            return false;
+        }
+        response.headers().remove("Content-Length");
+        response.headers().remove("Transfer-Encoding");
+        return true;
+    }
+
     private void writeHead()
     {
         final MutableGatewayResponse response = clientResponse();
@@ -743,6 +772,16 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
         // answers, proxy failures included, commit through sendBody.
         upstreamResponseCommitting();
         commit();
+        if (body && forbidsBody(clientResponse()))
+        {
+            // A response filter gave the client a status that carries no body (SetStatus 204):
+            // the head goes out without the upstream's framing, and the upstream body is still
+            // read to its end, so the exchange completes and the connection stays usable, but
+            // none of it reaches the client.
+            writeHead();
+            sendNoBody();
+            return OutputStream.nullOutputStream();
+        }
         writeHead();
         if (!body)
         {
