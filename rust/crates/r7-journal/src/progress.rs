@@ -62,9 +62,9 @@ impl Progress {
     }
 }
 
-/// The number before the first colon.
+/// The number before the first colon, with Java's idea of what may be around it (`String.trim`).
 fn first_number(value: &str) -> Option<i64> {
-    value.split(':').next()?.trim().parse().ok()
+    value.split(':').next()?.trim_matches(|c| c <= ' ').parse().ok()
 }
 
 /// The entries of a properties file; of a repeated key the last. An error for a `\u` escape
@@ -227,6 +227,7 @@ mod tests {
         assert!(!done(read, 0, 4), "never read");
         assert!(!done("journal-0-1=-2:5\njournal-0-2=x", 0, 1), "held back");
         assert!(!done("journal-0-1=-2:5\njournal-0-2=x", 0, 2), "unreadable");
+        assert!(done("journal-0-1 = \\t-1 :5", 0, 1) && !done("journal-0-1=\\u2003-1:5", 0, 1));
 
         let open = format!("{read}open.0=2\\:2048\\:7\nopen.0.0=req-x\n");
         assert!(done(&open, 0, 1), "before the oldest open exchange");
