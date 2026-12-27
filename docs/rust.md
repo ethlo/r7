@@ -68,6 +68,8 @@ volumes:
 4. Change the images, and give the tailer the command `tail`. If you list `tailers`, mount their checkpoint directories
    read-only on the gateway, as they were on the reaper. Other mounts, ports, environment variables, the user the image runs
    as (UID 65532) and the signals it stops on stay as they are.
+   The image declares no volumes of its own, as the JVM ones do: whatever you had not mounted by name, such as the tailer's
+   `/checkpoints` and `/warc`, needs a mount now, with what the old volume holds copied into it.
 
 To switch back, move the settings in `storage.retention` to `reaper.yaml` again, since the JVM gateway refuses them. **The
 reaper deletes after 7 days, read or not, unless told otherwise**: if the journal has older segments that no tailer has read, set
