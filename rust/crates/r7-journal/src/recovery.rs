@@ -42,10 +42,8 @@ pub fn recover(dir: &Path) -> io::Result<Vec<Event>> {
     if !dir.exists() {
         return Ok(events);
     }
-    let mut active: Vec<PathBuf> = fs::read_dir(dir)?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.is_file() && p.to_str().is_some_and(|n| n.ends_with(ACTIVE_EXTENSION)))
-        .collect();
+    let mut active = crate::files_ending_in(dir, ACTIVE_EXTENSION)?;
+    active.retain(|p| p.is_file());
     active.sort();
     for file in active {
         let name = file
