@@ -24,10 +24,11 @@ pub fn required_regexp(v: &mut Validation, field: &str, expression: Option<&str>
     }
 }
 
-/// How often one match may backtrack before it is given up on. A pattern without look-around and
-/// back-references never does: it runs in time linear in its input. For the others this is a few
-/// milliseconds, which every request on the same worker waits for, and several times what one that
-/// is not super-linear takes on the largest header.
+/// How often one match may backtrack before it is given up on. A pattern without look-around,
+/// back-references and atomic groups never does: it runs in time linear in its input. For the others
+/// this caps the work, not the time (a few milliseconds where it was measured), which every request on
+/// the same worker waits for. It is several times what one that is not super-linear needs on the
+/// largest header.
 const BACKTRACK_LIMIT: usize = 250_000;
 
 fn build(pattern: &str) -> Result<fancy_regex::Regex, String> {
