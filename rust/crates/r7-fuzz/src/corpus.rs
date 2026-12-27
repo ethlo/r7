@@ -35,15 +35,18 @@ pub fn requests() -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// The segments of compat/journal, sealed and active, and the entries of each.
+/// The segments of compat/journal and compat/outputs, sealed and active, and the entries of each.
 fn journals() -> Vec<Vec<u8>> {
     let mut found = Vec::new();
-    files_with(&compat().join("journal"), &|name| name.ends_with(".r7f"), &mut found);
+    for dir in ["journal", "outputs"] {
+        files_with(&compat().join(dir), &|name| name.ends_with(".r7f"), &mut found);
+    }
     found.sort();
     let mut out = Vec::new();
     for file in found {
         let read = r7_journal::read_segment(&file).expect("a segment");
-        out.push(crate::journal::packed(read.records.iter().flat_map(|r| &r.entries)));
+        let entries = || read.records.iter().flat_map(|r| &r.entries);
+        out.extend([false, true].map(|to_files| crate::journal::packed(entries(), to_files)));
         let mut segment = std::fs::read(&file).expect("read");
         segment.truncate(segment.iter().rposition(|&b| b != 0).map_or(0, |last| last + 1));
         out.extend([0, 1].map(|which| [&[which][..], &segment].concat()));

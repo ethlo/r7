@@ -104,6 +104,10 @@ impl<L: ExchangeListener> Reassembler<L> {
         &mut self.listener
     }
 
+    pub fn into_listener(self) -> L {
+        self.listener
+    }
+
     pub fn counts(&self) -> Counts {
         self.counts
     }

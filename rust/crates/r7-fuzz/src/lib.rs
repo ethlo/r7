@@ -7,7 +7,7 @@
 //! - [`jwt`]: JWKS documents, and tokens whose header and payload are fuzzed but signed, so the
 //!   claim rules are reached and not only the signature check.
 //! - [`paths`]: request-target decoding, the ambiguous-path guard and query strings.
-//! - [`journal`]: segments and entries of a journal, through the tailer to its JSON lines.
+//! - [`journal`]: segments and entries of a journal, through the tailer to its lines and files.
 
 pub mod corpus;
 mod gateway;

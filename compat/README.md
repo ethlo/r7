@@ -25,8 +25,9 @@ the change: it is the user-visible part of it.
 | `config/tailer/` | `TailerConfigCompatTest` (r7-tailer) |
 | `config/reaper/` | `ReaperConfigCompatTest` (r7-reaper) |
 | `config/environment.json` | `GatewayConfigCompatTest` |
-| `vectors/` | `CompatVectorsTest` (r7-server-blocking); `yaml-trees.json`: `YamlTreeVectorsTest` (r7-config); `yaml-binding.json`: `YamlBindingVectorsTest` (r7-server-blocking) |
+| `vectors/` | `CompatVectorsTest` (r7-server-blocking); `yaml-trees.json`: `YamlTreeVectorsTest` (r7-config); `yaml-binding.json`: `YamlBindingVectorsTest` (r7-server-blocking); `url-keys.json`: `OutputsCompatTest` (r7-tailer) |
 | `journal/` | `JournalCompatTest` (r7-tailer) |
+| `outputs/` | `OutputsCompatTest` (r7-tailer) |
 | `http/` | `HttpCompatTest` (r7-helidon) |
 | `management/` | `ManagementCompatTest` (r7-helidon) |
 
@@ -126,6 +127,30 @@ the entries of `codec0` and `codec2` again (`cargo run -p r7-journal --example r
 `-Dr7.compat.journal.foreign=<dir>` has `JournalCompatTest` read each case there and expect
 exactly the lines and the report of the Java-written case of its name. CI runs this as the job
 "Java tailer reads Rust journals".
+
+## Tailer outputs (`outputs/`)
+
+The files the tailer writes of the journal in `segments/`, whose exchanges repeat bodies, carry
+addresses the index has to normalise, and have media types and heads that are missing or
+malformed. Two configurations:
+
+| Case | Outputs |
+| --- | --- |
+| `archive` | WARC files with bodies, of every exchange; lines that point at their records |
+| `bodies-apart` | WARC files without bodies, of the exchanges that had one; the bodies in body files; lines that point at both |
+
+| File | Holds |
+| --- | --- |
+| `*.warc`, `*.bodies`, `*.jsonl` | The file, decompressed |
+| `*.cdxj` | The index beside the WARC file |
+
+What differs from run to run is replaced by the tests that compare: record ids, the names of the
+files, the time a file was opened, and the offsets and lengths of compressed frames. That those
+point at the right frames is checked before they are replaced. The Rust tailer does the same in
+`rust/crates/r7-tailer/tests/outputs.rs`.
+
+`-Dr7.compat.outputs.generate=true` writes a new segment; the expected files must then be
+regenerated too.
 
 ## HTTP scripts (`http/`)
 
