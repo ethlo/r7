@@ -1,0 +1,12 @@
+GET /f/members/a HTTP/1.1\r\n
+Host: api.example.com\r\n
+\r\n
+GET /f/members/b HTTP/1.1\r\n
+Host: api.example.com\r\n
+Authorization: Basic YWxpY2U6b3Blbi1zZXNhbWU=\r\n
+\r\n
+GET /f/members/c HTTP/1.1\r\n
+Host: api.example.com\r\n
+Authorization: Basic YWxpY2U6d3Jvbmc=\r\n
+Connection: close\r\n
+\r\n

@@ -94,6 +94,10 @@ pub struct Exchange {
     response: Headers,
     close_after: bool,
     body_limit: u64,
+    /// The user an authentication filter accepted
+    identity: Option<String>,
+    /// Whether the client's own `Authorization` was checked here and is not forwarded
+    authorization_consumed: bool,
     /// What each `CircuitBreaker` did with this exchange, by its filter's address
     marks: Vec<(usize, crate::breaker::Mark)>,
     /// Whether the upstream relay started, and when
@@ -195,6 +199,8 @@ impl Exchange {
             response: Headers::new(),
             close_after: false,
             body_limit: u64::MAX,
+            identity: None,
+            authorization_consumed: false,
             marks: Vec::new(),
             proxy_started: None,
             upstream_failed: false,
@@ -495,7 +501,7 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
     let mut route = route;
     let mut start = 0;
     loop {
-        if request_filters(ex, &route, start) {
+        if request_filters(ex, &route, start).await {
             return short_circuit(ex, &route);
         }
         match continue_upstream(rt, ex, &route).await {
@@ -515,7 +521,7 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
 }
 
 /// The client request filters from `start`; `true` when one answered.
-fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool {
+async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool {
     for filter in route.client_request.iter().skip(start) {
         match filter.as_ref() {
             RtFilter::RequestSizeLimit { max } => {
@@ -551,6 +557,38 @@ fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool {
                 Err(OverBudget) => refuse_regex_budget(ex),
             },
             RtFilter::Cors(cors) => cors_preflight(ex, cors),
+            RtFilter::BasicAuth(auth) => {
+                let values: Vec<String> = ex.client_headers.all("Authorization").map(str::to_owned).collect();
+                let values: Vec<&str> = values.iter().map(String::as_str).collect();
+                match auth.check(&values).await {
+                    crate::basic_auth::Verdict::Accepted(user) => {
+                        ex.identity = Some(user);
+                        if !auth.forward_credentials {
+                            ex.authorization_consumed = true;
+                        }
+                    }
+                    crate::basic_auth::Verdict::Unauthorized => {
+                        ex.short = Some(ShortCircuit {
+                            status: 401,
+                            headers: vec![
+                                ("WWW-Authenticate", auth.challenge.clone()),
+                                ("Content-Type", TEXT_PLAIN_UTF8.to_owned()),
+                            ],
+                            body: b"Unauthorized".to_vec(),
+                        });
+                    }
+                    crate::basic_auth::Verdict::Busy => {
+                        ex.short = Some(ShortCircuit {
+                            status: 503,
+                            headers: vec![
+                                ("Retry-After", "1".to_owned()),
+                                ("Content-Type", TEXT_PLAIN_UTF8.to_owned()),
+                            ],
+                            body: b"Service Unavailable: too many authentication attempts in progress".to_vec(),
+                        });
+                    }
+                }
+            }
             RtFilter::CircuitBreaker(breaker) => match breaker.admit() {
                 crate::breaker::Admit::Pass => {}
                 crate::breaker::Admit::Probe => ex.mark(filter).probe = true,
@@ -931,6 +969,10 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
         }
         ex.response_route = Some(route.clone());
         return Next::Done(ex.send_own(503, NO_UPSTREAM_AVAILABLE));
+    }
+    // Before any upstream filter, so whatever a filter sets afterwards stays
+    if ex.authorization_consumed {
+        ex.headers.remove("Authorization");
     }
     for filter in &route.upstream_request {
         match filter.as_ref() {

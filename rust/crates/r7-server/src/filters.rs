@@ -136,6 +136,7 @@ pub enum RtFilter {
     },
     Cors(Box<Cors>),
     RateLimiter(Box<crate::ratelimit::RateLimiter>),
+    BasicAuth(Box<crate::basic_auth::BasicAuth>),
     CircuitBreaker(Box<crate::breaker::CircuitBreaker>),
     RewritePath {
         regexp: Search,
@@ -180,6 +181,15 @@ impl RtFilter {
         let query = || bind::<configs::QueryValue>(filter).map(|c| (text(c.name), text(c.value)));
         let cookie = || bind::<configs::CookieValue>(filter).map(|c| (text(c.name), text(c.value)));
         Ok(match filter.name.as_str() {
+            "BasicAuth" => {
+                let c = bind::<configs::BasicAuth>(filter)?;
+                let users: Vec<String> = c.users.into_iter().flatten().flatten().collect();
+                RtFilter::BasicAuth(Box::new(crate::basic_auth::BasicAuth::new(
+                    &users,
+                    c.realm.as_deref(),
+                    c.forward_credentials.unwrap_or(false),
+                )))
+            }
             "CircuitBreaker" => {
                 let c = bind::<configs::CircuitBreaker>(filter)?;
                 RtFilter::CircuitBreaker(Box::new(crate::breaker::CircuitBreaker::new(
@@ -343,6 +353,7 @@ impl RtFilter {
                 | RtFilter::Cors(_)
                 | RtFilter::RateLimiter(_)
                 | RtFilter::CircuitBreaker(_)
+                | RtFilter::BasicAuth(_)
                 | RtFilter::TemplateRedirect { .. }
         )
     }

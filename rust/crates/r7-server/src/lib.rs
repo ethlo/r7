@@ -1,6 +1,7 @@
 //! r7's data plane: the HTTP/1.1 listener, the request pipeline and the upstream client, held
 //! to the Java gateway's wire behaviour by the scripts in `compat/http`.
 
+pub mod basic_auth;
 pub mod body;
 pub mod breaker;
 pub mod completion;

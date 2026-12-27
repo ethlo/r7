@@ -406,3 +406,14 @@ routes:
     upstream:
       targets:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-basic-auth
+    match:
+      - PathPrefix: { prefix: /f/members }
+    filters:
+      - BasicAuth:
+          realm: Members
+          users: ["alice:$2y$04$AsEmuDaPRbhrusg7umS7.uTETPid/I.NLn1aoR7Q2absOf0.cY1WS"]
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
