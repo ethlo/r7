@@ -3947,7 +3947,7 @@
 <td><code>capacity</code></td>
 <td>Long</td>
 <td>Yes</td>
-<td>Maximum number of tokens the bucket can hold.</td>
+<td>Maximum number of tokens the bucket can hold, at most <code>4294967295</code>. An empty bucket must refill to <code>capacity</code> within 292 years (<code>capacity / refill_tokens</code> refill periods).</td>
 </tr>
 <tr>
 <td><code>refill_tokens</code></td>
@@ -3965,13 +3965,7 @@
 <td><code>max_buckets</code></td>
 <td>Long</td>
 <td>No</td>
-<td>Maximum number of unique identities/buckets to track. Defaults to <code>10000</code>.</td>
-</tr>
-<tr>
-<td><code>max_bucket_ttl</code></td>
-<td>Duration</td>
-<td>No</td>
-<td>Time-to-live for idle buckets. Defaults to the time a fully-drained bucket needs to refill to <code>capacity</code> (<code>ceil(capacity / refill_tokens) * refill_period</code>), floored at <code>30s</code>. A shorter TTL would evict an idle client's bucket before it could refill, handing it a fresh full bucket - effectively resetting its limit - the next time it is seen.</td>
+<td>Maximum number of unique identities/buckets to track. Defaults to <code>10000</code>. A bucket is dropped once it has refilled, since a fresh one is the same; when <code>max_buckets</code> clients with tokens spent are tracked, a new client's bucket replaces the one used longest ago.</td>
 </tr>
 <tr>
 <td><code>ipv6_prefix_length</code></td>
