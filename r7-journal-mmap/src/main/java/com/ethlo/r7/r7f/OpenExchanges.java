@@ -104,16 +104,29 @@ final class OpenExchanges implements JournalEventListener, JournalDecoder.EntryO
     }
 
     /**
-     * Passes on only the events of these request ids until {@link #acceptAll()}.
+     * Passes on only the events of these request ids until {@link #acceptAll()}. They are read
+     * again from before a checkpoint at which they were open, so none of them ends: an end is that
+     * of an earlier exchange with the same id, which was delivered then.
      */
     void acceptOnly(final Set<String> requestIds)
     {
         this.only = requestIds;
+        target.rebuilding(true);
     }
 
     void acceptAll()
     {
         this.only = null;
+        target.rebuilding(false);
+    }
+
+    /**
+     * Drops what there is of an exchange that has not ended, so that it can be read again.
+     */
+    void forget(final String reqId)
+    {
+        starts.remove(reqId);
+        target.forget(reqId);
     }
 
     @Override
@@ -134,6 +147,12 @@ final class OpenExchanges implements JournalEventListener, JournalDecoder.EntryO
             starts.put(reqId, new Start(shard, segment, offset, sequence));
         }
         return true;
+    }
+
+    private boolean acceptBody(final String reqId)
+    {
+        // While reading again, a body with no start before it is that of an earlier exchange too.
+        return (only == null || target.isOpen(reqId)) && accept(reqId);
     }
 
     /**
@@ -259,7 +278,7 @@ final class OpenExchanges implements JournalEventListener, JournalDecoder.EntryO
     @Override
     public void onRequestBody(final String reqId, final ByteBuffer bodyChunk)
     {
-        if (accept(reqId))
+        if (acceptBody(reqId))
         {
             target.onRequestBody(reqId, bodyChunk);
         }
@@ -268,7 +287,7 @@ final class OpenExchanges implements JournalEventListener, JournalDecoder.EntryO
     @Override
     public void onResponseBody(final String reqId, final ByteBuffer bodyChunk)
     {
-        if (accept(reqId))
+        if (acceptBody(reqId))
         {
             target.onResponseBody(reqId, bodyChunk);
         }
@@ -300,11 +319,23 @@ final class OpenExchanges implements JournalEventListener, JournalDecoder.EntryO
                       final long proxyStartTs, final long proxyFirstByteReceivedTs, final long proxyEndTs,
                       final BodyChecksum requestChecksum, final BodyChecksum responseChecksum, final boolean requestBodyTruncated, final boolean responseBodyTruncated)
     {
-        if (accept(reqId))
+        if (only != null)
+        {
+            if (only.contains(reqId))
+            {
+                forget(reqId);
+            }
+        }
+        else if (accept(reqId))
         {
             target.onEnd(reqId, attributes, clientStartTs, clientEndTs, status,
                     requestHeaderBytes, requestBodyBytes, responseHeaderBytes, responseBodyBytes,
                     proxyStartTs, proxyFirstByteReceivedTs, proxyEndTs, requestChecksum, responseChecksum, requestBodyTruncated, responseBodyTruncated);
+            if (!target.isOpen(reqId))
+            {
+                // Another exchange may use the id before the next checkpoint, and begins later.
+                starts.remove(reqId);
+            }
         }
     }
 }
