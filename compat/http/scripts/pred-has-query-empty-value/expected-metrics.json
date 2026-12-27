@@ -1,0 +1,12 @@
+{
+  "listener.bytes_received" : 76,
+  "listener.bytes_sent" : 101,
+  "listener.request_count" : 1,
+  "p-has-query.client_statuses.200" : 1,
+  "p-has-query.egress.body_bytes" : 11,
+  "p-has-query.egress.header_bytes" : 90,
+  "p-has-query.egress.total_bytes" : 101,
+  "p-has-query.ingress.header_bytes" : 76,
+  "p-has-query.ingress.total_bytes" : 76,
+  "p-has-query.total" : 1
+}

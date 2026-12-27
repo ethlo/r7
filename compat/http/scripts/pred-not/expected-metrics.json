@@ -1,0 +1,12 @@
+{
+  "listener.bytes_received" : 65,
+  "listener.bytes_sent" : 95,
+  "listener.request_count" : 1,
+  "p-not.client_statuses.200" : 1,
+  "p-not.egress.body_bytes" : 5,
+  "p-not.egress.header_bytes" : 90,
+  "p-not.egress.total_bytes" : 95,
+  "p-not.ingress.header_bytes" : 65,
+  "p-not.ingress.total_bytes" : 65,
+  "p-not.total" : 1
+}

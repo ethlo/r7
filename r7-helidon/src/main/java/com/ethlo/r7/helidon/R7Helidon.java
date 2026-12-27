@@ -218,6 +218,11 @@ public final class R7Helidon
     }
 
 
+    ManagementEndpoint managementEndpoint()
+    {
+        return this.gateway.managementEndpoint();
+    }
+
     public int port()
     {
         return this.server.port();

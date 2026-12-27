@@ -1,11 +1,16 @@
 package com.ethlo.r7.status;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ScheduledFuture;
 import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,8 +33,10 @@ public final class MetricsRegistry implements AutoCloseable
 
     private final ConcurrentMap<String, RouteMetricsBucket> persistentStore = new ConcurrentHashMap<>();
 
-    // The Holding Pen: Stores historical disk data until the YAML parser claims it
-    private final ConcurrentMap<String, RouteMetricsDto> pendingHydration = new ConcurrentHashMap<>();
+    /**
+     * What an earlier process counted, by route: where the route's bucket continues from.
+     */
+    private final Map<String, RouteMetricsDto> earlier = new HashMap<>();
 
     private final GatewayScheduler scheduler;
     private final TelemetryRepository telemetryRepository;
@@ -43,7 +50,7 @@ public final class MetricsRegistry implements AutoCloseable
         // Do not instantiate buckets or schedule tasks yet. YAML is the boss.
         for (final RouteMetricsDto dto : telemetryRepository.load())
         {
-            this.pendingHydration.put(dto.id(), dto);
+            this.earlier.put(dto.id(), dto);
         }
 
         this.flushing = scheduler.scheduleEvery(FLUSH_INTERVAL, this::flush);
@@ -56,8 +63,7 @@ public final class MetricsRegistry implements AutoCloseable
                     // Create the bucket using the exact capacity and interval from the YAML config
                     final RouteMetricsBucket newBucket = new RouteMetricsBucket(capacity, interval);
 
-                    // Check if we have historical data waiting to be restored for this route
-                    final RouteMetricsDto history = this.pendingHydration.remove(routeId);
+                    final RouteMetricsDto history = this.earlier.get(routeId);
                     if (history != null)
                     {
                         newBucket.hydrateFromDto(history);
@@ -91,12 +97,17 @@ public final class MetricsRegistry implements AutoCloseable
     }
 
     /**
-     * Saves a snapshot. Synchronized so that the final save in {@link #close} cannot interleave
+     * Saves a snapshot, and with it what an earlier process counted for routes that have no bucket
+     * yet: a route gets one with its first request, and until then the save would drop its
+     * history. Synchronized so that the final save in {@link #close} cannot interleave
      * with a scheduled one still running.
      */
     synchronized void flush()
     {
-        this.telemetryRepository.save(snapshot());
+        final List<RouteMetricsDto> routes = new ArrayList<>(snapshot());
+        final Set<String> counted = routes.stream().map(RouteMetricsDto::id).collect(Collectors.toSet());
+        this.earlier.values().stream().filter(route -> !counted.contains(route.id())).forEach(routes::add);
+        this.telemetryRepository.save(routes);
     }
 
     /**

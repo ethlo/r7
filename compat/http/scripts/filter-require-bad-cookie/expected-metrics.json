@@ -1,0 +1,12 @@
+{
+  "f-require.client_statuses.403" : 1,
+  "f-require.egress.body_bytes" : 34,
+  "f-require.egress.header_bytes" : 90,
+  "f-require.egress.total_bytes" : 124,
+  "f-require.ingress.header_bytes" : 112,
+  "f-require.ingress.total_bytes" : 112,
+  "f-require.total" : 1,
+  "listener.bytes_received" : 112,
+  "listener.bytes_sent" : 124,
+  "listener.request_count" : 1
+}

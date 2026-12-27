@@ -1,0 +1,15 @@
+{
+  "f-basic-auth.client_statuses.200" : 1,
+  "f-basic-auth.client_statuses.401" : 2,
+  "f-basic-auth.egress.body_bytes" : 26,
+  "f-basic-auth.egress.header_bytes" : 323,
+  "f-basic-auth.egress.total_bytes" : 349,
+  "f-basic-auth.ingress.header_bytes" : 261,
+  "f-basic-auth.ingress.total_bytes" : 261,
+  "f-basic-auth.total" : 3,
+  "f-basic-auth.upstream" : 1,
+  "f-basic-auth.upstream_statuses.200" : 1,
+  "listener.bytes_received" : 261,
+  "listener.bytes_sent" : 349,
+  "listener.request_count" : 3
+}

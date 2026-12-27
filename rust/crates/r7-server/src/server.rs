@@ -5,21 +5,30 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
+use hyper::{Request, Response};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::OwnedSemaphorePermit;
 
+use crate::body::RtBody;
 use crate::pipeline;
 use crate::reload::{Gateway, SHUTDOWN_GRACE};
 use crate::runtime::Runtime;
+use crate::stats::{Connected, Served};
 use crate::watch::{Activity, Expired, Tracked, Watched};
 
-/// A client connection's place under `max_connections`: a WebSocket tunnel keeps it after
-/// hyper lets go of the connection.
+/// A client connection's place under `max_connections`, and in the count of open ones: a
+/// WebSocket tunnel keeps it after hyper lets go of the connection.
 #[derive(Clone)]
-pub struct ConnectionSlot(pub Arc<OwnedSemaphorePermit>);
+pub struct ConnectionSlot {
+    _held: Arc<(OwnedSemaphorePermit, Connected)>,
+}
+
+/// A response, and what the listener counts of the exchange once it has been sent.
+pub type Answer = (Response<RtBody>, Option<Served>);
 
 /// Most headers hyper reads before it refuses a request itself; r7's own `max_header_count`
 /// refusal comes first for any count up to this.
@@ -129,6 +138,7 @@ pub async fn serve(listener: TcpListener, runtime: Arc<Runtime>) -> std::io::Res
 pub async fn serve_gateway(listener: TcpListener, gateway: Arc<Gateway>) -> std::io::Result<()> {
     gateway.current().start_health_checks();
     let open = gateway.connection_places();
+    let listener_stats = gateway.current().shared.listener.clone();
     let stopping = gateway.stopping();
     tokio::pin!(stopping);
     loop {
@@ -152,7 +162,9 @@ pub async fn serve_gateway(listener: TcpListener, gateway: Arc<Gateway>) -> std:
             gateway.clone(),
             stream,
             peer,
-            ConnectionSlot(Arc::new(permit)),
+            ConnectionSlot {
+                _held: Arc::new((permit, Connected::new(&listener_stats))),
+            },
         ));
     }
     drop(listener);
@@ -160,43 +172,62 @@ pub async fn serve_gateway(listener: TcpListener, gateway: Arc<Gateway>) -> std:
     Ok(())
 }
 
+/// What a listener asks of its connections.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    pub max_connections: usize,
+    pub idle_timeout: Duration,
+    pub request_parse_timeout: Duration,
+    pub max_header_count: usize,
+    pub max_head_bytes: u64,
+}
+
 async fn connection(gateway: Arc<Gateway>, stream: TcpStream, peer: SocketAddr, slot: ConnectionSlot) {
-    let _ = stream.set_nodelay(true);
     // The listener's settings, copied: the connection must not keep these routes alive past a
     // reload (each request takes the routes in service when it comes)
-    let (idle, head, max_header_count, max_head_bytes) = {
-        let settings = &gateway.current().settings;
-        (
-            settings.idle_timeout,
-            settings.request_parse_timeout,
-            settings.max_header_count,
-            settings.max_head_bytes,
-        )
-    };
+    let limits = gateway.current().settings.limits();
+    let stopping = gateway.stopping();
+    serve_connection(stream, limits, stopping, move |mut request: Request<Incoming>| {
+        // Each request runs to its end on the routes in service when it came
+        let rt = gateway.current();
+        request.extensions_mut().insert(slot.clone());
+        async move { pipeline::handle(&rt, request, peer).await }
+    })
+    .await;
+}
+
+/// Serves one connection until it ends, one of its clocks does, or `stopping` does: the request
+/// being served is then answered, and nothing after it.
+pub async fn serve_connection<F>(
+    stream: TcpStream,
+    limits: Limits,
+    stopping: impl Future<Output = ()>,
+    answer: impl Fn(Request<Incoming>) -> F,
+) where
+    F: Future<Output = Answer>,
+{
+    let _ = stream.set_nodelay(true);
     let mut builder = http1::Builder::new();
     builder
         .timer(TokioTimer::new())
         .title_case_headers(true)
-        .max_headers(HYPER_MAX_HEADERS.max(max_header_count + 1))
-        .max_buf_size((max_head_bytes as usize).saturating_mul(4).max(64 * 1024))
+        .max_headers(HYPER_MAX_HEADERS.max(limits.max_header_count + 1))
+        .max_buf_size((limits.max_head_bytes as usize).saturating_mul(4).max(64 * 1024))
         // With a timer, hyper reads heads under its own 30 s timeout unless told not to: the
         // watchdog below keeps both of r7's clocks
         .header_read_timeout(None)
         // A client that sends its request and then shuts its side (`nc -N`, some HTTP/1.0
         // clients) still gets the answer, as from Java: a FIN only says nothing more is coming
         .half_close(true);
-    let stopping = gateway.stopping();
     let activity = Activity::new();
     let watched = activity.clone();
-    let service = service_fn(move |mut request: hyper::Request<hyper::body::Incoming>| {
-        // Each request runs to its end on the routes in service when it came
-        let rt = gateway.current();
+    let service = service_fn(move |request: Request<Incoming>| {
         let activity = watched.clone();
-        request.extensions_mut().insert(slot.clone());
         activity.begin();
+        let answered = answer(request);
         async move {
-            let response = pipeline::handle(&rt, request, peer).await;
-            Ok::<_, Infallible>(response.map(|body| Tracked::wrap(body, activity)))
+            let (response, served) = answered.await;
+            Ok::<_, Infallible>(response.map(|body| Tracked::wrap(body, activity, served)))
         }
     });
     let connection = builder
@@ -205,7 +236,7 @@ async fn connection(gateway: Arc<Gateway>, stream: TcpStream, peer: SocketAddr, 
     tokio::pin!(connection, stopping);
     let mut stopped = false;
     loop {
-        let wait = match activity.check(idle, head) {
+        let wait = match activity.check(limits.idle_timeout, limits.request_parse_timeout) {
             Ok(wait) => wait,
             // Idle: nothing is lost by closing. A stalled head: dropped, as Java closes it.
             Err(Expired::Idle) => {
@@ -219,7 +250,6 @@ async fn connection(gateway: Arc<Gateway>, stream: TcpStream, peer: SocketAddr, 
             _ = connection.as_mut() => return,
             () = tokio::time::sleep(wait) => {}
             () = activity.head_begun() => {}
-            // The request being served is answered, and nothing after it
             () = stopping.as_mut(), if !stopped => {
                 stopped = true;
                 connection.as_mut().graceful_shutdown();

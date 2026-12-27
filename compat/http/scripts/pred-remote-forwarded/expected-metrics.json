@@ -1,0 +1,12 @@
+{
+  "listener.bytes_received" : 95,
+  "listener.bytes_sent" : 98,
+  "listener.request_count" : 1,
+  "p-remote.client_statuses.200" : 1,
+  "p-remote.egress.body_bytes" : 8,
+  "p-remote.egress.header_bytes" : 90,
+  "p-remote.egress.total_bytes" : 98,
+  "p-remote.ingress.header_bytes" : 95,
+  "p-remote.ingress.total_bytes" : 95,
+  "p-remote.total" : 1
+}

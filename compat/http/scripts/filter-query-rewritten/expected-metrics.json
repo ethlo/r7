@@ -1,0 +1,14 @@
+{
+  "f-query.client_statuses.200" : 1,
+  "f-query.egress.body_bytes" : 2,
+  "f-query.egress.header_bytes" : 61,
+  "f-query.egress.total_bytes" : 63,
+  "f-query.ingress.header_bytes" : 103,
+  "f-query.ingress.total_bytes" : 103,
+  "f-query.total" : 1,
+  "f-query.upstream" : 1,
+  "f-query.upstream_statuses.200" : 1,
+  "listener.bytes_received" : 103,
+  "listener.bytes_sent" : 63,
+  "listener.request_count" : 1
+}

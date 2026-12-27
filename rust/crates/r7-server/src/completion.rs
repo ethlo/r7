@@ -5,15 +5,16 @@
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, ready};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use hyper::body::{Body, Frame, SizeHint};
 use r7_journal::Waiting;
 
-use crate::body::{BoxError, RtBody, with_rest};
+use crate::body::{BoxError, ClientOutcome, RtBody, with_rest};
 use crate::breaker::{Mark, Outcome, OutcomeKind};
-use crate::filters::RtFilter;
+use crate::filters::{RtFilter, SimpleMetrics};
+use crate::metrics::Ended;
 use crate::recording::Finished;
 use crate::runtime::Route;
 
@@ -35,6 +36,44 @@ pub struct Completion {
     pub journal: Option<Arc<Finished>>,
     /// Whether the client gets the upstream's response, and not r7's own
     pub relayed: bool,
+    /// What the route's `SimpleMetrics` count, if it has any
+    pub counted: Option<Counted>,
+}
+
+/// What a `SimpleMetrics` counts of one exchange, apart from what its [`Completion`] says.
+pub struct Counted {
+    /// The route the request matched, whichever answered it
+    pub matched: Arc<Route>,
+    /// The filters whose request phase ran, by address: each counts the exchange as active
+    pub started: Vec<usize>,
+    pub since: Instant,
+    pub status: u16,
+    pub request_head_bytes: u64,
+    /// The client's body, if it was read
+    pub request_body: Option<ClientOutcome>,
+    pub response_head_bytes: u64,
+    /// What was read of the response's body for the client
+    pub response_body_bytes: u64,
+}
+
+impl Counted {
+    fn count(&self, filter: &Arc<RtFilter>, metrics: &SimpleMetrics, exchange: &Completion) {
+        let counters = self.matched.counters(metrics);
+        if self.started.contains(&(Arc::as_ptr(filter) as usize)) {
+            counters.request_left();
+        }
+        counters.ended(&Ended {
+            client: self.status,
+            upstream: exchange.head.map(|(_, status)| status),
+            proxied: exchange.proxied,
+            request_head_bytes: self.request_head_bytes,
+            request_body_bytes: self.request_body.as_ref().map_or(0, ClientOutcome::read),
+            response_head_bytes: self.response_head_bytes,
+            response_body_bytes: self.response_body_bytes,
+            journal_bytes: exchange.journal.as_ref().map_or(0, |j| j.recorder().bytes_written()),
+            duration: self.since.elapsed(),
+        });
+    }
 }
 
 /// How the response body ended.
@@ -85,10 +124,18 @@ impl Completion {
         }
         let outcome = self.outcome(ending);
         for filter in self.route.completed.iter().rev() {
-            if let RtFilter::CircuitBreaker(breaker) = filter.as_ref() {
-                let key = Arc::as_ptr(filter) as usize;
-                let mark = self.marks.iter().find(|(k, _)| *k == key).map(|(_, m)| *m);
-                breaker.completed(mark, outcome);
+            match filter.as_ref() {
+                RtFilter::CircuitBreaker(breaker) => {
+                    let key = Arc::as_ptr(filter) as usize;
+                    let mark = self.marks.iter().find(|(k, _)| *k == key).map(|(_, m)| *m);
+                    breaker.completed(mark, outcome);
+                }
+                RtFilter::SimpleMetrics(metrics) => {
+                    if let Some(counted) = &self.counted {
+                        counted.count(filter, metrics, &self);
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -102,17 +149,29 @@ pub struct Completing {
     /// The response carries no body on the wire (`HEAD`, `1xx`, `204`, `304`), so hyper drops
     /// it unread: that is the exchange delivered, not a client gone
     bodiless: bool,
+    /// Whether what is read of it is this exchange's, and counts
+    counts: bool,
     /// What was read of the body and is more than the journal takes at once
     rest: Bytes,
 }
 
 impl Completing {
     pub fn wrap(inner: RtBody, record: Completion, bodiless: bool) -> RtBody {
+        Self::boxed(inner, record, bodiless, true)
+    }
+
+    /// A body that r7's own answer went out in place of, to be read to its end.
+    pub fn unsent(inner: RtBody, record: Completion) -> RtBody {
+        Self::boxed(inner, record, false, false)
+    }
+
+    fn boxed(inner: RtBody, record: Completion, bodiless: bool, counts: bool) -> RtBody {
         RtBody::new(Self {
             inner,
             record: Some(record),
             waiting: Waiting::default(),
             bodiless,
+            counts,
             rest: Bytes::new(),
         })
     }
@@ -140,6 +199,7 @@ impl Drop for Completing {
                         record: Some(record),
                         waiting: Waiting::default(),
                         bodiless: false,
+                        counts: self.counts,
                         rest: std::mem::take(&mut self.rest),
                     };
                     handle.spawn(async move { drain(RtBody::new(rest)).await });
@@ -206,6 +266,13 @@ impl Body for Completing {
             }
             _ => std::mem::take(&mut this.rest),
         };
+        if this.counts
+            && let Some(Completion {
+                counted: Some(counted), ..
+            }) = &mut this.record
+        {
+            counted.response_body_bytes += data.len() as u64;
+        }
         Poll::Ready(Some(Ok(Frame::data(data))))
     }
 

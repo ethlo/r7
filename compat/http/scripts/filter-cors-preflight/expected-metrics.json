@@ -1,0 +1,11 @@
+{
+  "f-cors.client_statuses.204" : 1,
+  "f-cors.egress.header_bytes" : 280,
+  "f-cors.egress.total_bytes" : 280,
+  "f-cors.ingress.header_bytes" : 140,
+  "f-cors.ingress.total_bytes" : 140,
+  "f-cors.total" : 1,
+  "listener.bytes_received" : 140,
+  "listener.bytes_sent" : 280,
+  "listener.request_count" : 1
+}

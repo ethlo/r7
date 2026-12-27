@@ -5,6 +5,7 @@
 use r7_config::human_units::{format_duration, format_size};
 use r7_config::safe_headers::HeaderNameSet;
 use r7_config::yaml::Node;
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::build::{BuiltRoute, JournalPolicy, JournalRule, Snapshot};
@@ -23,22 +24,27 @@ pub struct SafeHeaders<'a> {
 
 /// The snapshot's part of the management view: its version and digest, the journal policy for
 /// requests refused before routing, and each route in the order it is tried.
-pub fn routes(snapshot: &Snapshot, safe: &SafeHeaders<'_>) -> Map<String, Value> {
-    let mut view = Map::new();
-    view.insert("route_version".to_owned(), json!(snapshot.version));
-    view.insert("route_source_digest".to_owned(), json!(snapshot.source_digest));
-    view.insert(
-        "unrouted_journal".to_owned(),
-        snapshot.unrouted.as_ref().map_or(Value::Null, journal),
-    );
-    let configs = snapshot
-        .routes
-        .iter()
-        .enumerate()
-        .map(|(i, route)| route_config(route, i + 1, safe))
-        .collect();
-    view.insert("route_configs".to_owned(), Value::Array(configs));
-    view
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Routes {
+    #[serde(rename = "route_version")]
+    pub version: Option<String>,
+    #[serde(rename = "route_source_digest")]
+    pub source_digest: Option<String>,
+    pub unrouted_journal: Value,
+    #[serde(rename = "route_configs")]
+    pub configs: Vec<Value>,
+}
+
+impl Routes {
+    pub fn of(snapshot: &Snapshot, safe: &SafeHeaders<'_>) -> Self {
+        let routes = snapshot.routes.iter().enumerate();
+        Self {
+            version: snapshot.version.clone(),
+            source_digest: snapshot.source_digest.clone(),
+            unrouted_journal: snapshot.unrouted.as_ref().map_or(Value::Null, journal),
+            configs: routes.map(|(i, route)| route_config(route, i + 1, safe)).collect(),
+        }
+    }
 }
 
 /// Java's `ModelMapper.mapRouteConfig`, with no upstream health known yet.
@@ -170,7 +176,7 @@ fn targets(upstream: &UpstreamConfig) -> Vec<String> {
 
 /// Java's `SensitiveConfig.redactUrlCredentials`: the user info of every URL in `text`, not only
 /// the outer one's (`http://a/x/http://user:pw@b`), shown as the mask.
-fn redact_url_credentials(text: &str) -> String {
+pub fn redact_url_credentials(text: &str) -> String {
     static USER_INFO: std::sync::LazyLock<fancy_regex::Regex> = std::sync::LazyLock::new(|| {
         fancy_regex::Regex::new(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/@\s\]\[]+@").expect("a valid pattern")
     });

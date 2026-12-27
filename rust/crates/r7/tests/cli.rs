@@ -102,7 +102,13 @@ fn no_arguments_without_a_routes_file_exit_1() {
 struct Serving {
     child: std::process::Child,
     port: u16,
+    management: u16,
     dir: PathBuf,
+}
+
+fn free_port() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().port()
 }
 
 fn serve(name: &str) -> Serving {
@@ -112,11 +118,7 @@ fn serve(name: &str) -> Serving {
 /// `filters`: before the one that answers.
 fn serve_behind(name: &str, filters: &str) -> Serving {
     let dir = scratch(name);
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let (port, management) = (free_port(), free_port());
     std::fs::write(
         dir.join("routes.yaml"),
         format!("routes:\n  - id: hello\n    match:\n      - PathPrefix:\n          prefix: /\n    filters:\n{filters}      - ReturnResponse:\n          status: 200\n          body: hello\n    journal:\n      response:\n        level: METADATA\n"),
@@ -124,7 +126,7 @@ fn serve_behind(name: &str, filters: &str) -> Serving {
     .unwrap();
     std::fs::write(
         dir.join("server.yaml"),
-        format!("server:\n  host: 127.0.0.1\n  port: {port}\nstorage:\n  work_dir: {0}/journal\n  shard_count: 1\n  shard_size: 1MB\n", dir.display()),
+        format!("server:\n  host: 127.0.0.1\n  port: {port}\nmanagement:\n  port: {management}\nstorage:\n  work_dir: {0}/journal\n  shard_count: 1\n  shard_size: 1MB\n", dir.display()),
     )
     .unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_r7"))
@@ -150,20 +152,30 @@ fn serve_behind(name: &str, filters: &str) -> Serving {
         let _ = child.kill();
         panic!("the gateway did not listen: {e}");
     }
-    Serving { child, port, dir }
+    Serving {
+        child,
+        port,
+        management,
+        dir,
+    }
 }
 
 impl Serving {
     fn get(&self) -> String {
-        use std::io::{Read, Write};
-        let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
-        stream
-            .write_all(b"GET / HTTP/1.1\r\nHost: a.example\r\nConnection: close\r\n\r\n")
-            .unwrap();
-        let mut response = String::new();
-        stream.read_to_string(&mut response).unwrap();
-        response
+        ask(self.port, "GET / HTTP/1.1\r\nHost: a.example")
     }
+}
+
+/// The answer to a request whose line and headers `head` has.
+fn ask(port: u16, head: &str) -> String {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .write_all(format!("{head}\r\nConnection: close\r\n\r\n").as_bytes())
+        .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    response
 }
 
 impl Serving {
@@ -201,6 +213,66 @@ fn no_arguments_serve_the_routes() {
     let response = serve("serve").get();
     assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
     assert!(response.ends_with("\r\n\r\nhello"), "{response}");
+}
+
+#[test]
+fn the_management_port_answers_beside_it() {
+    let gateway = serve("management");
+    gateway.get();
+    let ask = |head: &str| ask(gateway.management, head);
+    let page = ask("GET / HTTP/1.1\r\nHost: localhost");
+    assert!(page.starts_with("HTTP/1.1 200 OK\r\n"), "{page}");
+    for header in [
+        "Cache-Control: no-store",
+        "X-Content-Type-Options: nosniff",
+        "X-Frame-Options: DENY",
+        "Referrer-Policy: no-referrer",
+        "Content-Security-Policy: default-src 'none'; script-src 'sha256-",
+        "Content-Type: text/html; charset=utf-8",
+    ] {
+        assert!(page.contains(&format!("\r\n{header}")), "{header}");
+    }
+    assert!(page.contains("<script>"));
+    let head = ask("HEAD / HTTP/1.1\r\nHost: localhost");
+    assert!(
+        head.starts_with("HTTP/1.1 200 OK\r\n") && head.ends_with("\r\n\r\n"),
+        "{head}"
+    );
+    let refused = ask("POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0");
+    assert!(refused.starts_with("HTTP/1.1 405 "), "{refused}");
+    assert!(refused.contains("\r\nAllow: GET, HEAD\r\n"), "{refused}");
+    let rebound = ask("GET /metrics HTTP/1.1\r\nHost: evil.example.com");
+    assert!(rebound.starts_with("HTTP/1.1 421 "), "{rebound}");
+    for path in ["/health", "/ready"] {
+        let health = ask(&format!("GET {path} HTTP/1.1\r\nHost: localhost"));
+        assert!(health.starts_with("HTTP/1.1 200 OK\r\n"), "{health}");
+        assert!(
+            health.ends_with("{\"status\":\"UP\",\"health\":\"OK\",\"problems\":[]}"),
+            "{health}"
+        );
+    }
+    // The next report has the request in it
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let status = loop {
+        let answer = ask("GET / HTTP/1.1\r\nHost: localhost\r\nAccept: application/json");
+        let status: serde_json::Value = serde_json::from_str(answer.split_once("\r\n\r\n").unwrap().1).unwrap();
+        if status["connector_statistics"]["request_count"] == 1 {
+            break status;
+        }
+        assert!(std::time::Instant::now() < deadline, "{status}");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    assert_eq!(status["system"]["configuration"]["server"]["port"], gateway.port);
+    assert!(
+        status["journaling"]["shards"][0]["bytes_placed"].as_u64() > Some(0),
+        "{status}"
+    );
+    let metrics = ask("GET /metrics HTTP/1.1\r\nHost: 127.0.0.1");
+    assert!(
+        metrics.contains("\r\nContent-Type: text/plain; version=0.0.4; charset=utf-8\r\n"),
+        "{metrics}"
+    );
+    assert!(metrics.contains("\nr7_gateway_health 0\n"), "{metrics}");
 }
 
 #[test]

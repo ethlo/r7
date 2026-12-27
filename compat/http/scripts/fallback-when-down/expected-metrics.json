@@ -1,0 +1,12 @@
+{
+  "down.client_statuses.503" : 1,
+  "down.egress.body_bytes" : 20,
+  "down.egress.header_bytes" : 90,
+  "down.egress.total_bytes" : 110,
+  "down.ingress.header_bytes" : 66,
+  "down.ingress.total_bytes" : 66,
+  "down.total" : 1,
+  "listener.bytes_received" : 66,
+  "listener.bytes_sent" : 110,
+  "listener.request_count" : 1
+}

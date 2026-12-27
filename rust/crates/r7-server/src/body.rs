@@ -54,6 +54,8 @@ pub struct ClientOutcome(Arc<OutcomeState>);
 struct OutcomeState {
     failure: AtomicU8,
     created: std::time::Instant,
+    /// Bytes read of it
+    read: AtomicU64,
     /// Milliseconds since `created` plus one when the body ended; 0 while it is still going
     sent: AtomicU64,
 }
@@ -63,6 +65,7 @@ impl Default for ClientOutcome {
         Self(Arc::new(OutcomeState {
             failure: AtomicU8::new(0),
             created: std::time::Instant::now(),
+            read: AtomicU64::new(0),
             sent: AtomicU64::new(0),
         }))
     }
@@ -83,6 +86,11 @@ impl ClientOutcome {
             .0
             .failure
             .compare_exchange(0, failure as u8, Ordering::AcqRel, Ordering::Acquire);
+    }
+
+    /// How much of the body the client sent before it was over.
+    pub fn read(&self) -> u64 {
+        self.0.read.load(Ordering::Relaxed)
     }
 
     fn mark_sent(&self) {
@@ -165,6 +173,7 @@ impl Body for ClientBody {
                         return Poll::Ready(None);
                     };
                     this.read += data.len() as u64;
+                    this.outcome.0.read.store(this.read, Ordering::Relaxed);
                     if let Some(recorder) = &this.recorder {
                         recorder.count_request_body(data.len());
                     }

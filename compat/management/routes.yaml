@@ -1,0 +1,109 @@
+# The routes whose status and metrics expected-status.json and expected-metrics.txt show, once
+# requests.txt was sent to them (compat/README.md).
+version: compat-management
+
+filters:
+  - SimpleMetrics: { period: 10m, interval: 1m }
+  - RateLimiter: { capacity: 1000, refill_tokens: 1, refill_period: 1h }
+
+journal:
+  request: { level: METADATA }
+  response: { level: METADATA }
+
+unrouted:
+  journal:
+    request: { level: HEADERS }
+    response: { level: NONE }
+
+routes:
+  - id: limited
+    match:
+      - PathPrefix: { prefix: /limited }
+    filters:
+      # One client is all it can track, so it warns
+      - RateLimiter: { capacity: 1, refill_tokens: 1, refill_period: 1h, max_buckets: 1 }
+      - ReturnResponse: { status: 200, body: limited }
+
+  - id: all-down
+    match:
+      - PathPrefix: { prefix: /all-down }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_DEAD_PORT}
+      health_check: { path: /health, interval: 200ms, fall: 1 }
+
+  - id: half-down
+    match:
+      - PathPrefix: { prefix: /half-down }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+        - url: http://127.0.0.1:${COMPAT_DEAD_PORT}
+      health_check: { path: /health, interval: 200ms, fall: 1 }
+
+  # Nothing probes these two, but their state is known
+  - id: forced-down
+    match:
+      - PathPrefix: { prefix: /forced-down }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+      health_check: { path: /health, override: FORCE_DOWN }
+
+  - id: forced-up
+    match:
+      - PathPrefix: { prefix: /forced-up }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_DEAD_PORT}
+      health_check: { path: /health, override: FORCE_UP }
+
+  - group: shared
+    match:
+      - PathPrefix: { prefix: /shared }
+    filters:
+      # One limiter for both routes, reported once
+      - RateLimiter: { capacity: 3, refill_tokens: 1, refill_period: 1h }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_DEAD_PORT}
+    routes:
+      - id: shared-a
+        match:
+          - PathPrefix: { prefix: /shared/a }
+        filters:
+          - CircuitBreaker: { failure_threshold: 2, cooldown_period: 1h }
+      - id: shared-b
+        match:
+          - PathPrefix: { prefix: /shared/b }
+        filters:
+          - AddRequestHeader: { name: X-B, value: b }
+
+  - id: proxied
+    journal:
+      on_request:
+        - match:
+            - Method: { include: [POST] }
+          request: { level: FULL }
+      on_response:
+        - match:
+            - Status: { include: [5xx] }
+          response: { level: FULL }
+    match:
+      - PathPrefix: { prefix: /proxied }
+    filters:
+      - CircuitBreaker: { failure_threshold: 5, cooldown_period: 1h }
+      - AddResponseHeader: { name: X-Gateway, value: r7 }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}/base
+
+  - id: 'quoted "id"'
+    journal:
+      request: { level: NONE }
+      response: { level: NONE }
+    match:
+      - PathPrefix: { prefix: /quoted }
+    filters:
+      - SetStatus: { status: 418 }
+      - ReturnResponse: { status: 200, body: tea }

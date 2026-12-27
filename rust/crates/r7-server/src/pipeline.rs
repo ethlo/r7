@@ -19,14 +19,19 @@ use crate::filters::{self, Required, RtFilter, TEXT_PLAIN_UTF8, encode_path};
 use crate::headers::Headers;
 use crate::matching;
 use crate::matching::{OverBudget, RequestView};
+use crate::metrics::Tunnel;
 use crate::params;
 use crate::params::Query;
 use crate::paths;
-use crate::recording::{FALLBACK_KEY, Facts, Finished, Identity, Recording, Stage, Tunnelled, UNROUTED_REASON_KEY};
+use crate::recording::{
+    FALLBACK_KEY, Facts, Finished, Identity, Recording, Stage, Tunnelled, UNROUTED_REASON_KEY, head_bytes,
+};
 use crate::remote::{self, RemoteInfo};
 use crate::rules::ResponseView;
 use crate::runtime::{Route, Runtime};
 use crate::sanitize::sanitize;
+use crate::server::Answer;
+use crate::stats::Served;
 use crate::upstream::{self, ConnectError, Forward, Target, Upstream, latin1};
 use r7_core::filters::configs::stays_on_template_origin;
 use r7_core::filters::template::{Component, Part};
@@ -142,6 +147,18 @@ pub struct Exchange {
     idle_timeout: std::time::Duration,
     short: Option<ShortCircuit>,
     response_route: Option<Arc<Route>>,
+    /// The route the request matched, whichever route answers it
+    matched: Option<Arc<Route>>,
+    /// The `SimpleMetrics` that count this exchange as active, by address
+    counted: Vec<usize>,
+    /// Whether the completed filters were handed this exchange: they are told of it once
+    completed: bool,
+    /// The switch to another protocol, as the route's metrics count it
+    tunnels: Vec<Tunnel>,
+    /// What became of the client's body, once it was to be read
+    client_body: Option<ClientOutcome>,
+    /// The exchange as the listener counts it, until its answer takes that over
+    served: Option<Served>,
     committed: bool,
     upstream_uri: Option<String>,
     request_id: String,
@@ -261,6 +278,12 @@ impl Exchange {
             idle_timeout: std::time::Duration::from_secs(30),
             short: None,
             response_route: None,
+            completed: false,
+            matched: None,
+            counted: Vec::new(),
+            tunnels: Vec::new(),
+            client_body: None,
+            served: None,
             committed: false,
             upstream_uri: None,
             request_id: String::new(),
@@ -295,6 +318,15 @@ impl Exchange {
                 RtFilter::AddCorrelationId { .. } => {
                     let resolved = self.correlation_id.clone().unwrap_or_else(|| self.request_id.clone());
                     self.response.set(X_CORRELATION_ID, resolved);
+                }
+                RtFilter::SimpleMetrics(metrics) => {
+                    if let Some(matched) = &self.matched {
+                        let counters = matched.counters(metrics);
+                        if self.upgraded {
+                            self.tunnels.push(Tunnel::opened(counters));
+                        }
+                        counters.responded(std::time::SystemTime::now());
+                    }
                 }
                 RtFilter::Cors(cors) => cors_response(&self.client_headers, &mut self.response, cors),
                 RtFilter::RateLimiter(limiter) => {
@@ -423,28 +455,60 @@ impl Exchange {
     /// so that a circuit breaker judges the upstream by what the upstream did.
     fn replace_unrecorded(&mut self, body: RtBody) -> RtBody {
         self.recording = None;
-        if let Some(route) = self.response_route.take()
-            && !route.completed.is_empty()
-        {
-            let judged = crate::completion::Completing::wrap(body, self.completion(route, None), false);
-            tokio::spawn(crate::completion::drain(judged));
-        }
+        let head = self.method.eq_ignore_ascii_case("HEAD");
+        let judged = self
+            .response_route
+            .take()
+            .filter(|route| !route.completed.is_empty())
+            .map(|route| self.completion(route, None));
+        self.tunnels.clear();
         self.upgraded = false;
         self.relayed = false;
         self.length_unknown = false;
         self.status = 500;
         self.response = Headers::new();
         self.set_text_plain();
-        if self.method.eq_ignore_ascii_case("HEAD") {
+        if head {
             self.response
                 .set("Content-Length", RESPONSE_UNRECORDED.len().to_string());
+        }
+        if let Some(mut judged) = judged {
+            if let Some(counted) = &mut judged.counted {
+                counted.status = self.status;
+                counted.response_head_bytes = head_bytes(&self.response);
+                counted.response_body_bytes = if head { 0 } else { RESPONSE_UNRECORDED.len() as u64 };
+            }
+            tokio::spawn(crate::completion::drain(crate::completion::Completing::unsent(
+                body, judged,
+            )));
         }
         body::full(RESPONSE_UNRECORDED)
     }
 
     fn completion(&mut self, route: Arc<Route>, journal: Option<Arc<Finished>>) -> crate::completion::Completion {
+        let counts = route
+            .completed
+            .iter()
+            .any(|f| matches!(**f, RtFilter::SimpleMetrics(_)));
+        self.completed = true;
+        let started = std::mem::take(&mut self.counted);
+        let counted = self
+            .matched
+            .clone()
+            .filter(|_| counts)
+            .map(|matched| crate::completion::Counted {
+                matched,
+                started,
+                since: self.started,
+                status: self.status,
+                request_head_bytes: self.header_bytes,
+                request_body: self.client_body.clone(),
+                response_head_bytes: head_bytes(&self.response),
+                response_body_bytes: 0,
+            });
         crate::completion::Completion {
             route,
+            counted,
             marks: std::mem::take(&mut self.marks),
             proxied: self.proxy_started.is_some(),
             upstream_failed: self.upstream_failed,
@@ -454,6 +518,15 @@ impl Exchange {
             journal,
             relayed: self.relayed,
         }
+    }
+
+    /// What the listener counts of this exchange once it is over, for whoever sees it end.
+    fn served(&mut self) -> Option<Served> {
+        let mut served = self.served.take()?;
+        served.status = self.status;
+        served.bytes_sent = head_bytes(&self.response);
+        served.body = self.client_body.clone();
+        Some(served)
     }
 
     fn set_text_plain(&mut self) {
@@ -516,7 +589,7 @@ impl Exchange {
         self.client_headers = self.headers.clone();
         let trusted = self.remote.as_ref().is_some_and(|r| r.trusted_peer);
         sanitize(&mut self.headers, trusted);
-        let (policy, journaling) = (route.journal.as_ref()?, rt.journaling.as_ref()?);
+        let (policy, journaling) = (route.journal.as_ref()?, rt.shared.journaling.as_ref()?);
         let query = self.client_query.to_query_string();
         let separator = if query.is_empty() { "" } else { "?" };
         let line = format!("{} {}{separator}{query} HTTP/1.1", self.method, self.raw_path);
@@ -658,16 +731,18 @@ fn refusal(status: u16) -> Response<RtBody> {
 }
 
 /// `BlockingGateway.handle`.
-pub async fn handle(rt: &Runtime, request: Request<Incoming>, peer: SocketAddr) -> Response<RtBody> {
+pub async fn handle(rt: &Runtime, request: Request<Incoming>, peer: SocketAddr) -> Answer {
     if let Some(status) = refused_by_http_layer(&request, rt.settings.max_head_bytes) {
-        return refusal(status);
+        return (refusal(status), None);
     }
     let mut ex = Exchange::new(request, peer);
+    ex.served = Some(Served::new(&rt.shared.listener, ex.started, ex.header_bytes));
     ex.idle_timeout = rt.settings.idle_timeout;
-    if let Some(refused) = within_limits(rt, &mut ex) {
-        return refused;
-    }
-    pipeline(rt, &mut ex).await
+    let response = match within_limits(rt, &mut ex) {
+        Some(refused) => refused,
+        None => pipeline(rt, &mut ex).await,
+    };
+    (response, ex.served())
 }
 
 fn within_limits(rt: &Runtime, ex: &mut Exchange) -> Option<Response<RtBody>> {
@@ -693,11 +768,15 @@ fn transfer_encoding_acceptable(headers: &Headers) -> bool {
     }
 }
 
-/// An exchange still without an answer when the gateway stops: its client gets none, but what was
-/// asked is on record, with the status Java's interrupted relay would have answered.
+/// An exchange that is cut off without an answer, its client gone or the gateway stopping: what
+/// was asked is on record all the same, with the status Java's interrupted relay would have
+/// answered, and the filters that wait for its end are told.
 impl Drop for Exchange {
     fn drop(&mut self) {
-        if !self.record_request() || self.recording.is_none() {
+        self.record_request();
+        // Every completed filter is told, also one whose own request phase had not run yet
+        let untold = !self.completed && self.response_route.as_ref().is_some_and(|r| !r.completed.is_empty());
+        if self.recording.is_none() && !untold {
             return;
         }
         self.status = 502;
@@ -705,10 +784,13 @@ impl Drop for Exchange {
         self.set_text_plain();
         self.relayed = false;
         self.upgraded = false;
-        if self.commit()
-            && let Some(finished) = self.finished()
-        {
-            finished.complete(false);
+        if !self.commit() {
+            self.recording = None;
+        }
+        let journal = self.finished();
+        if let Some(route) = self.response_route.clone() {
+            self.completion(route, journal)
+                .complete(crate::completion::Ending::ClientAborted);
         }
     }
 }
@@ -735,11 +817,15 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
     ex.remote = Some(rt.settings.resolver.resolve(Some(ex.peer.ip()), &ex.headers));
     let route = match rt.routes.find(&ex.view()) {
         Ok(Some(route)) => route,
-        Ok(None) => return refuse_unrouted(rt, ex, 404, NO_ROUTE, UnroutedReason::NoRoute).await,
+        Ok(None) => {
+            rt.shared.metrics.unrouted_request();
+            return refuse_unrouted(rt, ex, 404, NO_ROUTE, UnroutedReason::NoRoute).await;
+        }
         Err(OverBudget) => {
             return refuse_unrouted(rt, ex, 500, REGEX_BUDGET_EXCEEDED, UnroutedReason::RegexBudget).await;
         }
     };
+    ex.matched = Some(route.clone());
     if let Some(refused) = ex.open(rt, &route, None).await {
         return refused;
     }
@@ -909,6 +995,12 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> Opti
                             body: b"Service Unavailable".to_vec(),
                         });
                     }
+                }
+            }
+            RtFilter::SimpleMetrics(metrics) => {
+                if let Some(matched) = &ex.matched {
+                    matched.counters(metrics).request_started();
+                    ex.counted.push(Arc::as_ptr(filter) as usize);
                 }
             }
             RtFilter::CircuitBreaker(breaker) => match breaker.admit() {
@@ -1445,6 +1537,7 @@ async fn relay(ex: &mut Exchange, upstream: &Upstream) -> Result<Response<RtBody
         upstream::request_content_length(&ex.headers).map_err(|_| (400, "Bad request"))?;
     }
     let outcome = ClientOutcome::default();
+    ex.client_body = ex.has_body.then(|| outcome.clone());
     let mut client_body = if ex.has_body {
         ex.body.take().map(|b| {
             let recorder = ex.recording.as_ref().map(|r| r.recorder.clone());
@@ -1707,10 +1800,11 @@ fn switch_protocols(
         return Attempt::Done(answer);
     }
     let tunnelled = ex.tunnelled.take().map(Tunnelled::new);
+    let counted = std::mem::take(&mut ex.tunnels);
     tokio::spawn(async move {
         use crate::watch::Carried;
         // Both places count until the tunnel closes: the upstream's and the client's
-        let _held = (permit, slot);
+        let _held = (permit, slot, counted);
         let uncounted = Default::default();
         let (from_client, to_client) = match &tunnelled {
             Some(t) => (&t.from_client, &t.to_client),

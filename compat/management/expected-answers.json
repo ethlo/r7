@@ -1,0 +1,349 @@
+[ {
+  "ask" : {
+    "method" : "GET",
+    "path" : "/"
+  },
+  "status" : 200,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Content-Type" : "text/html; charset=utf-8",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : true
+}, {
+  "ask" : {
+    "method" : "GET",
+    "path" : "/",
+    "host" : "localhost:18888",
+    "accept" : "text/html,application/xhtml+xml"
+  },
+  "status" : 200,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Content-Type" : "text/html; charset=utf-8",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : true
+}, {
+  "ask" : {
+    "method" : "GET",
+    "path" : "/",
+    "host" : "localhost:18888",
+    "accept" : "application/json"
+  },
+  "status" : 200,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Content-Type" : "application/json",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : true
+}, {
+  "ask" : {
+    "method" : "GET",
+    "path" : "/any/other",
+    "host" : "LOCALHOST"
+  },
+  "status" : 200,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Content-Type" : "text/html; charset=utf-8",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : true
+}, {
+  "ask" : {
+    "method" : "GET",
+    "path" : "/any/other",
+    "host" : "127.0.0.1:18888",
+    "accept" : "text/html, application/json;q=0.5"
+  },
+  "status" : 200,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Content-Type" : "application/json",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : true
+}, {
+  "ask" : {
+    "method" : "HEAD",
+    "path" : "/",
+    "host" : "r7.example.com"
+  },
+  "status" : 200,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Content-Type" : "text/html; charset=utf-8",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : true
+}, {
+  "ask" : {
+    "method" : "GET",
+    "path" : "/metrics",
+    "host" : "[::1]:18888"
+  },
+  "status" : 200,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Content-Type" : "text/plain; version=0.0.4; charset=utf-8",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : true
+}, {
+  "ask" : {
+    "method" : "GET",
+    "path" : "/metrics",
+    "host" : "R7.example.com.:443",
+    "accept" : "application/json"
+  },
+  "status" : 200,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Content-Type" : "text/plain; version=0.0.4; charset=utf-8",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : true
+}, {
+  "ask" : {
+    "method" : "GET",
+    "path" : "/metrics/",
+    "host" : "localhost"
+  },
+  "status" : 200,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Content-Type" : "text/html; charset=utf-8",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : true
+}, {
+  "ask" : {
+    "method" : "GET",
+    "path" : "/health",
+    "host" : "10.1.2.3"
+  },
+  "status" : 200,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Content-Type" : "application/json",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : true
+}, {
+  "ask" : {
+    "method" : "HEAD",
+    "path" : "/health",
+    "host" : "localhost"
+  },
+  "status" : 200,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Content-Type" : "application/json",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : true
+}, {
+  "ask" : {
+    "method" : "POST",
+    "path" : "/",
+    "host" : "localhost"
+  },
+  "status" : 405,
+  "headers" : {
+    "Allow" : "GET, HEAD",
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : false
+}, {
+  "ask" : {
+    "method" : "DELETE",
+    "path" : "/metrics",
+    "host" : "localhost"
+  },
+  "status" : 405,
+  "headers" : {
+    "Allow" : "GET, HEAD",
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : false
+}, {
+  "ask" : {
+    "method" : "OPTIONS",
+    "path" : "/health",
+    "host" : "localhost"
+  },
+  "status" : 405,
+  "headers" : {
+    "Allow" : "GET, HEAD",
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : false
+}, {
+  "ask" : {
+    "method" : "GET",
+    "path" : "/",
+    "host" : "evil.example.com",
+    "accept" : "application/json"
+  },
+  "status" : 421,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : false
+}, {
+  "ask" : {
+    "method" : "GET",
+    "path" : "/health",
+    "host" : "evil.example.com"
+  },
+  "status" : 421,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : false
+}, {
+  "ask" : {
+    "method" : "POST",
+    "path" : "/",
+    "host" : "evil.example.com"
+  },
+  "status" : 421,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : false
+}, {
+  "ask" : {
+    "method" : "GET",
+    "path" : "/",
+    "host" : "localhost.evil.example.com"
+  },
+  "status" : 421,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : false
+}, {
+  "ask" : {
+    "method" : "GET",
+    "path" : "/",
+    "host" : "1.2.3"
+  },
+  "status" : 421,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : false
+}, {
+  "ask" : {
+    "method" : "GET",
+    "path" : "/",
+    "host" : "256.1.1.1"
+  },
+  "status" : 421,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : false
+}, {
+  "ask" : {
+    "method" : "GET",
+    "path" : "/",
+    "host" : "[not-an-address]"
+  },
+  "status" : 421,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : false
+}, {
+  "ask" : {
+    "method" : "GET",
+    "path" : "/",
+    "host" : ""
+  },
+  "status" : 421,
+  "headers" : {
+    "Cache-Control" : "no-store",
+    "Content-Security-Policy" : "default-src 'none'; script-src <script>; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Referrer-Policy" : "no-referrer",
+    "X-Content-Type-Options" : "nosniff",
+    "X-Frame-Options" : "DENY"
+  },
+  "body" : false
+} ]

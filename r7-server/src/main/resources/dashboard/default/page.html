@@ -1128,6 +1128,8 @@
         const cfg = sys.configuration || {};
         const defaults = sys.configuration_defaults;
         const mem = sys.memory || null;
+        // The gateway in Rust has no heap or collector to report
+        const onJvm = mem && mem.heap_used !== undefined;
         const src = data.route_source || {};
 
         const live = `
@@ -1145,16 +1147,18 @@
         <div class="panel-section">
             <div class="panel-section-title">Resource Pressure</div>
             ${mem ? `
+                ${onJvm ? `
                 ${mRow('HEAP MEMORY',
             `<span class="${getPressureClass(mem.heap_used, mem.heap_max)}">${formatBytes(mem.heap_used)}</span>`,
             true, '', formatBytes(mem.heap_max) + ' MAX')}
                 ${mRow('DIRECT MEMORY (NIO)',
             formatBytes(mem.direct_used),
             false, '', mem.direct_max > 0 ? formatBytes(mem.direct_max) + ' MAX' : 'UNLIMITED')}
+                ` : mRow('RESIDENT MEMORY', formatBytes(mem.resident), true)}
                 ${mRow('FILE DESCRIPTORS',
             `<span class="${getPressureClass(mem.open_fds, mem.max_fds)}">${mem.open_fds.toLocaleString()}</span>`,
             false, '', mem.max_fds > 0 ? mem.max_fds.toLocaleString() + ' MAX' : '--')}
-                ${mRow('TOTAL GC TIME', mem.gc_time_ms.toLocaleString() + ' ms', false, '', formatGcActivity())}
+                ${onJvm ? mRow('TOTAL GC TIME', mem.gc_time_ms.toLocaleString() + ' ms', false, '', formatGcActivity()) : ''}
                 ${mRow('JOURNAL DISK FREE', data.journaling?.available_space != null ? formatBytes(data.journaling.available_space) : '--', false)}
             ` : `<div class="sub text-dim" style="padding: 4px;">Resource data pending...</div>`}
         </div>`;

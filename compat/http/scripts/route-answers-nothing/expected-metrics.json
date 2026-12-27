@@ -1,0 +1,13 @@
+{
+  "f-answers-nothing.client_statuses.500" : 1,
+  "f-answers-nothing.egress.body_bytes" : 21,
+  "f-answers-nothing.egress.header_bytes" : 90,
+  "f-answers-nothing.egress.total_bytes" : 111,
+  "f-answers-nothing.ingress.header_bytes" : 77,
+  "f-answers-nothing.ingress.total_bytes" : 77,
+  "f-answers-nothing.total" : 1,
+  "listener.bytes_received" : 77,
+  "listener.bytes_sent" : 111,
+  "listener.error_count" : 1,
+  "listener.request_count" : 1
+}

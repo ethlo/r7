@@ -12,7 +12,7 @@ use r7_journal::shard::{BACKLOG, STAGE_SIZE};
 use r7_journal_fbs as fbs;
 use r7_server::recording::Journaling;
 use r7_server::reload::Gateway;
-use r7_server::runtime::Runtime;
+use r7_server::runtime::{Runtime, Shared};
 
 const KEY: &str = "compat-fingerprint-key-of-at-least-32-characters";
 
@@ -52,7 +52,15 @@ fn start_with(name: &str, routes: &str, config: fn(&std::path::Path) -> r7_confi
     let snapshot = r7_core::build::build_from("routes.yaml".as_ref(), routes, &env).expect("routes.yaml");
     let journaling = Journaling::open(&config, &env).expect("the journal opens");
     let journal = journaling.journal.clone();
-    let runtime = Runtime::new(&config, &snapshot, Some(journaling)).expect("the routes start");
+    let runtime = Runtime::new(
+        &config,
+        &snapshot,
+        Shared {
+            journaling: Some(journaling),
+            ..Shared::default()
+        },
+    )
+    .expect("the routes start");
     let gateway = Gateway::new(runtime);
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
     listener.set_nonblocking(true).expect("non-blocking");
@@ -581,9 +589,9 @@ fn a_body_larger_than_a_segment_is_journaled_in_pieces() {
     assert!(events.last().is_some_and(|e| e.starts_with("end 200 in=0 out=131072 ")));
 }
 
-/// Cut off while a request filter waits, an exchange still has its route's response rules applied.
-#[test]
-fn an_exchange_cut_off_in_a_filter_is_recorded_by_the_response_rules() {
+/// A gateway whose route `guarded` has a client's request waiting in `JwtAuth`, for keys that take
+/// their time. `rest` is the route's configuration after that filter.
+fn waiting_for_keys(name: &str, rest: &str) -> (Running, TcpStream) {
     use base64::Engine;
     let (reached, waiting) = mpsc::channel();
     let reached = std::sync::Mutex::new(reached);
@@ -592,9 +600,9 @@ fn an_exchange_cut_off_in_a_filter_is_recorded_by_the_response_rules() {
         std::thread::sleep(Duration::from_secs(5));
     });
     let filter = format!(
-        "    filters:\n      - JwtAuth: {{issuer: https://auth.example.com, jwks_url: 'http://127.0.0.1:{port}/keys', audience: a}}\n{ON_5XX}"
+        "    filters:\n      - JwtAuth: {{issuer: https://auth.example.com, jwks_url: 'http://127.0.0.1:{port}/keys', audience: a}}\n{rest}"
     );
-    let gateway = start("filter", &format!("routes:\n{}", route("guarded", port, &filter)));
+    let gateway = start(name, &format!("routes:\n{}", route("guarded", port, &filter)));
     let part = |json: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(json);
     let token = [
         part(r#"{"alg":"RS256","kid":"a"}"#),
@@ -611,6 +619,13 @@ fn an_exchange_cut_off_in_a_filter_is_recorded_by_the_response_rules() {
     waiting
         .recv_timeout(Duration::from_secs(10))
         .expect("the keys are fetched");
+    (gateway, client)
+}
+
+/// Cut off while a request filter waits, an exchange still has its route's response rules applied.
+#[test]
+fn an_exchange_cut_off_in_a_filter_is_recorded_by_the_response_rules() {
+    let (gateway, _client) = waiting_for_keys("filter", ON_5XX);
     let events = gateway.stop();
     assert!(
         events.last().is_some_and(|e| e.starts_with("end 502 ")),
@@ -618,10 +633,22 @@ fn an_exchange_cut_off_in_a_filter_is_recorded_by_the_response_rules() {
     );
 }
 
+/// Cut off before `SimpleMetrics` ran, and journaled nowhere, it is counted by that filter still.
+#[test]
+fn an_exchange_cut_off_before_the_metrics_filter_is_counted() {
+    let (gateway, _client) = waiting_for_keys("filter-metrics", "      - SimpleMetrics: {}\n");
+    let metrics = gateway.gateway.current().shared.metrics.clone();
+    assert!(gateway.stop().is_empty());
+    let [(_, bucket)] = metrics.all().try_into().ok().expect("one route");
+    let view = bucket.view("guarded");
+    assert_eq!(view.request_statistics.client_statuses, [(502, 1)].into());
+    assert_eq!(view.request_statistics.active, 0);
+}
+
 fn runtime(routes: &str) -> Result<r7_server::runtime::Runtime, String> {
     let snapshot = r7_core::build::build_from("routes.yaml".as_ref(), routes, &env).expect("routes.yaml");
     let server = config(&std::env::temp_dir().join("r7-gateway-journal-unopened"));
-    r7_server::runtime::Runtime::new(&server, &snapshot, None)
+    r7_server::runtime::Runtime::new(&server, &snapshot, Shared::default())
 }
 
 /// A route whose rules can only cap a body or say NONE again journals nothing, and needs no

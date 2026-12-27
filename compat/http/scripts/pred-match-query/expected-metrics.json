@@ -1,0 +1,12 @@
+{
+  "listener.bytes_received" : 83,
+  "listener.bytes_sent" : 103,
+  "listener.request_count" : 1,
+  "p-match-query.client_statuses.200" : 1,
+  "p-match-query.egress.body_bytes" : 13,
+  "p-match-query.egress.header_bytes" : 90,
+  "p-match-query.egress.total_bytes" : 103,
+  "p-match-query.ingress.header_bytes" : 83,
+  "p-match-query.ingress.total_bytes" : 83,
+  "p-match-query.total" : 1
+}

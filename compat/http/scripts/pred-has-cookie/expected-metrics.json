@@ -1,0 +1,12 @@
+{
+  "listener.bytes_received" : 90,
+  "listener.bytes_sent" : 102,
+  "listener.request_count" : 1,
+  "p-has-cookie.client_statuses.200" : 1,
+  "p-has-cookie.egress.body_bytes" : 12,
+  "p-has-cookie.egress.header_bytes" : 90,
+  "p-has-cookie.egress.total_bytes" : 102,
+  "p-has-cookie.ingress.header_bytes" : 90,
+  "p-has-cookie.ingress.total_bytes" : 90,
+  "p-has-cookie.total" : 1
+}

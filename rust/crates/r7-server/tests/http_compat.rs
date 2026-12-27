@@ -7,16 +7,20 @@
 //!
 //! `R7_COMPAT_SHOW=1` prints what differs; `R7_COMPAT_ONLY=a,b` runs only the scripts named.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
+use http_body_util::BodyExt;
+use r7_server::management::Management;
 use r7_server::recording::Journaling;
-use r7_server::runtime::Runtime;
+use r7_server::report::Fixed;
+use r7_server::runtime::{Runtime, Shared};
+use serde_json::Value;
 
 const DEFAULT_UPSTREAM_RESPONSE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok";
 const CLIENT_IDLE: Duration = Duration::from_millis(1000);
@@ -570,6 +574,7 @@ struct Gateway {
     port: u16,
     gateway: Arc<r7_server::reload::Gateway>,
     journal: Arc<r7_journal::Journal>,
+    management: Management,
     serving: thread::JoinHandle<()>,
 }
 
@@ -593,8 +598,18 @@ fn start_gateway(env: HashMap<String, String>, listener: std::net::TcpListener) 
     let snapshot = r7_core::build::build_from(&routes_path, &routes, &lookup).expect("routes.yaml loads");
     let journaling = Journaling::open(&config, &lookup).expect("the journal opens");
     let journal = journaling.journal.clone();
-    let runtime = Runtime::new(&config, &snapshot, Some(journaling)).expect("the routes start");
+    let runtime = Runtime::new(
+        &config,
+        &snapshot,
+        Shared {
+            journaling: Some(journaling),
+            ..Shared::default()
+        },
+    )
+    .expect("the routes start");
     let gateway = r7_server::reload::Gateway::new(runtime);
+    let fixed = Fixed::new(&config, Some(&server_path), &routes_path, SystemTime::now(), &lookup);
+    let management = Management::new(gateway.clone(), &config, fixed, &lookup).expect("the management port");
     let served = gateway.clone();
     let port = listener.local_addr().expect("address").port();
     listener.set_nonblocking(true).expect("nonblocking");
@@ -613,7 +628,86 @@ fn start_gateway(env: HashMap<String, String>, listener: std::net::TcpListener) 
         port,
         gateway,
         journal,
+        management,
         serving,
+    }
+}
+
+// --- The counters ----------------------------------------------------------------------------
+
+/// Every counter of the management port's status by its path, as Java's `ScriptMetrics` takes it.
+fn counters(management: &Management) -> BTreeMap<String, i64> {
+    management.render();
+    let request = hyper::Request::get("/").header("Accept", "application/json").body(());
+    let answer = management.answer(&request.expect("a request")).into_body();
+    let tokio = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("a runtime");
+    let body = tokio.block_on(answer.collect()).expect("readable");
+    let status: Value = serde_json::from_slice(&body.to_bytes()).expect("JSON");
+    let mut now = BTreeMap::new();
+    let number = |value: &Value| value.as_i64().expect("a number");
+    now.insert("unrouted_requests".to_owned(), number(&status["unrouted_requests"]));
+    for name in [
+        "request_count",
+        "error_count",
+        "bytes_sent",
+        "bytes_received",
+        "active_requests",
+    ] {
+        now.insert(
+            format!("listener.{name}"),
+            number(&status["connector_statistics"][name]),
+        );
+    }
+    for route in status["route_metrics"].as_array().expect("routes") {
+        let id = route["id"].as_str().expect("an id");
+        collect(id, &route["request_statistics"], &mut now);
+        for way in ["ingress", "egress"] {
+            collect(&format!("{id}.{way}"), &route["traffic_flow"][way], &mut now);
+        }
+    }
+    now
+}
+
+fn collect(path: &str, node: &Value, into: &mut BTreeMap<String, i64>) {
+    for (name, value) in node.as_object().expect("an object") {
+        let name = format!("{path}.{name}");
+        if value.is_object() {
+            collect(&name, value, into);
+        } else if let Some(number) = value.as_i64() {
+            into.insert(name, number);
+        }
+    }
+}
+
+/// What was added to the counters, compared with what Java's gateway adds to them.
+fn check_counters(
+    expected_file: &Path,
+    before: &BTreeMap<String, i64>,
+    now: &BTreeMap<String, i64>,
+    problems: &mut Vec<String>,
+) {
+    let added: BTreeMap<String, i64> = now
+        .iter()
+        .map(|(name, value)| (name.clone(), value - before.get(name).unwrap_or(&0)))
+        .filter(|(_, difference)| *difference != 0)
+        .collect();
+    let expected = std::fs::read_to_string(expected_file).expect("expected-metrics.json");
+    let expected: BTreeMap<String, i64> = serde_json::from_str(&expected).expect("JSON");
+    let names: BTreeSet<&String> = expected.keys().chain(added.keys()).collect();
+    // What Helidon refuses never reaches the Java gateway; what hyper lets through and r7 refuses
+    // is a request its listener counts
+    let refused_by_helidon = expected.is_empty();
+    // Read from the upstream, and not sent: a 204 or 304 has no body. Java counts it as sent
+    let unsent = expected.keys().any(|n| n.ends_with(".client_statuses.204"));
+    for name in names {
+        let (java, rust) = (expected.get(name).unwrap_or(&0), added.get(name).unwrap_or(&0));
+        let allowed = name.starts_with("listener.") && refused_by_helidon
+            || name == "listener.bytes_sent" && unsent && rust < java;
+        if java != rust && !allowed {
+            problems.push(format!("{name}: expected {java}, was {rust}"));
+        }
     }
 }
 
@@ -885,6 +979,7 @@ fn compat_http_scripts() {
     let mut passing = BTreeSet::new();
     let mut failing = Vec::new();
     let mut converged = Vec::new();
+    let mut before = counters(&gateway.management);
     for dir in &scripts {
         let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
         if only.as_deref().is_some_and(|o| !o.split(',').any(|n| n == name)) {
@@ -925,6 +1020,11 @@ fn compat_http_scripts() {
             false,
             &mut problems,
         );
+        let now = counters(&gateway.management);
+        if !divergent.contains(&name) {
+            check_counters(&dir.join("expected-metrics.json"), &before, &now, &mut problems);
+        }
+        before = now;
         if divergent.contains(&name) {
             if problems.is_empty() {
                 converged.push(name);

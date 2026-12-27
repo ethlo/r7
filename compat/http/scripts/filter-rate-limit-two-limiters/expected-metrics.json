@@ -1,0 +1,14 @@
+{
+  "f-two-limiters.client_statuses.200" : 1,
+  "f-two-limiters.egress.body_bytes" : 2,
+  "f-two-limiters.egress.header_bytes" : 109,
+  "f-two-limiters.egress.total_bytes" : 111,
+  "f-two-limiters.ingress.header_bytes" : 76,
+  "f-two-limiters.ingress.total_bytes" : 76,
+  "f-two-limiters.total" : 1,
+  "f-two-limiters.upstream" : 1,
+  "f-two-limiters.upstream_statuses.200" : 1,
+  "listener.bytes_received" : 76,
+  "listener.bytes_sent" : 111,
+  "listener.request_count" : 1
+}

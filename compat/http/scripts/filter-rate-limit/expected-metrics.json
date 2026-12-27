@@ -1,0 +1,15 @@
+{
+  "f-rate-limit.client_statuses.200" : 1,
+  "f-rate-limit.client_statuses.429" : 1,
+  "f-rate-limit.egress.body_bytes" : 21,
+  "f-rate-limit.egress.header_bytes" : 266,
+  "f-rate-limit.egress.total_bytes" : 287,
+  "f-rate-limit.ingress.header_bytes" : 123,
+  "f-rate-limit.ingress.total_bytes" : 123,
+  "f-rate-limit.total" : 2,
+  "f-rate-limit.upstream" : 1,
+  "f-rate-limit.upstream_statuses.200" : 1,
+  "listener.bytes_received" : 123,
+  "listener.bytes_sent" : 287,
+  "listener.request_count" : 2
+}

@@ -1,0 +1,14 @@
+{
+  "listener.bytes_received" : 73,
+  "listener.bytes_sent" : 78,
+  "listener.request_count" : 1,
+  "strip.client_statuses.200" : 1,
+  "strip.egress.body_bytes" : 2,
+  "strip.egress.header_bytes" : 76,
+  "strip.egress.total_bytes" : 78,
+  "strip.ingress.header_bytes" : 73,
+  "strip.ingress.total_bytes" : 73,
+  "strip.total" : 1,
+  "strip.upstream" : 1,
+  "strip.upstream_statuses.200" : 1
+}

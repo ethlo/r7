@@ -1,0 +1,1332 @@
+{
+  "rendered_at" : "<time>",
+  "system" : {
+    "version" : "<version>",
+    "uptime" : "<duration>",
+    "started_at" : "<time>",
+    "configuration" : {
+      "server" : {
+        "host" : "127.0.0.1",
+        "port" : "<gateway-port>",
+        "max_connections" : 500,
+        "idle_timeout" : "30s",
+        "backlog" : 1000
+      },
+      "management" : {
+        "host" : "127.0.0.1",
+        "port" : "<management-port>",
+        "request_parse_timeout" : "2s",
+        "idle_timeout" : "30s",
+        "max_connections" : 64,
+        "allowed_hosts" : [ "r7.example.com" ]
+      },
+      "http" : {
+        "enable_http2" : false,
+        "request_parse_timeout" : "2s"
+      },
+      "proxy" : {
+        "max_connections_per_target" : 4096,
+        "max_queue_size" : 1000,
+        "max_request_time" : "1m",
+        "ttl" : "30s"
+      },
+      "limits" : {
+        "max_header_size" : "8kb",
+        "max_header_count" : 50,
+        "max_entity_size" : "2mb",
+        "trusted_proxies" : [ "127.0.0.1/32" ]
+      },
+      "storage" : {
+        "work_dir" : "<work-dir>",
+        "shard_count" : 2,
+        "shard_size" : "1mb",
+        "pre_fault" : false,
+        "journal_security" : {
+          "additional_safe_request_headers" : [ "X-Tenant" ],
+          "additional_safe_response_headers" : [ ],
+          "safe_request_headers" : [ ],
+          "safe_response_headers" : [ ],
+          "safe_query_parameters" : [ ],
+          "safe_query_parameters_case_sensitive" : false
+        },
+        "compression" : "zstd",
+        "compression_level" : 1
+      }
+    },
+    "configuration_defaults" : {
+      "server" : {
+        "host" : "0.0.0.0",
+        "port" : 8888,
+        "max_connections" : 20000,
+        "idle_timeout" : "30s",
+        "backlog" : 1000
+      },
+      "management" : {
+        "host" : "127.0.0.1",
+        "port" : 18888,
+        "request_parse_timeout" : "2s",
+        "idle_timeout" : "30s",
+        "max_connections" : 64,
+        "allowed_hosts" : [ ]
+      },
+      "http" : {
+        "enable_http2" : false,
+        "request_parse_timeout" : "2s"
+      },
+      "proxy" : {
+        "max_connections_per_target" : 4096,
+        "max_queue_size" : 1000,
+        "max_request_time" : "1m",
+        "ttl" : "30s"
+      },
+      "limits" : {
+        "max_header_size" : "8kb",
+        "max_header_count" : 50,
+        "max_entity_size" : "2mb",
+        "trusted_proxies" : [ ]
+      },
+      "storage" : {
+        "work_dir" : "journals",
+        "shard_count" : "<processors>",
+        "shard_size" : "200mb",
+        "pre_fault" : false,
+        "journal_security" : {
+          "additional_safe_request_headers" : [ ],
+          "additional_safe_response_headers" : [ ],
+          "safe_request_headers" : [ ],
+          "safe_response_headers" : [ ],
+          "safe_query_parameters" : [ ],
+          "safe_query_parameters_case_sensitive" : false
+        },
+        "compression" : "zstd",
+        "compression_level" : 1
+      }
+    },
+    "configuration_file" : "<directory>/server.yaml",
+    "memory" : "<memory>"
+  },
+  "connector_statistics" : {
+    "request_count" : 13,
+    "bytes_sent" : 1993,
+    "bytes_received" : 1144,
+    "error_count" : 0,
+    "processing_time_nanos" : "<number>",
+    "max_processing_time_nanos" : "<number>",
+    "active_connections" : 0,
+    "max_active_connections" : 1,
+    "active_requests" : 0,
+    "max_active_requests" : 1
+  },
+  "journaling" : {
+    "available_space" : "<number>",
+    "shards" : [ {
+      "shard" : 0,
+      "bytes_placed" : "<number>",
+      "failure" : null
+    }, {
+      "shard" : 1,
+      "bytes_placed" : "<number>",
+      "failure" : null
+    } ]
+  },
+  "route_metrics" : [ {
+    "id" : "all-down",
+    "request_statistics" : {
+      "total" : 1,
+      "active" : 0,
+      "websocket_total" : 0,
+      "websocket_active" : 0,
+      "last_active" : "<time>",
+      "upstream_statuses" : { },
+      "client_statuses" : {
+        "503" : 1
+      },
+      "upstream" : 0
+    },
+    "traffic_flow" : {
+      "ingress" : {
+        "header_bytes" : 87,
+        "body_bytes" : 0,
+        "total_bytes" : 87
+      },
+      "egress" : {
+        "header_bytes" : 143,
+        "body_bytes" : 52,
+        "total_bytes" : 195
+      },
+      "journal_storage_bytes" : "<number>"
+    },
+    "performance_telemetry" : {
+      "average_latency" : "<duration>"
+    },
+    "sparkline_data" : {
+      "metadata" : {
+        "capacity" : 10,
+        "interval" : "1m"
+      },
+      "success_rate" : 0,
+      "success" : 10,
+      "client_error_rate" : 0,
+      "client_error" : 10,
+      "server_error_rate" : 0,
+      "server_error" : 10
+    },
+    "latency" : "<latencies>"
+  }, {
+    "id" : "half-down",
+    "request_statistics" : {
+      "total" : 1,
+      "active" : 0,
+      "websocket_total" : 0,
+      "websocket_active" : 0,
+      "last_active" : "<time>",
+      "upstream_statuses" : {
+        "200" : 1
+      },
+      "client_statuses" : {
+        "200" : 1
+      },
+      "upstream" : 1
+    },
+    "traffic_flow" : {
+      "ingress" : {
+        "header_bytes" : 88,
+        "body_bytes" : 0,
+        "total_bytes" : 88
+      },
+      "egress" : {
+        "header_bytes" : 114,
+        "body_bytes" : 2,
+        "total_bytes" : 116
+      },
+      "journal_storage_bytes" : "<number>"
+    },
+    "performance_telemetry" : {
+      "average_latency" : "<duration>"
+    },
+    "sparkline_data" : {
+      "metadata" : {
+        "capacity" : 10,
+        "interval" : "1m"
+      },
+      "success_rate" : 0,
+      "success" : 10,
+      "client_error_rate" : 0,
+      "client_error" : 10,
+      "server_error_rate" : 0,
+      "server_error" : 10
+    },
+    "latency" : "<latencies>"
+  }, {
+    "id" : "limited",
+    "request_statistics" : {
+      "total" : 2,
+      "active" : 0,
+      "websocket_total" : 0,
+      "websocket_active" : 0,
+      "last_active" : "<time>",
+      "upstream_statuses" : { },
+      "client_statuses" : {
+        "200" : 1,
+        "429" : 1
+      },
+      "upstream" : 0
+    },
+    "traffic_flow" : {
+      "ingress" : {
+        "header_bytes" : 172,
+        "body_bytes" : 0,
+        "total_bytes" : 172
+      },
+      "egress" : {
+        "header_bytes" : 305,
+        "body_bytes" : 26,
+        "total_bytes" : 331
+      },
+      "journal_storage_bytes" : "<number>"
+    },
+    "performance_telemetry" : {
+      "average_latency" : "<duration>"
+    },
+    "sparkline_data" : {
+      "metadata" : {
+        "capacity" : 10,
+        "interval" : "1m"
+      },
+      "success_rate" : 0,
+      "success" : 10,
+      "client_error_rate" : 0,
+      "client_error" : 10,
+      "server_error_rate" : 0,
+      "server_error" : 10
+    },
+    "latency" : "<latencies>"
+  }, {
+    "id" : "proxied",
+    "request_statistics" : {
+      "total" : 3,
+      "active" : 0,
+      "websocket_total" : 0,
+      "websocket_active" : 0,
+      "last_active" : "<time>",
+      "upstream_statuses" : {
+        "200" : 3
+      },
+      "client_statuses" : {
+        "200" : 3
+      },
+      "upstream" : 3
+    },
+    "traffic_flow" : {
+      "ingress" : {
+        "header_bytes" : 265,
+        "body_bytes" : 0,
+        "total_bytes" : 265
+      },
+      "egress" : {
+        "header_bytes" : 387,
+        "body_bytes" : 6,
+        "total_bytes" : 393
+      },
+      "journal_storage_bytes" : "<number>"
+    },
+    "performance_telemetry" : {
+      "average_latency" : "<duration>"
+    },
+    "sparkline_data" : {
+      "metadata" : {
+        "capacity" : 10,
+        "interval" : "1m"
+      },
+      "success_rate" : 0,
+      "success" : 10,
+      "client_error_rate" : 0,
+      "client_error" : 10,
+      "server_error_rate" : 0,
+      "server_error" : 10
+    },
+    "latency" : "<latencies>"
+  }, {
+    "id" : "quoted \"id\"",
+    "request_statistics" : {
+      "total" : 1,
+      "active" : 0,
+      "websocket_total" : 0,
+      "websocket_active" : 0,
+      "last_active" : "<time>",
+      "upstream_statuses" : { },
+      "client_statuses" : {
+        "418" : 1
+      },
+      "upstream" : 0
+    },
+    "traffic_flow" : {
+      "ingress" : {
+        "header_bytes" : 85,
+        "body_bytes" : 0,
+        "total_bytes" : 85
+      },
+      "egress" : {
+        "header_bytes" : 143,
+        "body_bytes" : 3,
+        "total_bytes" : 146
+      },
+      "journal_storage_bytes" : "<number>"
+    },
+    "performance_telemetry" : {
+      "average_latency" : "<duration>"
+    },
+    "sparkline_data" : {
+      "metadata" : {
+        "capacity" : 10,
+        "interval" : "1m"
+      },
+      "success_rate" : 0,
+      "success" : 10,
+      "client_error_rate" : 0,
+      "client_error" : 10,
+      "server_error_rate" : 0,
+      "server_error" : 10
+    },
+    "latency" : "<latencies>"
+  }, {
+    "id" : "shared-a",
+    "request_statistics" : {
+      "total" : 3,
+      "active" : 0,
+      "websocket_total" : 0,
+      "websocket_active" : 0,
+      "last_active" : "<time>",
+      "upstream_statuses" : { },
+      "client_statuses" : {
+        "503" : 3
+      },
+      "upstream" : 2
+    },
+    "traffic_flow" : {
+      "ingress" : {
+        "header_bytes" : 267,
+        "body_bytes" : 0,
+        "total_bytes" : 267
+      },
+      "egress" : {
+        "header_bytes" : 429,
+        "body_bytes" : 86,
+        "total_bytes" : 515
+      },
+      "journal_storage_bytes" : "<number>"
+    },
+    "performance_telemetry" : {
+      "average_latency" : "<duration>"
+    },
+    "sparkline_data" : {
+      "metadata" : {
+        "capacity" : 10,
+        "interval" : "1m"
+      },
+      "success_rate" : 0,
+      "success" : 10,
+      "client_error_rate" : 0,
+      "client_error" : 10,
+      "server_error_rate" : 0,
+      "server_error" : 10
+    },
+    "latency" : "<latencies>"
+  }, {
+    "id" : "shared-b",
+    "request_statistics" : {
+      "total" : 1,
+      "active" : 0,
+      "websocket_total" : 0,
+      "websocket_active" : 0,
+      "last_active" : "<time>",
+      "upstream_statuses" : { },
+      "client_statuses" : {
+        "429" : 1
+      },
+      "upstream" : 0
+    },
+    "traffic_flow" : {
+      "ingress" : {
+        "header_bytes" : 89,
+        "body_bytes" : 0,
+        "total_bytes" : 89
+      },
+      "egress" : {
+        "header_bytes" : 162,
+        "body_bytes" : 19,
+        "total_bytes" : 181
+      },
+      "journal_storage_bytes" : "<number>"
+    },
+    "performance_telemetry" : {
+      "average_latency" : "<duration>"
+    },
+    "sparkline_data" : {
+      "metadata" : {
+        "capacity" : 10,
+        "interval" : "1m"
+      },
+      "success_rate" : 0,
+      "success" : 10,
+      "client_error_rate" : 0,
+      "client_error" : 10,
+      "server_error_rate" : 0,
+      "server_error" : 10
+    },
+    "latency" : "<latencies>"
+  } ],
+  "unrouted_requests" : 1,
+  "unrouted_journal" : {
+    "request_level" : "HEADERS",
+    "response_level" : "NONE",
+    "request_truncate_body_at" : null,
+    "response_truncate_body_at" : null,
+    "rules" : [ ]
+  },
+  "upstream_health" : {
+    "all-down" : {
+      "http://127.0.0.1:<dead-port>" : false
+    },
+    "forced-down" : {
+      "http://127.0.0.1:<upstream-port>" : false
+    },
+    "forced-up" : {
+      "http://127.0.0.1:<dead-port>" : true
+    },
+    "half-down" : {
+      "http://127.0.0.1:<upstream-port>" : true,
+      "http://127.0.0.1:<dead-port>" : false
+    },
+    "proxied" : { },
+    "shared-a" : { },
+    "shared-b" : { }
+  },
+  "route_version" : "compat-management",
+  "route_source_digest" : "d2b6e4c4ba65df586d3a953e90c14502bf839c059d70703bd33413f8e8a99513",
+  "route_source" : {
+    "file" : "<directory>/routes.yaml",
+    "loaded_at" : "<time>",
+    "rejected_at" : null
+  },
+  "route_configs" : [ {
+    "id" : "limited",
+    "group" : null,
+    "order" : 1,
+    "match" : {
+      "name" : "PathPrefix",
+      "summary" : "PathPrefix: /limited",
+      "children" : [ ]
+    },
+    "journal" : {
+      "request_level" : "METADATA",
+      "response_level" : "METADATA",
+      "request_truncate_body_at" : null,
+      "response_truncate_body_at" : null,
+      "rules" : [ ]
+    },
+    "upstream" : null,
+    "filters" : [ {
+      "name" : "RateLimiter",
+      "args" : {
+        "capacity" : 1,
+        "refill_tokens" : 1,
+        "refill_period" : "1h",
+        "max_buckets" : 1
+      }
+    }, {
+      "name" : "ReturnResponse",
+      "args" : {
+        "status" : 200,
+        "body" : "limited"
+      }
+    } ],
+    "filter_nodes" : {
+      "name" : "SimpleMetrics",
+      "summary" : "SimpleMetrics",
+      "level" : "root",
+      "on_client_request" : true,
+      "on_upstream_request" : false,
+      "on_client_response" : true,
+      "on_completed" : true,
+      "status" : null,
+      "child" : {
+        "name" : "RateLimiter",
+        "summary" : "RateLimiter[capacity=1000, refill_tokens=1, refill_period=1h]",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : false,
+        "status" : {
+          "health" : "OK",
+          "detail" : null,
+          "values" : {
+            "rejected_requests" : 0,
+            "tracked_clients" : 1
+          }
+        },
+        "child" : {
+          "name" : "RateLimiter",
+          "summary" : "RateLimiter[capacity=1, refill_tokens=1, refill_period=1h]",
+          "level" : "route",
+          "on_client_request" : true,
+          "on_upstream_request" : false,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : {
+            "health" : "WARN",
+            "detail" : "Tracking max_buckets (1) clients: idle ones are evicted early",
+            "values" : {
+              "rejected_requests" : 1,
+              "tracked_clients" : 1
+            }
+          },
+          "child" : {
+            "name" : "ReturnResponse",
+            "summary" : "ReturnResponse: 200 [text/plain; charset=utf-8]",
+            "level" : "route",
+            "on_client_request" : true,
+            "on_upstream_request" : false,
+            "on_client_response" : false,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "upstream",
+              "summary" : "None",
+              "level" : "route",
+              "on_client_request" : false,
+              "on_upstream_request" : false,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : null
+            }
+          }
+        }
+      }
+    }
+  }, {
+    "id" : "all-down",
+    "group" : null,
+    "order" : 2,
+    "match" : {
+      "name" : "PathPrefix",
+      "summary" : "PathPrefix: /all-down",
+      "children" : [ ]
+    },
+    "journal" : {
+      "request_level" : "METADATA",
+      "response_level" : "METADATA",
+      "request_truncate_body_at" : null,
+      "response_truncate_body_at" : null,
+      "rules" : [ ]
+    },
+    "upstream" : {
+      "targets" : [ "http://127.0.0.1:<dead-port>" ],
+      "read_timeout" : "30s",
+      "connect_timeout" : "5s",
+      "health_check" : {
+        "path" : "/health",
+        "interval" : "200ms",
+        "fall" : 1,
+        "rise" : 2,
+        "override" : "NONE"
+      },
+      "fallback_route_id" : null,
+      "preserve_host" : false
+    },
+    "filters" : [ ],
+    "filter_nodes" : {
+      "name" : "SimpleMetrics",
+      "summary" : "SimpleMetrics",
+      "level" : "root",
+      "on_client_request" : true,
+      "on_upstream_request" : false,
+      "on_client_response" : true,
+      "on_completed" : true,
+      "status" : null,
+      "child" : {
+        "name" : "RateLimiter",
+        "summary" : "RateLimiter[capacity=1000, refill_tokens=1, refill_period=1h]",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : false,
+        "status" : {
+          "health" : "OK",
+          "detail" : null,
+          "values" : {
+            "rejected_requests" : 0,
+            "tracked_clients" : 1
+          }
+        },
+        "child" : {
+          "name" : "upstream",
+          "summary" : "http://127.0.0.1:<dead-port>",
+          "level" : "route",
+          "on_client_request" : false,
+          "on_upstream_request" : false,
+          "on_client_response" : false,
+          "on_completed" : false,
+          "status" : {
+            "health" : "ERROR",
+            "detail" : "1 of 1 target down",
+            "values" : {
+              "targets_up" : 0,
+              "targets_down" : 1
+            }
+          },
+          "child" : null
+        }
+      }
+    }
+  }, {
+    "id" : "half-down",
+    "group" : null,
+    "order" : 3,
+    "match" : {
+      "name" : "PathPrefix",
+      "summary" : "PathPrefix: /half-down",
+      "children" : [ ]
+    },
+    "journal" : {
+      "request_level" : "METADATA",
+      "response_level" : "METADATA",
+      "request_truncate_body_at" : null,
+      "response_truncate_body_at" : null,
+      "rules" : [ ]
+    },
+    "upstream" : {
+      "targets" : [ "http://127.0.0.1:<upstream-port>", "http://127.0.0.1:<dead-port>" ],
+      "read_timeout" : "30s",
+      "connect_timeout" : "5s",
+      "health_check" : {
+        "path" : "/health",
+        "interval" : "200ms",
+        "fall" : 1,
+        "rise" : 2,
+        "override" : "NONE"
+      },
+      "fallback_route_id" : null,
+      "preserve_host" : false
+    },
+    "filters" : [ ],
+    "filter_nodes" : {
+      "name" : "SimpleMetrics",
+      "summary" : "SimpleMetrics",
+      "level" : "root",
+      "on_client_request" : true,
+      "on_upstream_request" : false,
+      "on_client_response" : true,
+      "on_completed" : true,
+      "status" : null,
+      "child" : {
+        "name" : "RateLimiter",
+        "summary" : "RateLimiter[capacity=1000, refill_tokens=1, refill_period=1h]",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : false,
+        "status" : {
+          "health" : "OK",
+          "detail" : null,
+          "values" : {
+            "rejected_requests" : 0,
+            "tracked_clients" : 1
+          }
+        },
+        "child" : {
+          "name" : "upstream",
+          "summary" : "http://127.0.0.1:<upstream-port>, http://127.0.0.1:<dead-port>",
+          "level" : "route",
+          "on_client_request" : false,
+          "on_upstream_request" : false,
+          "on_client_response" : false,
+          "on_completed" : false,
+          "status" : {
+            "health" : "WARN",
+            "detail" : "1 of 2 targets down",
+            "values" : {
+              "targets_up" : 1,
+              "targets_down" : 1
+            }
+          },
+          "child" : null
+        }
+      }
+    }
+  }, {
+    "id" : "forced-down",
+    "group" : null,
+    "order" : 4,
+    "match" : {
+      "name" : "PathPrefix",
+      "summary" : "PathPrefix: /forced-down",
+      "children" : [ ]
+    },
+    "journal" : {
+      "request_level" : "METADATA",
+      "response_level" : "METADATA",
+      "request_truncate_body_at" : null,
+      "response_truncate_body_at" : null,
+      "rules" : [ ]
+    },
+    "upstream" : {
+      "targets" : [ "http://127.0.0.1:<upstream-port>" ],
+      "read_timeout" : "30s",
+      "connect_timeout" : "5s",
+      "health_check" : {
+        "path" : "/health",
+        "interval" : "10s",
+        "fall" : 2,
+        "rise" : 2,
+        "override" : "FORCE_DOWN"
+      },
+      "fallback_route_id" : null,
+      "preserve_host" : false
+    },
+    "filters" : [ ],
+    "filter_nodes" : {
+      "name" : "SimpleMetrics",
+      "summary" : "SimpleMetrics",
+      "level" : "root",
+      "on_client_request" : true,
+      "on_upstream_request" : false,
+      "on_client_response" : true,
+      "on_completed" : true,
+      "status" : null,
+      "child" : {
+        "name" : "RateLimiter",
+        "summary" : "RateLimiter[capacity=1000, refill_tokens=1, refill_period=1h]",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : false,
+        "status" : {
+          "health" : "OK",
+          "detail" : null,
+          "values" : {
+            "rejected_requests" : 0,
+            "tracked_clients" : 1
+          }
+        },
+        "child" : {
+          "name" : "upstream",
+          "summary" : "http://127.0.0.1:<upstream-port>",
+          "level" : "route",
+          "on_client_request" : false,
+          "on_upstream_request" : false,
+          "on_client_response" : false,
+          "on_completed" : false,
+          "status" : {
+            "health" : "ERROR",
+            "detail" : "1 of 1 target down",
+            "values" : {
+              "targets_up" : 0,
+              "targets_down" : 1
+            }
+          },
+          "child" : null
+        }
+      }
+    }
+  }, {
+    "id" : "forced-up",
+    "group" : null,
+    "order" : 5,
+    "match" : {
+      "name" : "PathPrefix",
+      "summary" : "PathPrefix: /forced-up",
+      "children" : [ ]
+    },
+    "journal" : {
+      "request_level" : "METADATA",
+      "response_level" : "METADATA",
+      "request_truncate_body_at" : null,
+      "response_truncate_body_at" : null,
+      "rules" : [ ]
+    },
+    "upstream" : {
+      "targets" : [ "http://127.0.0.1:<dead-port>" ],
+      "read_timeout" : "30s",
+      "connect_timeout" : "5s",
+      "health_check" : {
+        "path" : "/health",
+        "interval" : "10s",
+        "fall" : 2,
+        "rise" : 2,
+        "override" : "FORCE_UP"
+      },
+      "fallback_route_id" : null,
+      "preserve_host" : false
+    },
+    "filters" : [ ],
+    "filter_nodes" : {
+      "name" : "SimpleMetrics",
+      "summary" : "SimpleMetrics",
+      "level" : "root",
+      "on_client_request" : true,
+      "on_upstream_request" : false,
+      "on_client_response" : true,
+      "on_completed" : true,
+      "status" : null,
+      "child" : {
+        "name" : "RateLimiter",
+        "summary" : "RateLimiter[capacity=1000, refill_tokens=1, refill_period=1h]",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : false,
+        "status" : {
+          "health" : "OK",
+          "detail" : null,
+          "values" : {
+            "rejected_requests" : 0,
+            "tracked_clients" : 1
+          }
+        },
+        "child" : {
+          "name" : "upstream",
+          "summary" : "http://127.0.0.1:<dead-port>",
+          "level" : "route",
+          "on_client_request" : false,
+          "on_upstream_request" : false,
+          "on_client_response" : false,
+          "on_completed" : false,
+          "status" : {
+            "health" : "OK",
+            "detail" : null,
+            "values" : {
+              "targets_up" : 1,
+              "targets_down" : 0
+            }
+          },
+          "child" : null
+        }
+      }
+    }
+  }, {
+    "id" : "shared-a",
+    "group" : "shared",
+    "order" : 6,
+    "match" : {
+      "name" : "and",
+      "summary" : "and",
+      "children" : [ {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /shared",
+        "children" : [ ]
+      }, {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /shared/a",
+        "children" : [ ]
+      } ]
+    },
+    "journal" : {
+      "request_level" : "METADATA",
+      "response_level" : "METADATA",
+      "request_truncate_body_at" : null,
+      "response_truncate_body_at" : null,
+      "rules" : [ ]
+    },
+    "upstream" : {
+      "targets" : [ "http://127.0.0.1:<dead-port>" ],
+      "read_timeout" : "30s",
+      "connect_timeout" : "5s",
+      "health_check" : null,
+      "fallback_route_id" : null,
+      "preserve_host" : false
+    },
+    "filters" : [ {
+      "name" : "CircuitBreaker",
+      "args" : {
+        "failure_threshold" : 2,
+        "cooldown_period" : "1h"
+      }
+    } ],
+    "filter_nodes" : {
+      "name" : "SimpleMetrics",
+      "summary" : "SimpleMetrics",
+      "level" : "root",
+      "on_client_request" : true,
+      "on_upstream_request" : false,
+      "on_client_response" : true,
+      "on_completed" : true,
+      "status" : null,
+      "child" : {
+        "name" : "RateLimiter",
+        "summary" : "RateLimiter[capacity=1000, refill_tokens=1, refill_period=1h]",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : false,
+        "status" : {
+          "health" : "OK",
+          "detail" : null,
+          "values" : {
+            "rejected_requests" : 0,
+            "tracked_clients" : 1
+          }
+        },
+        "child" : {
+          "name" : "RateLimiter",
+          "summary" : "RateLimiter[capacity=3, refill_tokens=1, refill_period=1h]",
+          "level" : "group",
+          "on_client_request" : true,
+          "on_upstream_request" : false,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : {
+            "health" : "OK",
+            "detail" : null,
+            "values" : {
+              "rejected_requests" : 1,
+              "tracked_clients" : 1
+            }
+          },
+          "child" : {
+            "name" : "CircuitBreaker",
+            "summary" : "CircuitBreaker[failure_threshold=2, cooldown_period=1h, slow_call=off]",
+            "level" : "route",
+            "on_client_request" : true,
+            "on_upstream_request" : false,
+            "on_client_response" : false,
+            "on_completed" : true,
+            "status" : {
+              "health" : "ERROR",
+              "detail" : "Open since <time>",
+              "values" : {
+                "consecutive_failures" : 0,
+                "rejected_requests" : 1
+              }
+            },
+            "child" : {
+              "name" : "upstream",
+              "summary" : "http://127.0.0.1:<dead-port>",
+              "level" : "route",
+              "on_client_request" : false,
+              "on_upstream_request" : false,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : null
+            }
+          }
+        }
+      }
+    }
+  }, {
+    "id" : "shared-b",
+    "group" : "shared",
+    "order" : 7,
+    "match" : {
+      "name" : "and",
+      "summary" : "and",
+      "children" : [ {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /shared",
+        "children" : [ ]
+      }, {
+        "name" : "PathPrefix",
+        "summary" : "PathPrefix: /shared/b",
+        "children" : [ ]
+      } ]
+    },
+    "journal" : {
+      "request_level" : "METADATA",
+      "response_level" : "METADATA",
+      "request_truncate_body_at" : null,
+      "response_truncate_body_at" : null,
+      "rules" : [ ]
+    },
+    "upstream" : {
+      "targets" : [ "http://127.0.0.1:<dead-port>" ],
+      "read_timeout" : "30s",
+      "connect_timeout" : "5s",
+      "health_check" : null,
+      "fallback_route_id" : null,
+      "preserve_host" : false
+    },
+    "filters" : [ {
+      "name" : "AddRequestHeader",
+      "args" : {
+        "name" : "X-B",
+        "value" : "******"
+      }
+    } ],
+    "filter_nodes" : {
+      "name" : "SimpleMetrics",
+      "summary" : "SimpleMetrics",
+      "level" : "root",
+      "on_client_request" : true,
+      "on_upstream_request" : false,
+      "on_client_response" : true,
+      "on_completed" : true,
+      "status" : null,
+      "child" : {
+        "name" : "RateLimiter",
+        "summary" : "RateLimiter[capacity=1000, refill_tokens=1, refill_period=1h]",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : false,
+        "status" : {
+          "health" : "OK",
+          "detail" : null,
+          "values" : {
+            "rejected_requests" : 0,
+            "tracked_clients" : 1
+          }
+        },
+        "child" : {
+          "name" : "RateLimiter",
+          "summary" : "RateLimiter[capacity=3, refill_tokens=1, refill_period=1h]",
+          "level" : "group",
+          "on_client_request" : true,
+          "on_upstream_request" : false,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : {
+            "health" : "OK",
+            "detail" : null,
+            "values" : {
+              "rejected_requests" : 1,
+              "tracked_clients" : 1
+            }
+          },
+          "child" : {
+            "name" : "AddRequestHeader",
+            "summary" : "AddRequestHeader: X-B: ******",
+            "level" : "route",
+            "on_client_request" : false,
+            "on_upstream_request" : true,
+            "on_client_response" : false,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "upstream",
+              "summary" : "http://127.0.0.1:<dead-port>",
+              "level" : "route",
+              "on_client_request" : false,
+              "on_upstream_request" : false,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : null
+            }
+          }
+        }
+      }
+    }
+  }, {
+    "id" : "proxied",
+    "group" : null,
+    "order" : 8,
+    "match" : {
+      "name" : "PathPrefix",
+      "summary" : "PathPrefix: /proxied",
+      "children" : [ ]
+    },
+    "journal" : {
+      "request_level" : "METADATA",
+      "response_level" : "METADATA",
+      "request_truncate_body_at" : null,
+      "response_truncate_body_at" : null,
+      "rules" : [ {
+        "stage" : "on_request",
+        "label" : "routes.proxied.journal.on_request[0]",
+        "path" : "routes.proxied.journal.on_request[0]",
+        "request" : "FULL",
+        "response" : null,
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rule_errors" : 0,
+        "may_be_overridden_by" : { }
+      }, {
+        "stage" : "on_response",
+        "label" : "routes.proxied.journal.on_response[0]",
+        "path" : "routes.proxied.journal.on_response[0]",
+        "request" : null,
+        "response" : "FULL",
+        "request_truncate_body_at" : null,
+        "response_truncate_body_at" : null,
+        "rule_errors" : 0,
+        "may_be_overridden_by" : { }
+      } ]
+    },
+    "upstream" : {
+      "targets" : [ "http://127.0.0.1:<upstream-port>/base" ],
+      "read_timeout" : "30s",
+      "connect_timeout" : "5s",
+      "health_check" : null,
+      "fallback_route_id" : null,
+      "preserve_host" : false
+    },
+    "filters" : [ {
+      "name" : "CircuitBreaker",
+      "args" : {
+        "failure_threshold" : 5,
+        "cooldown_period" : "1h"
+      }
+    }, {
+      "name" : "AddResponseHeader",
+      "args" : {
+        "name" : "X-Gateway",
+        "value" : "******"
+      }
+    } ],
+    "filter_nodes" : {
+      "name" : "SimpleMetrics",
+      "summary" : "SimpleMetrics",
+      "level" : "root",
+      "on_client_request" : true,
+      "on_upstream_request" : false,
+      "on_client_response" : true,
+      "on_completed" : true,
+      "status" : null,
+      "child" : {
+        "name" : "RateLimiter",
+        "summary" : "RateLimiter[capacity=1000, refill_tokens=1, refill_period=1h]",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : false,
+        "status" : {
+          "health" : "OK",
+          "detail" : null,
+          "values" : {
+            "rejected_requests" : 0,
+            "tracked_clients" : 1
+          }
+        },
+        "child" : {
+          "name" : "CircuitBreaker",
+          "summary" : "CircuitBreaker[failure_threshold=5, cooldown_period=1h, slow_call=off]",
+          "level" : "route",
+          "on_client_request" : true,
+          "on_upstream_request" : false,
+          "on_client_response" : false,
+          "on_completed" : true,
+          "status" : {
+            "health" : "OK",
+            "detail" : "Closed",
+            "values" : {
+              "consecutive_failures" : 0,
+              "rejected_requests" : 0
+            }
+          },
+          "child" : {
+            "name" : "AddResponseHeader",
+            "summary" : "AddResponseHeader: X-Gateway: ******",
+            "level" : "route",
+            "on_client_request" : false,
+            "on_upstream_request" : false,
+            "on_client_response" : true,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "upstream",
+              "summary" : "http://127.0.0.1:<upstream-port>/base",
+              "level" : "route",
+              "on_client_request" : false,
+              "on_upstream_request" : false,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : null
+            }
+          }
+        }
+      }
+    }
+  }, {
+    "id" : "quoted \"id\"",
+    "group" : null,
+    "order" : 9,
+    "match" : {
+      "name" : "PathPrefix",
+      "summary" : "PathPrefix: /quoted",
+      "children" : [ ]
+    },
+    "journal" : {
+      "request_level" : "NONE",
+      "response_level" : "NONE",
+      "request_truncate_body_at" : null,
+      "response_truncate_body_at" : null,
+      "rules" : [ ]
+    },
+    "upstream" : null,
+    "filters" : [ {
+      "name" : "SetStatus",
+      "args" : {
+        "status" : 418
+      }
+    }, {
+      "name" : "ReturnResponse",
+      "args" : {
+        "status" : 200,
+        "body" : "tea"
+      }
+    } ],
+    "filter_nodes" : {
+      "name" : "SimpleMetrics",
+      "summary" : "SimpleMetrics",
+      "level" : "root",
+      "on_client_request" : true,
+      "on_upstream_request" : false,
+      "on_client_response" : true,
+      "on_completed" : true,
+      "status" : null,
+      "child" : {
+        "name" : "RateLimiter",
+        "summary" : "RateLimiter[capacity=1000, refill_tokens=1, refill_period=1h]",
+        "level" : "root",
+        "on_client_request" : true,
+        "on_upstream_request" : false,
+        "on_client_response" : true,
+        "on_completed" : false,
+        "status" : {
+          "health" : "OK",
+          "detail" : null,
+          "values" : {
+            "rejected_requests" : 0,
+            "tracked_clients" : 1
+          }
+        },
+        "child" : {
+          "name" : "SetStatus",
+          "summary" : "SetStatus: 418",
+          "level" : "route",
+          "on_client_request" : false,
+          "on_upstream_request" : false,
+          "on_client_response" : true,
+          "on_completed" : false,
+          "status" : null,
+          "child" : {
+            "name" : "ReturnResponse",
+            "summary" : "ReturnResponse: 200 [text/plain; charset=utf-8]",
+            "level" : "route",
+            "on_client_request" : true,
+            "on_upstream_request" : false,
+            "on_client_response" : false,
+            "on_completed" : false,
+            "status" : null,
+            "child" : {
+              "name" : "upstream",
+              "summary" : "None",
+              "level" : "route",
+              "on_client_request" : false,
+              "on_upstream_request" : false,
+              "on_client_response" : false,
+              "on_completed" : false,
+              "status" : null,
+              "child" : null
+            }
+          }
+        }
+      }
+    }
+  } ],
+  "health" : {
+    "health" : "ERROR",
+    "problems" : [ {
+      "route" : "limited",
+      "component" : "RateLimiter",
+      "position" : 3,
+      "health" : "WARN",
+      "detail" : "Tracking max_buckets (1) clients: idle ones are evicted early"
+    }, {
+      "route" : "all-down",
+      "component" : "upstream",
+      "position" : 0,
+      "health" : "ERROR",
+      "detail" : "1 of 1 target down"
+    }, {
+      "route" : "half-down",
+      "component" : "upstream",
+      "position" : 0,
+      "health" : "WARN",
+      "detail" : "1 of 2 targets down"
+    }, {
+      "route" : "forced-down",
+      "component" : "upstream",
+      "position" : 0,
+      "health" : "ERROR",
+      "detail" : "1 of 1 target down"
+    }, {
+      "route" : "shared-a",
+      "component" : "CircuitBreaker",
+      "position" : 4,
+      "health" : "ERROR",
+      "detail" : "Open since <time>"
+    } ]
+  }
+}

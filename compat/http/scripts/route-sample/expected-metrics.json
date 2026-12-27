@@ -1,0 +1,12 @@
+{
+  "f-sample.client_statuses.200" : 1,
+  "f-sample.egress.body_bytes" : 6,
+  "f-sample.egress.header_bytes" : 90,
+  "f-sample.egress.total_bytes" : 96,
+  "f-sample.ingress.header_bytes" : 70,
+  "f-sample.ingress.total_bytes" : 70,
+  "f-sample.total" : 1,
+  "listener.bytes_received" : 70,
+  "listener.bytes_sent" : 96,
+  "listener.request_count" : 1
+}

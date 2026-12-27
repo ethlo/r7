@@ -1,14 +1,16 @@
-//! The r7 gateway. Without arguments it runs the data plane; `--validate-only` checks a
-//! configuration and exits. The management listener comes in a later milestone.
+//! The r7 gateway. Without arguments it runs; `--validate-only` checks a
+//! configuration and exits.
 
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use r7_core::check;
-use r7_server::recording::Journaling;
+use r7_server::management::{self, Management};
 use r7_server::reload::Gateway;
-use r7_server::runtime::Runtime;
+use r7_server::report::Fixed;
+use r7_server::runtime::{Runtime, Shared};
 use tokio::signal::unix::{SignalKind, signal};
 
 #[global_allocator]
@@ -47,6 +49,7 @@ fn main() -> ExitCode {
 /// Loads the configuration as Java's `BlockingGateway.fromEnvironment` does and serves until
 /// the process is stopped; 1 when the configuration is refused or the port cannot be had.
 fn run() -> ExitCode {
+    let started = SystemTime::now();
     let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
     let loaded = match check::load(&env, &env) {
         Ok(loaded) => loaded,
@@ -58,14 +61,14 @@ fn run() -> ExitCode {
     // One worker per core this process may run on (its cpuset or affinity, not the host's)
     let workers = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     r7_server::workers::configure(workers);
-    let journaling = match Journaling::open(&loaded.server, &env) {
-        Ok(journaling) => journaling,
+    let shared = match Shared::open(&loaded.server, &env) {
+        Ok(shared) => shared,
         Err(message) => {
             eprintln!("{message}");
             return ExitCode::from(1);
         }
     };
-    let runtime = match Runtime::new(&loaded.server, &loaded.snapshot, Some(journaling.clone())) {
+    let runtime = match Runtime::new(&loaded.server, &loaded.snapshot, shared.clone()) {
         Ok(runtime) => runtime,
         Err(message) => {
             eprintln!("{message}");
@@ -82,13 +85,36 @@ fn run() -> ExitCode {
         }
     };
     let gateway = Gateway::new(runtime);
+    let port = loaded.server.management();
+    let management_address = format!("{}:{}", port.host(&env), port.port());
+    let bound = r7_server::server::bind(&management_address, 1).map(|mut l| l.remove(0));
+    let management_listener = match bound {
+        Ok(listener) => listener,
+        Err(e) => {
+            eprintln!("cannot listen on {management_address}: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let fixed = Fixed::new(
+        &loaded.server,
+        loaded.server_file.as_deref(),
+        &loaded.routes_file,
+        started,
+        &env,
+    );
+    let management = match Management::new(gateway.clone(), &loaded.server, fixed, &env) {
+        Ok(management) => Arc::new(management),
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::from(1);
+        }
+    };
     let first = listeners.remove(0);
-    // Worker 0 is this thread, and it also watches routes.yaml and waits for the signal to stop
+    // Worker 0 is this thread, and it also waits for the signal to stop
     let others = Arc::new(Mutex::new(Vec::new()));
     let server = loaded.server.clone();
-    let (routes_modified, routes_bytes) = (loaded.routes_modified, loaded.routes_bytes);
     // Kept until the journal is closed: it holds the lock on the journal's directory
-    let held = journaling.clone();
+    let held = shared.clone();
     let signalled = Arc::new(AtomicU8::new(0));
     let signal = signalled.clone();
     let workers = others.clone();
@@ -96,23 +122,29 @@ fn run() -> ExitCode {
         // Before anything is served: a signal that nobody waits for ends the process at once,
         // with exchanges open and the journal unsealed
         stop_on_signals(gateway, &signal)?;
+        let threads = || workers.lock().unwrap_or_else(|e| e.into_inner());
+        // Not on a worker, so that nothing it does holds a request up, nor the other way round
+        let background = move |gateway: &Arc<Gateway>| {
+            gateway.current().start_health_checks();
+            tokio::spawn(shared.metrics.clone().run());
+            let env: r7_server::reload::Env =
+                Arc::new(|name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned()));
+            drop(r7_server::reload::watch(
+                gateway.clone(),
+                loaded.routes_file,
+                r7_server::reload::Loaded {
+                    modified: loaded.routes_modified,
+                    content: &loaded.routes_bytes,
+                },
+                r7_server::reload::builder(server, env, shared),
+            ));
+        };
+        threads().push(management::start(management, management_listener, background)?);
         for (index, listener) in listeners.into_iter().enumerate() {
             let thread = spawn_worker(index + 1, listener, gateway.clone())?;
-            workers.lock().unwrap_or_else(|e| e.into_inner()).push(thread);
+            threads().push(thread);
         }
-        eprintln!("r7 gateway listening on {address}");
-        let env: r7_server::reload::Env =
-            Arc::new(|name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned()));
-        let routes = r7_core::check::routes_file(&|name| env(name));
-        drop(r7_server::reload::watch(
-            gateway.clone(),
-            routes,
-            r7_server::reload::Loaded {
-                modified: routes_modified,
-                content: &routes_bytes,
-            },
-            r7_server::reload::builder(server, env, Some(journaling)),
-        ));
+        eprintln!("r7 gateway listening on {address}, management on {management_address}");
         Ok(())
     };
     if let Err(message) = worker(0, first, gateway, also) {
@@ -123,8 +155,11 @@ fn run() -> ExitCode {
     for thread in others {
         let _ = thread.join();
     }
-    // Every worker is gone, and with it every exchange: nothing is written after this
-    if let Err(e) = held.journal.close() {
+    // Every worker is gone, and with it every exchange: nothing is counted or written after this
+    if let Err(e) = held.metrics.save() {
+        eprintln!("could not save the route metrics: {e}");
+    }
+    if let Some(Err(e)) = held.journaling.map(|j| j.journal.close()) {
         eprintln!("the journal was not closed cleanly, and is recovered at the next start: {e}");
     }
     ExitCode::from(128 + signalled.load(Ordering::Relaxed))

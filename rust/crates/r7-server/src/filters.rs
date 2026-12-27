@@ -14,6 +14,8 @@ use r7_core::filters::configs;
 use r7_core::filters::template::{self, Groups, Part};
 
 use crate::matching::{OverBudget, Pattern};
+use crate::metrics::Registry;
+use crate::report::ComponentStatus;
 
 pub const TEXT_PLAIN_UTF8: &str = "text/plain; charset=utf-8";
 
@@ -65,7 +67,17 @@ impl Cors {
     }
 }
 
+/// Counts what goes through each route (`SimpleMetricsFactory`), in the counters of the route
+/// the request matched.
+pub struct SimpleMetrics {
+    pub registry: Arc<Registry>,
+    /// How many intervals the window holds
+    pub capacity: usize,
+    pub interval: Duration,
+}
+
 pub enum RtFilter {
+    SimpleMetrics(SimpleMetrics),
     StripPathPrefix {
         parts: usize,
     },
@@ -175,7 +187,8 @@ fn reject(status: Option<HttpStatus>) -> u16 {
 
 impl RtFilter {
     /// The running form of a built filter; `Err` names a filter this gateway cannot run yet.
-    pub fn build(filter: &Filter) -> Result<Self, String> {
+    /// `metrics` is where a `SimpleMetrics` counts.
+    pub fn build(filter: &Filter, metrics: &Arc<Registry>) -> Result<Self, String> {
         fn bind<T: DeserializeOwned>(filter: &Filter) -> Result<T, String> {
             bind_value(&filter.args, None).map_err(|p| format!("{}: {}", filter.name, p.message))
         }
@@ -382,8 +395,25 @@ impl RtFilter {
                     status: c.status.map_or(302, |s| s.0),
                 }
             }
+            "SimpleMetrics" => {
+                let c = bind::<configs::SimpleMetrics>(filter)?;
+                RtFilter::SimpleMetrics(SimpleMetrics {
+                    registry: metrics.clone(),
+                    capacity: c.ticks(),
+                    interval: c.interval(),
+                })
+            }
             other => return Err(format!("the {other} filter does not run in the Rust gateway yet")),
         })
+    }
+
+    /// What the filter reports of itself, if it does.
+    pub fn status(&self) -> Option<ComponentStatus> {
+        match self {
+            RtFilter::CircuitBreaker(breaker) => Some(breaker.status()),
+            RtFilter::RateLimiter(limiter) => Some(limiter.status()),
+            _ => None,
+        }
     }
 
     /// The filter's name in routes.yaml.
@@ -394,6 +424,7 @@ impl RtFilter {
             RtFilter::JwtAuth(_) => "JwtAuth",
             RtFilter::CircuitBreaker(_) => "CircuitBreaker",
             RtFilter::RateLimiter(_) => "RateLimiter",
+            RtFilter::SimpleMetrics(_) => "SimpleMetrics",
             RtFilter::StripPathPrefix { .. } => "StripPathPrefix",
             RtFilter::AddRequestHeader { .. } => "AddRequestHeader",
             RtFilter::SetRequestHeader { .. } => "SetRequestHeader",
@@ -439,12 +470,13 @@ impl RtFilter {
                 | RtFilter::BasicAuth(_)
                 | RtFilter::JwtAuth(_)
                 | RtFilter::TemplateRedirect { .. }
+                | RtFilter::SimpleMetrics(_)
         )
     }
 
     /// Judges the exchange once it is over (`CompletedGatewayFilter`).
     pub fn on_completed(&self) -> bool {
-        matches!(self, RtFilter::CircuitBreaker(_))
+        matches!(self, RtFilter::CircuitBreaker(_) | RtFilter::SimpleMetrics(_))
     }
 
     /// Runs on the upstream request (`UpstreamRequestGatewayFilter`).
@@ -480,6 +512,7 @@ impl RtFilter {
                 | RtFilter::AddCorrelationId { .. }
                 | RtFilter::Cors(_)
                 | RtFilter::RateLimiter(_)
+                | RtFilter::SimpleMetrics(_)
         )
     }
 }

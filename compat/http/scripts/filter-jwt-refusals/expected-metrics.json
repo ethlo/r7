@@ -1,0 +1,12 @@
+{
+  "f-jwt.client_statuses.401" : 3,
+  "f-jwt.egress.body_bytes" : 36,
+  "f-jwt.egress.header_bytes" : 370,
+  "f-jwt.egress.total_bytes" : 406,
+  "f-jwt.ingress.header_bytes" : 237,
+  "f-jwt.ingress.total_bytes" : 237,
+  "f-jwt.total" : 3,
+  "listener.bytes_received" : 237,
+  "listener.bytes_sent" : 406,
+  "listener.request_count" : 3
+}

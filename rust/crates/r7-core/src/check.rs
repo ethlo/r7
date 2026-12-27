@@ -30,7 +30,10 @@ pub struct Outcome {
 /// A configuration as startup loads it.
 pub struct Loaded {
     pub server: server::ServerConfig,
+    /// The server.yaml that was read, if there was one
+    pub server_file: Option<PathBuf>,
     pub snapshot: build::Snapshot,
+    pub routes_file: PathBuf,
     /// routes.yaml as read, and its time as seen just before: what a reload compares against
     pub routes_bytes: Vec<u8>,
     pub routes_modified: Option<std::time::SystemTime>,
@@ -108,6 +111,8 @@ fn attempt(
         line,
         Loaded {
             server: config,
+            server_file: server_exists.then_some(server),
+            routes_file: routes,
             snapshot,
             routes_bytes,
             routes_modified,
