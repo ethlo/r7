@@ -13,7 +13,7 @@ pub mod shard;
 
 pub use journal::{Journal, JournalConfig};
 pub use reader::{Entry, Integrity, Record, Scan};
-pub use shard::{JournalError, Shard, ShardConfig};
+pub use shard::{JournalError, Shard, ShardConfig, Waiting};
 
 use std::io;
 use std::path::Path;

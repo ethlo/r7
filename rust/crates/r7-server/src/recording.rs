@@ -14,7 +14,7 @@ use r7_config::server::{Environment, ServerConfig};
 use r7_core::predicates::UnroutedReason;
 use r7_core::redaction::{Fingerprint, QueryNames};
 use r7_journal::events::{Checksum, End, IpSource};
-use r7_journal::{Journal, JournalConfig, recovery};
+use r7_journal::{Journal, JournalConfig, Waiting, recovery};
 
 use crate::headers::Headers;
 use crate::journaling::{Attributes, ExchangeJournal, JournalSecurity, Policy, journal_text};
@@ -149,8 +149,8 @@ impl Recorder {
     /// Ready when the journal can take more of this exchange: waited for before its request is
     /// recorded and before each piece of a body is read, so that a slow disk holds back the
     /// exchanges it is to record and not the thread they are served on.
-    pub fn poll_ready(&self, cx: &mut Context<'_>) -> Poll<()> {
-        self.state().journal.poll_ready(cx)
+    pub fn poll_ready(&self, cx: &mut Context<'_>, waiting: &mut Waiting) -> Poll<()> {
+        self.state().journal.poll_ready(cx, waiting)
     }
 
     /// Takes from `body` as much of the request body as may be journaled at once.

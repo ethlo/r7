@@ -12,6 +12,7 @@ use hyper::body::Incoming;
 use hyper::upgrade::OnUpgrade;
 use hyper::{Request, Response};
 use hyper_util::rt::TokioIo;
+use r7_journal::Waiting;
 
 use crate::body::{self, ClientBody, ClientFailure, ClientOutcome, RtBody, UpstreamBody};
 use crate::filters::{self, Required, RtFilter, TEXT_PLAIN_UTF8, encode_path};
@@ -603,7 +604,8 @@ impl Exchange {
         let recorder = recording.recorder.clone();
         self.recording = Some(recording);
         self.response_route = Some(route.clone());
-        std::future::poll_fn(|cx| recorder.poll_ready(cx)).await;
+        let mut waiting = Waiting::default();
+        std::future::poll_fn(|cx| recorder.poll_ready(cx, &mut waiting)).await;
         self.response_route = None;
         (!self.record_request()).then(|| self.send_own(503, JOURNAL_UNAVAILABLE))
     }
