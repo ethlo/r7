@@ -132,7 +132,7 @@ class StaticFilesReplacedBaseTest
             }
 
             @Override
-            public void answerFile(final int code, final Path file, final long offset, final long length, final boolean headOnly)
+            public void answerFile(final int code, final java.nio.channels.SeekableByteChannel file, final Path name, final long offset, final long length, final boolean headOnly)
             {
                 status[0] = code;
             }
