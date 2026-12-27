@@ -32,6 +32,9 @@ pub struct Settings {
 
 impl Settings {
     pub fn of(config: &ServerConfig) -> Result<Self, String> {
+        if config.http().enable_http2() {
+            return Err("http.enable_http2: HTTP/2 does not run in the Rust gateway yet".to_owned());
+        }
         let limits = config.limits();
         let proxy = config.proxy();
         let max_head = limits.max_header_size();
