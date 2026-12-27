@@ -107,7 +107,7 @@ pub fn run(config: &TailerConfig, stop: &Stop) -> io::Result<()> {
 
 fn follow<I: Integrity>(tailer: &mut Tailer<Outputs, I>, config: &TailerConfig, stop: &Stop) {
     while !stop.is_stopped() {
-        let stalled = match tailer.tick() {
+        let mut failing = match tailer.tick() {
             Ok(tick) => tick.stalled,
             Err(e) => {
                 eprintln!("Could not read all of the journal in {}: {e}", config.journal_dir());
@@ -118,8 +118,10 @@ fn follow<I: Integrity>(tailer: &mut Tailer<Outputs, I>, config: &TailerConfig, 
         // before it from being finished
         if let Err(e) = tailer.listener_mut().roll_if_due() {
             eprintln!("Could not finish an output file: {e}");
+            failing = true;
         }
-        if stalled {
+        // Not as soon as the gateway writes more, which would fail and say so at its pace
+        if failing {
             stop.sleep(config.poll_interval());
         } else {
             tailer.wait_for_news(config.poll_interval());
