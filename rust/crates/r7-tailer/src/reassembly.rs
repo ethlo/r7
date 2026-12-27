@@ -4,8 +4,6 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use r7_journal::events::Checksum;
-
 use crate::event::{self, Event, HeaderSet, Kind};
 use crate::exchange::{BodyKind, Exchange, ExchangeListener, Head, Headers, Incomplete, Refusal};
 use crate::integrity::Integrity;
@@ -224,17 +222,8 @@ impl<L: ExchangeListener> Reassembler<L> {
 
     fn finish(&mut self, exchange: &Exchange) -> Result<(), Refusal> {
         let Some(end) = &exchange.end else { return Ok(()) };
-        for (kind, journaled, observed) in [
-            (BodyKind::Request, end.request_checksum, exchange.request_body.observed),
-            (
-                BodyKind::Response,
-                end.response_checksum,
-                exchange.response_body.observed,
-            ),
-        ] {
-            // A recorded checksum is the whole condition, and a body nothing was read of does not
-            // equal it
-            if journaled != Checksum::NotRecorded && journaled != observed {
+        for kind in [BodyKind::Request, BodyKind::Response] {
+            if let Some((journaled, observed)) = exchange.mismatch(kind) {
                 self.listener.checksum_mismatch(exchange, kind, journaled, observed)?;
                 self.counts.checksum_mismatches += 1;
             }

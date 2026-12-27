@@ -1,0 +1,797 @@
+WARC/1.1{cr}
+WARC-Type: warcinfo{cr}
+WARC-Record-ID: <urn:uuid:0>{cr}
+WARC-Date: {now}{cr}
+WARC-Filename: {warc.zst}{cr}
+Content-Type: application/warc-fields{cr}
+WARC-R7-Sequence: 0{cr}
+WARC-R7-Group-End: true{cr}
+Content-Length: 170{cr}
+{cr}
+software: ethlo-r7-tailer-warc{cr}
+format: WARC File Format 1.1{cr}
+conformsTo: https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/{cr}
+r7-profile: 1{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:1>{cr}
+WARC-Date: 2026-01-01T00:00:00Z{cr}
+WARC-Target-URI: http://www.API.example.com:80/page?b=2&a=1{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:2>{cr}
+WARC-Concurrent-To: <urn:uuid:3>{cr}
+WARC-Concurrent-To: <urn:uuid:4>{cr}
+WARC-R7-Request-Id: 00-page{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 1{cr}
+Content-Length: 60{cr}
+{cr}
+GET /page?b=2&a=1 HTTP/1.1{cr}
+Host: www.API.example.com:80{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:2>{cr}
+WARC-Date: 2026-01-01T00:00:00.000100Z{cr}
+WARC-Target-URI: http://backend:8080/inner/page?b=2&a=1{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:1>{cr}
+WARC-Concurrent-To: <urn:uuid:3>{cr}
+WARC-Concurrent-To: <urn:uuid:4>{cr}
+WARC-R7-Request-Id: 00-page{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 2{cr}
+Content-Length: 56{cr}
+{cr}
+GET /inner/page?b=2&a=1 HTTP/1.1{cr}
+Host: backend:8080{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:3>{cr}
+WARC-Date: 2026-01-01T00:00:00.000400Z{cr}
+WARC-Target-URI: http://backend:8080/inner/page?b=2&a=1{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:1>{cr}
+WARC-Concurrent-To: <urn:uuid:2>{cr}
+WARC-Concurrent-To: <urn:uuid:4>{cr}
+WARC-R7-Request-Id: 00-page{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:EAE2XONT3EZBM3IJXKAMXX4LY4UQA5Z2CA56WMJT3IHGAZSKKVYA{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 3{cr}
+Content-Length: 75{cr}
+{cr}
+HTTP/1.1 200 OK{cr}
+Content-Type: text/html; charset=utf-8{cr}
+X-Name: blåbær{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:4>{cr}
+WARC-Date: 2026-01-01T00:00:00.000400Z{cr}
+WARC-Target-URI: http://www.API.example.com:80/page?b=2&a=1{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:1>{cr}
+WARC-Concurrent-To: <urn:uuid:2>{cr}
+WARC-Concurrent-To: <urn:uuid:3>{cr}
+WARC-R7-Request-Id: 00-page{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:EAE2XONT3EZBM3IJXKAMXX4LY4UQA5Z2CA56WMJT3IHGAZSKKVYA{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 4{cr}
+WARC-R7-Group-End: true{cr}
+Content-Length: 75{cr}
+{cr}
+HTTP/1.1 200 OK{cr}
+Content-Type: text/html; charset=utf-8{cr}
+X-Name: blåbær{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:5>{cr}
+WARC-Date: 2026-01-01T00:00:01.250Z{cr}
+WARC-Target-URI: http://api.example.com/page{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:6>{cr}
+WARC-Concurrent-To: <urn:uuid:7>{cr}
+WARC-Concurrent-To: <urn:uuid:8>{cr}
+WARC-R7-Request-Id: 01-page-again{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 5{cr}
+Content-Length: 45{cr}
+{cr}
+GET /page HTTP/1.1{cr}
+Host: api.example.com{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:6>{cr}
+WARC-Date: 2026-01-01T00:00:01.250100Z{cr}
+WARC-Target-URI: http://backend:8080/inner/page{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:5>{cr}
+WARC-Concurrent-To: <urn:uuid:7>{cr}
+WARC-Concurrent-To: <urn:uuid:8>{cr}
+WARC-R7-Request-Id: 01-page-again{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 6{cr}
+Content-Length: 48{cr}
+{cr}
+GET /inner/page HTTP/1.1{cr}
+Host: backend:8080{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:7>{cr}
+WARC-Date: 2026-01-01T00:00:01.250400Z{cr}
+WARC-Target-URI: http://backend:8080/inner/page{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:5>{cr}
+WARC-Concurrent-To: <urn:uuid:6>{cr}
+WARC-Concurrent-To: <urn:uuid:8>{cr}
+WARC-R7-Request-Id: 01-page-again{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:EAE2XONT3EZBM3IJXKAMXX4LY4UQA5Z2CA56WMJT3IHGAZSKKVYA{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 7{cr}
+Content-Length: 54{cr}
+{cr}
+HTTP/1.1 200 OK{cr}
+content-type: Text/HTML;charset=x{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:8>{cr}
+WARC-Date: 2026-01-01T00:00:01.250400Z{cr}
+WARC-Target-URI: http://api.example.com/page{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:5>{cr}
+WARC-Concurrent-To: <urn:uuid:6>{cr}
+WARC-Concurrent-To: <urn:uuid:7>{cr}
+WARC-R7-Request-Id: 01-page-again{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:EAE2XONT3EZBM3IJXKAMXX4LY4UQA5Z2CA56WMJT3IHGAZSKKVYA{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 8{cr}
+WARC-R7-Group-End: true{cr}
+Content-Length: 54{cr}
+{cr}
+HTTP/1.1 200 OK{cr}
+content-type: Text/HTML;charset=x{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:9>{cr}
+WARC-Date: 2026-01-01T00:00:02.250500Z{cr}
+WARC-Target-URI: http://api.example.com/items{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:10>{cr}
+WARC-Concurrent-To: <urn:uuid:11>{cr}
+WARC-Concurrent-To: <urn:uuid:12>{cr}
+WARC-R7-Request-Id: 02-post{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:VXCTDCISVWILGHAW5AKRSM5JLZT7IA6ZMN5CWGC3IHRLAEYXPYZA{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 9{cr}
+Content-Length: 47{cr}
+{cr}
+POST /items HTTP/1.1{cr}
+Host: api.example.com{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:10>{cr}
+WARC-Date: 2026-01-01T00:00:02.250600Z{cr}
+WARC-Target-URI: http://backend:8080/inner/items{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:9>{cr}
+WARC-Concurrent-To: <urn:uuid:11>{cr}
+WARC-Concurrent-To: <urn:uuid:12>{cr}
+WARC-R7-Request-Id: 02-post{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:VXCTDCISVWILGHAW5AKRSM5JLZT7IA6ZMN5CWGC3IHRLAEYXPYZA{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 10{cr}
+Content-Length: 50{cr}
+{cr}
+POST /inner/items HTTP/1.1{cr}
+Host: backend:8080{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:11>{cr}
+WARC-Date: 2026-01-01T00:00:02.250900Z{cr}
+WARC-Target-URI: http://backend:8080/inner/items{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:9>{cr}
+WARC-Concurrent-To: <urn:uuid:10>{cr}
+WARC-Concurrent-To: <urn:uuid:12>{cr}
+WARC-R7-Request-Id: 02-post{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 11{cr}
+Content-Length: 44{cr}
+{cr}
+HTTP/1.1 201 Created{cr}
+Location: /items/1{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:12>{cr}
+WARC-Date: 2026-01-01T00:00:02.250900Z{cr}
+WARC-Target-URI: http://api.example.com/items{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:9>{cr}
+WARC-Concurrent-To: <urn:uuid:10>{cr}
+WARC-Concurrent-To: <urn:uuid:11>{cr}
+WARC-R7-Request-Id: 02-post{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 12{cr}
+WARC-R7-Group-End: true{cr}
+Content-Length: 44{cr}
+{cr}
+HTTP/1.1 201 Created{cr}
+Location: /items/1{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:13>{cr}
+WARC-Date: 2026-01-01T00:00:03.250500001Z{cr}
+WARC-Target-URI: http://api.example.com/items?draft{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:14>{cr}
+WARC-Concurrent-To: <urn:uuid:15>{cr}
+WARC-Concurrent-To: <urn:uuid:16>{cr}
+WARC-R7-Request-Id: 03-post-again{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:VXCTDCISVWILGHAW5AKRSM5JLZT7IA6ZMN5CWGC3IHRLAEYXPYZA{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 13{cr}
+Content-Length: 53{cr}
+{cr}
+POST /items?draft HTTP/1.1{cr}
+Host: api.example.com{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:14>{cr}
+WARC-Date: 2026-01-01T00:00:03.250600001Z{cr}
+WARC-Target-URI: http://backend:8080/inner/items?draft{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:13>{cr}
+WARC-Concurrent-To: <urn:uuid:15>{cr}
+WARC-Concurrent-To: <urn:uuid:16>{cr}
+WARC-R7-Request-Id: 03-post-again{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:VXCTDCISVWILGHAW5AKRSM5JLZT7IA6ZMN5CWGC3IHRLAEYXPYZA{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 14{cr}
+Content-Length: 56{cr}
+{cr}
+POST /inner/items?draft HTTP/1.1{cr}
+Host: backend:8080{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:15>{cr}
+WARC-Date: 2026-01-01T00:00:03.250900001Z{cr}
+WARC-Target-URI: http://backend:8080/inner/items?draft{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:13>{cr}
+WARC-Concurrent-To: <urn:uuid:14>{cr}
+WARC-Concurrent-To: <urn:uuid:16>{cr}
+WARC-R7-Request-Id: 03-post-again{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:VXCTDCISVWILGHAW5AKRSM5JLZT7IA6ZMN5CWGC3IHRLAEYXPYZA{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 15{cr}
+Content-Length: 42{cr}
+{cr}
+HTTP/1.1 409{cr}
+Content-Type: text/plain{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:16>{cr}
+WARC-Date: 2026-01-01T00:00:03.250900001Z{cr}
+WARC-Target-URI: http://api.example.com/items?draft{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:13>{cr}
+WARC-Concurrent-To: <urn:uuid:14>{cr}
+WARC-Concurrent-To: <urn:uuid:15>{cr}
+WARC-R7-Request-Id: 03-post-again{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:VXCTDCISVWILGHAW5AKRSM5JLZT7IA6ZMN5CWGC3IHRLAEYXPYZA{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 16{cr}
+WARC-R7-Group-End: true{cr}
+Content-Length: 42{cr}
+{cr}
+HTTP/1.1 409{cr}
+Content-Type: text/plain{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:17>{cr}
+WARC-Date: 2026-01-01T00:00:04Z{cr}
+WARC-Target-URI: http://api.example.com/echo{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:18>{cr}
+WARC-Concurrent-To: <urn:uuid:19>{cr}
+WARC-Concurrent-To: <urn:uuid:20>{cr}
+WARC-R7-Request-Id: 04-echo{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:WGYNHOFNBMU5KIFVUZABKC65SYWBJR3PISMKC7EPXG6QXJPQCZKQ{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 17{cr}
+Content-Length: 45{cr}
+{cr}
+PUT /echo HTTP/1.1{cr}
+Host: api.example.com{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:18>{cr}
+WARC-Date: 2026-01-01T00:00:04.000100Z{cr}
+WARC-Target-URI: http://backend:8080/inner/echo{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:17>{cr}
+WARC-Concurrent-To: <urn:uuid:19>{cr}
+WARC-Concurrent-To: <urn:uuid:20>{cr}
+WARC-R7-Request-Id: 04-echo{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:WGYNHOFNBMU5KIFVUZABKC65SYWBJR3PISMKC7EPXG6QXJPQCZKQ{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 18{cr}
+Content-Length: 48{cr}
+{cr}
+PUT /inner/echo HTTP/1.1{cr}
+Host: backend:8080{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:19>{cr}
+WARC-Date: 2026-01-01T00:00:04.000400Z{cr}
+WARC-Target-URI: http://backend:8080/inner/echo{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:17>{cr}
+WARC-Concurrent-To: <urn:uuid:18>{cr}
+WARC-Concurrent-To: <urn:uuid:20>{cr}
+WARC-R7-Request-Id: 04-echo{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:WGYNHOFNBMU5KIFVUZABKC65SYWBJR3PISMKC7EPXG6QXJPQCZKQ{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 19{cr}
+Content-Length: 35{cr}
+{cr}
+HTTP/1.1 200 OK{cr}
+Content-Type: {cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:20>{cr}
+WARC-Date: 2026-01-01T00:00:04.000400Z{cr}
+WARC-Target-URI: http://api.example.com/echo{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:17>{cr}
+WARC-Concurrent-To: <urn:uuid:18>{cr}
+WARC-Concurrent-To: <urn:uuid:19>{cr}
+WARC-R7-Request-Id: 04-echo{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:WGYNHOFNBMU5KIFVUZABKC65SYWBJR3PISMKC7EPXG6QXJPQCZKQ{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 20{cr}
+WARC-R7-Group-End: true{cr}
+Content-Length: 35{cr}
+{cr}
+HTTP/1.1 200 OK{cr}
+Content-Type: {cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:21>{cr}
+WARC-Date: 2026-01-01T00:00:08Z{cr}
+WARC-Target-URI: http://api.example.com/cut{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:22>{cr}
+WARC-Concurrent-To: <urn:uuid:23>{cr}
+WARC-Concurrent-To: <urn:uuid:24>{cr}
+WARC-R7-Request-Id: 08-cut{cr}
+WARC-Truncated: length{cr}
+WARC-Payload-Digest: sha256:TLCO2HL5ANKJYBIIBKXCNOTRTWO3ZI3MVAOBNSJXVCOSHYGGMXWA{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 21{cr}
+Content-Length: 45{cr}
+{cr}
+POST /cut HTTP/1.1{cr}
+Host: api.example.com{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:22>{cr}
+WARC-Date: 2026-01-01T00:00:08.000100Z{cr}
+WARC-Target-URI: http://backend:8080/inner/cut{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:21>{cr}
+WARC-Concurrent-To: <urn:uuid:23>{cr}
+WARC-Concurrent-To: <urn:uuid:24>{cr}
+WARC-R7-Request-Id: 08-cut{cr}
+WARC-Truncated: length{cr}
+WARC-Payload-Digest: sha256:TLCO2HL5ANKJYBIIBKXCNOTRTWO3ZI3MVAOBNSJXVCOSHYGGMXWA{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 22{cr}
+Content-Length: 48{cr}
+{cr}
+POST /inner/cut HTTP/1.1{cr}
+Host: backend:8080{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:23>{cr}
+WARC-Date: 2026-01-01T00:00:08.000400Z{cr}
+WARC-Target-URI: http://backend:8080/inner/cut{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:21>{cr}
+WARC-Concurrent-To: <urn:uuid:22>{cr}
+WARC-Concurrent-To: <urn:uuid:24>{cr}
+WARC-R7-Request-Id: 08-cut{cr}
+WARC-Truncated: length{cr}
+WARC-Payload-Digest: sha256:EAE2XONT3EZBM3IJXKAMXX4LY4UQA5Z2CA56WMJT3IHGAZSKKVYA{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 23{cr}
+Content-Length: 45{cr}
+{cr}
+HTTP/1.1 200 OK{cr}
+Content-Type: text/plain{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:24>{cr}
+WARC-Date: 2026-01-01T00:00:08.000400Z{cr}
+WARC-Target-URI: http://api.example.com/cut{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:21>{cr}
+WARC-Concurrent-To: <urn:uuid:22>{cr}
+WARC-Concurrent-To: <urn:uuid:23>{cr}
+WARC-R7-Request-Id: 08-cut{cr}
+WARC-Truncated: length{cr}
+WARC-Payload-Digest: sha256:EAE2XONT3EZBM3IJXKAMXX4LY4UQA5Z2CA56WMJT3IHGAZSKKVYA{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 24{cr}
+WARC-R7-Group-End: true{cr}
+Content-Length: 45{cr}
+{cr}
+HTTP/1.1 200 OK{cr}
+Content-Type: text/plain{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:25>{cr}
+WARC-Date: 2026-01-01T00:00:09.250Z{cr}
+WARC-Target-URI: http://api.example.com/damaged{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:26>{cr}
+WARC-Concurrent-To: <urn:uuid:27>{cr}
+WARC-Concurrent-To: <urn:uuid:28>{cr}
+WARC-R7-Request-Id: 09-damaged{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 25{cr}
+Content-Length: 48{cr}
+{cr}
+GET /damaged HTTP/1.1{cr}
+Host: api.example.com{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:26>{cr}
+WARC-Date: 2026-01-01T00:00:09.250100Z{cr}
+WARC-Target-URI: http://backend:8080/inner/damaged{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:25>{cr}
+WARC-Concurrent-To: <urn:uuid:27>{cr}
+WARC-Concurrent-To: <urn:uuid:28>{cr}
+WARC-R7-Request-Id: 09-damaged{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 26{cr}
+Content-Length: 51{cr}
+{cr}
+GET /inner/damaged HTTP/1.1{cr}
+Host: backend:8080{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:27>{cr}
+WARC-Date: 2026-01-01T00:00:09.250400Z{cr}
+WARC-Target-URI: http://backend:8080/inner/damaged{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:25>{cr}
+WARC-Concurrent-To: <urn:uuid:26>{cr}
+WARC-Concurrent-To: <urn:uuid:28>{cr}
+WARC-R7-Request-Id: 09-damaged{cr}
+WARC-Truncated: unspecified{cr}
+WARC-R7-Checksum-Mismatch: true{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 27{cr}
+Content-Length: 45{cr}
+{cr}
+HTTP/1.1 200 OK{cr}
+Content-Type: text/plain{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:28>{cr}
+WARC-Date: 2026-01-01T00:00:09.250400Z{cr}
+WARC-Target-URI: http://api.example.com/damaged{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:25>{cr}
+WARC-Concurrent-To: <urn:uuid:26>{cr}
+WARC-Concurrent-To: <urn:uuid:27>{cr}
+WARC-R7-Request-Id: 09-damaged{cr}
+WARC-Truncated: unspecified{cr}
+WARC-R7-Checksum-Mismatch: true{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 28{cr}
+WARC-R7-Group-End: true{cr}
+Content-Length: 45{cr}
+{cr}
+HTTP/1.1 200 OK{cr}
+Content-Type: text/plain{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:29>{cr}
+WARC-Date: 2026-01-01T00:00:10.250500Z{cr}
+WARC-Target-URI: http://api.example.com/refused{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:30>{cr}
+WARC-Concurrent-To: <urn:uuid:31>{cr}
+WARC-Concurrent-To: <urn:uuid:32>{cr}
+WARC-R7-Request-Id: 10-refused-upstream{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 29{cr}
+Content-Length: 48{cr}
+{cr}
+GET /refused HTTP/1.1{cr}
+Host: api.example.com{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:30>{cr}
+WARC-Date: 2026-01-01T00:00:10.250600Z{cr}
+WARC-Target-URI: http://backend:8080/inner/refused{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:29>{cr}
+WARC-Concurrent-To: <urn:uuid:31>{cr}
+WARC-Concurrent-To: <urn:uuid:32>{cr}
+WARC-R7-Request-Id: 10-refused-upstream{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 30{cr}
+Content-Length: 51{cr}
+{cr}
+GET /inner/refused HTTP/1.1{cr}
+Host: backend:8080{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:31>{cr}
+WARC-Date: 2026-01-01T00:00:10.250900Z{cr}
+WARC-Target-URI: http://backend:8080/inner/refused{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:29>{cr}
+WARC-Concurrent-To: <urn:uuid:30>{cr}
+WARC-Concurrent-To: <urn:uuid:32>{cr}
+WARC-R7-Request-Id: 10-refused-upstream{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 31{cr}
+Content-Length: 45{cr}
+{cr}
+HTTP/1.1 200 OK{cr}
+Content-Type: text/plain{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:32>{cr}
+WARC-Date: 2026-01-01T00:00:10.250900Z{cr}
+WARC-Target-URI: http://api.example.com/refused{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:29>{cr}
+WARC-Concurrent-To: <urn:uuid:30>{cr}
+WARC-Concurrent-To: <urn:uuid:31>{cr}
+WARC-R7-Request-Id: 10-refused-upstream{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:RPBWGMPPRMH4NQMYYCIL3VFMYPABDBJZFUWE2TGRSY74RMAL3YIQ{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 32{cr}
+WARC-R7-Group-End: true{cr}
+Content-Length: 54{cr}
+{cr}
+HTTP/1.1 502 Bad Gateway{cr}
+Content-Type: text/plain{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:33>{cr}
+WARC-Date: 2026-01-01T00:00:12Z{cr}
+WARC-Target-URI: urn:r7:request:12-no-host{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:34>{cr}
+WARC-R7-Request-Id: 12-no-host{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 33{cr}
+Content-Length: 35{cr}
+{cr}
+OPTIONS * HTTP/1.1{cr}
+Accept: */*{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:34>{cr}
+WARC-Date: 2026-01-01T00:00:12Z{cr}
+WARC-Target-URI: urn:r7:request:12-no-host{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:33>{cr}
+WARC-R7-Request-Id: 12-no-host{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:OXIDTW2VAUYOYRQ2IGKKMOPHNWG4V6WRJZXZCRQLE73F2QR4STEA{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 34{cr}
+WARC-R7-Group-End: true{cr}
+Content-Length: 45{cr}
+{cr}
+HTTP/1.1 200 OK{cr}
+Content-Type: text/plain{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:35>{cr}
+WARC-Date: 2026-01-01T00:00:13.250Z{cr}
+WARC-Target-URI: http://api.example.com/down{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:36>{cr}
+WARC-Concurrent-To: <urn:uuid:37>{cr}
+WARC-R7-Request-Id: 13-upstream-failed{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 35{cr}
+Content-Length: 45{cr}
+{cr}
+GET /down HTTP/1.1{cr}
+Host: api.example.com{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: request{cr}
+WARC-Record-ID: <urn:uuid:36>{cr}
+WARC-Date: 2026-01-01T00:00:13.250100Z{cr}
+WARC-Target-URI: http://backend:8080/inner/down{cr}
+Content-Type: application/http; msgtype=request{cr}
+WARC-Concurrent-To: <urn:uuid:35>{cr}
+WARC-Concurrent-To: <urn:uuid:37>{cr}
+WARC-R7-Request-Id: 13-upstream-failed{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 36{cr}
+Content-Length: 48{cr}
+{cr}
+GET /inner/down HTTP/1.1{cr}
+Host: backend:8080{cr}
+{cr}
+{cr}
+{cr}
+WARC/1.1{cr}
+WARC-Type: response{cr}
+WARC-Record-ID: <urn:uuid:37>{cr}
+WARC-Date: 2026-01-01T00:00:13.250400Z{cr}
+WARC-Target-URI: http://api.example.com/down{cr}
+Content-Type: application/http; msgtype=response{cr}
+WARC-Concurrent-To: <urn:uuid:35>{cr}
+WARC-Concurrent-To: <urn:uuid:36>{cr}
+WARC-R7-Request-Id: 13-upstream-failed{cr}
+WARC-Truncated: unspecified{cr}
+WARC-Payload-Digest: sha256:RPBWGMPPRMH4NQMYYCIL3VFMYPABDBJZFUWE2TGRSY74RMAL3YIQ{cr}
+WARC-R7-Client-IP: 192.0.2.1{cr}
+WARC-Warcinfo-ID: <urn:uuid:0>{cr}
+WARC-R7-Sequence: 37{cr}
+WARC-R7-Group-End: true{cr}
+Content-Length: 58{cr}
+{cr}
+HTTP/1.1 504 Gateway Timeout{cr}
+Content-Type: text/plain{cr}
+{cr}
+{cr}
+{cr}
