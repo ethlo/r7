@@ -199,6 +199,7 @@ fn a_body_whose_head_was_lost_is_in_the_line() {
     let dir = TempDir::new("lost-head");
     let mut exchange = Exchange::new("req-1".to_owned());
     exchange.client_request.start_line = Some(b"GET / HTTP/1.1".to_vec());
+    exchange.request_body.append(b"the question");
     exchange.client_response.start_line = Some(b"HTTP/1.1 200 OK".to_vec());
     exchange.response_body.append(b"the answer");
     exchange.end = Some(End::default());
@@ -213,6 +214,10 @@ fn a_body_whose_head_was_lost_is_in_the_line() {
         outputs.complete(&exchange).expect("written");
         let line = String::from_utf8(line.0.take()).expect("UTF-8");
         assert!(line.contains("\"warc\""), "{line}");
+        assert!(
+            !line.contains("dGhlIHF1ZXN0aW9u") && !line.contains("the question"),
+            "{line}"
+        );
         assert_eq!(line.contains(encoded) || line.contains("the answer"), in_line, "{line}");
     }
 }

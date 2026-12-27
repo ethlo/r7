@@ -30,7 +30,8 @@ pub enum Bodies<'a> {
     /// That there were some, by their sizes and checksums.
     #[default]
     None,
-    Inline,
+    /// In the line itself, those that are true.
+    Inline { request: bool, response: bool },
     /// Where they are stored, request then response.
     Stored(Option<&'a Location>, Option<&'a Location>),
 }
@@ -77,8 +78,11 @@ pub fn write_line(
         Bodies::Stored(request, response) => (request, response),
         _ => (None, None),
     };
-    let inline = matches!(bodies, Bodies::Inline);
-    let body = |object: &mut Object<'_>, body: &Body, stored: Option<&Location>, truncated: bool| {
+    let (request_inline, response_inline) = match bodies {
+        Bodies::Inline { request, response } => (request, response),
+        _ => (false, false),
+    };
+    let body = |object: &mut Object<'_>, body: &Body, inline: bool, stored: Option<&Location>, truncated: bool| {
         if truncated {
             object.name("body_truncated");
             object.out.extend_from_slice(b"true");
@@ -100,7 +104,13 @@ pub fn write_line(
         request.number("body_bytes", end.request_body_bytes);
     }
     let truncated = end.is_some_and(|e| e.request_body_truncated);
-    body(&mut request, &exchange.request_body, stored_request, truncated);
+    body(
+        &mut request,
+        &exchange.request_body,
+        request_inline,
+        stored_request,
+        truncated,
+    );
     request.checksums(end.map(|e| e.request_checksum), exchange.request_body.observed);
     request.close();
 
@@ -145,7 +155,13 @@ pub fn write_line(
         response.number("body_bytes", end.response_body_bytes);
     }
     let truncated = end.is_some_and(|e| e.response_body_truncated);
-    body(&mut response, &exchange.response_body, stored_response, truncated);
+    body(
+        &mut response,
+        &exchange.response_body,
+        response_inline,
+        stored_response,
+        truncated,
+    );
     response.checksums(end.map(|e| e.response_checksum), exchange.response_body.observed);
     response.close();
 
