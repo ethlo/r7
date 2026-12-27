@@ -9,7 +9,7 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::OwnedSemaphorePermit;
 
 use crate::pipeline;
 use crate::reload::Gateway;
@@ -25,6 +25,66 @@ pub struct ConnectionSlot(pub Arc<OwnedSemaphorePermit>);
 /// refusal comes first for any count up to this.
 const HYPER_MAX_HEADERS: usize = 1000;
 
+/// Listeners on `address`, one per worker ([`crate::workers`]): on Linux each its own socket
+/// with `SO_REUSEPORT`, the kernel spreading new connections across them; elsewhere one socket
+/// that every worker accepts on. Blocking: call before the runtimes start. A port another
+/// process holds is refused, as a plain bind refuses it, even one that also set
+/// `SO_REUSEPORT`.
+pub fn bind(address: &str, count: usize) -> std::io::Result<Vec<std::net::TcpListener>> {
+    use std::net::ToSocketAddrs;
+    let mut last = None;
+    for addr in address.to_socket_addrs()? {
+        match bind_all(addr, count.max(1)) {
+            Ok(listeners) => return Ok(listeners),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "no address to listen on")))
+}
+
+fn listener(addr: SocketAddr, reuse_port: bool) -> std::io::Result<std::net::TcpListener> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let socket = Socket::new(Domain::for_address(addr), Type::STREAM, Some(Protocol::TCP))?;
+    // As tokio's bind: a restart does not wait out the old connections' TIME_WAIT
+    socket.set_reuse_address(true)?;
+    #[cfg(target_os = "linux")]
+    socket.set_reuse_port(reuse_port)?;
+    #[cfg(not(target_os = "linux"))]
+    let _ = reuse_port;
+    socket.bind(&addr.into())?;
+    socket.listen(1024)?;
+    socket.set_nonblocking(true)?;
+    Ok(socket.into())
+}
+
+#[cfg(target_os = "linux")]
+fn bind_all(addr: SocketAddr, count: usize) -> std::io::Result<Vec<std::net::TcpListener>> {
+    if addr.port() != 0 {
+        // SO_REUSEPORT would join another process's group on the port: a plain socket first
+        // finds the port taken
+        drop(listener(addr, false)?);
+    }
+    let first = listener(addr, true)?;
+    // Port 0: the others take the port the first was given
+    let bound = first.local_addr()?;
+    let mut all = vec![first];
+    for _ in 1..count {
+        all.push(listener(bound, true)?);
+    }
+    Ok(all)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn bind_all(addr: SocketAddr, count: usize) -> std::io::Result<Vec<std::net::TcpListener>> {
+    let first = listener(addr, false)?;
+    let mut all = Vec::with_capacity(count);
+    for _ in 1..count {
+        all.push(first.try_clone()?);
+    }
+    all.insert(0, first);
+    Ok(all)
+}
+
 /// Accepts connections, at most `max_connections` at once: past that, new ones wait in the
 /// backlog. A failed accept, such as running out of file descriptors, is retried.
 pub async fn serve(listener: TcpListener, runtime: Arc<Runtime>) -> std::io::Result<()> {
@@ -34,11 +94,8 @@ pub async fn serve(listener: TcpListener, runtime: Arc<Runtime>) -> std::io::Res
 /// As [`serve`], over routes a reload can replace. The listener's own settings (connections,
 /// timeouts) are those the gateway started with: server.yaml is not reloaded.
 pub async fn serve_gateway(listener: TcpListener, gateway: Arc<Gateway>) -> std::io::Result<()> {
-    let runtime = gateway.current();
-    runtime.start_health_checks();
-    let open = Arc::new(Semaphore::new(
-        runtime.settings.max_connections.clamp(1, Semaphore::MAX_PERMITS),
-    ));
+    gateway.current().start_health_checks();
+    let open = gateway.connection_places();
     loop {
         let Ok(permit) = open.clone().acquire_owned().await else {
             return Ok(());
@@ -109,5 +166,28 @@ async fn connection(gateway: Arc<Gateway>, stream: TcpStream, peer: SocketAddr, 
             () = tokio::time::sleep(wait) => {}
             () = activity.head_begun() => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_worker_listens_on_the_one_port_and_a_taken_port_is_refused() {
+        let listeners = bind("127.0.0.1:0", 3).unwrap();
+        assert_eq!(listeners.len(), 3);
+        let port = listeners[0].local_addr().unwrap().port();
+        assert!(listeners.iter().all(|l| l.local_addr().unwrap().port() == port));
+        let taken = format!("127.0.0.1:{port}");
+        assert_eq!(
+            bind(&taken, 2).unwrap_err().kind(),
+            std::io::ErrorKind::AddrInUse,
+            "another process's port, even one bound with SO_REUSEPORT"
+        );
+        drop(listeners);
+        let plain = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let taken = plain.local_addr().unwrap().to_string();
+        assert_eq!(bind(&taken, 1).unwrap_err().kind(), std::io::ErrorKind::AddrInUse);
     }
 }

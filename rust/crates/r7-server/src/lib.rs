@@ -25,3 +25,4 @@ pub mod status;
 pub mod tls;
 pub mod upstream;
 pub mod watch;
+pub mod workers;

@@ -22,6 +22,8 @@ pub const SETTLE_TIME: Duration = Duration::from_millis(500);
 pub struct Gateway {
     current: ArcSwap<Runtime>,
     status: Mutex<Status>,
+    /// One place per client connection under `max_connections`, across every listener
+    open: Arc<tokio::sync::Semaphore>,
 }
 
 /// When the running routes were loaded, and when an edit was last refused.
@@ -37,13 +39,25 @@ impl Gateway {
     }
 
     pub fn shared(runtime: Arc<Runtime>) -> Arc<Self> {
+        let open = Arc::new(tokio::sync::Semaphore::new(
+            runtime
+                .settings
+                .max_connections
+                .clamp(1, tokio::sync::Semaphore::MAX_PERMITS),
+        ));
         Arc::new(Self {
             current: ArcSwap::new(runtime),
+            open,
             status: Mutex::new(Status {
                 loaded_at: SystemTime::now(),
                 rejected_at: None,
             }),
         })
+    }
+
+    /// Places for client connections, shared by every listener serving this gateway.
+    pub fn connection_places(&self) -> Arc<tokio::sync::Semaphore> {
+        self.open.clone()
     }
 
     /// The routes a request accepted now runs on, to its end.

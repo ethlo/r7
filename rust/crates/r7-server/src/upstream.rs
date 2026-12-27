@@ -20,6 +20,9 @@ pub const MAX_HEAD_BYTES: usize = 64 * 1024;
 pub const MAX_HEADER_COUNT: usize = 200;
 const MAX_IDLE_PER_TARGET: usize = 64;
 
+/// Connections waiting for a request, the most recently used first, with when they were
+type IdlePool = VecDeque<(SendRequest<RtBody>, Instant)>;
+
 /// How a route talks to its targets.
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -81,7 +84,8 @@ pub struct Conn {
 pub struct Target {
     pub uri: String,
     pub address: TargetAddress,
-    idle: Mutex<VecDeque<(SendRequest<RtBody>, Instant)>>,
+    /// Idle connections, one pool per worker (see [`crate::workers`])
+    idle: Box<[Mutex<IdlePool>]>,
     slots: Arc<Semaphore>,
     waiting: AtomicUsize,
     max_queue: usize,
@@ -101,7 +105,9 @@ impl Target {
         Ok(Self {
             uri: uri.to_owned(),
             address: TargetAddress::of(uri)?,
-            idle: Mutex::new(VecDeque::new()),
+            idle: (0..crate::workers::count())
+                .map(|_| Mutex::new(VecDeque::new()))
+                .collect(),
             slots: Arc::new(Semaphore::new(max_connections.min(Semaphore::MAX_PERMITS))),
             waiting: AtomicUsize::new(0),
             max_queue,
@@ -145,7 +151,11 @@ impl Target {
     pub async fn acquire(&self, options: &Options, deadline: Instant) -> Result<Conn, ConnectError> {
         let now = Instant::now();
         loop {
-            let next = self.idle.lock().map(|mut idle| idle.pop_front()).ok().flatten();
+            let next = self.idle[crate::workers::current()]
+                .lock()
+                .map(|mut idle| idle.pop_front())
+                .ok()
+                .flatten();
             let Some((sender, since)) = next else {
                 break;
             };
@@ -198,7 +208,8 @@ impl Target {
         if sender.is_closed() {
             return;
         }
-        if let Ok(mut idle) = self.idle.lock()
+        // To the pool of the worker it was used on: the connection's own task runs there
+        if let Ok(mut idle) = self.idle[crate::workers::current()].lock()
             && idle.len() < MAX_IDLE_PER_TARGET
         {
             idle.push_front((sender, Instant::now()));
@@ -206,8 +217,10 @@ impl Target {
     }
 
     fn close_idle(&self) {
-        if let Ok(mut idle) = self.idle.lock() {
-            idle.clear();
+        for idle in &self.idle {
+            if let Ok(mut idle) = idle.lock() {
+                idle.clear();
+            }
         }
     }
 }
@@ -526,17 +539,33 @@ pub fn response_head(status: u16, headers: &http::HeaderMap) -> Result<ResponseH
 
 /// Header bytes as text, one character per byte (ISO-8859-1), as Java reads them.
 pub fn latin1(bytes: &[u8]) -> String {
+    // Header text is almost always ASCII, which is the same in both: one copy, no per-byte work
+    if bytes.is_ascii() {
+        return String::from_utf8(bytes.to_vec()).unwrap_or_default();
+    }
     bytes.iter().map(|&b| b as char).collect()
 }
 
 /// Text written back as the bytes it was read from; `None` for a character past U+00FF.
 pub fn latin1_bytes(text: &str) -> Option<Vec<u8>> {
+    if text.is_ascii() {
+        return Some(text.as_bytes().to_vec());
+    }
     text.chars().map(|c| u8::try_from(u32::from(c)).ok()).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn latin1_round_trips_ascii_and_the_rest() {
+        assert_eq!(latin1(b"plain"), "plain");
+        assert_eq!(latin1(b"caf\xe9"), "caf\u{e9}");
+        assert_eq!(latin1_bytes("caf\u{e9}"), Some(b"caf\xe9".to_vec()));
+        assert_eq!(latin1_bytes("plain"), Some(b"plain".to_vec()));
+        assert_eq!(latin1_bytes("\u{20ac}"), None);
+    }
 
     #[test]
     fn target_addresses() {
