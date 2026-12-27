@@ -1,0 +1,38 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "p-host",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/p/host",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "[::1]:8080" ],
+      "Connection" : [ "close" ]
+    },
+    "header_bytes" : 61,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 200,
+    "reason" : "OK",
+    "headers" : {
+      "Content-Type" : [ "text/plain; charset=utf-8" ],
+      "X-Content-Type-Options" : [ "nosniff" ]
+    },
+    "header_bytes" : 90,
+    "body_bytes" : 6,
+    "body" : "cC1ob3N0",
+    "checksum" : "crc32c:c7b6d8ef"
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "ReturnResponse" ]
+  }
+} ]

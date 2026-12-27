@@ -1,0 +1,40 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "f-require",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/f/require",
+    "query" : "page=fp:_4iIT7cVkls&page=fp:HJFPNbqWWXw",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "Connection" : [ "close" ],
+      "X-Api-Key" : [ "fp:6Y535Sw9Oqg" ]
+    },
+    "header_bytes" : 99,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 400,
+    "reason" : "Bad Request",
+    "headers" : {
+      "Content-Type" : [ "text/plain; charset=utf-8" ],
+      "X-Content-Type-Options" : [ "nosniff" ]
+    },
+    "header_bytes" : 90,
+    "body_bytes" : 40,
+    "body" : "SW52YWxpZCBmb3JtYXQgZm9yIHF1ZXJ5IHBhcmFtZXRlcjogcGFnZQ==",
+    "checksum" : "crc32c:a7aecd63"
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "RequireMatchQueryParameter" ]
+  }
+} ]

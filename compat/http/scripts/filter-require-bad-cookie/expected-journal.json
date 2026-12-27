@@ -1,0 +1,41 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "f-require",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/f/require",
+    "query" : "page=fp:_4iIT7cVkls",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Cookie" : [ "fp:z29LJXR-dbI" ],
+      "Host" : [ "api.example.com" ],
+      "Connection" : [ "close" ],
+      "X-Api-Key" : [ "fp:6Y535Sw9Oqg" ]
+    },
+    "header_bytes" : 112,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 403,
+    "reason" : "Forbidden",
+    "headers" : {
+      "Content-Type" : [ "text/plain; charset=utf-8" ],
+      "X-Content-Type-Options" : [ "nosniff" ]
+    },
+    "header_bytes" : 90,
+    "body_bytes" : 34,
+    "body" : "SW52YWxpZCBmb3JtYXQgZm9yIGNvb2tpZTogc2Vzc2lvbg==",
+    "checksum" : "crc32c:4375a7b9"
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "RequireMatchCookie" ]
+  }
+} ]

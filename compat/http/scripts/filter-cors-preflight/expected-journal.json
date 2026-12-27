@@ -1,0 +1,43 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "f-cors",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "OPTIONS",
+    "path" : "/f/cors",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Access-Control-Request-Method" : [ "POST" ],
+      "Host" : [ "api.example.com" ],
+      "Origin" : [ "https://app.example.com" ],
+      "Connection" : [ "close" ]
+    },
+    "header_bytes" : 140,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 204,
+    "reason" : "No Content",
+    "headers" : {
+      "Access-Control-Allow-Origin" : [ "https://app.example.com" ],
+      "Access-Control-Allow-Methods" : [ "GET,POST" ],
+      "Access-Control-Allow-Headers" : [ "X-Api-Key,Content-Type" ],
+      "Access-Control-Max-Age" : [ "600" ],
+      "Access-Control-Allow-Credentials" : [ "true" ],
+      "Vary" : [ "Origin" ],
+      "X-Content-Type-Options" : [ "nosniff" ]
+    },
+    "header_bytes" : 280,
+    "body_bytes" : 0
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "Cors" ]
+  }
+} ]

@@ -1,0 +1,115 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "f-jwt",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/f/jwt/a",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ]
+    },
+    "header_bytes" : 48,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 401,
+    "reason" : "Unauthorized",
+    "headers" : {
+      "WWW-Authenticate" : [ "fp:O9KSaYqo7PM" ],
+      "Content-Type" : [ "text/plain; charset=utf-8" ],
+      "X-Content-Type-Options" : [ "nosniff" ]
+    },
+    "header_bytes" : 116,
+    "body_bytes" : 12,
+    "body" : "VW5hdXRob3JpemVk",
+    "checksum" : "crc32c:3f339768"
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "JwtAuth" ]
+  }
+}, {
+  "request_id" : "<request-id>",
+  "route_id" : "f-jwt",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/f/jwt/b",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Authorization" : [ "fp:hk2t60jLhAY" ],
+      "Host" : [ "api.example.com" ]
+    },
+    "header_bytes" : 87,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 401,
+    "reason" : "Unauthorized",
+    "headers" : {
+      "WWW-Authenticate" : [ "fp:O9KSaYqo7PM" ],
+      "Content-Type" : [ "text/plain; charset=utf-8" ],
+      "X-Content-Type-Options" : [ "nosniff" ]
+    },
+    "header_bytes" : 116,
+    "body_bytes" : 12,
+    "body" : "VW5hdXRob3JpemVk",
+    "checksum" : "crc32c:3f339768"
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "JwtAuth" ]
+  }
+}, {
+  "request_id" : "<request-id>",
+  "route_id" : "f-jwt",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/f/jwt/c",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Authorization" : [ "fp:Swew2umVvhE" ],
+      "Host" : [ "api.example.com" ],
+      "Connection" : [ "close" ]
+    },
+    "header_bytes" : 102,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 401,
+    "reason" : "Unauthorized",
+    "headers" : {
+      "WWW-Authenticate" : [ "fp:D0QcqZn8ku4" ],
+      "Content-Type" : [ "text/plain; charset=utf-8" ],
+      "X-Content-Type-Options" : [ "nosniff" ]
+    },
+    "header_bytes" : 138,
+    "body_bytes" : 12,
+    "body" : "VW5hdXRob3JpemVk",
+    "checksum" : "crc32c:3f339768"
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "JwtAuth" ]
+  }
+} ]

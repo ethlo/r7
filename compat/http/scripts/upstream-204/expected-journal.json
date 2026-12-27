@@ -1,0 +1,54 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "echo",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "DELETE",
+    "path" : "/echo/items/1",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "Connection" : [ "close" ]
+    },
+    "header_bytes" : 75,
+    "body_bytes" : 0
+  },
+  "upstream_request" : {
+    "level" : "FULL",
+    "method" : "DELETE",
+    "path" : "/echo/items/1",
+    "protocol" : "HTTP/1.1",
+    "targets" : [ "http://127.0.0.1:<upstream-port>" ],
+    "headers" : {
+      "Host" : [ "127.0.0.1:<upstream-port>" ],
+      "X-Forwarded-For" : [ "127.0.0.1" ],
+      "X-Forwarded-Host" : [ "api.example.com" ],
+      "X-Forwarded-Proto" : [ "http" ],
+      "X-Forwarded-Server" : [ "fp:gcwQl_GuOEA" ],
+      "X-Forwarded-Port" : [ "80" ]
+    }
+  },
+  "upstream_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 204,
+    "reason" : "No Content",
+    "start" : "<time>",
+    "first_byte" : "<time>",
+    "end" : "<time>",
+    "duration" : "<duration>"
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 204,
+    "reason" : "No Content",
+    "header_bytes" : 16,
+    "body_bytes" : 0
+  }
+} ]

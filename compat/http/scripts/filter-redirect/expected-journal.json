@@ -1,0 +1,37 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "f-redirect",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/f/old/a%20b",
+    "query" : "from=fp:vbr0aUwP6Ic",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "Connection" : [ "close" ]
+    },
+    "header_bytes" : 82,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 301,
+    "reason" : "Moved Permanently",
+    "headers" : {
+      "Location" : [ "fp:X9_6ZSYiCzg" ],
+      "X-Content-Type-Options" : [ "nosniff" ]
+    },
+    "header_bytes" : 82,
+    "body_bytes" : 0
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "TemplateRedirect" ]
+  }
+} ]

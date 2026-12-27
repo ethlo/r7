@@ -1,0 +1,44 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "strip",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "METADATA",
+    "method" : "GET",
+    "path" : "/strip/a/b",
+    "query" : "q=fp:_4iIT7cVkls",
+    "protocol" : "HTTP/1.1",
+    "header_bytes" : 73,
+    "body_bytes" : 0
+  },
+  "upstream_request" : {
+    "level" : "METADATA",
+    "method" : "GET",
+    "path" : "/base/a/b",
+    "query" : "q=fp:_4iIT7cVkls",
+    "protocol" : "HTTP/1.1",
+    "targets" : [ "http://127.0.0.1:<upstream-port>/base" ]
+  },
+  "upstream_response" : {
+    "level" : "METADATA",
+    "protocol" : "HTTP/1.1",
+    "status" : 200,
+    "reason" : "OK",
+    "start" : "<time>",
+    "first_byte" : "<time>",
+    "end" : "<time>",
+    "duration" : "<duration>"
+  },
+  "client_response" : {
+    "level" : "METADATA",
+    "protocol" : "HTTP/1.1",
+    "status" : 200,
+    "reason" : "OK",
+    "header_bytes" : 76,
+    "body_bytes" : 2
+  }
+} ]

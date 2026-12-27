@@ -1,0 +1,40 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "limited",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "POST",
+    "path" : "/limited",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "Connection" : [ "close" ],
+      "Content-Length" : [ "1500" ]
+    },
+    "header_bytes" : 90,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 413,
+    "reason" : "Content Too Large",
+    "headers" : {
+      "Content-Type" : [ "text/plain; charset=utf-8" ],
+      "X-Content-Type-Options" : [ "nosniff" ]
+    },
+    "header_bytes" : 90,
+    "body_bytes" : 17,
+    "body_truncated" : true,
+    "body" : "UA==",
+    "checksum" : "crc32c:03588982"
+  },
+  "attributes" : {
+    "gateway.shortcircuit.name" : [ "RequestSizeLimit" ]
+  }
+} ]

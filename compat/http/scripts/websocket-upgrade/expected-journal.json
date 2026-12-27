@@ -1,0 +1,69 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "echo",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/echo/ws",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "Connection" : [ "Upgrade" ],
+      "Upgrade" : [ "websocket" ],
+      "Sec-WebSocket-Key" : [ "fp:aCfCsB52lcA" ],
+      "Sec-WebSocket-Version" : [ "13" ]
+    },
+    "header_bytes" : 161,
+    "body_bytes" : 0
+  },
+  "upstream_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/echo/ws",
+    "protocol" : "HTTP/1.1",
+    "targets" : [ "http://127.0.0.1:<upstream-port>" ],
+    "headers" : {
+      "Host" : [ "127.0.0.1:<upstream-port>" ],
+      "Upgrade" : [ "websocket" ],
+      "Sec-WebSocket-Key" : [ "fp:aCfCsB52lcA" ],
+      "Sec-WebSocket-Version" : [ "13" ],
+      "Connection" : [ "Upgrade" ],
+      "X-Forwarded-For" : [ "127.0.0.1" ],
+      "X-Forwarded-Host" : [ "api.example.com" ],
+      "X-Forwarded-Proto" : [ "http" ],
+      "X-Forwarded-Server" : [ "fp:gcwQl_GuOEA" ],
+      "X-Forwarded-Port" : [ "80" ]
+    }
+  },
+  "upstream_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 101,
+    "reason" : "Switching Protocols",
+    "headers" : {
+      "Sec-WebSocket-Accept" : [ "fp:zZCmPbrpEGo" ],
+      "Upgrade" : [ "websocket" ],
+      "Connection" : [ "Upgrade" ]
+    },
+    "start" : "<time>",
+    "first_byte" : "<time>"
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 101,
+    "reason" : "Switching Protocols",
+    "headers" : {
+      "Sec-WebSocket-Accept" : [ "fp:zZCmPbrpEGo" ],
+      "Upgrade" : [ "websocket" ],
+      "Connection" : [ "Upgrade" ]
+    },
+    "header_bytes" : 103,
+    "body_bytes" : 4
+  }
+} ]
