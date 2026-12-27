@@ -227,6 +227,8 @@ async fn exchange(
         request = request.header("Content-Type", "application/json");
     }
     let request = request.body(Full::from(body.to_owned()))?;
+    // The end of an answer can be read before its connection, on another thread, takes a request
+    tokio::time::timeout(PATIENCE, sender.ready()).await??;
     let response = tokio::time::timeout(PATIENCE, sender.send_request(request)).await??;
     let status = response.status();
     let body = response.into_body().collect().await?.to_bytes();

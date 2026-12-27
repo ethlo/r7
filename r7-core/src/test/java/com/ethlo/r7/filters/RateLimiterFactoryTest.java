@@ -162,6 +162,27 @@ class RateLimiterFactoryTest
     }
 
     /**
+     * The buckets count milliseconds, so a client's second request often finds the whole hour
+     * left: that is 3600 seconds and not one more.
+     */
+    @Test
+    void theWaitIsNeverLongerThanTheRefillPeriod() throws Exception
+    {
+        final ClientRequestGatewayFilter filter = limiter(null);
+        for (int i = 1; i < 200; i++)
+        {
+            final ClientRequestGatewayExchange first = from("192.0.2." + i);
+            final ClientRequestGatewayExchange second = from("192.0.2." + i);
+            filter.onClientRequest(first);
+            filter.onClientRequest(second);
+
+            final ArgumentCaptor<ShortCircuitGatewayResponse> refusal = ArgumentCaptor.forClass(ShortCircuitGatewayResponse.class);
+            verify(second).shortCircuit(refusal.capture());
+            assertThat(refusal.getValue().headers().getFirst("Retry-After")).isEqualTo("3600");
+        }
+    }
+
+    /**
      * M6: a bucket evicted from the cache before it could refill from empty to full hands an
      * idle-but-returning client a brand-new full bucket, erasing whatever it had already
      * consumed. The bucket TTL must cover at least that full-refill time, not a
