@@ -298,6 +298,12 @@ fn highest_existing_sequence(dir: &Path, shard: u32) -> io::Result<u64> {
     Ok(highest)
 }
 
+/// The number of the last segment `shard` counted, which numbers the next one even when no segment is
+/// left; 0 when it has counted none.
+pub fn counted(dir: &Path, shard: i32) -> io::Result<u64> {
+    read_persisted_sequence(&dir.join(format!("shard-{shard}.seq")))
+}
+
 fn read_persisted_sequence(path: &Path) -> io::Result<u64> {
     match fs::read_to_string(path) {
         Ok(text) => text.trim().parse().map_err(|_| {

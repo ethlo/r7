@@ -20,6 +20,7 @@ use crate::headers::Headers;
 use crate::journaling::{Attributes, ExchangeJournal, JournalSecurity, Policy, journal_text};
 use crate::matching::RequestView;
 use crate::remote;
+use crate::retention::Retention;
 use crate::rules::{ResponseView, RuleInput};
 
 pub const UNROUTED_REASON_KEY: &str = "gateway.unrouted.reason";
@@ -38,6 +39,8 @@ const IDENTITY_USERNAME_KEY: &str = "gateway.identity.username";
 pub struct Journaling {
     pub journal: Arc<Journal>,
     pub security: Arc<JournalSecurity>,
+    /// What keeps the journal from filling the disk.
+    pub retention: Arc<Retention>,
     /// Holds the directory for as long as this lives, or the process.
     _lock: std::fs::File,
 }
@@ -66,7 +69,8 @@ fn lock(dir: &std::path::Path) -> Result<std::fs::File, String> {
 }
 
 impl Journaling {
-    /// Recovers what an earlier run left unsealed in the work directory, then opens the shards.
+    /// Recovers what an earlier run left unsealed in the work directory, deletes what is due, then
+    /// opens the shards.
     pub fn open(config: &ServerConfig, env: Environment<'_>) -> Result<Arc<Journaling>, String> {
         let storage = config.storage();
         let dir = PathBuf::from(storage.work_dir(env));
@@ -90,6 +94,8 @@ impl Journaling {
                 recovery::Event::Quarantined { .. } => {}
             }
         }
+        let retention = Retention::new(&storage, env);
+        retention.before_open();
         let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
         let journal = Journal::open(&JournalConfig {
             dir: dir.clone(),
@@ -106,6 +112,7 @@ impl Journaling {
         Ok(Arc::new(Journaling {
             _lock: lock,
             journal: Arc::new(journal),
+            retention: Arc::new(retention),
             security: Arc::new(JournalSecurity {
                 safe_request_headers: security.safe_request_headers(),
                 safe_response_headers: security.safe_response_headers(),

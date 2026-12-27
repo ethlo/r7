@@ -18,7 +18,6 @@ use crate::matching::{Cond, OverBudget, RequestView};
 use crate::metrics::{Bucket, Registry};
 use crate::recording::Journaling;
 use crate::remote::RemoteAddressResolver;
-use crate::retention::Retention;
 use crate::stats::ListenerStats;
 use crate::upstream::{Options, Upstream};
 
@@ -398,8 +397,6 @@ impl Routes {
 pub struct Shared {
     /// May only be left out for routes that journal nothing
     pub journaling: Option<Arc<Journaling>>,
-    /// What keeps that journal from filling the disk
-    pub retention: Option<Arc<Retention>>,
     pub metrics: Arc<Registry>,
     pub listener: Arc<ListenerStats>,
 }
@@ -411,7 +408,6 @@ impl Shared {
         let metrics = Registry::open(config.storage().work_dir(env).as_ref())?;
         Ok(Self {
             journaling: Some(journaling),
-            retention: Some(Arc::new(Retention::new(&config.storage(), env))),
             metrics: Arc::new(metrics),
             listener: Arc::default(),
         })
