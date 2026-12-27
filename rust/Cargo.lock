@@ -894,6 +894,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "r7-fuzz"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64",
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "r7-config",
+ "r7-core",
+ "r7-server",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "r7-server"
 version = "0.1.0"
 dependencies = [

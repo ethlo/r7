@@ -1,0 +1,49 @@
+# cargo-fuzz targets (nightly): `cargo +nightly fuzz run <target>` from rust/fuzz. The target
+# bodies live in crates/r7-fuzz, whose tests run them over the compat corpus on stable.
+[package]
+name = "r7-fuzz-targets"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+r7-fuzz = { path = "../crates/r7-fuzz" }
+
+# Not part of rust/'s workspace: it builds only with nightly and cargo-fuzz's flags
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "config"
+path = "fuzz_targets/config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "request"
+path = "fuzz_targets/request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jwt"
+path = "fuzz_targets/jwt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "paths"
+path = "fuzz_targets/paths.rs"
+test = false
+doc = false
+bench = false
