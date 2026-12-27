@@ -1,6 +1,17 @@
 # The routes every script in scripts/ runs against (compat/README.md).
 version: compat-http
 
+# Everything is journaled whole, but for the routes that say otherwise: what each script leaves
+# in the journal is in its expected-journal.json
+journal:
+  request: { level: FULL }
+  response: { level: FULL }
+
+unrouted:
+  journal:
+    request: { level: HEADERS }
+    response: { level: HEADERS }
+
 routes:
   - id: echo
     match:
@@ -11,6 +22,9 @@ routes:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
 
   - id: strip
+    journal:
+      request: { level: METADATA }
+      response: { level: METADATA }
     match:
       - PathPrefix:
           prefix: /strip
@@ -28,6 +42,9 @@ routes:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}/base
 
   - id: preserve-host
+    journal:
+      request: { level: HEADERS }
+      response: { level: NONE }
     match:
       - PathPrefix:
           prefix: /host
@@ -37,6 +54,9 @@ routes:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
 
   - id: limited
+    journal:
+      request: { level: FULL, truncate_body_at: 8B }
+      response: { level: FULL, truncate_body_at: 1B }
     match:
       - PathPrefix:
           prefix: /limited
@@ -203,6 +223,9 @@ routes:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
 
   - id: f-cookie
+    journal:
+      request: { level: NONE }
+      response: { level: HEADERS }
     match:
       - PathPrefix: { prefix: /f/cookie }
     filters:
@@ -399,6 +422,15 @@ routes:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
 
   - id: f-breaker
+    journal:
+      request: { level: NONE }
+      response: { level: NONE }
+      on_response:
+        - id: failed
+          match:
+            - Status: { include: [5xx], leg: upstream }
+          request: { level: HEADERS }
+          response: { level: FULL }
     match:
       - PathPrefix: { prefix: /f/breaker }
     filters:
@@ -433,6 +465,18 @@ routes:
           - RateLimiter: { capacity: 100, refill_tokens: 1, refill_period: 1h }
 
   - id: f-basic-auth
+    journal:
+      request: { level: NONE }
+      response: { level: NONE }
+      on_request:
+        - match:
+            - HasRequestHeader: { name: Authorization }
+          request: { level: METADATA }
+      on_response:
+        - match:
+            - Status: { include: [401] }
+          request: { level: METADATA }
+          response: { level: HEADERS }
     match:
       - PathPrefix: { prefix: /f/members }
     filters:
