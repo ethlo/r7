@@ -1093,27 +1093,29 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
             return Next::Done(short_circuit(ex, route));
         }
     }
-    ex.response_route = Some(route.clone());
     Next::Done(match &route.upstream {
         None => {
             eprintln!(
                 "route '{}' has no upstream and no filter answered the request",
                 route.id
             );
-            ex.send_own(500, UNEXPECTED_ERROR)
+            ex.fault(route)
         }
-        Some(upstream) => match relay(ex, upstream).await {
-            Ok(response) => response,
-            Err((status, message)) => {
-                // A full local pool means the upstream was never asked; r7's own refusals are not
-                // the upstream's failure either
-                ex.upstream_failed = status >= 500
-                    && message != "Upstream busy"
-                    && message != "WebSocket tunnelling is not supported by this server";
-                ex.own_answer = true;
-                ex.send_own(status, message)
+        Some(upstream) => {
+            ex.response_route = Some(route.clone());
+            match relay(ex, upstream).await {
+                Ok(response) => response,
+                Err((status, message)) => {
+                    // A full local pool means the upstream was never asked; r7's own refusals are
+                    // not the upstream's failure either
+                    ex.upstream_failed = status >= 500
+                        && message != "Upstream busy"
+                        && message != "WebSocket tunnelling is not supported by this server";
+                    ex.own_answer = true;
+                    ex.send_own(status, message)
+                }
             }
-        },
+        }
     })
 }
 
