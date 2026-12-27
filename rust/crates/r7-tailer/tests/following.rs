@@ -204,6 +204,81 @@ fn a_refused_exchange_survives_a_restart() {
 }
 
 #[test]
+fn open_exchanges_that_cannot_be_read_again_yet_hold_up_their_shard() {
+    for level in LEVELS {
+        let dir = TempDir::new(&format!("unreadable-{level}"));
+        for id in ["open", "later"] {
+            let journal = journal(&dir, level);
+            request(&journal, id);
+            body(&journal, "open", id);
+            journal.close().expect("closed");
+        }
+        assert!(one_tick(&dir).borrow().delivered().is_empty());
+        let last = journal(&dir, level);
+        end(&last, "later");
+        end(&last, "open");
+        last.close().expect("closed");
+
+        // A directory in its place opens, and then every read of it fails. The first segment was
+        // read again by then.
+        let second = &segments(&dir, ".r7f")[1];
+        let aside = dir.join("aside");
+        std::fs::rename(second, &aside).expect("moved");
+        std::fs::create_dir(second).expect("a directory");
+        let (mut failing, told) = tailer(&dir);
+        for _ in 0..2 {
+            failing.tick().expect_err("unreadable");
+        }
+        failing.shutdown();
+        assert!(told.borrow().delivered().is_empty() && told.borrow().incomplete.is_empty());
+
+        std::fs::remove_dir(second).expect("removed");
+        std::fs::rename(&aside, second).expect("moved back");
+        for told in [one_tick(&dir), {
+            failing.tick().expect("a tick");
+            told
+        }] {
+            let told = told.borrow();
+            assert_eq!(told.delivered(), ["later", "open"]);
+            assert_eq!(told.exchanges[1].request_body.fragments.concat(), b"openlater");
+            assert!(told.incomplete.is_empty() && told.integrity.is_empty());
+        }
+    }
+}
+
+/// The Java tailer compares no sequences, so of two exchanges that began in one batch it may have
+/// written down either.
+#[test]
+fn a_checkpoint_that_names_the_later_of_two_exchanges_in_a_batch_completes_both() {
+    let dir = TempDir::new("same-batch");
+    let first = journal(&dir, 1);
+    whole(&first, "later");
+    request(&first, "earlier");
+    request(&first, "later");
+    first.close().expect("closed");
+    assert_eq!(one_tick(&dir).borrow().delivered(), ["later"]);
+    let file = dir.join(FILE_NAME);
+    let saved = std::fs::read_to_string(&file).expect("read");
+    let edited = saved
+        .lines()
+        .map(|line| match line.strip_suffix("\\:3") {
+            Some(start) if line.starts_with("open.0=") => format!("{start}\\:4\n"),
+            _ => format!("{line}\n"),
+        })
+        .collect::<String>();
+    assert_ne!(edited, saved);
+    std::fs::write(&file, edited).expect("written");
+
+    let second = journal(&dir, 1);
+    end(&second, "earlier");
+    end(&second, "later");
+    second.close().expect("closed");
+    let told = one_tick(&dir);
+    assert_eq!(told.borrow().delivered(), ["earlier", "later"]);
+    assert!(told.borrow().incomplete.is_empty() && told.borrow().integrity.is_empty());
+}
+
+#[test]
 fn an_exchange_whose_first_segment_is_gone_is_told_as_lost() {
     let dir = TempDir::new("gone");
     let first = journal(&dir, 0);

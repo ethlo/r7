@@ -155,6 +155,32 @@ fn entries_lost_at_the_start_or_the_end_of_a_segment_are_reported() {
 }
 
 #[test]
+fn exchanges_open_on_either_side_of_damage_are_completed_by_the_next_run() {
+    let dir = TempDir::new("open-around-damage");
+    let first = journal(&dir, 0);
+    request(&first, "before");
+    request(&first, "damaged");
+    // Reading resumes at the next block
+    for _ in 0..20 {
+        body(&first, "damaged", &"d".repeat(3000));
+    }
+    request(&first, "after");
+    first.close().expect("closed");
+    let [segment] = segments(&dir, ".r7f").try_into().expect("one segment");
+    let hole = places(&segment)[1];
+    overwrite(&segment, hole.start, &vec![0; (hole.end - hole.start) as usize]);
+    assert!(one_tick(&dir).borrow().delivered().is_empty());
+
+    let second = journal(&dir, 0);
+    end(&second, "before");
+    end(&second, "after");
+    second.close().expect("closed");
+    let told = one_tick(&dir);
+    assert_eq!(told.borrow().delivered(), ["before", "after"]);
+    assert!(told.borrow().incomplete.is_empty() && told.borrow().integrity.is_empty());
+}
+
+#[test]
 fn a_segment_cut_inside_an_entry_is_reported_once_and_never_read_again() {
     for (name, kept) in [("mid-entry", 60), ("mid-header", 4)] {
         let dir = TempDir::new(name);
@@ -286,6 +312,8 @@ fn what_is_no_segment_this_tailer_reads_is_set_aside_once_and_left_in_place() {
     std::fs::write(&unreadable, &newer).expect("written");
     let unnamed = dir.join("restored.r7f");
     std::fs::copy(&good, &unnamed).expect("copied");
+    let backup = "backup-0-1700000000000-1-1-2.r7f";
+    std::fs::copy(&good, dir.join(backup)).expect("copied");
     // The writer's next segment, not begun, and somebody else's file
     std::fs::write(dir.join("shard-1-1700000000000-1.flux"), [0; 2048]).expect("written");
     std::fs::write(dir.join("shard-0-1700000000000-1-1-2.r7f.zst"), [b'Q'; 512]).expect("written");
@@ -297,7 +325,11 @@ fn what_is_no_segment_this_tailer_reads_is_set_aside_once_and_left_in_place() {
     set_aside.sort_by_key(ToString::to_string);
     assert_eq!(
         set_aside,
-        [json!("restored.r7f"), json!("shard-0-1700000000000-0-1-2.r7f")]
+        [
+            json!(backup),
+            json!("restored.r7f"),
+            json!("shard-0-1700000000000-0-1-2.r7f")
+        ]
     );
     assert_eq!(told.borrow().delivered(), ["req-0", "req-1", "req-2"]);
     assert_eq!(std::fs::read(&unreadable).expect("read"), newer);

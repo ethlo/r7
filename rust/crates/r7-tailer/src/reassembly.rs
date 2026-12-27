@@ -76,8 +76,8 @@ pub struct Reassembler<L> {
     /// Whole exchanges the listener refused, held until their end event is read again. Not swept:
     /// the consumer may be down for longer than an exchange may take.
     refused: HashMap<String, Tracked>,
-    /// Only these exchanges, while the entries of open ones are read again.
-    only: Option<HashSet<String>>,
+    /// Only these exchanges, while their entries are read again.
+    rebuilding: Option<HashSet<String>>,
     counts: Counts,
     events_since_sweep: u32,
     /// No open exchange is older than this.
@@ -91,7 +91,7 @@ impl<L: ExchangeListener> Reassembler<L> {
             options,
             in_flight: HashMap::new(),
             refused: HashMap::new(),
-            only: None,
+            rebuilding: None,
             counts: Counts::default(),
             events_since_sweep: 0,
             oldest: None,
@@ -114,9 +114,16 @@ impl<L: ExchangeListener> Reassembler<L> {
         self.in_flight.contains_key(request_id) || self.refused.contains_key(request_id)
     }
 
-    /// Passes over the events of every other exchange until called with `None`.
-    pub fn accept_only(&mut self, request_ids: Option<HashSet<String>>) {
-        self.only = request_ids;
+    /// Puts together these exchanges only, from entries read before, until called with `None`. None
+    /// of them ends in those entries, so nothing is delivered: an end is that of an earlier exchange
+    /// with the same id, which was delivered then.
+    pub fn rebuild(&mut self, request_ids: Option<HashSet<String>>) {
+        self.rebuilding = request_ids;
+    }
+
+    /// Drops what there is of these exchanges, telling nobody.
+    pub fn forget(&mut self, request_ids: &HashSet<String>) {
+        self.in_flight.retain(|id, _| !request_ids.contains(id));
     }
 
     /// What is open now, by shard.
@@ -137,8 +144,18 @@ impl<L: ExchangeListener> Reassembler<L> {
     /// Takes one event. An error is the listener's refusal: the same event must come again.
     pub fn event(&mut self, integrity: &mut dyn Integrity, origin: Origin, event: Event<'_>) -> Result<(), Refusal> {
         let Event { request_id, kind } = event;
-        if self.only.as_ref().is_some_and(|only| !only.contains(&request_id)) {
-            return Ok(());
+        if let Some(rebuilding) = &self.rebuilding {
+            if !rebuilding.contains(&request_id) {
+                return Ok(());
+            }
+            match kind {
+                Kind::End(_) => {
+                    self.in_flight.remove(&request_id);
+                    return Ok(());
+                }
+                Kind::Body(..) if !self.in_flight.contains_key(&request_id) => return Ok(()),
+                _ => {}
+            }
         }
         match kind {
             Kind::ClientRequest {

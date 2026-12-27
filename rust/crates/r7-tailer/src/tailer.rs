@@ -127,7 +127,7 @@ impl Segment {
         let stem = name
             .strip_suffix(format::ACTIVE_EXTENSION)
             .or_else(|| name.strip_suffix(format::SEALED_EXTENSION))?;
-        let mut parts = stem.split('-').skip(1);
+        let mut parts = stem.strip_prefix("shard-")?.split('-');
         let shard = parts.next()?.parse().ok()?;
         let numbers: Vec<i64> = parts.map(str::parse).collect::<Result<_, _>>().ok()?;
         let sequence = *numbers.get(1)?;
@@ -139,6 +139,12 @@ impl Segment {
             sequence,
             named_active,
         })
+    }
+
+    /// Sealed is what the seal magic says, not the name: the writer renames only after an fsync, and
+    /// until then the shard's next segment would go unread.
+    fn is_active(&self, preamble: &Preamble) -> bool {
+        self.named_active && preamble.seal.is_none()
     }
 }
 
@@ -162,8 +168,8 @@ pub struct Tailer<L, I> {
     saved: HashMap<String, Checkpoint>,
     saved_open: BTreeMap<i32, Resume>,
     saved_at: Option<Instant>,
-    /// Exchanges open when the checkpoints were last written by an earlier run, read again on the
-    /// first tick, and written again until then.
+    /// Exchanges open when the checkpoints were last written by an earlier run. Until their entries
+    /// could be read again they are written again, and nothing else of their shard is read.
     owed: BTreeMap<i32, Resume>,
     /// Active segments, kept open: the writer allocates one at its full size and a rename does not
     /// matter to an open file.
@@ -315,16 +321,13 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         let mut segments: Vec<Segment> = segments.into_values().collect();
         segments.sort_by_key(|s| (s.shard, s.sequence));
 
-        if !self.owed.is_empty() {
-            self.reopen_exchanges(&segments);
-        }
+        let mut result = self.reopen_exchanges(&segments);
 
         // A shard is not read past a segment that is not finished: an exchange's end in the next one
         // would come before its start, and be lost with nothing wrong in the journal.
         let mut unfinished: BTreeMap<i32, &Segment> = BTreeMap::new();
-        let mut result = Ok(());
         for segment in &segments {
-            if unfinished.contains_key(&segment.shard) {
+            if unfinished.contains_key(&segment.shard) || self.owed.contains_key(&segment.shard) {
                 continue;
             }
             let finished = self.read_segment(segment, tick).unwrap_or_else(|e| {
@@ -412,9 +415,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             eprintln!("Segment {} can be read now; reading it", segment.name);
             self.checkpoints.insert(segment.key.clone(), Checkpoint::START);
         }
-        // Sealed is what the seal magic says, not the name: the writer renames only after an fsync,
-        // and until then the shard's next segment would go unread
-        let active = segment.named_active && preamble.seal.is_none();
+        let active = segment.is_active(&preamble);
         let mut limit = size;
         if let Some(seal) = preamble.seal
             && !active
@@ -559,39 +560,21 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
     }
 
     /// Puts together again what an earlier run had open: each shard is read from the first entry of
-    /// its oldest open exchange to its checkpoint, for those exchanges only. None of them ends
-    /// before the checkpoint, so nothing is delivered. Damage there was reported by that run.
-    fn reopen_exchanges(&mut self, segments: &[Segment]) {
+    /// its oldest open exchange to its checkpoint, for those exchanges only. Damage there was
+    /// reported by that run. After an I/O error the shard's exchanges stay owed.
+    fn reopen_exchanges(&mut self, segments: &[Segment]) -> io::Result<()> {
+        let mut result = Ok(());
         for (shard, resume) in std::mem::take(&mut self.owed) {
-            let ids = resume.request_ids;
-            self.reassembler.accept_only(Some(ids.clone()));
-            let of_shard: Vec<&Segment> = segments
-                .iter()
-                .filter(|s| s.shard == shard && s.sequence >= resume.from.segment)
-                .collect();
-            // Without its first segment nothing after it is whole
-            if of_shard.first().is_some_and(|s| s.sequence == resume.from.segment) {
-                for segment in of_shard {
-                    let Some(read) = self.checkpoints.get(&segment.key).copied() else {
-                        break;
-                    };
-                    if read.offset == QUARANTINED {
-                        continue;
-                    }
-                    let (from, sequence) = if segment.sequence == resume.from.segment {
-                        (resume.from.offset, resume.from.sequence)
-                    } else {
-                        (0, FIRST_SEQUENCE)
-                    };
-                    if let Err(e) = self.replay(segment, from, sequence, read) {
-                        eprintln!("Could not read {} again to rebuild open exchanges: {e}", segment.name);
-                    }
-                    if read.offset >= 0 {
-                        break;
-                    }
-                }
+            self.reassembler.rebuild(Some(resume.request_ids.clone()));
+            let replayed = self.replay_shard(segments, shard, resume.from);
+            self.reassembler.rebuild(None);
+            if let Err(e) = replayed {
+                self.reassembler.forget(&resume.request_ids);
+                self.owed.insert(shard, resume);
+                result = Err(e);
+                continue;
             }
-            self.reassembler.accept_only(None);
+            let ids = &resume.request_ids;
             let rebuilt = ids.iter().filter(|id| self.reassembler.is_open(id)).count();
             if rebuilt < ids.len() {
                 eprintln!(
@@ -602,14 +585,51 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
                 );
             }
         }
+        result
     }
 
-    fn replay(&mut self, segment: &Segment, from: u64, sequence: i64, read: Checkpoint) -> io::Result<()> {
+    fn replay_shard(&mut self, segments: &[Segment], shard: i32, from: Start) -> io::Result<()> {
+        let mut of_shard = segments
+            .iter()
+            .filter(|s| s.shard == shard && s.sequence >= from.segment)
+            .peekable();
+        // Without its first segment nothing after it is whole
+        if of_shard.peek().is_none_or(|s| s.sequence != from.segment) {
+            return Ok(());
+        }
+        for segment in of_shard {
+            let Some(read) = self.checkpoints.get(&segment.key).copied() else {
+                break;
+            };
+            if read.offset == QUARANTINED {
+                continue;
+            }
+            let from = if segment.sequence == from.segment {
+                from.offset
+            } else {
+                0
+            };
+            match self.replay(segment, from, read) {
+                // Deleted since the listing
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                replayed => replayed.map_err(|e| named(&segment.path, e))?,
+            }
+            if read.offset >= 0 {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn replay(&mut self, segment: &Segment, from: u64, read: Checkpoint) -> io::Result<()> {
         let file = File::open(&segment.path)?;
         let size = file.metadata()?.len();
         let mut head = vec![0; size.min(PREAMBLE_SIZE) as usize];
         file.read_exact_at(&mut head, 0)?;
-        let preamble = Preamble::parse(&head).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+        // Normal reading says what is wrong with it
+        let Ok(preamble) = Preamble::parse(&head) else {
+            return Ok(());
+        };
         // A checkpoint in a batch is the batch's offset: the entries of it that were read are told by
         // their sequence
         let until = read.expected().filter(|_| read.offset >= 0);
@@ -623,9 +643,12 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         let pass = Pass {
             segment: &segment.name,
             from,
-            expected: Some(sequence),
+            // The whole of the first batch: the Java tailer's checkpoint may name an exchange in it
+            // that is not the first
+            expected: None,
             until,
-            active: true,
+            // As when it was first read: in a sealed segment, past any damage
+            active: segment.is_active(&preamble),
             interrupted: &|| false,
         };
         let passed = pass::read(
