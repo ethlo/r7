@@ -1,0 +1,4 @@
+GET /p/host HTTP/1.1\r\n
+Host: other.example.com\r\n
+Connection: close\r\n
+\r\n

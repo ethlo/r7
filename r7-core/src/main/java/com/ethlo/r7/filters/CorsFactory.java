@@ -2,6 +2,7 @@ package com.ethlo.r7.filters;
 
 import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -22,6 +23,7 @@ import com.ethlo.r7.util.constants.HttpStatuses;
 import com.ethlo.r7.validation.ValidatableConfig;
 import com.ethlo.r7.validation.ValidationResult;
 import com.google.auto.service.AutoService;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 @SuppressWarnings("rawtypes")
 @AutoService(GatewayFilterFactory.class)
@@ -59,12 +61,16 @@ public final class CorsFactory implements GatewayFilterFactory<CorsFactory.Confi
 
     public record Config(
             @Description("List of allowed origins.")
+            @JsonDeserialize(as = LinkedHashSet.class)
             Set<String> allowedOrigins,
 
+            // In the order written: they are sent as written, a repeated entry once
             @Description("List of allowed methods.")
+            @JsonDeserialize(as = LinkedHashSet.class)
             Set<String> allowedMethods,
 
             @Description("List of allowed headers.")
+            @JsonDeserialize(as = LinkedHashSet.class)
             Set<String> allowedHeaders,
 
             @DefaultValue("30m")

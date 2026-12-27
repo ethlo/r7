@@ -1,0 +1,8 @@
+HTTP/1.1 204 No Content\r\n
+Date: <date>\r\n
+Access-Control-Allow-Methods: GET\r\n
+Access-Control-Allow-Origin: *\r\n
+Access-Control-Max-Age: 1800\r\n
+Connection: close\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n

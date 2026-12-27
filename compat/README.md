@@ -123,7 +123,8 @@ regenerated too).
 
 Raw requests sent to the gateway in front of a recording upstream, and the bytes each side saw.
 Every script runs against one gateway started from `http/routes.yaml` and `http/server.yaml`,
-one script after another.
+one script after another. The Rust gateway runs the same scripts the same way in
+`rust/crates/r7-server/tests/http_compat.rs`.
 
 | File | Holds |
 | --- | --- |
@@ -158,10 +159,29 @@ and closes the connection after an answer that is a `101` or says `Connection: c
 that began during an earlier script is neither recorded nor answered.
 
 Before comparing, both sides are normalised: in each message's head, the value of `Date` becomes
-`<date>` and of `X-Request-Id` becomes `<request-id>` (bodies are framed as HTTP frames them, so
+`<date>`, and of `X-Request-Id`, and of an `X-Correlation-Id` that is a request id r7 made up
+(16 base58 characters), becomes `<request-id>` (bodies are framed as HTTP frames them, so
 their bytes are never touched), and the gateway's and upstream's port numbers become
-`<gateway-port>` and `<upstream-port>`. Everything else compares byte for byte, header order
-included.
+`<gateway-port>` and `<upstream-port>`. The files hold what the Java gateway sent, byte for byte
+after that.
+
+What is compared is what a client or an upstream can rely on, not how the bytes were laid out:
+
+- The status code and reason, the header fields and their values, and the body's bytes.
+- Header names compare in any case, and the fields in any order, except that the values of one
+  name keep theirs. `Date` is not compared.
+- A body compares by its data, framed by a length or by chunks: `Content-Length` and
+  `Transfer-Encoding` are not compared, and chunk sizes, extensions and trailers are left out. A
+  body shorter than its framing promised still counts as cut short, on both sides.
+- An answer the HTTP layer gives on its own, a 4xx or 5xx with no body and no `Content-Type`
+  that closes the connection, compares by its status code and reason only: the other side may
+  say why in a body, and answers an HTTP/1.0 request in HTTP/1.0.
+- A request the upstream received only part of, because the gateway gave up on it, does not
+  count: the upstream never had a whole request.
+
+`hyper-divergences.txt` lists the scripts the Rust gateway answers differently because hyper
+reads HTTP/1.1 differently from Helidon, each with the reason. The Rust runner checks they still
+differ, so the list stays true.
 
 ## Java-isms fixed before the port
 

@@ -57,7 +57,7 @@ fn require_positive_duration(v: &mut Validation, field: &str, value: Option<Dura
 
 #[derive(Debug, Deserialize)]
 pub struct NameOnly {
-    name: Option<String>,
+    pub name: Option<String>,
 }
 
 impl FilterConfig for NameOnly {
@@ -73,8 +73,8 @@ impl FilterConfig for NameOnly {
 /// AddRequestHeader, AddResponseHeader, SetRequestHeader and SetResponseHeader.
 #[derive(Debug, Deserialize)]
 pub struct HeaderValue {
-    name: Option<String>,
-    value: Option<String>,
+    pub name: Option<String>,
+    pub value: Option<String>,
 }
 
 impl FilterConfig for HeaderValue {
@@ -94,8 +94,8 @@ impl FilterConfig for HeaderValue {
 /// SetRequestCookie.
 #[derive(Debug, Deserialize)]
 pub struct CookieValue {
-    name: Option<String>,
-    value: Option<String>,
+    pub name: Option<String>,
+    pub value: Option<String>,
 }
 
 impl FilterConfig for CookieValue {
@@ -113,8 +113,8 @@ impl FilterConfig for CookieValue {
 /// AddQueryParameter and SetQueryParameter.
 #[derive(Debug, Deserialize)]
 pub struct QueryValue {
-    name: Option<String>,
-    value: Option<String>,
+    pub name: Option<String>,
+    pub value: Option<String>,
 }
 
 impl FilterConfig for QueryValue {
@@ -131,8 +131,8 @@ impl FilterConfig for QueryValue {
 
 #[derive(Debug, Deserialize)]
 pub struct InjectBasicAuth {
-    username: Option<String>,
-    password: Option<String>,
+    pub username: Option<String>,
+    pub password: Option<String>,
 }
 
 impl FilterConfig for InjectBasicAuth {
@@ -145,7 +145,7 @@ impl FilterConfig for InjectBasicAuth {
 
 #[derive(Debug, Deserialize)]
 pub struct SetStatus {
-    status: Option<HttpStatus>,
+    pub status: Option<HttpStatus>,
 }
 
 impl FilterConfig for SetStatus {
@@ -161,8 +161,8 @@ impl FilterConfig for SetStatus {
 
 #[derive(Debug, Deserialize)]
 pub struct SimpleMetrics {
-    period: Option<ConfigDuration>,
-    interval: Option<ConfigDuration>,
+    pub period: Option<ConfigDuration>,
+    pub interval: Option<ConfigDuration>,
 }
 
 /// The most ticks one SimpleMetrics window holds: an hour at the default one-second interval.
@@ -200,7 +200,7 @@ impl FilterConfig for SimpleMetrics {
 
 #[derive(Debug, Deserialize)]
 pub struct StripPathPrefix {
-    parts: Option<i32>,
+    pub parts: Option<i32>,
 }
 
 impl FilterConfig for StripPathPrefix {
@@ -224,9 +224,8 @@ impl FilterConfig for StripPathPrefix {
 /// RequireCookie, RequireQueryParameter and RequireRequestHeader.
 #[derive(Debug, Deserialize)]
 pub struct RequireNamed {
-    name: Option<String>,
-    #[allow(dead_code)]
-    reject_status_code: Option<HttpStatus>,
+    pub name: Option<String>,
+    pub reject_status_code: Option<HttpStatus>,
 }
 
 impl FilterConfig for RequireNamed {
@@ -241,10 +240,9 @@ impl FilterConfig for RequireNamed {
 
 #[derive(Debug, Deserialize)]
 pub struct RequireMatchCookie {
-    name: Option<String>,
-    regexp: Option<String>,
-    #[allow(dead_code)]
-    reject_status_code: Option<HttpStatus>,
+    pub name: Option<String>,
+    pub regexp: Option<String>,
+    pub reject_status_code: Option<HttpStatus>,
 }
 
 impl FilterConfig for RequireMatchCookie {
@@ -261,10 +259,9 @@ impl FilterConfig for RequireMatchCookie {
 /// RequireMatchQueryParameter and RequireMatchRequestHeader.
 #[derive(Debug, Deserialize)]
 pub struct RequireMatch {
-    name: Option<String>,
-    regexp: Option<String>,
-    #[allow(dead_code)]
-    reject_status_code: Option<HttpStatus>,
+    pub name: Option<String>,
+    pub regexp: Option<String>,
+    pub reject_status_code: Option<HttpStatus>,
 }
 
 impl FilterConfig for RequireMatch {
@@ -280,8 +277,7 @@ impl FilterConfig for RequireMatch {
 
 #[derive(Debug, Deserialize)]
 pub struct AddCorrelationId {
-    #[allow(dead_code)]
-    trust_incoming: Option<bool>,
+    pub trust_incoming: Option<bool>,
 }
 
 impl FilterConfig for AddCorrelationId {
@@ -299,10 +295,9 @@ impl FilterConfig for AddCorrelationId {
 
 #[derive(Debug, Deserialize)]
 pub struct ReturnResponse {
-    status: Option<HttpStatus>,
-    #[allow(dead_code)]
-    content_type: Option<String>,
-    body: Option<String>,
+    pub status: Option<HttpStatus>,
+    pub content_type: Option<String>,
+    pub body: Option<String>,
 }
 
 impl FilterConfig for ReturnResponse {
@@ -319,7 +314,7 @@ impl FilterConfig for ReturnResponse {
 
 #[derive(Debug, Deserialize)]
 pub struct RequestSizeLimit {
-    max_size: Option<DataSize>,
+    pub max_size: Option<DataSize>,
 }
 
 impl FilterConfig for RequestSizeLimit {
@@ -337,16 +332,14 @@ impl FilterConfig for RequestSizeLimit {
 
 #[derive(Debug, Deserialize)]
 pub struct SetResponseCookie {
-    name: Option<String>,
-    value: Option<String>,
-    domain: Option<String>,
-    path: Option<String>,
-    #[allow(dead_code)]
-    max_age: Option<ConfigDuration>,
-    secure: Option<bool>,
-    #[allow(dead_code)]
-    http_only: Option<bool>,
-    same_site: Option<String>,
+    pub name: Option<String>,
+    pub value: Option<String>,
+    pub domain: Option<String>,
+    pub path: Option<String>,
+    pub max_age: Option<ConfigDuration>,
+    pub secure: Option<bool>,
+    pub http_only: Option<bool>,
+    pub same_site: Option<String>,
 }
 
 impl FilterConfig for SetResponseCookie {
@@ -382,13 +375,11 @@ impl FilterConfig for SetResponseCookie {
 
 #[derive(Debug, Deserialize)]
 pub struct Cors {
-    allowed_origins: Option<Vec<Option<String>>>,
-    allowed_methods: Option<Vec<Option<String>>>,
-    #[allow(dead_code)]
-    allowed_headers: Option<Vec<Option<String>>>,
-    #[allow(dead_code)]
-    max_age: Option<ConfigDuration>,
-    allow_credentials: Option<bool>,
+    pub allowed_origins: Option<Vec<Option<String>>>,
+    pub allowed_methods: Option<Vec<Option<String>>>,
+    pub allowed_headers: Option<Vec<Option<String>>>,
+    pub max_age: Option<ConfigDuration>,
+    pub allow_credentials: Option<bool>,
 }
 
 impl FilterConfig for Cors {
@@ -431,9 +422,9 @@ impl FilterConfig for Cors {
 
 #[derive(Debug, Deserialize)]
 pub struct CircuitBreaker {
-    failure_threshold: Option<i32>,
-    cooldown_period: Option<ConfigDuration>,
-    slow_call: Option<ConfigDuration>,
+    pub failure_threshold: Option<i32>,
+    pub cooldown_period: Option<ConfigDuration>,
+    pub slow_call: Option<ConfigDuration>,
 }
 
 impl FilterConfig for CircuitBreaker {
@@ -460,13 +451,13 @@ impl FilterConfig for CircuitBreaker {
 
 #[derive(Debug, Deserialize)]
 pub struct RateLimiter {
-    capacity: Option<i64>,
-    refill_tokens: Option<i64>,
-    refill_period: Option<ConfigDuration>,
-    max_buckets: Option<i64>,
+    pub capacity: Option<i64>,
+    pub refill_tokens: Option<i64>,
+    pub refill_period: Option<ConfigDuration>,
+    pub max_buckets: Option<i64>,
     #[serde(rename = "max_bucket_ttl")]
-    max_bucket_ttl: Option<ConfigDuration>,
-    ipv6_prefix_length: Option<i32>,
+    pub max_bucket_ttl: Option<ConfigDuration>,
+    pub ipv6_prefix_length: Option<i32>,
 }
 
 /// The shortest a bucket is kept unused when its expiry is derived from the refill.
@@ -535,8 +526,8 @@ impl FilterConfig for RateLimiter {
 
 #[derive(Debug, Deserialize)]
 pub struct RewritePath {
-    regexp: Option<String>,
-    replacement: Option<String>,
+    pub regexp: Option<String>,
+    pub replacement: Option<String>,
 }
 
 impl RewritePath {
@@ -566,9 +557,9 @@ impl FilterConfig for RewritePath {
 
 #[derive(Debug, Deserialize)]
 pub struct TemplateRedirect {
-    source: Option<String>,
-    target: Option<String>,
-    status: Option<HttpStatus>,
+    pub source: Option<String>,
+    pub target: Option<String>,
+    pub status: Option<HttpStatus>,
 }
 
 const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
@@ -649,6 +640,26 @@ fn is_ascii_whitespace(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\u{c}' | '\r')
 }
 
+/// Java's `TemplateRedirectFactory.staysOnTemplateOrigin`: whether a computed `location` keeps
+/// the scheme and host the `template` wrote, or stays a path when the template is one.
+pub fn stays_on_template_origin(template: &str, location: &str) -> bool {
+    if location.starts_with(is_ascii_whitespace) || location.ends_with(is_ascii_whitespace) {
+        return false;
+    }
+    let template_end = origin_end(template);
+    if template_end == NO_AUTHORITY {
+        return false;
+    }
+    if template_end < 0 {
+        return scheme_end(location).is_none()
+            && !location.starts_with("//")
+            && !location.starts_with("/\\")
+            && !location.starts_with('\\');
+    }
+    let end = template_end as usize;
+    origin_end(location) == template_end && location.as_bytes()[..end].eq_ignore_ascii_case(&template.as_bytes()[..end])
+}
+
 fn is_in_scheme_position(target: &str, separator: usize) -> bool {
     !target[..separator].contains(['/', '?', '#', '\\'])
 }
@@ -698,10 +709,10 @@ fn scheme_end(value: &str) -> Option<usize> {
 
 #[derive(Debug, Deserialize)]
 pub struct StaticContent {
-    directories: Option<Vec<Option<String>>>,
-    follow_symlinks: Option<bool>,
-    serve_hidden_files: Option<bool>,
-    fallback: Option<String>,
+    pub directories: Option<Vec<Option<String>>>,
+    pub follow_symlinks: Option<bool>,
+    pub serve_hidden_files: Option<bool>,
+    pub fallback: Option<String>,
 }
 
 const WELL_KNOWN: &str = ".well-known";
@@ -828,10 +839,9 @@ fn servable(directory: &Path, file: &Path, follow_symlinks: bool) -> bool {
 
 #[derive(Debug, Deserialize)]
 pub struct BasicAuth {
-    users: Option<Vec<Option<String>>>,
-    realm: Option<String>,
-    #[allow(dead_code)]
-    forward_credentials: Option<bool>,
+    pub users: Option<Vec<Option<String>>>,
+    pub realm: Option<String>,
+    pub forward_credentials: Option<bool>,
 }
 
 const DEFAULT_REALM: &str = "Secure Area";
@@ -927,23 +937,21 @@ fn require_valid_hash(hash: &str) -> Result<(), String> {
 
 #[derive(Debug, Deserialize)]
 pub struct TrustedIssuer {
-    issuer: Option<String>,
-    jwks_url: Option<String>,
+    pub issuer: Option<String>,
+    pub jwks_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct JwtAuth {
-    jwks_url: Option<String>,
-    issuer: Option<String>,
-    issuers: Option<Vec<Option<TrustedIssuer>>>,
-    audience: Option<String>,
-    #[allow(dead_code)]
-    username_claim: Option<String>,
-    clock_skew_seconds: Option<i32>,
-    jwks_cache_duration: Option<ConfigDuration>,
-    #[allow(dead_code)]
-    forward_credentials: Option<bool>,
-    forward_claims_as_headers: Option<Pairs>,
+    pub jwks_url: Option<String>,
+    pub issuer: Option<String>,
+    pub issuers: Option<Vec<Option<TrustedIssuer>>>,
+    pub audience: Option<String>,
+    pub username_claim: Option<String>,
+    pub clock_skew_seconds: Option<i32>,
+    pub jwks_cache_duration: Option<ConfigDuration>,
+    pub forward_credentials: Option<bool>,
+    pub forward_claims_as_headers: Option<Pairs>,
 }
 
 const MAX_CLOCK_SKEW_SECONDS: i32 = 300;
@@ -1142,7 +1150,7 @@ fn validate_http_url(v: &mut Validation, property: &str, value: &str) {
 /// A mapping of text to text as written, in its order (Java's `LinkedHashMap`); a value may be
 /// null.
 #[derive(Debug)]
-pub struct Pairs(Vec<(String, Option<String>)>);
+pub struct Pairs(pub Vec<(String, Option<String>)>);
 
 impl<'de> Deserialize<'de> for Pairs {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {

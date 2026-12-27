@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK\r\n
+Date: <date>\r\n
+Access-Control-Allow-Credentials: true\r\n
+Access-Control-Allow-Origin: https://app.example.com\r\n
+Connection: close\r\n
+Content-Length: 2\r\n
+Vary: Accept-Encoding\r\n
+Vary: Origin\r\n
+\r\n
+ok

@@ -1,0 +1,6 @@
+OPTIONS /f/any-cors HTTP/1.1\r\n
+Host: api.example.com\r\n
+Origin: https://x.example.com\r\n
+Access-Control-Request-Method: GET\r\n
+Connection: close\r\n
+\r\n

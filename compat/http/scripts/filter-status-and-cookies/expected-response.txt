@@ -1,0 +1,9 @@
+HTTP/1.1 201 Created\r\n
+Date: <date>\r\n
+Connection: close\r\n
+Content-Length: 2\r\n
+Content-Type: text/plain\r\n
+Set-Cookie: plain=1; SameSite=Lax\r\n
+Set-Cookie: pref=dark; Path=/; Max-Age=3600; Secure; HttpOnly; SameSite=Strict\r\n
+\r\n
+ok

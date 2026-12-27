@@ -1,0 +1,5 @@
+GET /p/header HTTP/1.1\r\n
+Host: api.example.com\r\n
+X-Tenant: tenant-a\r\n
+Connection: close\r\n
+\r\n

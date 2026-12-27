@@ -1,0 +1,5 @@
+OPTIONS /f/cors HTTP/1.1\r\n
+Host: api.example.com\r\n
+Origin: https://app.example.com\r\n
+Connection: close\r\n
+\r\n

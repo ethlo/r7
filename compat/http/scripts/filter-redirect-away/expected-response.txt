@@ -1,0 +1,7 @@
+HTTP/1.1 302 Found\r\n
+Date: <date>\r\n
+Connection: close\r\n
+Content-Length: 0\r\n
+Location: https://www.example.com/p%3Fq\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n

@@ -90,9 +90,12 @@ public final class R7Helidon
         // attack surface. The upstream hop stays HTTP/1.1.
         // request_parse_timeout is enforced by r7, which Helidon cannot do (HeadTimeouts).
         final List<ProtocolConfig> protocols = new ArrayList<>();
-        // max_header_size bounds the whole head; Helidon bounds the request line and the header
-        // fields separately, so each gets the limit and BlockingGateway checks the sum.
-        protocols.add(Http1Config.builder().addReceiveListener(this.dataHeadTimeouts).maxPrologueLength(maxHeadBytes).maxHeadersSize(maxHeadBytes).build());
+        // max_header_size bounds the whole head, and BlockingGateway checks it: a head over it
+        // hears 431. Helidon's own bound on the header fields, which it answers with a bare 400,
+        // sits well above it (4x, at least 64 KB), so that 431 is what a client hears. The request
+        // line keeps the limit: Helidon answers a longer one with 414.
+        final int headerFieldBytes = (int) Math.min(Integer.MAX_VALUE, Math.max(4L * maxHeadBytes, 64 * 1024));
+        protocols.add(Http1Config.builder().addReceiveListener(this.dataHeadTimeouts).maxPrologueLength(maxHeadBytes).maxHeadersSize(headerFieldBytes).build());
         if (gateway.serverConfig().http().enableHttp2())
         {
             protocols.add(Http2Config.builder().maxHeaderListSize(maxHeadBytes).build());

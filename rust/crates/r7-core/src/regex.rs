@@ -26,7 +26,7 @@ pub fn required_regexp(v: &mut Validation, field: &str, expression: Option<&str>
 
 /// The compiled pattern, or the engine's description of why it is refused.
 pub fn compile(expression: &str) -> Result<fancy_regex::Regex, String> {
-    let translated = for_the_engine(expression)?;
+    let (translated, _) = for_the_engine(expression)?;
     let regex = fancy_regex::Regex::new(&translated).map_err(|e| e.to_string())?;
     // Java refuses a group name used twice; the engine takes the last
     let mut names = std::collections::HashSet::new();
@@ -34,6 +34,15 @@ pub fn compile(expression: &str) -> Result<fancy_regex::Regex, String> {
         return Err(format!("Named capturing group <{name}> is already defined"));
     }
     Ok(regex)
+}
+
+/// The pattern for Java's `Matcher.matches()`: it must take the whole input. A `#` comment still
+/// open at the end of the pattern is closed first, so the anchor after it stays syntax.
+pub fn whole_input(expression: &str) -> Result<fancy_regex::Regex, String> {
+    compile(expression)?;
+    let (translated, comment_open) = for_the_engine(expression)?;
+    let close = if comment_open { "\n" } else { "" };
+    fancy_regex::Regex::new(&format!("\\A(?:{translated}{close})\\z")).map_err(|e| e.to_string())
 }
 
 /// The pattern as the engine reads it, or Java's refusal. Java's `\Q...\E` quoting, which the
@@ -64,7 +73,7 @@ fn line_end(c: char, unix_lines: bool) -> bool {
     c == '\n' || (!unix_lines && matches!(c, '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'))
 }
 
-fn for_the_engine(expression: &str) -> Result<String, String> {
+fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
     let chars: Vec<char> = expression.chars().collect();
     let name_ok = |name: &[char]| {
         name.first().is_some_and(char::is_ascii_alphabetic) && name.iter().all(char::is_ascii_alphanumeric)
@@ -76,6 +85,14 @@ fn for_the_engine(expression: &str) -> Result<String, String> {
     };
     let mut out = String::with_capacity(expression.len());
     let mut class_depth = 0usize;
+    // Whether a `U` flag appears anywhere: then classes are Unicode for the whole pattern, a
+    // simplification of Java, where the flag holds from where it is set
+    let unicode_classes = expression.match_indices("(?").any(|(at, _)| {
+        expression[at + 2..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphabetic() || *c == '-')
+            .any(|c| c == 'U')
+    });
     // Whether `x` (comments) and `d` (only `\n` ends a line) are on, and what they were outside
     // each open group
     let mut comments = false;
@@ -129,6 +146,26 @@ fn for_the_engine(expression: &str) -> Result<String, String> {
                     if class_depth == 0 && chars.get(i + 2) == Some(&'<') && !name_at(i + 3).is_some_and(name_ok) =>
                 {
                     return Err(format!("named capturing group is missing trailing '>' near index {i}"));
+                }
+                Some(&next) if !unicode_classes && "dDwWsS".contains(next) => {
+                    // Java's `\d`, `\w` and `\s` are ASCII unless `U` is on; the engine's are Unicode
+                    let class = match next {
+                        'd' => "[:digit:]",
+                        'D' => "[:^digit:]",
+                        'w' => "[:word:]",
+                        'W' => "[:^word:]",
+                        's' => "[:space:]",
+                        _ => "[:^space:]",
+                    };
+                    if class_depth > 0 {
+                        out.push_str(class);
+                    } else {
+                        out.push('[');
+                        out.push_str(class);
+                        out.push(']');
+                    }
+                    i += 2;
+                    continue;
                 }
                 Some(&next) => {
                     out.push(c);
@@ -250,12 +287,28 @@ fn for_the_engine(expression: &str) -> Result<String, String> {
         out.push(c);
         i += 1;
     }
-    Ok(out)
+    Ok((out, comments))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whole_input_matches_as_java_matches() {
+        let m = |p: &str, input: &str| whole_input(p).unwrap().is_match(input).unwrap();
+        assert!(m("a|ab", "ab"));
+        assert!(!m("a", "ab"));
+        assert!(m("\\d+", "123"));
+        assert!(!m("\\d+", "\u{661}\u{662}"));
+        assert!(m("(?U)\\d+", "\u{661}\u{662}"));
+        assert!(m("[\\d_]+", "1_2"));
+        assert!(!m("\\w+", "\u{e6}"));
+        assert!(m("\\S+\\s\\W", "a\t!"));
+        assert!(m("(?x) a b # comment", "ab"));
+        assert!(m("(?i)abc", "ABC"));
+        assert!(m("(a)\\1", "aa"));
+    }
 
     #[test]
     fn what_java_refuses_is_refused() {

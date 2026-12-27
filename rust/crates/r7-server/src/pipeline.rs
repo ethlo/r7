@@ -1,0 +1,1212 @@
+//! One request through the gateway: the limits, the guards, routing, the filters and the relay to
+//! the upstream, in the order and with the answers of Java's `BlockingGateway`,
+//! `GatewayPipeline`, `BlockingServerExchange` and `UpstreamRelay`. hyper reads and writes the
+//! HTTP/1.1 on both sides.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Instant;
+
+use http_body_util::BodyExt;
+use hyper::body::Incoming;
+use hyper::upgrade::OnUpgrade;
+use hyper::{Request, Response};
+use hyper_util::rt::TokioIo;
+
+use crate::body::{self, ClientBody, ClientFailure, ClientOutcome, RtBody, UpstreamBody};
+use crate::filters::{self, Required, RtFilter, TEXT_PLAIN_UTF8, encode_path};
+use crate::headers::Headers;
+use crate::matching;
+use crate::matching::{OverBudget, RequestView};
+use crate::params;
+use crate::params::Query;
+use crate::paths;
+use crate::remote::{self, RemoteInfo};
+use crate::runtime::{Route, Runtime};
+use crate::sanitize::sanitize;
+use crate::upstream::{self, ConnectError, Forward, Target, Upstream, latin1, latin1_bytes};
+use r7_core::filters::configs::stays_on_template_origin;
+use r7_core::filters::template::{Component, Part};
+
+const NOSNIFF: &str = "nosniff";
+const X_CONTENT_TYPE_OPTIONS: &str = "X-Content-Type-Options";
+
+/// `ErrorMessages`.
+const TRACE_NOT_SUPPORTED: &str = "Not Implemented: TRACE is not supported";
+const NO_UPSTREAM_AVAILABLE: &str = "Service Unavailable: no upstream server is available";
+const NO_ROUTE: &str = "No route found for request";
+const X_CORRELATION_ID: &str = "X-Correlation-Id";
+const MISSING_QUERY_VALUE: &[u8] = b"Query parameter needed to rewrite the request is missing or ambiguous";
+const INVALID_REDIRECT: &[u8] = b"Redirect target could not be computed for this request";
+const REGEX_BUDGET_EXCEEDED: &str =
+    "Internal Server Error: a configured regular expression could not be evaluated for this request";
+const AMBIGUOUS_PATH: &str = "Bad Request: ambiguous request path";
+const UNSUPPORTED_TRANSFER_ENCODING: &str = "Bad Request: Transfer-Encoding must be exactly 'chunked'";
+
+/// A filter's answer in place of the upstream's (`ShortCircuitGatewayResponse`).
+struct ShortCircuit {
+    status: u16,
+    /// Set on the client response, in order, before the response filters run.
+    headers: Vec<(&'static str, String)>,
+    body: Vec<u8>,
+}
+
+impl ShortCircuit {
+    fn typed(status: u16, content_type: &str, body: &[u8]) -> Self {
+        Self {
+            status,
+            headers: vec![("Content-Type", content_type.to_owned())],
+            body: body.to_vec(),
+        }
+    }
+
+    /// `text/plain; charset=utf-8`, as r7's own refusals are labelled.
+    fn text(status: u16, body: &[u8]) -> Self {
+        Self::typed(status, TEXT_PLAIN_UTF8, body)
+    }
+}
+
+/// One request and its response.
+pub struct Exchange {
+    method: String,
+    raw_path: String,
+    decoded_path: String,
+    /// The live query: the client's, then what filters make of it.
+    query: Query,
+    /// The client's query as it arrived (`clientRequest().queryParams()`).
+    client_query: Query,
+    /// The live headers: the client's, then what sanitising and filters make of them.
+    headers: Headers,
+    /// The client's headers as they arrived (`clientRequest()`).
+    client_headers: Headers,
+    header_bytes: u64,
+    header_count: usize,
+    /// The client's body, until it is sent upstream.
+    body: Option<Incoming>,
+    /// Whether the request frames a body: chunked, or a length above zero.
+    has_body: bool,
+    /// The client's side of a switch, when r7's WebSocket upgrader takes the request
+    /// (`Http1Connection.handle`).
+    upgrade: Option<(OnUpgrade, Option<crate::server::ConnectionSlot>)>,
+    peer: SocketAddr,
+    remote: Option<RemoteInfo>,
+    status: u16,
+    response: Headers,
+    close_after: bool,
+    body_limit: u64,
+    /// How long a WebSocket tunnel may carry nothing either way (`server.idle_timeout`)
+    idle_timeout: std::time::Duration,
+    short: Option<ShortCircuit>,
+    response_route: Option<Arc<Route>>,
+    committed: bool,
+    upstream_uri: Option<String>,
+    request_id: String,
+    /// What `AddCorrelationId` sent upstream, for the response.
+    correlation_id: Option<String>,
+}
+
+/// Java's `String.length()` of text read as ISO-8859-1 or US-ASCII: one unit per character.
+fn units(s: &str) -> u64 {
+    if s.is_ascii() {
+        s.len() as u64
+    } else {
+        s.chars().count() as u64
+    }
+}
+
+/// Bytes as Java's US-ASCII decoder reads a request line: anything above 0x7f becomes U+FFFD.
+fn ascii(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|&b| if b < 0x80 { b as char } else { '\u{FFFD}' })
+        .collect()
+}
+
+/// `Long.parseLong(value.trim())`.
+fn java_parse_long(value: &str) -> Option<i64> {
+    let t = value.trim_matches(|c: char| c <= ' ');
+    let digits = t.strip_prefix(['+', '-']).unwrap_or(t);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    t.parse().ok()
+}
+
+impl Exchange {
+    pub fn new(mut request: Request<Incoming>, peer: SocketAddr) -> Self {
+        let method = request.method().as_str().to_owned();
+        let uri = request.uri();
+        let raw_path = ascii(uri.path().as_bytes());
+        let raw_query = uri.query().map(|q| ascii(q.as_bytes())).unwrap_or_default();
+        let authority = uri.authority().map(|a| latin1(a.as_str().as_bytes()));
+        let decoded_path = paths::decode(&raw_path);
+        let mut size = units(&method) + 1 + absolute_form_prefix(uri) + units(&raw_path) + 1 + 8 + 2;
+        if !raw_query.is_empty() {
+            size += 1 + units(&raw_query);
+        }
+        let mut headers = Headers::new();
+        for (name, value) in request.headers() {
+            let value = latin1(value.as_bytes());
+            size += name.as_str().len() as u64 + 2 + units(&value) + 2;
+            headers.add(name.as_str(), value);
+        }
+        let header_count = headers.len();
+        // The authority of an absolute-form target is the request's host
+        if let Some(authority) = authority {
+            headers.set("Host", authority);
+        }
+        let chunked = headers.contains("Transfer-Encoding");
+        let length = headers.first("Content-Length").and_then(java_parse_long).unwrap_or(0);
+        let takes_upgrade = headers.first("Upgrade") == Some("websocket") && !chunked && length == 0;
+        let upgrade = takes_upgrade.then(|| {
+            let slot = request.extensions_mut().remove::<crate::server::ConnectionSlot>();
+            (hyper::upgrade::on(&mut request), slot)
+        });
+        Self {
+            method,
+            raw_path,
+            decoded_path,
+            client_query: Query::parse(&raw_query),
+            query: Query::parse(&raw_query),
+            client_headers: Headers::new(),
+            headers,
+            header_bytes: size + 2,
+            header_count,
+            body: Some(request.into_body()),
+            has_body: chunked || length > 0,
+            upgrade,
+            peer,
+            remote: None,
+            status: 200,
+            response: Headers::new(),
+            close_after: false,
+            body_limit: u64::MAX,
+            idle_timeout: std::time::Duration::from_secs(30),
+            short: None,
+            response_route: None,
+            committed: false,
+            upstream_uri: None,
+            request_id: String::new(),
+            correlation_id: None,
+        }
+    }
+
+    /// `BlockingServerExchange.commit`: the response filters run once, in reverse.
+    fn commit(&mut self) {
+        let Some(route) = self.response_route.clone() else {
+            return;
+        };
+        if self.committed {
+            return;
+        }
+        self.committed = true;
+        for filter in route.response.iter().rev() {
+            match filter.as_ref() {
+                RtFilter::AddResponseHeader { name, value } => self.response.add(name.as_str(), value.as_str()),
+                RtFilter::SetResponseHeader { name, value } => self.response.set(name, value.as_str()),
+                RtFilter::RemoveResponseHeader { name } => self.response.remove(name),
+                RtFilter::SetStatus { status } => self.status = *status,
+                RtFilter::SetResponseCookie { line } => self.response.add("Set-Cookie", line.as_str()),
+                RtFilter::AddCorrelationId { .. } => {
+                    let resolved = self.correlation_id.clone().unwrap_or_else(|| self.request_id.clone());
+                    self.response.set(X_CORRELATION_ID, resolved);
+                }
+                RtFilter::Cors(cors) => cors_response(&self.client_headers, &mut self.response, cors),
+                _ => {}
+            }
+        }
+        if self.short.is_some() && !self.response.contains(X_CONTENT_TYPE_OPTIONS) {
+            self.response.set(X_CONTENT_TYPE_OPTIONS, NOSNIFF);
+        }
+    }
+
+    /// The response as it goes to the client: committed, then written by hyper.
+    fn finish(&mut self, body: RtBody) -> Response<RtBody> {
+        self.commit();
+        let mut response = Response::new(body);
+        *response.status_mut() =
+            http::StatusCode::from_u16(self.status).unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR);
+        if let Ok(reason) = hyper::ext::ReasonPhrase::try_from(crate::status::reason(self.status).into_owned()) {
+            response.extensions_mut().insert(reason);
+        }
+        let headers = response.headers_mut();
+        if self.close_after {
+            headers.append(http::header::CONNECTION, http::HeaderValue::from_static("close"));
+        }
+        for (name, value) in self.response.iter() {
+            // Framing is hyper's: a Transfer-Encoding a filter set would contradict it
+            if name.eq_ignore_ascii_case("Transfer-Encoding") {
+                continue;
+            }
+            let name = http::HeaderName::from_bytes(name.as_bytes());
+            let value = latin1_bytes(value).and_then(|v| http::HeaderValue::from_bytes(&v).ok());
+            if let (Ok(name), Some(value)) = (name, value) {
+                headers.append(name, value);
+            }
+        }
+        response
+    }
+
+    fn set_text_plain(&mut self) {
+        self.response.set("Content-Type", TEXT_PLAIN_UTF8);
+        self.response.set(X_CONTENT_TYPE_OPTIONS, NOSNIFF);
+    }
+
+    /// `sendOwnResponse`.
+    fn send_own(&mut self, status: u16, body: &str) -> Response<RtBody> {
+        self.status = status;
+        self.set_text_plain();
+        self.finish(body::full(body.as_bytes().to_vec()))
+    }
+
+    /// `refuse`: the connection closes after the answer.
+    fn refuse(&mut self, status: u16, message: &str) -> Response<RtBody> {
+        self.close_after = true;
+        self.send_own(status, message)
+    }
+
+    fn view(&self) -> RequestView<'_> {
+        RequestView {
+            method: &self.method,
+            path: &self.decoded_path,
+            headers: &self.headers,
+            query: &self.query,
+            remote: self.remote.as_ref().and_then(|r| r.address),
+        }
+    }
+
+    /// The target sent upstream: the path as changed by filters, or as received, and the query.
+    fn forward_target(&self) -> String {
+        let uri = self.upstream_uri.as_deref().unwrap_or(&self.raw_path);
+        let query = self.query.to_query_string();
+        if query.is_empty() {
+            uri.to_owned()
+        } else {
+            format!("{uri}?{query}")
+        }
+    }
+}
+
+/// The `scheme://authority` an absolute-form request target carries before its path, in bytes:
+/// part of the request line the limits count.
+fn absolute_form_prefix(uri: &http::Uri) -> u64 {
+    match (uri.scheme_str(), uri.authority()) {
+        (Some(scheme), Some(authority)) => (scheme.len() + 3 + authority.as_str().len()) as u64,
+        _ => 0,
+    }
+}
+
+/// What the Java gateway's HTTP layer (Helidon's `Http1Connection`) refuses before r7 sees the
+/// request, where hyper reads it: the status, or `None` to go on.
+fn refused_by_http_layer(request: &Request<Incoming>, max_head_bytes: u64) -> Option<u16> {
+    if request.version() != http::Version::HTTP_11 {
+        return Some(505);
+    }
+    let uri = request.uri();
+    let target = uri.path_and_query().map_or(uri.path(), |p| p.as_str());
+    let line = request.method().as_str().len() as u64 + 1 + absolute_form_prefix(uri) + target.len() as u64 + 9;
+    if line > max_head_bytes {
+        return Some(414);
+    }
+    let headers = request.headers();
+    let count = |name: http::header::HeaderName| headers.get_all(name).iter().count();
+    if count(http::header::HOST) != 1 && uri.authority().is_none() {
+        return Some(400);
+    }
+    let lengths = count(http::header::CONTENT_LENGTH);
+    let chunked = headers.contains_key(http::header::TRANSFER_ENCODING);
+    if lengths > 1 || (lengths == 1 && chunked) {
+        return Some(400);
+    }
+    if chunked {
+        let codings: Vec<String> = headers
+            .get_all(http::header::TRANSFER_ENCODING)
+            .iter()
+            .flat_map(|v| {
+                latin1(v.as_bytes())
+                    .split(',')
+                    .map(|c| c.trim().to_ascii_lowercase())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let last_chunked = codings.last().is_some_and(|c| c == "chunked");
+        if codings.len() > 1 && last_chunked && codings.iter().filter(|c| *c == "chunked").count() == 1 {
+            return Some(501);
+        }
+    }
+    if !escapes_ok(uri.path()) || !uri.query().is_none_or(valid_query) {
+        return Some(400);
+    }
+    None
+}
+
+/// Escapes are `%` and two hex digits.
+fn escapes_ok(text: &str) -> bool {
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            if i + 2 >= b.len() || !b[i + 1].is_ascii_hexdigit() || !b[i + 2].is_ascii_hexdigit() {
+                return false;
+            }
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    true
+}
+
+/// A query as Helidon's `UriValidator.validateQuery` accepts it (RFC 3986 `query`).
+fn valid_query(query: &str) -> bool {
+    escapes_ok(query)
+        && query
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._~!$&'()*+,;=:@/?%".contains(c))
+}
+
+/// The HTTP layer's refusal: the status, and the connection closes.
+fn refusal(status: u16) -> Response<RtBody> {
+    let mut response = Response::new(body::empty());
+    *response.status_mut() = http::StatusCode::from_u16(status).unwrap_or(http::StatusCode::BAD_REQUEST);
+    if let Ok(reason) = hyper::ext::ReasonPhrase::try_from(crate::status::reason(status).into_owned()) {
+        response.extensions_mut().insert(reason);
+    }
+    response
+        .headers_mut()
+        .insert(http::header::CONNECTION, http::HeaderValue::from_static("close"));
+    response
+}
+
+/// `BlockingGateway.handle`.
+pub async fn handle(rt: &Runtime, request: Request<Incoming>, peer: SocketAddr) -> Response<RtBody> {
+    if let Some(status) = refused_by_http_layer(&request, rt.settings.max_head_bytes) {
+        return refusal(status);
+    }
+    let mut ex = Exchange::new(request, peer);
+    ex.idle_timeout = rt.settings.idle_timeout;
+    if let Some(refused) = within_limits(rt, &mut ex) {
+        return refused;
+    }
+    pipeline(rt, &mut ex).await
+}
+
+fn within_limits(rt: &Runtime, ex: &mut Exchange) -> Option<Response<RtBody>> {
+    let settings = &rt.settings;
+    if ex.header_bytes > settings.max_head_bytes || ex.header_count > settings.max_header_count {
+        return Some(ex.refuse(431, "Request Header Fields Too Large"));
+    }
+    if let Some(length) = ex.headers.first("Content-Length").and_then(java_parse_long)
+        && length > 0
+        && length as u64 > settings.max_entity
+    {
+        return Some(ex.refuse(413, "Request Entity Too Large"));
+    }
+    ex.body_limit = ex.body_limit.min(settings.max_entity);
+    None
+}
+
+fn transfer_encoding_acceptable(headers: &Headers) -> bool {
+    let mut values = headers.all("Transfer-Encoding");
+    match values.next() {
+        None => true,
+        Some(first) => values.next().is_none() && first.trim().eq_ignore_ascii_case("chunked"),
+    }
+}
+
+/// `GatewayPipeline.handle`.
+async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
+    if !transfer_encoding_acceptable(&ex.headers) {
+        return ex.refuse(400, UNSUPPORTED_TRANSFER_ENCODING);
+    }
+    if ex.method.eq_ignore_ascii_case("TRACE") {
+        return ex.send_own(501, TRACE_NOT_SUPPORTED);
+    }
+    if paths::check(&ex.decoded_path).is_some() {
+        return ex.send_own(400, AMBIGUOUS_PATH);
+    }
+    ex.remote = Some(rt.settings.resolver.resolve(Some(ex.peer.ip()), &ex.headers));
+    let route = match rt.routes.find(&ex.view()) {
+        Ok(Some(route)) => route,
+        Ok(None) => return ex.send_own(404, NO_ROUTE),
+        Err(OverBudget) => return ex.send_own(500, REGEX_BUDGET_EXCEEDED),
+    };
+    // open
+    ex.request_id = crate::ids::generate();
+    ex.client_headers = ex.headers.clone();
+    let trusted = ex.remote.as_ref().is_some_and(|r| r.trusted_peer);
+    sanitize(&mut ex.headers, trusted);
+    let mut route = route;
+    let mut start = 0;
+    loop {
+        if request_filters(ex, &route, start) {
+            return short_circuit(ex, &route);
+        }
+        match continue_upstream(rt, ex, &route).await {
+            Next::Done(response) => return response,
+            Next::Fallback(fallback) => {
+                start = fallback.started_client_request;
+                route = fallback;
+            }
+        }
+    }
+}
+
+/// The client request filters from `start`; `true` when one answered.
+fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool {
+    for filter in route.client_request.iter().skip(start) {
+        match filter.as_ref() {
+            RtFilter::RequestSizeLimit { max } => {
+                ex.body_limit = ex.body_limit.min(*max);
+                if let Some(value) = ex.client_headers.first("Content-Length") {
+                    match java_parse_long(value) {
+                        Some(length) if length >= 0 => {
+                            if length as u64 > *max {
+                                ex.short = Some(ShortCircuit::text(413, b"Payload Too Large"));
+                            }
+                        }
+                        _ => {
+                            ex.short = Some(ShortCircuit::text(400, b"Bad Request: Malformed Content-Length"));
+                        }
+                    }
+                }
+            }
+            RtFilter::ReturnResponse {
+                status,
+                content_type,
+                body,
+            } => {
+                ex.short = Some(ShortCircuit::typed(*status, content_type, body));
+            }
+            RtFilter::Require {
+                name,
+                check,
+                status,
+                body,
+            } => match required(ex, name, check) {
+                Ok(true) => {}
+                Ok(false) => ex.short = Some(ShortCircuit::text(*status, body)),
+                Err(OverBudget) => refuse_regex_budget(ex),
+            },
+            RtFilter::Cors(cors) => cors_preflight(ex, cors),
+            RtFilter::TemplateRedirect {
+                source,
+                target,
+                parts,
+                status,
+            } => {
+                if let Err(OverBudget) = template_redirect(ex, source.as_ref(), target, parts, *status) {
+                    refuse_regex_budget(ex);
+                }
+            }
+            _ => {}
+        }
+        if ex.short.is_some() {
+            return true;
+        }
+    }
+    false
+}
+
+/// `GatewayPipeline.shortCircuit`.
+fn short_circuit(ex: &mut Exchange, route: &Arc<Route>) -> Response<RtBody> {
+    let Some(short) = ex.short.as_ref() else {
+        return ex.finish(body::empty());
+    };
+    ex.status = short.status;
+    for (name, value) in &short.headers {
+        ex.response.set(name, value.as_str());
+    }
+    let content = short.body.clone();
+    ex.response_route = Some(route.clone());
+    ex.finish(body::full(content))
+}
+
+/// An exception nothing in r7 catches: Helidon's own answer, and the connection closes.
+fn unhandled() -> Response<RtBody> {
+    let mut response = Response::new(body::full(&b"Internal Server Error"[..]));
+    *response.status_mut() = http::StatusCode::INTERNAL_SERVER_ERROR;
+    let headers = response.headers_mut();
+    headers.insert(http::header::CONNECTION, http::HeaderValue::from_static("close"));
+    headers.insert(http::header::CONTENT_TYPE, http::HeaderValue::from_static("text/plain"));
+    headers.insert(http::header::VARY, http::HeaderValue::from_static("Accept-Encoding"));
+    response
+}
+
+/// `refuseRegexBudget`: a deliberate refusal, answered as a short-circuit.
+fn refuse_regex_budget(ex: &mut Exchange) {
+    ex.short = Some(ShortCircuit::text(500, REGEX_BUDGET_EXCEEDED.as_bytes()));
+}
+
+/// Whether the client's request has what a `Require*` filter requires.
+fn required(ex: &Exchange, name: &str, check: &Required) -> Result<bool, OverBudget> {
+    let headers = &ex.client_headers;
+    Ok(match check {
+        Required::Cookie => params::cookie(&params::cookies(headers), name).is_some(),
+        Required::QueryParameter => ex.client_query.get_first(name).is_some(),
+        Required::RequestHeader => headers.first(name).is_some(),
+        Required::MatchCookie(pattern) => matching::cookies_match(headers, name, pattern)?,
+        Required::MatchQueryParameter(pattern) => matching::all_match(ex.client_query.get_all(name), pattern)?,
+        Required::MatchRequestHeader(pattern) => matching::all_match(headers.all(name), pattern)?,
+    })
+}
+
+/// `CorsFactory.GF.onClientRequest`: a preflight is answered here.
+fn cors_preflight(ex: &mut Exchange, cors: &filters::Cors) {
+    if ex.method != "OPTIONS" {
+        return;
+    }
+    let Some(origin) = ex.client_headers.first("Origin") else {
+        return;
+    };
+    if ex.client_headers.first("Access-Control-Request-Method").is_none() {
+        return;
+    }
+    let mut headers = Vec::new();
+    if cors.is_allowed(origin) {
+        let allowed = if cors.any_origin { "*" } else { origin };
+        headers.push(("Access-Control-Allow-Origin", allowed.to_owned()));
+        if let Some(methods) = &cors.allowed_methods {
+            headers.push(("Access-Control-Allow-Methods", methods.clone()));
+        }
+        if let Some(allowed) = &cors.allowed_headers {
+            headers.push(("Access-Control-Allow-Headers", allowed.clone()));
+        }
+        headers.push(("Access-Control-Max-Age", cors.max_age.clone()));
+        if cors.allow_credentials {
+            headers.push(("Access-Control-Allow-Credentials", "true".to_owned()));
+        }
+    }
+    ex.short = Some(ShortCircuit {
+        status: 204,
+        headers,
+        body: Vec::new(),
+    });
+}
+
+/// `CorsFactory.GF.onClientResponse`.
+fn cors_response(client: &Headers, response: &mut Headers, cors: &filters::Cors) {
+    if !cors.any_origin && !response.all("Vary").any(names_origin_or_any) {
+        response.add("Vary", "Origin");
+    }
+    let Some(origin) = client.first("Origin") else {
+        return;
+    };
+    if cors.is_allowed(origin) {
+        let allowed = if cors.any_origin { "*" } else { origin };
+        response.set("Access-Control-Allow-Origin", allowed);
+        if cors.allow_credentials {
+            response.set("Access-Control-Allow-Credentials", "true");
+        } else {
+            response.remove("Access-Control-Allow-Credentials");
+        }
+    } else {
+        response.remove("Access-Control-Allow-Origin");
+        response.remove("Access-Control-Allow-Credentials");
+    }
+}
+
+/// `CorsFactory.namesOriginOrAny`: a `Vary` line that lists `*` or `Origin`.
+fn names_origin_or_any(line: &str) -> bool {
+    line.split(',')
+        .map(|token| token.trim_matches([' ', '\t']))
+        .any(|token| token == "*" || token.eq_ignore_ascii_case("Origin"))
+}
+
+enum Rewrite {
+    Unchanged,
+    Path(String),
+    MissingValue,
+}
+
+/// `RewritePathFactory.GF.onUpstreamRequest`: the decoded path to send, after the query it sets.
+fn rewrite_path(
+    ex: &mut Exchange,
+    regexp: &filters::Search,
+    parts: &[Part],
+    sets_query: bool,
+) -> Result<Rewrite, OverBudget> {
+    let path = ex.decoded_path.clone();
+    if sets_query {
+        let Some(found) = regexp.captures(&path)? else {
+            return Ok(Rewrite::Unchanged);
+        };
+        return Ok(rewrite_with_query(ex, &found, parts, &path));
+    }
+    let all = regexp.captures_all(&path)?;
+    if all.is_empty() {
+        return Ok(Rewrite::Unchanged);
+    }
+    let mut out = String::with_capacity(path.len() * 2);
+    let mut last = 0;
+    for found in &all {
+        let whole = found.get(0).map_or(last..last, |m| m.range());
+        out.push_str(&path[last..whole.start]);
+        for part in parts {
+            match part {
+                Part::Literal(text, _) => out.push_str(text),
+                Part::Query(name, _) => match filters::query_value(ex.client_query.get_all(name)) {
+                    Some(value) => out.push_str(value),
+                    None => return Ok(Rewrite::MissingValue),
+                },
+                Part::Group(group, _) => out.push_str(found.get(*group).map_or("", |m| m.as_str())),
+                Part::QueryStart | Part::Data(_) => {}
+            }
+        }
+        last = whole.end;
+    }
+    out.push_str(&path[last..]);
+    Ok(Rewrite::Path(out))
+}
+
+/// `RewritePathFactory.GF.rewriteWithQuery`: the template's query replaces the parameters it
+/// names; what follows the match goes into its last value.
+fn rewrite_with_query(ex: &mut Exchange, found: &filters::Found<'_>, parts: &[Part], path: &str) -> Rewrite {
+    let whole = found.get(0).map_or(0..0, |m| m.range());
+    let mut new_path = path[..whole.start].to_owned();
+    let mut query = QueryBuilder::default();
+    let mut in_query = false;
+    for part in parts {
+        let text = match part {
+            Part::QueryStart => {
+                in_query = true;
+                continue;
+            }
+            Part::Data(c) => {
+                query.data(&c.to_string());
+                continue;
+            }
+            Part::Literal(text, _) => {
+                if in_query {
+                    query.syntax(text);
+                } else {
+                    new_path.push_str(text);
+                }
+                continue;
+            }
+            Part::Query(name, _) => match filters::query_value(ex.client_query.get_all(name)) {
+                Some(value) => Some(value.to_owned()),
+                None => return Rewrite::MissingValue,
+            },
+            Part::Group(group, _) => found.get(*group).map(|m| m.as_str().to_owned()),
+        };
+        if let Some(text) = text {
+            if in_query {
+                query.data(&text);
+            } else {
+                new_path.push_str(&text);
+            }
+        }
+    }
+    query.data(&path[whole.end..]);
+    let mut written = std::collections::HashSet::new();
+    for (name, value) in query.pairs() {
+        if written.insert(name.clone()) {
+            ex.query.set(&name, &value);
+        } else {
+            ex.query.add(&name, &value);
+        }
+    }
+    Rewrite::Path(new_path)
+}
+
+/// `RewritePathFactory.QueryBuilder`.
+#[derive(Default)]
+struct QueryBuilder {
+    pairs: Vec<(String, String)>,
+    name: String,
+    value: String,
+    in_value: bool,
+}
+
+impl QueryBuilder {
+    fn syntax(&mut self, text: &str) {
+        for c in text.chars() {
+            if c == '&' {
+                self.end_pair();
+            } else if c == '=' && !self.in_value {
+                self.in_value = true;
+            } else if self.in_value {
+                self.value.push(c);
+            } else {
+                self.name.push(c);
+            }
+        }
+    }
+
+    fn data(&mut self, text: &str) {
+        if self.in_value {
+            self.value.push_str(text);
+        } else {
+            self.name.push_str(text);
+        }
+    }
+
+    fn end_pair(&mut self) {
+        self.pairs
+            .push((std::mem::take(&mut self.name), std::mem::take(&mut self.value)));
+        self.in_value = false;
+    }
+
+    fn pairs(mut self) -> Vec<(String, String)> {
+        self.end_pair();
+        self.pairs
+    }
+}
+
+/// `TemplateRedirectFactory.GF.onClientRequest`.
+fn template_redirect(
+    ex: &mut Exchange,
+    source: Option<&filters::Search>,
+    target: &str,
+    parts: &[Part],
+    status: u16,
+) -> Result<(), OverBudget> {
+    let path = ex.decoded_path.clone();
+    let found = match source {
+        Some(source) => match source.captures(&path)? {
+            Some(found) => Some(found),
+            None => return Ok(()),
+        },
+        None => None,
+    };
+    let mut raw = String::with_capacity(path.len() + target.len());
+    let mut encoded = String::with_capacity(path.len() + target.len());
+    let whole = found.as_ref().and_then(|f| f.get(0)).map(|m| m.range());
+    if let Some(whole) = &whole {
+        raw.push_str(&path[..whole.start]);
+        encoded.push_str(&encode_path(&path[..whole.start]));
+    }
+    let encode = |component: Component, text: &str| match component {
+        Component::Path => encode_path(text),
+        Component::QueryOrFragment => filters::encode_query_value(text),
+    };
+    let mut last = Component::Path;
+    for part in parts {
+        match part {
+            Part::Literal(text, component) => {
+                raw.push_str(text);
+                encoded.push_str(text);
+                last = *component;
+            }
+            Part::Query(name, component) => {
+                let Some(value) = filters::query_value(ex.client_query.get_all(name)) else {
+                    ex.short = Some(ShortCircuit::text(400, INVALID_REDIRECT));
+                    return Ok(());
+                };
+                raw.push_str(value);
+                encoded.push_str(&encode(*component, value));
+                last = *component;
+            }
+            Part::Group(group, component) => {
+                if let Some(captured) = found.as_ref().and_then(|f| f.get(*group)) {
+                    raw.push_str(captured.as_str());
+                    encoded.push_str(&encode(*component, captured.as_str()));
+                }
+                last = *component;
+            }
+            Part::QueryStart | Part::Data(_) => {}
+        }
+    }
+    if let Some(whole) = &whole {
+        raw.push_str(&path[whole.end..]);
+        encoded.push_str(&encode(last, &path[whole.end..]));
+    }
+    let decoded = raw.trim_matches([' ', '\t', '\n', '\u{c}', '\r']);
+    let safe = encoded.chars().all(|c| c as u32 <= 0xFF && c >= ' ' && c != '\u{7f}');
+    if !stays_on_template_origin(target, decoded) || !safe || !stays_on_template_origin(target, &encoded) {
+        ex.short = Some(ShortCircuit::text(400, INVALID_REDIRECT));
+        return Ok(());
+    }
+    ex.short = Some(ShortCircuit {
+        status,
+        headers: vec![("Location", encoded)],
+        body: Vec::new(),
+    });
+    Ok(())
+}
+
+enum Next {
+    Done(Response<RtBody>),
+    Fallback(Arc<Route>),
+}
+
+async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) -> Next {
+    if let Some(upstream) = &route.upstream
+        && !upstream.has_available_targets()
+    {
+        if let Some(fallback) = rt.routes.fallback_of_route(route) {
+            return Next::Fallback(fallback);
+        }
+        ex.response_route = Some(route.clone());
+        return Next::Done(ex.send_own(503, NO_UPSTREAM_AVAILABLE));
+    }
+    for filter in &route.upstream_request {
+        match filter.as_ref() {
+            RtFilter::StripPathPrefix { parts } => {
+                let path = ex.decoded_path.as_str();
+                let mut pos: Option<usize> = Some(0);
+                for _ in 0..*parts {
+                    pos = pos.and_then(|p| path.get(p + 1..).and_then(|rest| rest.find('/')).map(|i| p + 1 + i));
+                    if pos.is_none() {
+                        break;
+                    }
+                }
+                let new_path = match pos {
+                    None => "/",
+                    Some(p) if p >= path.len() => "/",
+                    Some(p) => &path[p..],
+                };
+                ex.upstream_uri = Some(encode_path(new_path));
+            }
+            RtFilter::AddRequestHeader { name, value } => ex.headers.add(name.as_str(), value.as_str()),
+            RtFilter::SetRequestHeader { name, value } => ex.headers.set(name, value.as_str()),
+            RtFilter::RemoveRequestHeader { name } => ex.headers.remove(name),
+            RtFilter::AddQueryParameter { name, value } => ex.query.add(name, value),
+            RtFilter::SetQueryParameter { name, value } => ex.query.set(name, value),
+            RtFilter::RemoveQueryParameter { name } => ex.query.remove(name),
+            RtFilter::SetRequestCookie { name, value } => params::set_cookie(&mut ex.headers, name, value),
+            RtFilter::RemoveRequestCookie { name } => params::remove_cookie(&mut ex.headers, name),
+            RtFilter::InjectBasicAuth { header } => ex.headers.set("Authorization", header.as_str()),
+            RtFilter::AddCorrelationId { trust_incoming } => {
+                let resolved = match ex.headers.first(X_CORRELATION_ID) {
+                    Some(incoming) if *trust_incoming => incoming.to_owned(),
+                    _ => ex.request_id.clone(),
+                };
+                ex.headers.set(X_CORRELATION_ID, resolved.as_str());
+                ex.correlation_id = Some(resolved);
+            }
+            RtFilter::RewritePath {
+                regexp,
+                parts,
+                sets_query,
+            } => match rewrite_path(ex, regexp, parts, *sets_query) {
+                Ok(Rewrite::Unchanged) => {}
+                Ok(Rewrite::Path(path)) => {
+                    if path.chars().any(|c| c < ' ' || c == '\u{7f}') {
+                        // `requireNoControlCharacters` throws, and nothing in r7 catches it
+                        return Next::Done(unhandled());
+                    }
+                    ex.upstream_uri = Some(encode_path(&path));
+                }
+                Ok(Rewrite::MissingValue) => ex.short = Some(ShortCircuit::text(400, MISSING_QUERY_VALUE)),
+                Err(OverBudget) => refuse_regex_budget(ex),
+            },
+            _ => {}
+        }
+        if ex.short.is_some() {
+            return Next::Done(short_circuit(ex, route));
+        }
+    }
+    if let Some(uri) = &ex.upstream_uri {
+        let path = uri.split('?').next().unwrap_or_default();
+        if paths::check(&paths::decode(path)).is_some() {
+            ex.short = Some(ShortCircuit::text(400, AMBIGUOUS_PATH.as_bytes()));
+            return Next::Done(short_circuit(ex, route));
+        }
+    }
+    ex.response_route = Some(route.clone());
+    Next::Done(match &route.upstream {
+        // `IllegalStateException`, which the error handler only logs: Helidon answers for r7
+        None => {
+            ex.status = 500;
+            ex.finish(body::empty())
+        }
+        Some(upstream) => match relay(ex, upstream).await {
+            Ok(response) => response,
+            Err((status, message)) => ex.send_own(status, message),
+        },
+    })
+}
+
+type Failed = (u16, &'static str);
+
+/// `UpstreamRelay.relay`.
+async fn relay(ex: &mut Exchange, upstream: &Upstream) -> Result<Response<RtBody>, Failed> {
+    let Some(mut target) = upstream.pick() else {
+        return Err((503, "No upstream available"));
+    };
+    let options = &upstream.options;
+    let deadline = Instant::now() + options.max_request_time;
+    if ex.headers.contains("Content-Length") {
+        upstream::request_content_length(&ex.headers).map_err(|_| (400, "Bad request"))?;
+    }
+    let outcome = ClientOutcome::default();
+    let mut client_body = if ex.has_body {
+        ex.body
+            .take()
+            .map(|b| ClientBody::new(b, ex.body_limit, outcome.clone()).boxed())
+    } else {
+        None
+    };
+    let mut tries_left = upstream.target_count().max(1);
+    loop {
+        match exchange_with(ex, upstream, &target, &mut client_body, &outcome, deadline).await {
+            Attempt::Done(response) => return Ok(response),
+            Attempt::Failed(failed) => return Err(failed),
+            Attempt::ConnectFailed => {
+                if deadline.saturating_duration_since(Instant::now()) < std::time::Duration::from_millis(1) {
+                    return Err((504, "Upstream timed out"));
+                }
+                tries_left -= 1;
+                let next = if tries_left > 0 { upstream.pick() } else { None };
+                match next {
+                    Some(next) => target = next,
+                    None => return Err((503, "Upstream connection failed")),
+                }
+            }
+        }
+    }
+}
+
+enum Attempt {
+    Done(Response<RtBody>),
+    ConnectFailed,
+    Failed(Failed),
+}
+
+/// What the client hears when the exchange failed: the client's own body first.
+fn failure(outcome: &ClientOutcome, deadline: Instant) -> Failed {
+    match outcome.get() {
+        ClientFailure::TooLarge => (413, "Request body too large"),
+        ClientFailure::Bad => (400, "Bad request"),
+        ClientFailure::None if Instant::now() >= deadline => (504, "Upstream timed out"),
+        ClientFailure::None => (502, "Upstream failed"),
+    }
+}
+
+fn upstream_request(ex: &Exchange, target: &Target, headers: &Headers, body: RtBody) -> Option<Request<RtBody>> {
+    let path = format!("{}{}", target.address.base_path, ex.forward_target());
+    let mut request = Request::new(body);
+    *request.method_mut() = http::Method::from_bytes(ex.method.as_bytes()).ok()?;
+    *request.uri_mut() = http::Uri::try_from(path).ok()?;
+    let out = request.headers_mut();
+    for (name, value) in headers.iter() {
+        let name = http::HeaderName::from_bytes(name.as_bytes()).ok()?;
+        let value = http::HeaderValue::from_bytes(&latin1_bytes(value)?).ok()?;
+        out.append(name, value);
+    }
+    Some(request)
+}
+
+async fn exchange_with(
+    ex: &mut Exchange,
+    upstream: &Upstream,
+    target: &Arc<Target>,
+    client_body: &mut Option<RtBody>,
+    outcome: &ClientOutcome,
+    deadline: Instant,
+) -> Attempt {
+    let options = &upstream.options;
+    let forwarded_for = match &ex.remote {
+        Some(r) if r.address.is_some() => remote::format(ex.peer.ip()),
+        _ => "unknown".to_owned(),
+    };
+    let forward_target = ex.forward_target();
+    let Some(headers) = upstream::request_headers(
+        target,
+        options.preserve_host,
+        &Forward {
+            method: &ex.method,
+            target: &forward_target,
+            headers: &ex.headers,
+            forwarded_for: &forwarded_for,
+            forwarded_proto: "http",
+        },
+    ) else {
+        return Attempt::Failed((400, "Bad request"));
+    };
+    let Ok(permit) = target.acquire_slot(deadline).await else {
+        return Attempt::Failed((503, "Upstream busy"));
+    };
+    let mut conn = match target.acquire(options, deadline).await {
+        Ok(conn) => conn,
+        Err(ConnectError::Failed) => return Attempt::ConnectFailed,
+        Err(ConnectError::Other(_)) => return Attempt::Failed((502, "Upstream failed")),
+    };
+    let has_body = client_body.is_some();
+    let body = client_body.take().unwrap_or_else(body::empty);
+    let Some(request) = upstream_request(ex, target, &headers, body) else {
+        return Attempt::Failed((400, "Bad request"));
+    };
+    let read_timeout = options.read_timeout;
+    let sent = await_head(
+        conn.sender.try_send_request(request),
+        outcome,
+        has_body,
+        read_timeout,
+        deadline,
+    )
+    .await;
+    let response = match sent {
+        Err(()) => return Attempt::Failed((504, "Upstream timed out")),
+        Ok(Ok(response)) => response,
+        Ok(Err(mut error)) => {
+            // A pooled connection the upstream had closed: sent again on a new one when it
+            // never left, or when it carries no body and may be repeated
+            let unsent = error.take_message();
+            let closed =
+                error.error().is_incomplete_message() || error.error().is_canceled() || error.error().is_closed();
+            let again = conn.reused
+                && closed
+                && (unsent.is_some() || (!has_body && upstream::is_idempotent(&ex.method)))
+                && outcome.get() == ClientFailure::None;
+            if !again {
+                return Attempt::Failed(failure(outcome, deadline));
+            }
+            let request = match unsent {
+                Some(request) => request,
+                None => match upstream_request(ex, target, &headers, body::empty()) {
+                    Some(request) => request,
+                    None => return Attempt::Failed((400, "Bad request")),
+                },
+            };
+            conn = match target.connect(options, deadline).await {
+                Ok(conn) => conn,
+                Err(_) => return Attempt::Failed(failure(outcome, deadline)),
+            };
+            match await_head(
+                conn.sender.send_request(request),
+                outcome,
+                has_body,
+                read_timeout,
+                deadline,
+            )
+            .await
+            {
+                Err(()) => return Attempt::Failed((504, "Upstream timed out")),
+                Ok(Ok(response)) => response,
+                Ok(Err(_)) => return Attempt::Failed(failure(outcome, deadline)),
+            }
+        }
+    };
+    let status = response.status().as_u16();
+    let head = match upstream::response_head(status, response.headers()) {
+        Ok(head) => head,
+        Err(_) => return Attempt::Failed((502, "Upstream failed")),
+    };
+    if status == 101 {
+        return switch_protocols(ex, response, head, permit);
+    }
+    ex.status = status;
+    for (name, value) in &head.relayed {
+        ex.response.add(name.as_str(), value.as_str());
+    }
+    let sender = conn.sender;
+    let pool = target.clone();
+    let on_end: Box<dyn FnOnce() + Send + Sync> = Box::new(move || {
+        pool.release(sender);
+        drop(permit);
+    });
+    let upstream_body = UpstreamBody::new(response.into_body(), options.read_timeout, on_end);
+    let no_body = ex.method.eq_ignore_ascii_case("HEAD") || status == 204 || status == 304;
+    if no_body {
+        drop(upstream_body);
+        return Attempt::Done(ex.finish(body::empty()));
+    }
+    if status == 205 {
+        // Reset Content carries no content, whatever the upstream sent
+        drop(upstream_body);
+        ex.response.set("Content-Length", "0");
+        return Attempt::Done(ex.finish(body::empty()));
+    }
+    if let Some(length) = head.content_length {
+        ex.response.set("Content-Length", length.to_string());
+    }
+    Attempt::Done(ex.finish(upstream_body.boxed()))
+}
+
+/// The wait for the response head: until `deadline` (`max_request_time`), and no longer than
+/// `read_timeout` once the request has gone out whole, as Java's read of the head is bounded.
+/// While the client's body is still being sent upstream, the read timeout does not run.
+async fn await_head<F: std::future::Future>(
+    exchange: F,
+    outcome: &ClientOutcome,
+    has_body: bool,
+    read_timeout: std::time::Duration,
+    deadline: Instant,
+) -> Result<F::Output, ()> {
+    let started = Instant::now();
+    tokio::pin!(exchange);
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            return Err(());
+        }
+        let since = if has_body { outcome.sent_at() } else { Some(started) };
+        let wake = match since {
+            Some(since) if now.duration_since(since) >= read_timeout => return Err(()),
+            Some(since) => since + read_timeout,
+            None => now + read_timeout,
+        };
+        tokio::select! {
+            output = &mut exchange => return Ok(output),
+            () = tokio::time::sleep_until(wake.min(deadline).into()) => {}
+        }
+    }
+}
+
+/// `UpstreamRelay.switchProtocols`: the 101 relayed, then bytes copied both ways until either
+/// side ends.
+fn switch_protocols(
+    ex: &mut Exchange,
+    mut response: Response<Incoming>,
+    head: upstream::ResponseHead,
+    permit: tokio::sync::OwnedSemaphorePermit,
+) -> Attempt {
+    let Some(upgrade) = ex.headers.first("Upgrade").map(str::to_owned) else {
+        return Attempt::Failed((502, "Upstream failed"));
+    };
+    let Some((client_side, slot)) = ex.upgrade.take() else {
+        return Attempt::Failed((502, "WebSocket tunnelling is not supported by this server"));
+    };
+    ex.status = 101;
+    for (name, value) in &head.relayed {
+        ex.response.add(name.as_str(), value.as_str());
+    }
+    ex.response.set("Upgrade", upgrade);
+    ex.response.set("Connection", "Upgrade");
+    let upstream_side = hyper::upgrade::on(&mut response);
+    let idle = ex.idle_timeout;
+    tokio::spawn(async move {
+        // Both places count until the tunnel closes: the upstream's and the client's
+        let _held = (permit, slot);
+        let (Ok(client), Ok(upstream)) = tokio::join!(client_side, upstream_side) else {
+            return;
+        };
+        let activity = crate::watch::Activity::new();
+        let (client_read, client_write) = tokio::io::split(TokioIo::new(client));
+        let (up_read, up_write) = tokio::io::split(TokioIo::new(upstream));
+        tokio::select! {
+            _ = crate::watch::pump(up_read, client_write, &activity) => {}
+            _ = crate::watch::pump(client_read, up_write, &activity) => {}
+            () = crate::watch::tunnel_idle(&activity, idle) => {}
+        }
+    });
+    Attempt::Done(ex.finish(body::empty()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_encode_as_java_encodes_them() {
+        assert_eq!(encode_path("/users?admin=true#frag"), "/users%3Fadmin=true%23frag");
+        assert_eq!(encode_path("/100%.txt"), "/100%25.txt");
+        assert_eq!(encode_path("/a\"<>\\^`{|}"), "/a%22%3C%3E%5C%5E%60%7B%7C%7D");
+        assert_eq!(encode_path("/café/ø"), "/caf%C3%A9/%C3%B8");
+        assert_eq!(
+            encode_path("/api/v1/users/42;v=2/a-b_c.d~e!$&'()*+,=:@"),
+            "/api/v1/users/42;v=2/a-b_c.d~e!$&'()*+,=:@"
+        );
+    }
+
+    #[test]
+    fn longs_parse_as_java_parses_them() {
+        assert_eq!(java_parse_long(" +5 "), Some(5));
+        assert_eq!(java_parse_long("-1"), Some(-1));
+        assert_eq!(java_parse_long("5, 5"), None);
+        assert_eq!(java_parse_long("99999999999999999999"), None);
+    }
+}

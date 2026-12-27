@@ -191,6 +191,8 @@ class HttpCompatTest
 
     private static final Pattern DATE = Pattern.compile("(?im)^(Date: )[^\\r\\n]*");
     private static final Pattern REQUEST_ID = Pattern.compile("(?im)^(X-Request-Id: )[^\\r\\n]*");
+    /** An {@code X-Correlation-Id} r7 made up: a request id, 16 base58 characters. */
+    private static final Pattern CORRELATION_ID = Pattern.compile("(?im)^(X-Correlation-Id: )[1-9A-HJ-NP-Za-km-z]{16}(?=\\r?$)");
     private static final Pattern HEX_DIGITS = Pattern.compile("[0-9A-Fa-f]+");
     private static final Pattern CONTENT_LENGTH = Pattern.compile("(?im)^Content-Length:[ \\t]*([0-9]+)[ \\t]*\\r?$");
     private static final Pattern CHUNKED = Pattern.compile("(?im)^Transfer-Encoding:[^\\r\\n]*chunked");
@@ -216,7 +218,7 @@ class HttpCompatTest
             final int lf = text.indexOf("\n\n", pos);
             final int headEnd = crlf >= 0 && (lf < 0 || crlf < lf) ? crlf + 4 : lf >= 0 ? lf + 2 : len;
             final String head = text.substring(pos, headEnd);
-            out.append(replaceAll(REQUEST_ID, replaceAll(DATE, head, "<date>"), "<request-id>"));
+            out.append(replaceAll(CORRELATION_ID, replaceAll(REQUEST_ID, replaceAll(DATE, head, "<date>"), "<request-id>"), "<request-id>"));
             pos = headEnd;
 
             final boolean response = head.startsWith("HTTP/");

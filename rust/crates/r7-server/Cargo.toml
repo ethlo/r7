@@ -1,0 +1,25 @@
+[package]
+name = "r7-server"
+description = "r7's data plane: the HTTP/1.1 listener, the request pipeline and the upstream client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+r7-config = { path = "../r7-config" }
+r7-core = { path = "../r7-core" }
+fancy-regex = "0.22.0"
+serde.workspace = true
+tokio = { version = "1.55", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+hyper = { version = "1", features = ["server", "client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+http = "1"
+http-body = "1"
+
+[lints]
+workspace = true

@@ -1,0 +1,5 @@
+GET /p/match-header HTTP/1.1\r\n
+Host: api.example.com\r\n
+X-Version: v\xC3\xA6\r\n
+Connection: close\r\n
+\r\n

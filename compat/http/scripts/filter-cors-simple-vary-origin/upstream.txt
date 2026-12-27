@@ -1,0 +1,6 @@
+HTTP/1.1 200 OK\r\n
+Vary: accept-encoding, ORIGIN\r\n
+Access-Control-Allow-Origin: *\r\n
+Content-Length: 2\r\n
+\r\n
+ok

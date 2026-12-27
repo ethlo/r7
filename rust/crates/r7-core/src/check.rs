@@ -27,55 +27,84 @@ pub struct Outcome {
     pub err: String,
 }
 
+/// A configuration as startup loads it.
+pub struct Loaded {
+    pub server: server::ServerConfig,
+    pub snapshot: build::Snapshot,
+}
+
+/// Loads server.yaml and routes.yaml as startup does: `Err` with what `--validate-only` would
+/// print. `files` supplies only the variables that name the files; `env` resolves everything
+/// else (`${VAR}`, the environment-backed server defaults).
+pub fn load(files: &dyn Fn(&str) -> Option<String>, env: Environment) -> Result<Loaded, String> {
+    let mut checking: Option<String> = None;
+    attempt(files, env, &mut checking)
+        .map(|(_, loaded)| loaded)
+        .map_err(|failure| message(failure, checking.as_deref()))
+}
+
 /// Java's `ConfigCheck.run`. `files` supplies only the variables that name the files; `env`
 /// resolves everything else (`${VAR}`, the environment-backed server defaults), as at startup.
 pub fn run(files: &dyn Fn(&str) -> Option<String>, env: Environment) -> Outcome {
-    let routes = PathBuf::from(files(ROUTES_VARIABLE).unwrap_or_else(|| DEFAULT_ROUTES_FILE.to_owned()));
     let mut checking: Option<String> = None;
-    let result = (|| -> Result<String, Failure> {
-        let server = server_file(files(SERVER_VARIABLE))?;
-        require_routes_file(&routes)?;
-        let server_exists = server.exists();
-        checking = Some(if server_exists {
-            server.display().to_string()
-        } else {
-            format!("built-in server defaults (no {})", server.display())
-        });
-        let server_text = if server_exists { Some(read(&server)?) } else { None };
-        server::load(&server, server_text.as_deref(), env).map_err(Failure::Config)?;
-        checking = Some(routes.display().to_string());
-        build::build_from(&routes, &read(&routes)?, env).map_err(Failure::Config)?;
-        Ok(if server_exists {
-            format!("{} and {} OK", routes.display(), server.display())
-        } else {
-            format!(
-                "{} OK, with the built-in server defaults (no {})",
-                routes.display(),
-                server.display()
-            )
-        })
-    })();
-    match result {
-        Ok(line) => Outcome {
+    match attempt(files, env, &mut checking) {
+        Ok((line, _)) => Outcome {
             status: VALID,
             out: format!("{line}\n"),
             err: String::new(),
         },
-        Err(failure) => {
-            // Problems in a file name it, with their line, on every line; any other (no routes
-            // file, the built-in defaults refused) says what was being checked first
-            let message = match failure {
-                Failure::Config(e) if e.file.is_some() => e.to_string(),
-                Failure::Config(e) => format!("{}{e}", prefix(checking.as_deref())),
-                Failure::Message(m) => format!("{}{m}", prefix(checking.as_deref())),
-            };
-            Outcome {
-                status: INVALID,
-                out: String::new(),
-                err: format!("{message}\n"),
-            }
-        }
+        Err(failure) => Outcome {
+            status: INVALID,
+            out: String::new(),
+            err: format!("{}\n", message(failure, checking.as_deref())),
+        },
     }
+}
+
+/// Problems in a file name it, with their line, on every line; any other (no routes file, the
+/// built-in defaults refused) says what was being checked first.
+fn message(failure: Failure, checking: Option<&str>) -> String {
+    match failure {
+        Failure::Config(e) if e.file.is_some() => e.to_string(),
+        Failure::Config(e) => format!("{}{e}", prefix(checking)),
+        Failure::Message(m) => format!("{}{m}", prefix(checking)),
+    }
+}
+
+fn attempt(
+    files: &dyn Fn(&str) -> Option<String>,
+    env: Environment,
+    checking: &mut Option<String>,
+) -> Result<(String, Loaded), Failure> {
+    let routes = PathBuf::from(files(ROUTES_VARIABLE).unwrap_or_else(|| DEFAULT_ROUTES_FILE.to_owned()));
+    let server = server_file(files(SERVER_VARIABLE))?;
+    require_routes_file(&routes)?;
+    let server_exists = server.exists();
+    *checking = Some(if server_exists {
+        server.display().to_string()
+    } else {
+        format!("built-in server defaults (no {})", server.display())
+    });
+    let server_text = if server_exists { Some(read(&server)?) } else { None };
+    let config = server::load(&server, server_text.as_deref(), env).map_err(Failure::Config)?;
+    *checking = Some(routes.display().to_string());
+    let snapshot = build::build_from(&routes, &read(&routes)?, env).map_err(Failure::Config)?;
+    let line = if server_exists {
+        format!("{} and {} OK", routes.display(), server.display())
+    } else {
+        format!(
+            "{} OK, with the built-in server defaults (no {})",
+            routes.display(),
+            server.display()
+        )
+    };
+    Ok((
+        line,
+        Loaded {
+            server: config,
+            snapshot,
+        },
+    ))
 }
 
 enum Failure {
