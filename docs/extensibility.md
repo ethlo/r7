@@ -443,7 +443,12 @@ declares where it may be used in `LEVELS` and reports its health in `status()`.
 
 The gateway serves many requests on each thread. `await` a call to another service; put work that
 blocks or keeps a core busy in `tokio::task::spawn_blocking`. A filter that panics costs that one
-request, which is answered with 500 and journaled.
+request, which is answered with 500 and journaled. A predicate that panics while a route is sought
+does the same, under the `unrouted` section with the reason `failed`; in a journal rule it only
+keeps that rule from firing.
+
+The dashboard lists the names of an extension's settings and never their values, since only its
+author knows which are secrets. `summary()` is the line to show there instead.
 
 ### Building the image
 

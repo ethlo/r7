@@ -67,9 +67,13 @@ pub enum UnroutedReason {
     AmbiguousPath,
     TransferEncoding,
     RegexBudget,
+    /// A predicate that is not r7's own panicked. No rule can name it, as a rule for it would
+    /// run the predicates that are left.
+    Failed,
 }
 
 impl UnroutedReason {
+    /// Those a rule can name.
     pub const ALL: [UnroutedReason; 5] = [
         UnroutedReason::NoRoute,
         UnroutedReason::Trace,
@@ -85,6 +89,7 @@ impl UnroutedReason {
             UnroutedReason::AmbiguousPath => "ambiguous_path",
             UnroutedReason::TransferEncoding => "transfer_encoding",
             UnroutedReason::RegexBudget => "regex_budget",
+            UnroutedReason::Failed => "failed",
         }
     }
 

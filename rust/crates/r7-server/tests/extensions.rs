@@ -67,6 +67,9 @@ impl Filter for Tenant {
             })?;
         exchange.set_identity("api_key", tenant, None);
         exchange.set_attribute("tenant", tenant);
+        if exchange.request().path() == "/attribute" {
+            exchange.set_attribute("place", "caf\u{e9}");
+        }
         exchange.limit_request_body(5);
         exchange.attachments().insert(Found(tenant.to_owned()));
         Ok(())
@@ -77,8 +80,13 @@ impl Filter for Tenant {
         let Some(Found(tenant)) = exchange.attachments().get::<Found>().cloned() else {
             return Err(Answer::new(500));
         };
-        if exchange.query("mode") == Some("away") {
-            return Err(Answer::new(204).header("X-Tenant", tenant));
+        match exchange.query("mode") {
+            Some("away") => return Err(Answer::new(204).header("X-Tenant", tenant)),
+            Some("length") => exchange.set_header("content-length", "3"),
+            Some("remove") => exchange.remove_header("Transfer-Encoding"),
+            Some("cookies") => exchange.set_cookie("a", "1; b=2"),
+            Some("wide") => exchange.set_attribute("a", "\u{4e00}"),
+            _ => {}
         }
         let path = format!("/{tenant}{}", exchange.request().path());
         exchange.set_path(&path);
@@ -173,6 +181,10 @@ impl ResponsePredicate for Teapot {
     }
 
     fn test(&self, response: &Response<'_>) -> bool {
+        assert!(
+            response.header("X-Upstream") != Some("no"),
+            "asked to, in a journal rule"
+        );
         response.status() == 418
     }
 }
@@ -244,7 +256,13 @@ fn start(name: &str) -> Running {
     );
     let config = r7_config::server::load("server.yaml".as_ref(), Some(&server), &env).expect("server.yaml");
     let routes = format!(
-        "routes:
+        "unrouted:
+  journal:
+    request:
+      level: METADATA
+    response:
+      level: METADATA
+routes:
   - id: {name}
     match:
       - HasHeader:
@@ -376,6 +394,51 @@ fn a_filter_has_a_part_in_every_stage() {
     assert!(journal.contains("tenant") && journal.contains("api_key"));
 }
 
+/// Not one byte of a longer body is asked for, or a filter that answers would let it by.
+#[test]
+fn a_body_said_to_be_too_long_is_refused_at_once() {
+    let gateway = start("length");
+    let refused = gateway.send("/said?mode=away", "X-Key: key-of-acme\r\nContent-Length: 6\r\n");
+    assert!(refused.starts_with("http/1.1 413 "), "{refused}");
+    gateway.stop();
+}
+
+#[test]
+fn what_would_break_the_message_or_the_journal_is_a_500() {
+    let gateway = start("refused");
+    for mode in ["length", "remove", "cookies", "wide"] {
+        let answer = gateway.send(&format!("/{mode}?mode={mode}"), "X-Key: key-of-acme\r\n");
+        assert!(answer.starts_with("http/1.1 500 "), "{mode}: {answer}");
+    }
+    let answer = gateway.send("/attribute", "X-Key: key-of-acme\r\n");
+    assert!(answer.starts_with("http/1.1 200 "), "{answer}");
+    assert!(gateway.stop().contains("caf\u{e9}"));
+}
+
+/// Neither its settings, which can be secrets, nor fewer stages than it runs in.
+#[test]
+fn the_management_port_shows_its_summary_and_stages() {
+    install();
+    let routes = "routes:\n  - id: a\n    match: []\n    filters:\n      - Tenant: {key_header: X-Hidden}\n    upstream:\n      targets: [{url: 'http://127.0.0.1:1'}]\n";
+    let snapshot = r7_core::build::build_from("routes.yaml".as_ref(), routes, &env).expect("routes.yaml");
+    let none = r7_config::safe_headers::HeaderNameSet::resolve(&[], [], []);
+    let safe = r7_core::view::SafeHeaders {
+        request: &none,
+        response: &none,
+    };
+    let view = r7_core::view::route_config(&snapshot.routes[0], 0, &safe);
+    assert_eq!(view["filters"][0]["args"]["key_header"], "******");
+    let node = &view["filter_nodes"];
+    for stage in [
+        "on_client_request",
+        "on_upstream_request",
+        "on_client_response",
+        "on_completed",
+    ] {
+        assert_eq!(node[stage], true, "{stage}");
+    }
+}
+
 #[test]
 fn a_filter_answers_in_either_request_stage() {
     let gateway = start("answers");
@@ -430,8 +493,12 @@ fn a_panic_is_a_500_that_is_on_record() {
     let journal = gateway.stop();
     assert_eq!(
         journal.matches("HTTP/1.1 500").count(),
-        4,
-        "three stages and the split header"
+        5,
+        "the predicate, three stages and the split header"
+    );
+    assert!(
+        journal.contains("gateway.unrouted.reason") && journal.contains("failed"),
+        "the predicate"
     );
 }
 

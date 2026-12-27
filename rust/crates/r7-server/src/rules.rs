@@ -175,7 +175,8 @@ pub struct Rule {
 pub enum Outcome {
     Matched,
     NotMatched,
-    /// The condition could not be decided (a regular expression ran past its budget): the rule
+    /// The condition could not be decided (a regular expression ran past its budget, or a
+    /// predicate that is not r7's own panicked): the rule
     /// does not fire, and the exchange records that it failed.
     Failed,
 }
@@ -207,10 +208,12 @@ impl Rule {
 
     pub fn evaluate(&self, input: &RuleInput<'_>) -> Outcome {
         use std::sync::atomic::Ordering::Relaxed;
-        match self.condition.matches(input) {
-            Ok(true) => Outcome::Matched,
-            Ok(false) => Outcome::NotMatched,
-            Err(OverBudget) => {
+        // A predicate that is not r7's own can panic. It only reads, so nothing is left half done
+        let tested = std::panic::AssertUnwindSafe(|| self.condition.matches(input));
+        match std::panic::catch_unwind(tested) {
+            Ok(Ok(true)) => Outcome::Matched,
+            Ok(Ok(false)) => Outcome::NotMatched,
+            Ok(Err(OverBudget)) | Err(_) => {
                 self.errors.fetch_add(1, Relaxed);
                 // Later failures only count: a failing rule on a hot route must not flood the log
                 if !self.warned.swap(true, Relaxed) {
