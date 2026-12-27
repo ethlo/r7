@@ -1,26 +1,23 @@
-//! The upstream side: targets and their connection pools, and HTTP/1.1 heads as r7 writes and
-//! reads them (Java's `HttpUpstream`, `TargetAddress` and `Http1`).
+//! The upstream side: targets and their pools of hyper connections, and the heads r7 sends and
+//! relays (Java's `HttpUpstream`, `TargetAddress` and `Http1`).
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use tokio::io::{AsyncWriteExt, BufWriter};
+use hyper::client::conn::http1::SendRequest;
+use hyper_util::rt::TokioIo;
 use tokio::net::TcpStream;
-use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::timeout;
 
+use crate::body::RtBody;
 use crate::headers::Headers;
-use crate::io::Input;
-use crate::request::is_token_char;
 
 /// Largest upstream response head, and most header lines in one (Java's `UpstreamOptions`).
 pub const MAX_HEAD_BYTES: usize = 64 * 1024;
 pub const MAX_HEADER_COUNT: usize = 200;
-const MAX_INTERIM_RESPONSES: usize = 16;
-pub const MAX_CHUNK_LINE: usize = 4096;
 const MAX_IDLE_PER_TARGET: usize = 64;
 
 /// How a route talks to its targets.
@@ -75,28 +72,16 @@ impl TargetAddress {
     }
 }
 
-/// One connection to a target.
+/// A pooled connection to a target: hyper's sender, its connection driven by its own task.
 pub struct Conn {
-    pub input: Input<OwnedReadHalf>,
-    pub out: BufWriter<OwnedWriteHalf>,
+    pub sender: SendRequest<RtBody>,
     pub reused: bool,
-}
-
-impl Conn {
-    fn new(stream: TcpStream) -> Self {
-        let (read, write) = stream.into_split();
-        Self {
-            input: Input::new(read),
-            out: BufWriter::with_capacity(8192, write),
-            reused: false,
-        }
-    }
 }
 
 pub struct Target {
     pub uri: String,
     pub address: TargetAddress,
-    idle: Mutex<VecDeque<(Conn, Instant)>>,
+    idle: Mutex<VecDeque<(SendRequest<RtBody>, Instant)>>,
     slots: Arc<Semaphore>,
     waiting: AtomicUsize,
     max_queue: usize,
@@ -149,12 +134,11 @@ impl Target {
         let now = Instant::now();
         loop {
             let next = self.idle.lock().map(|mut idle| idle.pop_front()).ok().flatten();
-            let Some((mut conn, since)) = next else {
+            let Some((sender, since)) = next else {
                 break;
             };
-            if now.duration_since(since) < options.idle_ttl && !peer_closed(&mut conn) {
-                conn.reused = true;
-                return Ok(conn);
+            if now.duration_since(since) < options.idle_ttl && sender.is_ready() {
+                return Ok(Conn { sender, reused: true });
             }
         }
         self.connect(options, deadline).await
@@ -166,24 +150,38 @@ impl Target {
             return Err(ConnectError::Failed);
         }
         let limit = options.connect_timeout.min(remaining);
-        let address = (self.address.host.as_str(), self.address.port);
-        match timeout(limit, TcpStream::connect(address)).await {
-            Err(_) => Err(ConnectError::Failed),
-            Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => Err(ConnectError::Failed),
-            Ok(Err(e)) => Err(ConnectError::Other(e.to_string())),
-            Ok(Ok(stream)) => {
-                let _ = stream.set_nodelay(true);
-                Ok(Conn::new(stream))
-            }
-        }
+        let host = self.address.host.trim_start_matches('[').trim_end_matches(']');
+        let stream = match timeout(limit, TcpStream::connect((host, self.address.port))).await {
+            Err(_) => return Err(ConnectError::Failed),
+            Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => return Err(ConnectError::Failed),
+            Ok(Err(e)) => return Err(ConnectError::Other(e.to_string())),
+            Ok(Ok(stream)) => stream,
+        };
+        let _ = stream.set_nodelay(true);
+        let handshake = hyper::client::conn::http1::Builder::new()
+            .title_case_headers(true)
+            .max_headers(MAX_HEADER_COUNT)
+            .max_buf_size(MAX_HEAD_BYTES.max(8192) * 2)
+            .handshake(TokioIo::new(stream));
+        let (sender, connection) = match handshake.await {
+            Ok(parts) => parts,
+            Err(e) => return Err(ConnectError::Other(e.to_string())),
+        };
+        tokio::spawn(async move {
+            let _ = connection.with_upgrades().await;
+        });
+        Ok(Conn { sender, reused: false })
     }
 
     /// Back to the pool, or closed when the pool is full.
-    pub fn release(&self, conn: Conn) {
+    pub fn release(&self, sender: SendRequest<RtBody>) {
+        if sender.is_closed() {
+            return;
+        }
         if let Ok(mut idle) = self.idle.lock()
             && idle.len() < MAX_IDLE_PER_TARGET
         {
-            idle.push_front((conn, Instant::now()));
+            idle.push_front((sender, Instant::now()));
         }
     }
 
@@ -191,18 +189,6 @@ impl Target {
         if let Ok(mut idle) = self.idle.lock() {
             idle.clear();
         }
-    }
-}
-
-/// Whether a pooled connection's peer has closed it or sent bytes nobody asked for.
-fn peer_closed(conn: &mut Conn) -> bool {
-    if !conn.input.data().is_empty() {
-        return true;
-    }
-    let mut probe = [0u8; 1];
-    match conn.input.reader_mut().try_read(&mut probe) {
-        Ok(_) => true,
-        Err(e) => e.kind() != std::io::ErrorKind::WouldBlock,
     }
 }
 
@@ -332,30 +318,27 @@ pub struct Forward<'a> {
     pub forwarded_proto: &'a str,
 }
 
-/// The request head r7 sends (`Http1.requestHead`); `None` when the request cannot be written
-/// as HTTP/1.1, which the client hears as 400.
-pub fn request_head(target: &Target, preserve_host: bool, f: &Forward<'_>) -> Option<Vec<u8>> {
+/// The headers r7 sends upstream (`Http1.requestHead`): the client's, less what r7 writes
+/// itself, then `Host`, the forwarding headers and the body's framing; `None` when the request
+/// cannot be written as HTTP/1.1, which the client hears as 400.
+pub fn request_headers(target: &Target, preserve_host: bool, f: &Forward<'_>) -> Option<Headers> {
     if !is_field_value(f.target) || f.target.contains(' ') {
         return None;
     }
-    let mut s = String::with_capacity(512);
-    s.push_str(f.method);
-    s.push(' ');
-    s.push_str(&target.address.base_path);
-    s.push_str(f.target);
-    s.push_str(" HTTP/1.1\r\n");
+    let mut out = Headers::new();
     let original_host = f.headers.first("Host");
     let preserve = preserve_host && original_host.is_some();
     if preserve && original_host.is_some_and(|h| !is_field_value(h) || h.is_empty()) {
         return None;
     }
-    s.push_str("Host: ");
-    s.push_str(if preserve {
-        original_host.unwrap_or_default()
-    } else {
-        &target.address.host_header
-    });
-    s.push_str("\r\n");
+    out.add(
+        "Host",
+        if preserve {
+            original_host.unwrap_or_default()
+        } else {
+            &target.address.host_header
+        },
+    );
     for (name, value) in f.headers.iter() {
         if [
             "Host",
@@ -369,49 +352,36 @@ pub fn request_head(target: &Target, preserve_host: bool, f: &Forward<'_>) -> Op
         {
             continue;
         }
-        s.push_str(name);
-        s.push_str(": ");
-        s.push_str(value);
-        s.push_str("\r\n");
+        out.add(name, value);
     }
     let mut chain: Vec<&str> = f.headers.all("X-Forwarded-For").collect();
     chain.push(f.forwarded_for);
-    s.push_str("X-Forwarded-For: ");
-    s.push_str(&chain.join(", "));
-    s.push_str("\r\n");
+    out.add("X-Forwarded-For", chain.join(", "));
     if !f.headers.contains("X-Forwarded-Host")
         && let Some(host) = original_host
     {
-        s.push_str("X-Forwarded-Host: ");
-        s.push_str(host);
-        s.push_str("\r\n");
+        out.add("X-Forwarded-Host", host);
     }
     let proto = f.headers.first("X-Forwarded-Proto");
     if proto.is_none() {
-        s.push_str("X-Forwarded-Proto: ");
-        s.push_str(f.forwarded_proto);
-        s.push_str("\r\n");
+        out.add("X-Forwarded-Proto", f.forwarded_proto);
     }
     if !f.headers.contains("X-Forwarded-Server") {
-        s.push_str("X-Forwarded-Server: ");
-        s.push_str(host_name_of(original_host));
-        s.push_str("\r\n");
+        out.add("X-Forwarded-Server", host_name_of(original_host));
     }
     if !f.headers.contains("X-Forwarded-Port") {
-        s.push_str("X-Forwarded-Port: ");
-        s.push_str(&port_of(original_host, proto.unwrap_or(f.forwarded_proto)).to_string());
-        s.push_str("\r\n");
+        out.add(
+            "X-Forwarded-Port",
+            port_of(original_host, proto.unwrap_or(f.forwarded_proto)).to_string(),
+        );
     }
     if f.headers.contains("Transfer-Encoding") {
-        s.push_str("Transfer-Encoding: chunked\r\n");
+        out.add("Transfer-Encoding", "chunked");
     } else if f.headers.contains("Content-Length") {
         let length = request_content_length(f.headers).ok()?;
-        s.push_str("Content-Length: ");
-        s.push_str(&length.to_string());
-        s.push_str("\r\n");
+        out.add("Content-Length", length.to_string());
     }
-    s.push_str("\r\n");
-    Some(s.chars().map(|c| c as u8).collect())
+    Some(out)
 }
 
 /// The request's length across its `Content-Length` values (`Http1.requestContentLength`).
@@ -443,305 +413,75 @@ pub fn merge_content_length(previous: i64, value: &str) -> Result<i64, String> {
     Ok(merged)
 }
 
-/// Why talking to the upstream failed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Failure {
-    /// The upstream broke HTTP; never retried.
-    Protocol(String),
-    /// The connection failed or closed.
-    Io(String),
-    /// A read waited longer than the read timeout.
-    Timeout,
-    /// `max_request_time` ran out before the response head.
-    Expired,
+fn is_hop_by_hop(name: &str) -> bool {
+    [
+        "Connection",
+        "Keep-Alive",
+        "Proxy-Connection",
+        "TE",
+        "Trailer",
+        "Upgrade",
+        "Transfer-Encoding",
+        "Content-Length",
+    ]
+    .iter()
+    .any(|n| name.eq_ignore_ascii_case(n))
 }
 
-/// A response head as r7 reads it.
+/// A response head as r7 relays it.
 #[derive(Debug, Clone, Default)]
 pub struct ResponseHead {
     pub status: u16,
-    pub http10: bool,
     /// The headers relayed to the client, in order.
     pub relayed: Vec<(String, String)>,
-    pub content_length: i64,
-    pub chunked: bool,
-    pub close: bool,
+    /// The length the upstream declared, when it framed its body by one.
+    pub content_length: Option<u64>,
 }
 
-/// Reads with the read timeout and, when given, the request deadline.
-pub async fn fill(
-    input: &mut Input<OwnedReadHalf>,
-    read_timeout: Duration,
-    deadline: Option<Instant>,
-) -> Result<bool, Failure> {
-    let read = input.fill();
-    let by_read = Instant::now() + read_timeout;
-    let (until, expired) = match deadline {
-        Some(d) if d < by_read => (d, true),
-        _ => (by_read, false),
+/// The upstream's head as r7 relays it (`Http1.readResponseHead`): hop-by-hop headers and the
+/// ones its `Connection` names dropped; `Err` for a head r7 refuses.
+pub fn response_head(status: u16, headers: &http::HeaderMap) -> Result<ResponseHead, String> {
+    let mut head = ResponseHead {
+        status,
+        ..ResponseHead::default()
     };
-    match tokio::time::timeout_at(until.into(), read).await {
-        Ok(Ok(more)) => Ok(more),
-        Ok(Err(e)) => Err(Failure::Io(e.to_string())),
-        Err(_) if expired => Err(Failure::Expired),
-        Err(_) => Err(Failure::Timeout),
+    let mut tokens: Vec<String> = Vec::new();
+    let mut length: i64 = -1;
+    let mut chunked = false;
+    for (name, value) in headers {
+        let value = latin1(value.as_bytes());
+        if value.chars().any(|c| (c < ' ' && c != '\t') || c == '\u{7f}') {
+            return Err(format!("Upstream sent a control character in header {name}"));
+        }
+        let name = name.as_str();
+        if name.eq_ignore_ascii_case("Content-Length") {
+            length = merge_content_length(length, &value)?;
+        } else if name.eq_ignore_ascii_case("Transfer-Encoding") {
+            chunked = true;
+        } else if name.eq_ignore_ascii_case("Connection") {
+            tokens.extend(value.split(',').map(|t| t.trim_matches([' ', '\t']).to_owned()));
+        }
+        if !is_hop_by_hop(name) {
+            head.relayed.push((name.to_owned(), value));
+        }
     }
+    for token in tokens.iter().filter(|t| !t.is_empty()) {
+        head.relayed.retain(|(n, _)| !n.eq_ignore_ascii_case(token));
+    }
+    if !chunked && length >= 0 {
+        head.content_length = Some(length as u64);
+    }
+    Ok(head)
 }
 
-/// A line as `LineReader.readLine` reads it: ISO-8859-1, without its LF and an optional CR;
-/// `None` at the end of the stream before any byte of it.
-pub async fn read_line(
-    input: &mut Input<OwnedReadHalf>,
-    max: usize,
-    read_timeout: Duration,
-    deadline: Option<Instant>,
-) -> Result<Option<String>, Failure> {
-    loop {
-        let data = input.data();
-        if let Some(lf) = data.iter().position(|&b| b == b'\n') {
-            let end = if lf > 0 && data[lf - 1] == b'\r' { lf - 1 } else { lf };
-            if end > max {
-                return Err(Failure::Protocol(format!(
-                    "Upstream sent a line longer than {max} bytes"
-                )));
-            }
-            let line: String = data[..end].iter().map(|&b| b as char).collect();
-            input.consume(lf + 1);
-            return Ok(Some(line));
-        }
-        if data.len() > max + 1 {
-            return Err(Failure::Protocol(format!(
-                "Upstream sent a line longer than {max} bytes"
-            )));
-        }
-        let had = !data.is_empty();
-        if !fill(input, read_timeout, deadline).await? {
-            return if had {
-                Err(Failure::Protocol(
-                    "Upstream closed the connection inside a line".to_owned(),
-                ))
-            } else {
-                Ok(None)
-            };
-        }
-    }
+/// Header bytes as text, one character per byte (ISO-8859-1), as Java reads them.
+pub fn latin1(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| b as char).collect()
 }
 
-fn parse_status_line(line: &str, head: &mut ResponseHead) -> Result<(), Failure> {
-    let b = line.as_bytes();
-    if b.len() < 12 || !line.starts_with("HTTP/1.") || b[8] != b' ' || (b.len() > 12 && b[12] != b' ') {
-        return Err(Failure::Protocol("Malformed upstream status line".to_owned()));
-    }
-    match b[7] {
-        b'0' => head.http10 = true,
-        b'1' => head.http10 = false,
-        _ => return Err(Failure::Protocol("Unsupported upstream HTTP version".to_owned())),
-    }
-    let mut status: u16 = 0;
-    for &c in &b[9..12] {
-        if !c.is_ascii_digit() {
-            return Err(Failure::Protocol("Malformed upstream status code".to_owned()));
-        }
-        status = status * 10 + u16::from(c - b'0');
-    }
-    if status < 100 {
-        return Err(Failure::Protocol("Malformed upstream status code".to_owned()));
-    }
-    head.status = status;
-    Ok(())
-}
-
-fn is_hop_by_hop(name: &str) -> bool {
-    ["Keep-Alive", "Proxy-Connection", "TE", "Trailer", "Upgrade"]
-        .iter()
-        .any(|n| name.eq_ignore_ascii_case(n))
-}
-
-fn trim_ows(s: &str) -> &str {
-    s.trim_matches(|c| c == ' ' || c == '\t')
-}
-
-struct Fields {
-    connection_tokens: Vec<String>,
-    transfer_encoding: String,
-    has_transfer_encoding: bool,
-    close_token: bool,
-    keep_alive_token: bool,
-}
-
-fn parse_header_line(line: &str, head: &mut ResponseHead, fields: &mut Fields) -> Result<(), Failure> {
-    let first = line.as_bytes()[0];
-    if first == b' ' || first == b'\t' {
-        return Err(Failure::Protocol("Upstream sent a folded header line".to_owned()));
-    }
-    let colon = match line.find(':') {
-        Some(c) if c > 0 => c,
-        _ => {
-            return Err(Failure::Protocol(
-                "Upstream sent a header line without a name".to_owned(),
-            ));
-        }
-    };
-    if !line[..colon].bytes().all(is_token_char) || !line[..colon].is_ascii() {
-        return Err(Failure::Protocol("Upstream sent an invalid header name".to_owned()));
-    }
-    let name = &line[..colon];
-    let value = trim_ows(&line[colon + 1..]);
-    if value.chars().any(|c| (c < ' ' && c != '\t') || c == '\u{7f}') {
-        return Err(Failure::Protocol(format!(
-            "Upstream sent a control character in header {name}"
-        )));
-    }
-    if name.eq_ignore_ascii_case("Content-Length") {
-        head.content_length = merge_content_length(head.content_length, value).map_err(Failure::Protocol)?;
-    } else if name.eq_ignore_ascii_case("Transfer-Encoding") {
-        fields.has_transfer_encoding = true;
-        if !fields.transfer_encoding.is_empty() {
-            fields.transfer_encoding.push(',');
-        }
-        fields.transfer_encoding.push_str(value);
-    } else if name.eq_ignore_ascii_case("Connection") {
-        for token in value.split(',') {
-            let token = trim_ows(token);
-            if token.eq_ignore_ascii_case("close") {
-                fields.close_token = true;
-            } else if token.eq_ignore_ascii_case("keep-alive") {
-                fields.keep_alive_token = true;
-            } else if !token.is_empty() {
-                fields.connection_tokens.push(token.to_owned());
-            }
-        }
-    } else if !is_hop_by_hop(name) {
-        head.relayed.push((name.to_owned(), value.to_owned()));
-    }
-    Ok(())
-}
-
-/// The response head, interim responses other than 101 skipped (`Http1.readResponseHead`);
-/// `None` when the upstream closed before sending anything.
-pub async fn read_response_head(
-    input: &mut Input<OwnedReadHalf>,
-    read_timeout: Duration,
-    deadline: Option<Instant>,
-) -> Result<Option<ResponseHead>, Failure> {
-    for _ in 0..=MAX_INTERIM_RESPONSES {
-        let Some(status_line) = read_line(input, MAX_HEAD_BYTES, read_timeout, deadline).await? else {
-            return Ok(None);
-        };
-        let mut head = ResponseHead {
-            content_length: -1,
-            ..ResponseHead::default()
-        };
-        parse_status_line(&status_line, &mut head)?;
-        let mut budget = MAX_HEAD_BYTES as isize - status_line.len() as isize - 2;
-        let mut count = 0;
-        let mut fields = Fields {
-            connection_tokens: Vec::new(),
-            transfer_encoding: String::new(),
-            has_transfer_encoding: false,
-            close_token: false,
-            keep_alive_token: false,
-        };
-        loop {
-            let line = read_line(input, budget.max(0) as usize, read_timeout, deadline)
-                .await?
-                .ok_or_else(|| Failure::Protocol("Upstream closed the connection inside a response head".to_owned()))?;
-            if line.is_empty() {
-                break;
-            }
-            budget -= line.len() as isize + 2;
-            count += 1;
-            if count > MAX_HEADER_COUNT {
-                return Err(Failure::Protocol(format!(
-                    "Upstream sent more than {MAX_HEADER_COUNT} response headers"
-                )));
-            }
-            parse_header_line(&line, &mut head, &mut fields)?;
-        }
-        if (100..200).contains(&head.status) && head.status != 101 {
-            continue;
-        }
-        if fields.has_transfer_encoding {
-            if !fields.transfer_encoding.trim().eq_ignore_ascii_case("chunked") {
-                return Err(Failure::Protocol(
-                    "Upstream sent a Transfer-Encoding other than chunked".to_owned(),
-                ));
-            }
-            if head.content_length != -1 {
-                head.close = true;
-            }
-            head.chunked = true;
-            head.content_length = -1;
-        }
-        for token in &fields.connection_tokens {
-            head.relayed.retain(|(n, _)| !n.eq_ignore_ascii_case(token));
-        }
-        if fields.close_token
-            || (head.http10 && !fields.keep_alive_token)
-            || (head.http10 && fields.has_transfer_encoding)
-        {
-            head.close = true;
-        }
-        return Ok(Some(head));
-    }
-    Err(Failure::Protocol(format!(
-        "Upstream sent more than {MAX_INTERIM_RESPONSES} interim responses"
-    )))
-}
-
-/// A chunk size line: at most 15 hex digits, optional spaces or tabs, then nothing or `;`
-/// (`Http1.parseChunkSize`).
-pub fn parse_chunk_size(line: &str) -> Result<u64, Failure> {
-    let b = line.as_bytes();
-    let mut i = 0;
-    let mut size: u64 = 0;
-    while i < b.len() {
-        let Some(digit) = (b[i] as char).to_digit(16) else {
-            break;
-        };
-        if i >= 15 {
-            return Err(Failure::Protocol("Upstream sent an oversized chunk size".to_owned()));
-        }
-        size = size << 4 | u64::from(digit);
-        i += 1;
-    }
-    if i == 0 {
-        return Err(Failure::Protocol("Upstream sent a malformed chunk size".to_owned()));
-    }
-    while i < b.len() && (b[i] == b' ' || b[i] == b'\t') {
-        i += 1;
-    }
-    if i < b.len() && b[i] != b';' {
-        return Err(Failure::Protocol("Upstream sent a malformed chunk size".to_owned()));
-    }
-    Ok(size)
-}
-
-/// Writes all of `data`, failing with `Expired` once `deadline` passes.
-pub async fn write_all(
-    out: &mut BufWriter<OwnedWriteHalf>,
-    data: &[u8],
-    deadline: Option<Instant>,
-) -> Result<(), Failure> {
-    let write = out.write_all(data);
-    match deadline {
-        Some(d) => match tokio::time::timeout_at(d.into(), write).await {
-            Ok(r) => r.map_err(|e| Failure::Io(e.to_string())),
-            Err(_) => Err(Failure::Expired),
-        },
-        None => write.await.map_err(|e| Failure::Io(e.to_string())),
-    }
-}
-
-pub async fn flush(out: &mut BufWriter<OwnedWriteHalf>, deadline: Option<Instant>) -> Result<(), Failure> {
-    let flush = out.flush();
-    match deadline {
-        Some(d) => match tokio::time::timeout_at(d.into(), flush).await {
-            Ok(r) => r.map_err(|e| Failure::Io(e.to_string())),
-            Err(_) => Err(Failure::Expired),
-        },
-        None => flush.await.map_err(|e| Failure::Io(e.to_string())),
-    }
+/// Text written back as the bytes it was read from; `None` for a character past U+00FF.
+pub fn latin1_bytes(text: &str) -> Option<Vec<u8>> {
+    text.chars().map(|c| u8::try_from(u32::from(c)).ok()).collect()
 }
 
 #[cfg(test)]
@@ -778,13 +518,5 @@ mod tests {
         assert!(merge_content_length(2, "3").is_err());
         assert!(merge_content_length(-1, "+5").is_err());
         assert!(merge_content_length(-1, "1234567890123456789").is_err());
-    }
-
-    #[test]
-    fn chunk_sizes() {
-        assert_eq!(parse_chunk_size("1a ; ext"), Ok(26));
-        assert!(parse_chunk_size("x").is_err());
-        assert!(parse_chunk_size("1 2").is_err());
-        assert!(parse_chunk_size("1234567890abcdef").is_err());
     }
 }

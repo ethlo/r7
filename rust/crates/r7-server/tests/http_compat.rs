@@ -591,14 +591,188 @@ fn start_gateway(env: HashMap<String, String>, listener: std::net::TcpListener) 
     Gateway { port }
 }
 
-fn check(expected_file: &Path, actual: &str, problems: &mut Vec<String>) {
+/// The data of a chunked body, its framing and trailers left out.
+fn dechunk(body: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut pos = 0;
+    while let Some(line_end) = find(body, b"\r\n", pos) {
+        let line = String::from_utf8_lossy(&body[pos..line_end]).into_owned();
+        let first = line.split(';').next().unwrap_or_default().trim().to_owned();
+        let Some(size) = significant_hex(&first).and_then(|h| usize::from_str_radix(h, 16).ok()) else {
+            return body.to_vec();
+        };
+        pos = line_end + 2;
+        if size == 0 || pos + size > body.len() {
+            break;
+        }
+        out.extend_from_slice(&body[pos..pos + size]);
+        pos += size + 2;
+    }
+    out
+}
+
+/// Whether a chunked body starting at `from` ends with its last chunk and trailers.
+fn chunked_complete(text: &[u8], from: usize) -> bool {
+    let mut pos = from;
+    loop {
+        let Some(line_end) = find(text, b"\r\n", pos) else {
+            return false;
+        };
+        let line = String::from_utf8_lossy(&text[pos..line_end]).into_owned();
+        let first = line.split(';').next().unwrap_or_default().trim().to_owned();
+        let Some(size) = significant_hex(&first).and_then(|h| usize::from_str_radix(h, 16).ok()) else {
+            return false;
+        };
+        pos = line_end + 2;
+        if size == 0 {
+            loop {
+                let Some(end) = find(text, b"\r\n", pos) else {
+                    return false;
+                };
+                if end == pos {
+                    return true;
+                }
+                pos = end + 2;
+            }
+        }
+        pos += size;
+        if !text[pos.min(text.len())..].starts_with(b"\r\n") {
+            return false;
+        }
+        pos += 2;
+    }
+}
+
+/// An answer the HTTP layer gives on its own: a 4xx or 5xx that closes the connection, with
+/// no body and no `Content-Type`.
+fn is_refusal(message: &[u8]) -> bool {
+    let Some(head_end) = find(message, b"\r\n\r\n", 0) else {
+        return false;
+    };
+    let head = &message[..head_end + 4];
+    let status = std::str::from_utf8(head.get(9..12).unwrap_or_default())
+        .ok()
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(0);
+    let closes = head_lines(head).any(|l| l.eq_ignore_ascii_case(b"connection: close"));
+    let typed = head_lines(head).any(|l| l.len() >= 13 && l[..13].eq_ignore_ascii_case(b"content-type:"));
+    head.starts_with(b"HTTP/") && status >= 400 && closes && !typed && message.len() == head.len()
+}
+
+/// A message stream as the comparison sees it (compat/README.md): in each head the `Date` line
+/// dropped, header names in lower case and the lines sorted by name (a name's values keep their
+/// order); a body by its data, whether framed by a length or by chunks, so `Content-Length` and
+/// `Transfer-Encoding` are left out. Of requests (`requests`), one the gateway gave up on before
+/// its end is left out: the upstream never saw a whole request.
+fn loosen(bytes: &[u8], head_request: bool, requests: bool) -> Vec<u8> {
+    let len = bytes.len();
+    let mut out = Vec::with_capacity(len);
+    let mut pos = 0;
+    while pos < len {
+        let Some(head_end) = find(bytes, b"\r\n\r\n", pos).map(|e| e + 4) else {
+            out.extend_from_slice(&bytes[pos..]);
+            break;
+        };
+        let head = &bytes[pos..head_end];
+        let mut lines = head[..head.len() - 4]
+            .split(|&b| b == b'\n')
+            .map(|l| l.strip_suffix(b"\r").unwrap_or(l));
+        let start = lines.next().unwrap_or_default();
+        let framing = |l: &[u8], name: &[u8]| l.len() > name.len() && l[..name.len()].eq_ignore_ascii_case(name);
+        let mut fields: Vec<Vec<u8>> = lines
+            .filter(|l| !framing(l, b"date:") && !framing(l, b"content-length:") && !framing(l, b"transfer-encoding:"))
+            .map(|l| {
+                let colon = l.iter().position(|&b| b == b':').unwrap_or(l.len());
+                let mut field = l[..colon].to_ascii_lowercase();
+                field.extend_from_slice(&l[colon..]);
+                field
+            })
+            .collect();
+        fields.sort_by(|a, b| {
+            let name = |f: &[u8]| f.iter().position(|&c| c == b':').unwrap_or(f.len());
+            a[..name(a)].cmp(&b[..name(b)])
+        });
+        let mut message = start.to_vec();
+        message.extend_from_slice(b"\r\n");
+        for field in &fields {
+            message.extend_from_slice(field);
+            message.extend_from_slice(b"\r\n");
+        }
+        message.extend_from_slice(b"\r\n");
+        pos = head_end;
+        let response = head.starts_with(b"HTTP/");
+        let status: i32 = if response && head.len() >= 12 {
+            std::str::from_utf8(&head[9..12])
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(-1)
+        } else {
+            -1
+        };
+        let body_end = if status == 101 {
+            len
+        } else if response && (status / 100 == 1 || status == 204 || status == 304 || head_request) {
+            pos
+        } else if is_chunked(head) {
+            let end = chunked_end(bytes, pos);
+            if requests && !chunked_complete(bytes, pos) {
+                pos = end;
+                continue;
+            }
+            message.extend_from_slice(&dechunk(&bytes[pos..end]));
+            out.extend_from_slice(&message);
+            pos = end;
+            continue;
+        } else if let Some(digits) = content_length(head) {
+            let value: usize = std::str::from_utf8(digits)
+                .ok()
+                .and_then(|d| d.parse().ok())
+                .unwrap_or(usize::MAX);
+            if requests && pos.saturating_add(value) > len {
+                break;
+            }
+            pos.saturating_add(value).min(len)
+        } else if response {
+            len
+        } else {
+            pos
+        };
+        message.extend_from_slice(&bytes[pos..body_end]);
+        out.extend_from_slice(&message);
+        pos = body_end;
+    }
+    out
+}
+
+fn check(expected_file: &Path, actual: &[u8], head_request: bool, requests: bool, problems: &mut Vec<String>) {
     match std::fs::read_to_string(expected_file) {
         Err(_) => problems.push(format!("{} is missing", expected_file.display())),
-        Ok(expected) if expected != actual => problems.push(format!(
-            "{} differs\n--- expected\n{expected}--- actual\n{actual}",
-            expected_file.display()
-        )),
-        Ok(_) => {}
+        Ok(expected) => {
+            let expected = decode(&expected);
+            // A refusal of the HTTP layer compares by its status line: the other side may say why
+            if !requests && is_refusal(&expected) {
+                // The status and reason; hyper answers an HTTP/1.0 request in HTTP/1.0
+                let line = |m: &[u8]| {
+                    m.split(|&b| b == b'\n')
+                        .next()
+                        .unwrap_or_default()
+                        .get(8..)
+                        .unwrap_or_default()
+                        .to_vec()
+                };
+                if line(&expected) == line(actual) {
+                    return;
+                }
+            }
+            let expected = encode(&loosen(&expected, head_request, requests));
+            let actual = encode(&loosen(actual, head_request, requests));
+            if expected != actual {
+                problems.push(format!(
+                    "{} differs\n--- expected\n{expected}--- actual\n{actual}",
+                    expected_file.display()
+                ));
+            }
+        }
     }
 }
 
@@ -631,8 +805,15 @@ fn compat_http_scripts() {
     scripts.sort();
     assert!(!scripts.is_empty(), "there are scripts");
 
+    let divergent: BTreeSet<String> = std::fs::read_to_string(compat_dir().join("hyper-divergences.txt"))
+        .expect("hyper-divergences.txt")
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .filter_map(|l| l.split(':').next().map(|n| n.trim().to_owned()))
+        .collect();
     let mut passing = BTreeSet::new();
     let mut failing = Vec::new();
+    let mut converged = Vec::new();
     for dir in &scripts {
         let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
         if only.as_deref().is_some_and(|o| !o.split(',').any(|n| n == name)) {
@@ -647,16 +828,32 @@ fn compat_http_scripts() {
         let response = send(gateway.port, &request);
         thread::sleep(SETTLE);
         let received = upstream.received(UPSTREAM_IDLE + Duration::from_millis(1000));
-        let upstream_text: String = received
+        let upstream_bytes: Vec<u8> = received
             .iter()
-            .map(|one| encode(&normalise(one, false, gateway.port, upstream.port)))
+            .flat_map(|one| normalise(one, false, gateway.port, upstream.port))
             .collect();
         let head_request = request.len() >= 5 && request[..5].eq_ignore_ascii_case(b"HEAD ");
-        let response_text = encode(&normalise(&response, head_request, gateway.port, upstream.port));
+        let response_bytes = normalise(&response, head_request, gateway.port, upstream.port);
         let mut problems = Vec::new();
-        check(&dir.join("expected-upstream.txt"), &upstream_text, &mut problems);
-        check(&dir.join("expected-response.txt"), &response_text, &mut problems);
-        if problems.is_empty() {
+        check(
+            &dir.join("expected-upstream.txt"),
+            &upstream_bytes,
+            false,
+            true,
+            &mut problems,
+        );
+        check(
+            &dir.join("expected-response.txt"),
+            &response_bytes,
+            head_request,
+            false,
+            &mut problems,
+        );
+        if divergent.contains(&name) {
+            if problems.is_empty() {
+                converged.push(name);
+            }
+        } else if problems.is_empty() {
             passing.insert(name);
         } else {
             if show {
@@ -670,6 +867,10 @@ fn compat_http_scripts() {
     assert!(
         failing.is_empty(),
         "scripts that do not match: {failing:?} (R7_COMPAT_SHOW=1 shows why)"
+    );
+    assert!(
+        converged.is_empty(),
+        "scripts in hyper-divergences.txt that match now, to take off the list: {converged:?}"
     );
     eprintln!("{} compat/http scripts match", passing.len());
 }

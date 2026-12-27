@@ -1,27 +1,30 @@
 //! One request through the gateway: the limits, the guards, routing, the filters and the relay to
 //! the upstream, in the order and with the answers of Java's `BlockingGateway`,
-//! `GatewayPipeline`, `BlockingServerExchange` and `UpstreamRelay`.
+//! `GatewayPipeline`, `BlockingServerExchange` and `UpstreamRelay`. hyper reads and writes the
+//! HTTP/1.1 on both sides.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Instant;
 
-use tokio::io::AsyncWriteExt;
-use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+use http_body_util::BodyExt;
+use hyper::body::Incoming;
+use hyper::upgrade::OnUpgrade;
+use hyper::{Request, Response};
+use hyper_util::rt::TokioIo;
 
+use crate::body::{self, ClientBody, ClientFailure, ClientOutcome, RtBody, UpstreamBody};
 use crate::filters::{self, Required, RtFilter, TEXT_PLAIN_UTF8, encode_path};
 use crate::headers::Headers;
-use crate::io::{Body, BodyError, Framing, Input};
 use crate::matching;
 use crate::matching::{OverBudget, RequestView};
 use crate::params;
 use crate::params::Query;
 use crate::paths;
 use crate::remote::{self, RemoteInfo};
-use crate::response::{self, Answering, Mode, Stream};
 use crate::runtime::{Route, Runtime};
 use crate::sanitize::sanitize;
-use crate::upstream::{self, Conn, ConnectError, Failure, Forward, ResponseHead, Target, Upstream};
+use crate::upstream::{self, ConnectError, Forward, Target, Upstream, latin1, latin1_bytes};
 use r7_core::filters::configs::stays_on_template_origin;
 use r7_core::filters::template::{Component, Part};
 
@@ -39,13 +42,6 @@ const REGEX_BUDGET_EXCEEDED: &str =
     "Internal Server Error: a configured regular expression could not be evaluated for this request";
 const AMBIGUOUS_PATH: &str = "Bad Request: ambiguous request path";
 const UNSUPPORTED_TRANSFER_ENCODING: &str = "Bad Request: Transfer-Encoding must be exactly 'chunked'";
-
-/// The client's side of the connection.
-pub struct Client {
-    pub input: Input<OwnedReadHalf>,
-    pub out: OwnedWriteHalf,
-    pub peer: Option<SocketAddr>,
-}
 
 /// A filter's answer in place of the upstream's (`ShortCircuitGatewayResponse`).
 struct ShortCircuit {
@@ -70,14 +66,8 @@ impl ShortCircuit {
     }
 }
 
-/// A switch to another protocol, run once the exchange is over.
-pub struct Tunnel {
-    pub upstream: Conn,
-}
-
 /// One request and its response.
 pub struct Exchange {
-    pub mode: Mode,
     method: String,
     raw_path: String,
     decoded_path: String,
@@ -91,18 +81,19 @@ pub struct Exchange {
     client_headers: Headers,
     header_bytes: u64,
     header_count: usize,
-    pub body: Body,
-    expect_continue: bool,
-    keep_alive: bool,
+    /// The client's body, until it is sent upstream.
+    body: Option<Incoming>,
+    /// Whether the request frames a body: chunked, or a length above zero.
+    has_body: bool,
+    /// The client's side of a switch, when r7's WebSocket upgrader takes the request
+    /// (`Http1Connection.handle`).
+    upgrade: Option<OnUpgrade>,
+    peer: SocketAddr,
     remote: Option<RemoteInfo>,
     status: u16,
     response: Headers,
     close_after: bool,
-    head_written: bool,
-    pub aborted: bool,
-    pub keep_open: bool,
     body_limit: u64,
-    body_bytes: u64,
     short: Option<ShortCircuit>,
     response_route: Option<Arc<Route>>,
     committed: bool,
@@ -110,18 +101,6 @@ pub struct Exchange {
     request_id: String,
     /// What `AddCorrelationId` sent upstream, for the response.
     correlation_id: Option<String>,
-    pub tunnel: Option<Tunnel>,
-}
-
-/// The request as the server read it.
-pub struct Incoming {
-    pub mode: Mode,
-    pub method: String,
-    pub raw_path: String,
-    pub query: String,
-    pub headers: Headers,
-    pub body: Body,
-    pub expect_continue: bool,
 }
 
 /// Java's `String.length()` of text read as ISO-8859-1 or US-ASCII: one unit per character.
@@ -131,6 +110,14 @@ fn units(s: &str) -> u64 {
     } else {
         s.chars().count() as u64
     }
+}
+
+/// Bytes as Java's US-ASCII decoder reads a request line: anything above 0x7f becomes U+FFFD.
+fn ascii(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|&b| if b < 0x80 { b as char } else { '\u{FFFD}' })
+        .collect()
 }
 
 /// `Long.parseLong(value.trim())`.
@@ -143,94 +130,59 @@ fn java_parse_long(value: &str) -> Option<i64> {
     t.parse().ok()
 }
 
-enum Relayed {
-    Done,
-    ConnectFailed,
-    Failed(u16, &'static str),
-}
-
-/// Where the client's body went wrong while it was copied upstream.
-enum Copy {
-    TooLarge,
-    Bad,
-    Upstream(Failure),
-}
-
-impl From<Failure> for Copy {
-    fn from(f: Failure) -> Self {
-        Copy::Upstream(f)
-    }
-}
-
 impl Exchange {
-    pub fn new(incoming: Incoming, keep_alive: bool) -> Self {
-        let raw_path = paths::origin_form(&incoming.raw_path).to_owned();
+    pub fn new(mut request: Request<Incoming>, peer: SocketAddr) -> Self {
+        let method = request.method().as_str().to_owned();
+        let uri = request.uri();
+        let raw_path = ascii(uri.path().as_bytes());
+        let raw_query = uri.query().map(|q| ascii(q.as_bytes())).unwrap_or_default();
+        let authority = uri.authority().map(|a| latin1(a.as_str().as_bytes()));
         let decoded_path = paths::decode(&raw_path);
-        let mut size = units(&incoming.method) + 1 + units(&incoming.raw_path) + 1 + 8 + 2;
-        if !incoming.query.is_empty() {
-            size += 1 + units(&incoming.query);
+        let mut size = units(&method) + 1 + units(&raw_path) + 1 + 8 + 2;
+        if !raw_query.is_empty() {
+            size += 1 + units(&raw_query);
         }
-        let mut count = 0;
-        for (name, value) in incoming.headers.iter() {
-            size += units(name) + 2 + units(value) + 2;
-            count += 1;
+        let mut headers = Headers::new();
+        for (name, value) in request.headers() {
+            let value = latin1(value.as_bytes());
+            size += name.as_str().len() as u64 + 2 + units(&value) + 2;
+            headers.add(name.as_str(), value);
         }
+        let header_count = headers.len();
+        // The authority of an absolute-form target is the request's host
+        if let Some(authority) = authority {
+            headers.set("Host", authority);
+        }
+        let chunked = headers.contains("Transfer-Encoding");
+        let length = headers.first("Content-Length").and_then(java_parse_long).unwrap_or(0);
+        let takes_upgrade = headers.first("Upgrade") == Some("websocket") && !chunked && length == 0;
+        let upgrade = takes_upgrade.then(|| hyper::upgrade::on(&mut request));
         Self {
-            mode: incoming.mode,
-            method: incoming.method,
+            method,
             raw_path,
             decoded_path,
-            client_query: Query::parse(&incoming.query),
-            query: Query::parse(&incoming.query),
+            client_query: Query::parse(&raw_query),
+            query: Query::parse(&raw_query),
             client_headers: Headers::new(),
-            headers: incoming.headers,
+            headers,
             header_bytes: size + 2,
-            header_count: count,
-            body: incoming.body,
-            expect_continue: incoming.expect_continue,
-            keep_alive,
+            header_count,
+            body: Some(request.into_body()),
+            has_body: chunked || length > 0,
+            upgrade,
+            peer,
             remote: None,
             status: 200,
             response: Headers::new(),
             close_after: false,
-            head_written: false,
-            aborted: false,
-            keep_open: false,
             body_limit: u64::MAX,
-            body_bytes: 0,
             short: None,
             response_route: None,
             committed: false,
             upstream_uri: None,
             request_id: String::new(),
             correlation_id: None,
-            tunnel: None,
         }
-    }
-
-    fn answering(&self) -> Answering {
-        Answering {
-            mode: self.mode,
-            keep_alive: self.keep_alive,
-            head_request: self.method == "HEAD",
-            expect_unconsumed: self.expect_continue
-                && !self.body.continue_sent
-                && self.body.has_entity()
-                && !self.body.consumed(),
-        }
-    }
-
-    /// The headers the server writes: its own `Connection: close`, then r7's.
-    fn wire_headers(&self) -> Headers {
-        if !self.close_after || self.mode == Mode::Upgrade {
-            return self.response.clone();
-        }
-        let mut headers = Headers::new();
-        headers.add("Connection", "close");
-        for (name, value) in self.response.iter() {
-            headers.add(name, value);
-        }
-        headers
     }
 
     /// `BlockingServerExchange.commit`: the response filters run once, in reverse.
@@ -262,33 +214,27 @@ impl Exchange {
         }
     }
 
-    /// `sendBody`: commit, then the whole response.
-    async fn send_body(&mut self, client: &mut Client, body: &[u8]) {
+    /// The response as it goes to the client: committed, then written by hyper.
+    fn finish(&mut self, body: RtBody) -> Response<RtBody> {
         self.commit();
-        self.head_written = true;
-        let headers = self.wire_headers();
-        match response::send(&mut client.out, self.answering(), self.status, &headers, body).await {
-            Ok(keep_open) => self.keep_open = keep_open,
-            Err(_) => {
-                self.aborted = true;
-                self.keep_open = false;
+        let mut response = Response::new(body);
+        *response.status_mut() =
+            http::StatusCode::from_u16(self.status).unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR);
+        if let Ok(reason) = hyper::ext::ReasonPhrase::try_from(crate::status::reason(self.status).into_owned()) {
+            response.extensions_mut().insert(reason);
+        }
+        let headers = response.headers_mut();
+        if self.close_after {
+            headers.append(http::header::CONNECTION, http::HeaderValue::from_static("close"));
+        }
+        for (name, value) in self.response.iter() {
+            let name = http::HeaderName::from_bytes(name.as_bytes());
+            let value = latin1_bytes(value).and_then(|v| http::HeaderValue::from_bytes(&v).ok());
+            if let (Ok(name), Some(value)) = (name, value) {
+                headers.append(name, value);
             }
         }
-    }
-
-    /// `sendNoBody` after a commit.
-    async fn send_no_body(&mut self, client: &mut Client) -> std::io::Result<()> {
-        self.commit();
-        self.head_written = true;
-        let headers = self.wire_headers();
-        if self.mode == Mode::Upgrade {
-            let head = response::upgrade_head(self.status, &headers, true, None);
-            self.keep_open = false;
-            client.out.write_all(&head).await?;
-            return client.out.flush().await;
-        }
-        self.keep_open = response::send(&mut client.out, self.answering(), self.status, &headers, &[]).await?;
-        Ok(())
+        response
     }
 
     fn set_text_plain(&mut self) {
@@ -297,24 +243,16 @@ impl Exchange {
     }
 
     /// `sendOwnResponse`.
-    async fn send_own(&mut self, client: &mut Client, status: u16, body: &str) {
+    fn send_own(&mut self, status: u16, body: &str) -> Response<RtBody> {
         self.status = status;
         self.set_text_plain();
-        self.send_body(client, body.as_bytes()).await;
-    }
-
-    /// `respondError`: nothing once the head is out.
-    async fn respond_error(&mut self, client: &mut Client, status: u16, message: &str) {
-        if self.head_written {
-            return;
-        }
-        self.send_own(client, status, message).await;
+        self.finish(body::full(body.as_bytes().to_vec()))
     }
 
     /// `refuse`: the connection closes after the answer.
-    async fn refuse(&mut self, client: &mut Client, status: u16, message: &str) {
+    fn refuse(&mut self, status: u16, message: &str) -> Response<RtBody> {
         self.close_after = true;
-        self.respond_error(client, status, message).await;
+        self.send_own(status, message)
     }
 
     fn view(&self) -> RequestView<'_> {
@@ -339,28 +277,113 @@ impl Exchange {
     }
 }
 
-/// `BlockingGateway.handle`.
-pub async fn handle(rt: &Runtime, ex: &mut Exchange, client: &mut Client) {
-    if within_limits(rt, ex, client).await {
-        pipeline(rt, ex, client).await;
+/// What the Java gateway's HTTP layer (Helidon's `Http1Connection`) refuses before r7 sees the
+/// request, where hyper reads it: the status, or `None` to go on.
+fn refused_by_http_layer(request: &Request<Incoming>, max_head_bytes: u64) -> Option<u16> {
+    if request.version() != http::Version::HTTP_11 {
+        return Some(505);
     }
+    let uri = request.uri();
+    let target = uri.path_and_query().map_or(uri.path(), |p| p.as_str());
+    let line = request.method().as_str().len() + 1 + target.len() + " HTTP/1.1".len();
+    if line as u64 > max_head_bytes {
+        return Some(414);
+    }
+    let headers = request.headers();
+    let count = |name: http::header::HeaderName| headers.get_all(name).iter().count();
+    if count(http::header::HOST) != 1 && uri.authority().is_none() {
+        return Some(400);
+    }
+    let lengths = count(http::header::CONTENT_LENGTH);
+    let chunked = headers.contains_key(http::header::TRANSFER_ENCODING);
+    if lengths > 1 || (lengths == 1 && chunked) {
+        return Some(400);
+    }
+    if chunked {
+        let codings: Vec<String> = headers
+            .get_all(http::header::TRANSFER_ENCODING)
+            .iter()
+            .flat_map(|v| {
+                latin1(v.as_bytes())
+                    .split(',')
+                    .map(|c| c.trim().to_ascii_lowercase())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let last_chunked = codings.last().is_some_and(|c| c == "chunked");
+        if codings.len() > 1 && last_chunked && codings.iter().filter(|c| *c == "chunked").count() == 1 {
+            return Some(501);
+        }
+    }
+    if !escapes_ok(uri.path()) || !uri.query().is_none_or(valid_query) {
+        return Some(400);
+    }
+    None
 }
 
-async fn within_limits(rt: &Runtime, ex: &mut Exchange, client: &mut Client) -> bool {
+/// Escapes are `%` and two hex digits.
+fn escapes_ok(text: &str) -> bool {
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            if i + 2 >= b.len() || !b[i + 1].is_ascii_hexdigit() || !b[i + 2].is_ascii_hexdigit() {
+                return false;
+            }
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    true
+}
+
+/// A query as Helidon's `UriValidator.validateQuery` accepts it (RFC 3986 `query`).
+fn valid_query(query: &str) -> bool {
+    escapes_ok(query)
+        && query
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._~!$&'()*+,;=:@/?%".contains(c))
+}
+
+/// The HTTP layer's refusal: the status, and the connection closes.
+fn refusal(status: u16) -> Response<RtBody> {
+    let mut response = Response::new(body::empty());
+    *response.status_mut() = http::StatusCode::from_u16(status).unwrap_or(http::StatusCode::BAD_REQUEST);
+    if let Ok(reason) = hyper::ext::ReasonPhrase::try_from(crate::status::reason(status).into_owned()) {
+        response.extensions_mut().insert(reason);
+    }
+    response
+        .headers_mut()
+        .insert(http::header::CONNECTION, http::HeaderValue::from_static("close"));
+    response
+}
+
+/// `BlockingGateway.handle`.
+pub async fn handle(rt: &Runtime, request: Request<Incoming>, peer: SocketAddr) -> Response<RtBody> {
+    if let Some(status) = refused_by_http_layer(&request, rt.settings.max_head_bytes) {
+        return refusal(status);
+    }
+    let mut ex = Exchange::new(request, peer);
+    if let Some(refused) = within_limits(rt, &mut ex) {
+        return refused;
+    }
+    pipeline(rt, &mut ex).await
+}
+
+fn within_limits(rt: &Runtime, ex: &mut Exchange) -> Option<Response<RtBody>> {
     let settings = &rt.settings;
     if ex.header_bytes > settings.max_head_bytes || ex.header_count > settings.max_header_count {
-        ex.refuse(client, 431, "Request Header Fields Too Large").await;
-        return false;
+        return Some(ex.refuse(431, "Request Header Fields Too Large"));
     }
     if let Some(length) = ex.headers.first("Content-Length").and_then(java_parse_long)
         && length > 0
         && length as u64 > settings.max_entity
     {
-        ex.refuse(client, 413, "Request Entity Too Large").await;
-        return false;
+        return Some(ex.refuse(413, "Request Entity Too Large"));
     }
     ex.body_limit = ex.body_limit.min(settings.max_entity);
-    true
+    None
 }
 
 fn transfer_encoding_acceptable(headers: &Headers) -> bool {
@@ -372,31 +395,21 @@ fn transfer_encoding_acceptable(headers: &Headers) -> bool {
 }
 
 /// `GatewayPipeline.handle`.
-async fn pipeline(rt: &Runtime, ex: &mut Exchange, client: &mut Client) {
+async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
     if !transfer_encoding_acceptable(&ex.headers) {
-        ex.close_after = true;
-        ex.send_own(client, 400, UNSUPPORTED_TRANSFER_ENCODING).await;
-        return;
+        return ex.refuse(400, UNSUPPORTED_TRANSFER_ENCODING);
     }
     if ex.method.eq_ignore_ascii_case("TRACE") {
-        ex.send_own(client, 501, TRACE_NOT_SUPPORTED).await;
-        return;
+        return ex.send_own(501, TRACE_NOT_SUPPORTED);
     }
     if paths::check(&ex.decoded_path).is_some() {
-        ex.send_own(client, 400, AMBIGUOUS_PATH).await;
-        return;
+        return ex.send_own(400, AMBIGUOUS_PATH);
     }
-    ex.remote = Some(rt.settings.resolver.resolve(client.peer.map(|p| p.ip()), &ex.headers));
+    ex.remote = Some(rt.settings.resolver.resolve(Some(ex.peer.ip()), &ex.headers));
     let route = match rt.routes.find(&ex.view()) {
         Ok(Some(route)) => route,
-        Ok(None) => {
-            ex.send_own(client, 404, NO_ROUTE).await;
-            return;
-        }
-        Err(OverBudget) => {
-            ex.send_own(client, 500, REGEX_BUDGET_EXCEEDED).await;
-            return;
-        }
+        Ok(None) => return ex.send_own(404, NO_ROUTE),
+        Err(OverBudget) => return ex.send_own(500, REGEX_BUDGET_EXCEEDED),
     };
     // open
     ex.request_id = crate::ids::generate();
@@ -407,11 +420,10 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange, client: &mut Client) {
     let mut start = 0;
     loop {
         if request_filters(ex, &route, start) {
-            short_circuit(ex, client, &route).await;
-            return;
+            return short_circuit(ex, &route);
         }
-        match continue_upstream(rt, ex, client, &route).await {
-            Next::Done => return,
+        match continue_upstream(rt, ex, &route).await {
+            Next::Done(response) => return response,
             Next::Fallback(fallback) => {
                 start = fallback.started_client_request;
                 route = fallback;
@@ -477,36 +489,28 @@ fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool {
 }
 
 /// `GatewayPipeline.shortCircuit`.
-async fn short_circuit(ex: &mut Exchange, client: &mut Client, route: &Arc<Route>) {
+fn short_circuit(ex: &mut Exchange, route: &Arc<Route>) -> Response<RtBody> {
     let Some(short) = ex.short.as_ref() else {
-        return;
+        return ex.finish(body::empty());
     };
     ex.status = short.status;
     for (name, value) in &short.headers {
         ex.response.set(name, value.as_str());
     }
-    let body = short.body.clone();
+    let content = short.body.clone();
     ex.response_route = Some(route.clone());
-    ex.send_body(client, &body).await;
+    ex.finish(body::full(content))
 }
 
 /// An exception nothing in r7 catches: Helidon's own answer, and the connection closes.
-async fn unhandled(ex: &mut Exchange, client: &mut Client) {
-    const BODY: &[u8] = b"Internal Server Error";
-    let mut headers = Headers::new();
-    headers.add("Content-Length", BODY.len().to_string());
-    headers.add("Content-Type", "text/plain");
-    headers.add("Vary", "Accept-Encoding");
-    let mut bytes = response::helidon_head(500, &headers, false);
-    if ex.method != "HEAD" {
-        bytes.extend_from_slice(BODY);
-    }
-    ex.head_written = true;
-    ex.close_after = true;
-    ex.keep_open = false;
-    if client.out.write_all(&bytes).await.is_err() || client.out.flush().await.is_err() {
-        ex.aborted = true;
-    }
+fn unhandled() -> Response<RtBody> {
+    let mut response = Response::new(body::full(&b"Internal Server Error"[..]));
+    *response.status_mut() = http::StatusCode::INTERNAL_SERVER_ERROR;
+    let headers = response.headers_mut();
+    headers.insert(http::header::CONNECTION, http::HeaderValue::from_static("close"));
+    headers.insert(http::header::CONTENT_TYPE, http::HeaderValue::from_static("text/plain"));
+    headers.insert(http::header::VARY, http::HeaderValue::from_static("Accept-Encoding"));
+    response
 }
 
 /// `refuseRegexBudget`: a deliberate refusal, answered as a short-circuit.
@@ -803,11 +807,11 @@ fn template_redirect(
 }
 
 enum Next {
-    Done,
+    Done(Response<RtBody>),
     Fallback(Arc<Route>),
 }
 
-async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, client: &mut Client, route: &Arc<Route>) -> Next {
+async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) -> Next {
     if let Some(upstream) = &route.upstream
         && !upstream.has_available_targets()
     {
@@ -815,8 +819,7 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, client: &mut Client,
             return Next::Fallback(fallback);
         }
         ex.response_route = Some(route.clone());
-        ex.send_own(client, 503, NO_UPSTREAM_AVAILABLE).await;
-        return Next::Done;
+        return Next::Done(ex.send_own(503, NO_UPSTREAM_AVAILABLE));
     }
     for filter in &route.upstream_request {
         match filter.as_ref() {
@@ -862,8 +865,7 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, client: &mut Client,
                 Ok(Rewrite::Path(path)) => {
                     if path.chars().any(|c| c < ' ' || c == '\u{7f}') {
                         // `requireNoControlCharacters` throws, and nothing in r7 catches it
-                        unhandled(ex, client).await;
-                        return Next::Done;
+                        return Next::Done(unhandled());
                     }
                     ex.upstream_uri = Some(encode_path(&path));
                 }
@@ -873,59 +875,56 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, client: &mut Client,
             _ => {}
         }
         if ex.short.is_some() {
-            short_circuit(ex, client, route).await;
-            return Next::Done;
+            return Next::Done(short_circuit(ex, route));
         }
     }
     if let Some(uri) = &ex.upstream_uri {
         let path = uri.split('?').next().unwrap_or_default();
         if paths::check(&paths::decode(path)).is_some() {
             ex.short = Some(ShortCircuit::text(400, AMBIGUOUS_PATH.as_bytes()));
-            short_circuit(ex, client, route).await;
-            return Next::Done;
+            return Next::Done(short_circuit(ex, route));
         }
     }
     ex.response_route = Some(route.clone());
-    match &route.upstream {
+    Next::Done(match &route.upstream {
         // `IllegalStateException`, which the error handler only logs: Helidon answers for r7
         None => {
             ex.status = 500;
-            ex.send_body(client, &[]).await;
+            ex.finish(body::empty())
         }
-        Some(upstream) => {
-            if let Err((status, message)) = relay(ex, client, upstream).await {
-                ex.respond_error(client, status, message).await;
-            }
-        }
-    }
-    Next::Done
+        Some(upstream) => match relay(ex, upstream).await {
+            Ok(response) => response,
+            Err((status, message)) => ex.send_own(status, message),
+        },
+    })
 }
 
+type Failed = (u16, &'static str);
+
 /// `UpstreamRelay.relay`.
-async fn relay(ex: &mut Exchange, client: &mut Client, upstream: &Upstream) -> Result<(), (u16, &'static str)> {
+async fn relay(ex: &mut Exchange, upstream: &Upstream) -> Result<Response<RtBody>, Failed> {
     let Some(mut target) = upstream.pick() else {
         return Err((503, "No upstream available"));
     };
     let options = &upstream.options;
     let deadline = Instant::now() + options.max_request_time;
-    let declared = if ex.headers.contains("Content-Length") {
-        upstream::request_content_length(&ex.headers).map_err(|_| (400, "Bad request"))?
+    if ex.headers.contains("Content-Length") {
+        upstream::request_content_length(&ex.headers).map_err(|_| (400, "Bad request"))?;
+    }
+    let outcome = ClientOutcome::default();
+    let mut client_body = if ex.has_body {
+        ex.body
+            .take()
+            .map(|b| ClientBody::new(b, ex.body_limit, outcome.clone()).boxed())
     } else {
-        -1
-    };
-    let framing = if ex.headers.contains("Transfer-Encoding") {
-        Framing::Chunked
-    } else if ex.headers.contains("Content-Length") {
-        Framing::Length(declared.max(0) as u64)
-    } else {
-        Framing::None
+        None
     };
     let mut tries_left = upstream.target_count().max(1);
     loop {
-        match exchange_with(ex, client, upstream, &target, framing, declared, deadline).await {
-            Relayed::Done => return Ok(()),
-            Relayed::Failed(status, message) => return Err((status, message)),
-            Relayed::ConnectFailed => {
+        match exchange_with(ex, upstream, &target, &mut client_body, &outcome, deadline).await {
+            Attempt::Done(response) => return Ok(response),
+            Attempt::Failed(failed) => return Err(failed),
+            Attempt::ConnectFailed => {
                 if deadline.saturating_duration_since(Instant::now()) < std::time::Duration::from_millis(1) {
                     return Err((504, "Upstream timed out"));
                 }
@@ -940,38 +939,51 @@ async fn relay(ex: &mut Exchange, client: &mut Client, upstream: &Upstream) -> R
     }
 }
 
-fn failure_status(failure: &Failure, expired: bool) -> (u16, &'static str) {
-    match failure {
-        Failure::Timeout | Failure::Expired => (504, "Upstream timed out"),
-        _ if expired => (504, "Upstream timed out"),
-        _ => (502, "Upstream failed"),
+enum Attempt {
+    Done(Response<RtBody>),
+    ConnectFailed,
+    Failed(Failed),
+}
+
+/// What the client hears when the exchange failed: the client's own body first.
+fn failure(outcome: &ClientOutcome, deadline: Instant) -> Failed {
+    match outcome.get() {
+        ClientFailure::TooLarge => (413, "Request body too large"),
+        ClientFailure::Bad => (400, "Bad request"),
+        ClientFailure::None if Instant::now() >= deadline => (504, "Upstream timed out"),
+        ClientFailure::None => (502, "Upstream failed"),
     }
 }
 
-fn copy_status(copy: &Copy, deadline: Instant) -> (u16, &'static str) {
-    match copy {
-        Copy::TooLarge => (413, "Request body too large"),
-        Copy::Bad => (400, "Bad request"),
-        Copy::Upstream(f) => failure_status(f, Instant::now() >= deadline),
+fn upstream_request(ex: &Exchange, target: &Target, headers: &Headers, body: RtBody) -> Option<Request<RtBody>> {
+    let path = format!("{}{}", target.address.base_path, ex.forward_target());
+    let mut request = Request::new(body);
+    *request.method_mut() = http::Method::from_bytes(ex.method.as_bytes()).ok()?;
+    *request.uri_mut() = http::Uri::try_from(path).ok()?;
+    let out = request.headers_mut();
+    for (name, value) in headers.iter() {
+        let name = http::HeaderName::from_bytes(name.as_bytes()).ok()?;
+        let value = http::HeaderValue::from_bytes(&latin1_bytes(value)?).ok()?;
+        out.append(name, value);
     }
+    Some(request)
 }
 
 async fn exchange_with(
     ex: &mut Exchange,
-    client: &mut Client,
     upstream: &Upstream,
     target: &Arc<Target>,
-    framing: Framing,
-    declared: i64,
+    client_body: &mut Option<RtBody>,
+    outcome: &ClientOutcome,
     deadline: Instant,
-) -> Relayed {
+) -> Attempt {
     let options = &upstream.options;
-    let forwarded_for = match (&ex.remote, client.peer) {
-        (Some(r), Some(peer)) if r.address.is_some() => remote::format(peer.ip()),
+    let forwarded_for = match &ex.remote {
+        Some(r) if r.address.is_some() => remote::format(ex.peer.ip()),
         _ => "unknown".to_owned(),
     };
     let forward_target = ex.forward_target();
-    let Some(head) = upstream::request_head(
+    let Some(headers) = upstream::request_headers(
         target,
         options.preserve_host,
         &Forward {
@@ -982,385 +994,128 @@ async fn exchange_with(
             forwarded_proto: "http",
         },
     ) else {
-        return Relayed::Failed(400, "Bad request");
+        return Attempt::Failed((400, "Bad request"));
     };
-    let Ok(_permit) = target.acquire_slot(deadline).await else {
-        return Relayed::Failed(503, "Upstream busy");
+    let Ok(permit) = target.acquire_slot(deadline).await else {
+        return Attempt::Failed((503, "Upstream busy"));
     };
     let mut conn = match target.acquire(options, deadline).await {
         Ok(conn) => conn,
-        Err(ConnectError::Failed) => return Relayed::ConnectFailed,
-        Err(ConnectError::Other(_)) => return Relayed::Failed(502, "Upstream failed"),
+        Err(ConnectError::Failed) => return Attempt::ConnectFailed,
+        Err(ConnectError::Other(_)) => return Attempt::Failed((502, "Upstream failed")),
     };
-    let mut flushed = false;
-    let response = match exchange_head(
-        ex,
-        client,
-        &mut conn,
-        &head,
-        framing,
-        declared,
-        options,
-        deadline,
-        &mut flushed,
-    )
-    .await
-    {
-        Ok(response) => response,
-        Err(Copy::Upstream(failure))
-            if conn.reused
-                && framing == Framing::None
-                && !matches!(failure, Failure::Protocol(_) | Failure::Expired)
-                && (!flushed || upstream::is_idempotent(&ex.method)) =>
-        {
+    let has_body = client_body.is_some();
+    let body = client_body.take().unwrap_or_else(body::empty);
+    let Some(request) = upstream_request(ex, target, &headers, body) else {
+        return Attempt::Failed((400, "Bad request"));
+    };
+    let sent = tokio::time::timeout_at(deadline.into(), conn.sender.try_send_request(request)).await;
+    let response = match sent {
+        Err(_) => return Attempt::Failed((504, "Upstream timed out")),
+        Ok(Ok(response)) => response,
+        Ok(Err(mut error)) => {
+            // A pooled connection the upstream had closed: sent again on a new one when it
+            // never left, or when it carries no body and may be repeated
+            let unsent = error.take_message();
+            let closed =
+                error.error().is_incomplete_message() || error.error().is_canceled() || error.error().is_closed();
+            let again = conn.reused
+                && closed
+                && (unsent.is_some() || (!has_body && upstream::is_idempotent(&ex.method)))
+                && outcome.get() == ClientFailure::None;
+            if !again {
+                return Attempt::Failed(failure(outcome, deadline));
+            }
+            let request = match unsent {
+                Some(request) => request,
+                None => match upstream_request(ex, target, &headers, body::empty()) {
+                    Some(request) => request,
+                    None => return Attempt::Failed((400, "Bad request")),
+                },
+            };
             conn = match target.connect(options, deadline).await {
                 Ok(conn) => conn,
-                Err(_) if Instant::now() >= deadline => return Relayed::Failed(504, "Upstream timed out"),
-                Err(_) => return Relayed::Failed(502, "Upstream failed"),
+                Err(_) => return Attempt::Failed(failure(outcome, deadline)),
             };
-            flushed = false;
-            match exchange_head(
-                ex,
-                client,
-                &mut conn,
-                &head,
-                framing,
-                declared,
-                options,
-                deadline,
-                &mut flushed,
-            )
-            .await
-            {
-                Ok(response) => response,
-                Err(copy) => {
-                    let (status, message) = copy_status(&copy, deadline);
-                    return Relayed::Failed(status, message);
-                }
+            match tokio::time::timeout_at(deadline.into(), conn.sender.send_request(request)).await {
+                Err(_) => return Attempt::Failed((504, "Upstream timed out")),
+                Ok(Ok(response)) => response,
+                Ok(Err(_)) => return Attempt::Failed(failure(outcome, deadline)),
             }
-        }
-        Err(copy) => {
-            let (status, message) = copy_status(&copy, deadline);
-            return Relayed::Failed(status, message);
         }
     };
-    if response.status == 101 {
-        return switch_protocols(ex, client, conn, &response).await;
+    let status = response.status().as_u16();
+    let head = match upstream::response_head(status, response.headers()) {
+        Ok(head) => head,
+        Err(_) => return Attempt::Failed((502, "Upstream failed")),
+    };
+    if status == 101 {
+        return switch_protocols(ex, response, head, permit);
     }
-    match relay_response(ex, client, &mut conn, &response, options.read_timeout).await {
-        Ok(true) => target.release(conn),
-        Ok(false) => {}
-        Err(failure) => {
-            let (status, message) = failure_status(&failure, false);
-            return Relayed::Failed(status, message);
-        }
-    }
-    Relayed::Done
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn exchange_head(
-    ex: &mut Exchange,
-    client: &mut Client,
-    conn: &mut Conn,
-    head: &[u8],
-    framing: Framing,
-    declared: i64,
-    options: &upstream::Options,
-    deadline: Instant,
-    flushed: &mut bool,
-) -> Result<ResponseHead, Copy> {
-    let sent = send_request(ex, client, conn, head, framing, declared, deadline).await;
-    match sent {
-        Ok(()) => *flushed = true,
-        Err(Copy::Upstream(failure)) if framing != Framing::None && !matches!(failure, Failure::Expired) => {
-            // An upstream that answered early, before taking the whole body
-            return match upstream::read_response_head(&mut conn.input, options.read_timeout, Some(deadline)).await {
-                Ok(Some(mut early)) => {
-                    early.close = true;
-                    Ok(early)
-                }
-                _ => Err(Copy::Upstream(failure)),
-            };
-        }
-        Err(e) => return Err(e),
-    }
-    match upstream::read_response_head(&mut conn.input, options.read_timeout, Some(deadline)).await? {
-        Some(response) => Ok(response),
-        None => Err(Copy::Upstream(Failure::Io(
-            "Upstream closed the connection before responding".to_owned(),
-        ))),
-    }
-}
-
-async fn send_request(
-    ex: &mut Exchange,
-    client: &mut Client,
-    conn: &mut Conn,
-    head: &[u8],
-    framing: Framing,
-    declared: i64,
-    deadline: Instant,
-) -> Result<(), Copy> {
-    upstream::write_all(&mut conn.out, head, Some(deadline)).await?;
-    if framing != Framing::None {
-        let mut buffer = vec![0u8; 8192];
-        let mut copied: i64 = 0;
-        loop {
-            let read = tokio::time::timeout_at(
-                deadline.into(),
-                ex.body.read(&mut client.input, &mut client.out, &mut buffer),
-            )
-            .await;
-            let n = match read {
-                Err(_) => return Err(Copy::Upstream(Failure::Expired)),
-                Ok(Err(BodyError::TooLarge)) => return Err(Copy::TooLarge),
-                Ok(Err(BodyError::Bad)) => return Err(Copy::Bad),
-                Ok(Ok(0)) => break,
-                Ok(Ok(n)) => n,
-            };
-            copied += n as i64;
-            if matches!(framing, Framing::Length(_)) && copied > declared {
-                return Err(Copy::Bad);
-            }
-            ex.body_bytes += n as u64;
-            if ex.body_bytes > ex.body_limit {
-                return Err(Copy::TooLarge);
-            }
-            if framing == Framing::Chunked {
-                let size = format!("{n:x}\r\n");
-                upstream::write_all(&mut conn.out, size.as_bytes(), Some(deadline)).await?;
-                upstream::write_all(&mut conn.out, &buffer[..n], Some(deadline)).await?;
-                upstream::write_all(&mut conn.out, b"\r\n", Some(deadline)).await?;
-            } else {
-                upstream::write_all(&mut conn.out, &buffer[..n], Some(deadline)).await?;
-            }
-        }
-        if matches!(framing, Framing::Length(_)) && copied != declared {
-            return Err(Copy::Bad);
-        }
-        if framing == Framing::Chunked {
-            upstream::write_all(&mut conn.out, b"0\r\n\r\n", Some(deadline)).await?;
-        }
-    }
-    upstream::flush(&mut conn.out, Some(deadline)).await?;
-    Ok(())
-}
-
-/// Where relaying a response body failed.
-enum BodyFailure {
-    Upstream(Failure),
-    Client,
-}
-
-/// `UpstreamRelay.relayResponse`; whether the connection may go back to the pool.
-async fn relay_response(
-    ex: &mut Exchange,
-    client: &mut Client,
-    conn: &mut Conn,
-    head: &ResponseHead,
-    read_timeout: std::time::Duration,
-) -> Result<bool, Failure> {
-    ex.status = head.status;
+    ex.status = status;
     for (name, value) in &head.relayed {
         ex.response.add(name.as_str(), value.as_str());
     }
-    let no_body = ex.method.eq_ignore_ascii_case("HEAD") || head.status == 204 || head.status == 304;
+    let sender = conn.sender;
+    let pool = target.clone();
+    let on_end: Box<dyn FnOnce() + Send + Sync> = Box::new(move || {
+        pool.release(sender);
+        drop(permit);
+    });
+    let upstream_body = UpstreamBody::new(response.into_body(), options.read_timeout, on_end);
+    let no_body = ex.method.eq_ignore_ascii_case("HEAD") || status == 204 || status == 304;
     if no_body {
-        if ex.send_no_body(client).await.is_err() {
-            ex.aborted = true;
-            return Err(Failure::Io("client write failed".to_owned()));
-        }
-        return Ok(!head.close);
+        drop(upstream_body);
+        return Attempt::Done(ex.finish(body::empty()));
     }
-    if !head.chunked && head.content_length >= 0 {
-        ex.response.set("Content-Length", head.content_length.to_string());
+    if let Some(length) = head.content_length {
+        ex.response.set("Content-Length", length.to_string());
     }
-    ex.commit();
-    ex.head_written = true;
-    let headers = ex.wire_headers();
-    let mut stream = Stream::new(ex.answering(), ex.status, &headers);
-    let copied = if head.chunked {
-        relay_chunked(&mut stream, client, conn, read_timeout).await
-    } else if head.content_length >= 0 {
-        relay_exactly(&mut stream, client, conn, head.content_length as u64, read_timeout).await
-    } else {
-        relay_exactly(&mut stream, client, conn, u64::MAX, read_timeout).await
-    };
-    if let Err(e) = copied {
-        stream.abort(&mut client.out).await;
-        ex.aborted = true;
-        ex.keep_open = false;
-        return Err(match e {
-            BodyFailure::Upstream(f) => f,
-            BodyFailure::Client => Failure::Io("client write failed".to_owned()),
-        });
-    }
-    if stream.finish(&mut client.out).await.is_err() {
-        ex.aborted = true;
-        ex.keep_open = false;
-        return Err(Failure::Io("client write failed".to_owned()));
-    }
-    ex.keep_open = stream.keep_open;
-    Ok(!head.close && (head.chunked || head.content_length >= 0))
+    Attempt::Done(ex.finish(upstream_body.boxed()))
 }
 
-async fn next_piece(conn: &mut Conn, read_timeout: std::time::Duration) -> Result<bool, BodyFailure> {
-    if !conn.input.data().is_empty() {
-        return Ok(true);
-    }
-    upstream::fill(&mut conn.input, read_timeout, None)
-        .await
-        .map_err(BodyFailure::Upstream)
-}
-
-async fn relay_exactly(
-    stream: &mut Stream,
-    client: &mut Client,
-    conn: &mut Conn,
-    length: u64,
-    read_timeout: std::time::Duration,
-) -> Result<(), BodyFailure> {
-    let mut remaining = length;
-    while remaining > 0 {
-        if !next_piece(conn, read_timeout).await? {
-            if length == u64::MAX {
-                return Ok(());
-            }
-            return Err(BodyFailure::Upstream(Failure::Io(format!(
-                "Upstream closed the connection {remaining} bytes short of its Content-Length"
-            ))));
-        }
-        let data = conn.input.data();
-        let n = data.len().min(usize::try_from(remaining).unwrap_or(usize::MAX));
-        stream
-            .write(&mut client.out, &data[..n])
-            .await
-            .map_err(|_| BodyFailure::Client)?;
-        conn.input.consume(n);
-        if length != u64::MAX {
-            remaining -= n as u64;
-        }
-    }
-    Ok(())
-}
-
-async fn relay_chunked(
-    stream: &mut Stream,
-    client: &mut Client,
-    conn: &mut Conn,
-    read_timeout: std::time::Duration,
-) -> Result<(), BodyFailure> {
-    loop {
-        let size_line = upstream::read_line(&mut conn.input, upstream::MAX_CHUNK_LINE, read_timeout, None)
-            .await
-            .map_err(BodyFailure::Upstream)?
-            .ok_or_else(|| {
-                BodyFailure::Upstream(Failure::Protocol(
-                    "Upstream closed the connection inside a chunked body".to_owned(),
-                ))
-            })?;
-        let size = upstream::parse_chunk_size(&size_line).map_err(BodyFailure::Upstream)?;
-        if size == 0 {
-            let mut budget = upstream::MAX_HEAD_BYTES as isize;
-            let mut count = 0;
-            loop {
-                let trailer = upstream::read_line(&mut conn.input, budget.max(0) as usize, read_timeout, None)
-                    .await
-                    .map_err(BodyFailure::Upstream)?
-                    .ok_or_else(|| {
-                        BodyFailure::Upstream(Failure::Protocol(
-                            "Upstream closed the connection inside chunked trailers".to_owned(),
-                        ))
-                    })?;
-                if trailer.is_empty() {
-                    return Ok(());
-                }
-                if count >= upstream::MAX_HEADER_COUNT {
-                    return Err(BodyFailure::Upstream(Failure::Protocol(
-                        "Upstream sent too many trailers".to_owned(),
-                    )));
-                }
-                count += 1;
-                budget -= trailer.len() as isize + 2;
-            }
-        }
-        let mut remaining = size;
-        while remaining > 0 {
-            if !next_piece(conn, read_timeout).await? {
-                return Err(BodyFailure::Upstream(Failure::Protocol(
-                    "Upstream closed the connection inside a chunk".to_owned(),
-                )));
-            }
-            let data = conn.input.data();
-            let n = data.len().min(usize::try_from(remaining).unwrap_or(usize::MAX));
-            stream
-                .write(&mut client.out, &data[..n])
-                .await
-                .map_err(|_| BodyFailure::Client)?;
-            conn.input.consume(n);
-            remaining -= n as u64;
-        }
-        upstream::read_line(&mut conn.input, 0, read_timeout, None)
-            .await
-            .map_err(BodyFailure::Upstream)?
-            .ok_or_else(|| {
-                BodyFailure::Upstream(Failure::Protocol(
-                    "Upstream closed the connection inside a chunked body".to_owned(),
-                ))
-            })?;
-    }
-}
-
-/// `UpstreamRelay.switchProtocols`.
-async fn switch_protocols(ex: &mut Exchange, client: &mut Client, conn: Conn, head: &ResponseHead) -> Relayed {
+/// `UpstreamRelay.switchProtocols`: the 101 relayed, then bytes copied both ways until either
+/// side ends.
+fn switch_protocols(
+    ex: &mut Exchange,
+    mut response: Response<Incoming>,
+    head: upstream::ResponseHead,
+    permit: tokio::sync::OwnedSemaphorePermit,
+) -> Attempt {
     let Some(upgrade) = ex.headers.first("Upgrade").map(str::to_owned) else {
-        return Relayed::Failed(502, "Upstream failed");
+        return Attempt::Failed((502, "Upstream failed"));
     };
-    if ex.mode != Mode::Upgrade || ex.head_written {
-        return Relayed::Failed(502, "WebSocket tunnelling is not supported by this server");
-    }
+    let Some(client_side) = ex.upgrade.take() else {
+        return Attempt::Failed((502, "WebSocket tunnelling is not supported by this server"));
+    };
     ex.status = 101;
     for (name, value) in &head.relayed {
         ex.response.add(name.as_str(), value.as_str());
     }
     ex.response.set("Upgrade", upgrade);
     ex.response.set("Connection", "Upgrade");
-    ex.commit();
-    ex.head_written = true;
-    if response::switch_protocols(&mut client.out, &ex.response).await.is_err() {
-        ex.aborted = true;
-        return Relayed::Done;
-    }
-    ex.tunnel = Some(Tunnel { upstream: conn });
-    Relayed::Done
-}
-
-/// Copies bytes both ways until either side ends, then closes both.
-pub async fn run_tunnel(tunnel: Tunnel, client: Client) {
-    let Tunnel { upstream } = tunnel;
-    let (mut up_read, up_pending) = upstream.input.into_parts();
-    let mut up_write = upstream.out.into_inner();
-    let (mut client_read, client_pending) = client.input.into_parts();
-    let mut client_write = client.out;
-    let to_client = async {
-        if !up_pending.is_empty() {
-            client_write.write_all(&up_pending).await?;
+    let upstream_side = hyper::upgrade::on(&mut response);
+    tokio::spawn(async move {
+        let _permit = permit;
+        let (Ok(client), Ok(upstream)) = tokio::join!(client_side, upstream_side) else {
+            return;
+        };
+        let (mut client_read, mut client_write) = tokio::io::split(TokioIo::new(client));
+        let (mut up_read, mut up_write) = tokio::io::split(TokioIo::new(upstream));
+        let to_client = async {
+            tokio::io::copy(&mut up_read, &mut client_write).await?;
+            tokio::io::AsyncWriteExt::shutdown(&mut client_write).await
+        };
+        let to_upstream = async {
+            tokio::io::copy(&mut client_read, &mut up_write).await?;
+            tokio::io::AsyncWriteExt::shutdown(&mut up_write).await
+        };
+        tokio::select! {
+            _ = to_client => {}
+            _ = to_upstream => {}
         }
-        tokio::io::copy(&mut up_read, &mut client_write).await?;
-        client_write.shutdown().await
-    };
-    let to_upstream = async {
-        if !client_pending.is_empty() {
-            up_write.write_all(&client_pending).await?;
-        }
-        tokio::io::copy(&mut client_read, &mut up_write).await?;
-        up_write.shutdown().await
-    };
-    tokio::select! {
-        _ = to_client => {}
-        _ = to_upstream => {}
-    }
+    });
+    Attempt::Done(ex.finish(body::empty()))
 }
 
 #[cfg(test)]

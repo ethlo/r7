@@ -12,13 +12,11 @@ use r7_core::routes::TargetStateOverride;
 use crate::filters::RtFilter;
 use crate::matching::{Cond, OverBudget, RequestView};
 use crate::remote::RemoteAddressResolver;
-use crate::request::HeadLimits;
 use crate::upstream::{Options, Upstream};
 
 /// What `server.yaml` sets for the data plane.
 #[derive(Debug, Clone)]
 pub struct Settings {
-    pub head_limits: HeadLimits,
     pub max_head_bytes: u64,
     pub max_header_count: usize,
     pub max_entity: u64,
@@ -27,6 +25,9 @@ pub struct Settings {
     pub max_connections_per_target: usize,
     pub max_queue_per_target: usize,
     pub idle_ttl: std::time::Duration,
+    pub max_connections: usize,
+    pub idle_timeout: std::time::Duration,
+    pub request_parse_timeout: std::time::Duration,
 }
 
 impl Settings {
@@ -42,10 +43,6 @@ impl Settings {
             .map(|cidr| CidrRange::parse(cidr))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
-            head_limits: HeadLimits {
-                max_prologue: max_head as usize,
-                max_headers: max_head as usize,
-            },
             max_head_bytes: max_head,
             max_header_count: limits.max_header_count().max(0) as usize,
             max_entity: limits.max_entity_size(),
@@ -54,6 +51,9 @@ impl Settings {
             max_connections_per_target: proxy.max_connections_per_target().max(1) as usize,
             max_queue_per_target: proxy.max_queue_size().max(0) as usize,
             idle_ttl: proxy.ttl(),
+            max_connections: config.server().max_connections().max(1) as usize,
+            idle_timeout: config.server().idle_timeout(),
+            request_parse_timeout: config.http().request_parse_timeout(),
         })
     }
 }
