@@ -7,7 +7,6 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.RandomAccessFile;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -122,7 +121,7 @@ public final class R7Tailer
      * by replaying their entries. Loaded at construction, replayed on the first tick, and
      * carried into every save until then so that a restart before that tick loses nothing.
      */
-    private Map<Integer, OpenExchanges.Resume> pendingReplay = Map.of();
+    private final Map<Integer, OpenExchanges.Resume> pendingReplay = new TreeMap<>();
 
     /**
      * Mappings of active segments, kept across ticks; see {@link #map}.
@@ -875,14 +874,16 @@ public final class R7Tailer
      * only. Nothing is delivered here: an exchange open at the checkpoint had not had its end
      * event read by then, and the replay stops at the checkpoint. Damage in the replayed range
      * was reported when it was first read, so it is not reported again.
+     * <p>
+     * A shard whose segments cannot be read right now stays in {@link #pendingReplay}, and the
+     * error ends the tick: reading on would find the ends of those exchanges without their
+     * starts, and save a checkpoint that no longer knows them.
      */
-    private void replayOpenExchanges(final Map<String, Path> resolvedFiles)
+    private void replayOpenExchanges(final Map<String, Path> resolvedFiles) throws IOException
     {
-        final Map<Integer, OpenExchanges.Resume> replay = pendingReplay;
-        pendingReplay = Map.of();
-
-        replay.forEach((shard, resume) ->
+        for (final Integer shard : List.copyOf(pendingReplay.keySet()))
         {
+            final OpenExchanges.Resume resume = pendingReplay.get(shard);
             final OpenExchanges.Start from = resume.from();
             final List<Path> segments = resolvedFiles.values().stream()
                     .filter(p -> parseMeta(p).shardId() == shard && parseMeta(p).segmentSequence() >= from.segment())
@@ -909,7 +910,6 @@ public final class R7Tailer
                         final boolean first = parseMeta(path).segmentSequence() == from.segment();
                         replaySegment(path,
                                 first ? from.offset() : 0L,
-                                first ? from.sequence() : R7fConstants.FIRST_ENTRY_SEQUENCE,
                                 read);
                         if (read.offset() >= 0)
                         {
@@ -920,10 +920,16 @@ public final class R7Tailer
                     }
                 }
             }
+            catch (final IOException e)
+            {
+                resume.requestIds().forEach(open::forget);
+                throw e;
+            }
             finally
             {
                 open.acceptAll();
             }
+            pendingReplay.remove(shard);
 
             final long rebuilt = resume.requestIds().stream().filter(reassembler::isOpen).count();
             final long lost = resume.requestIds().size() - rebuilt;
@@ -937,7 +943,7 @@ public final class R7Tailer
                                 + "segment {} or a later one in the replayed range is gone or unreadable. They are lost.",
                         lost, shard, from.segment());
             }
-        });
+        }
     }
 
     /**
@@ -946,18 +952,21 @@ public final class R7Tailer
      * <p>
      * A checkpoint inside the data is bounded by its sequence as well as its offset: the offset
      * of a checkpoint inside a batch is the batch's start, and the batch's entries before the
-     * checkpoint's sequence were read and belong in the replay.
+     * checkpoint's sequence were read and belong in the replay. For the same reason the whole of
+     * the batch at {@code fromOffset} is read, whatever sequence the resume point names: another of
+     * the exchanges may have begun earlier in it.
      */
-    private void replaySegment(final Path path, final long fromOffset, final int fromSequence, final Checkpoint read)
+    private void replaySegment(final Path path, final long fromOffset, final Checkpoint read) throws IOException
     {
         final long readOffset = read.offset();
         final boolean bySequence = readOffset >= 0 && read.nextSequence() != JournalDecoder.UNKNOWN_SEQUENCE;
-        try (final RandomAccessFile raf = new RandomAccessFile(path.toFile(), "r");
-             final FileChannel channel = raf.getChannel())
+        try (final FileChannel channel = FileChannel.open(path, StandardOpenOption.READ))
         {
             final long fileSize = channel.size();
             final MappedByteBuffer buffer = channel.map(FileChannel.MapMode.READ_ONLY, 0, fileSize);
             buffer.order(ByteOrder.LITTLE_ENDIAN);
+            // As when it was first read: in a sealed segment, past any damage.
+            final boolean isActive = path.toString().endsWith(ACTIVE_FILE_EXTENSION) && !hasSealMagic(buffer);
             if (readOffset >= 0 && !bySequence)
             {
                 buffer.limit((int) Math.min(readOffset, fileSize));
@@ -985,11 +994,15 @@ public final class R7Tailer
 
             final FileMeta meta = parseMeta(path);
             open.enterSegment(meta.shardId(), meta.segmentSequence());
-            // Treated as active so that reaching the bound is not reported as a truncation.
-            JournalDecoder.decode(buffer, open, fromSequence, path.getFileName().toString(),
-                    JournalIntegrityListener.NOOP, true, open, bySequence ? read.nextSequence() : Integer.MAX_VALUE, scratch);
+            JournalDecoder.decode(buffer, open, JournalDecoder.UNKNOWN_SEQUENCE, path.getFileName().toString(),
+                    JournalIntegrityListener.NOOP, isActive, open, bySequence ? read.nextSequence() : Integer.MAX_VALUE, scratch);
         }
-        catch (final IOException | RuntimeException e)
+        catch (final NoSuchFileException e)
+        {
+            // Deleted since the listing: what began in it is reported as lost.
+            logger.warn("{} is gone and cannot be replayed", path.getFileName());
+        }
+        catch (final RuntimeException e)
         {
             logger.error("Could not replay {} to rebuild open exchanges: {}", path.getFileName(), e.toString());
         }
@@ -1240,6 +1253,11 @@ public final class R7Tailer
         try
         {
             final String[] parts = name.split("-");
+            if (!parts[0].equals("shard"))
+            {
+                // A copy somebody made, which would otherwise stand in for the segment it copies.
+                return UNPARSED;
+            }
             final int shardId = Integer.parseInt(parts[1]);
             final long createdEpochMillis = Long.parseLong(parts[2]);
             final long segmentSequence = Long.parseLong(parts[3]);
@@ -1296,7 +1314,7 @@ public final class R7Tailer
             final Properties props = new Properties();
             props.load(in);
             final List<String> problems = new ArrayList<>();
-            pendingReplay = OpenExchanges.read(props, problems);
+            pendingReplay.putAll(OpenExchanges.read(props, problems));
             problems.forEach(problem -> logger.warn("Discarding unparsable open-exchange record {}", problem));
             props.forEach((k, v) -> {
                 final Checkpoint parsed = Checkpoint.parse((String) v);
@@ -1325,7 +1343,7 @@ public final class R7Tailer
 
     private void saveCheckpoints()
     {
-        // Not yet replayed is still owed: written again until the first tick has rebuilt it.
+        // Not yet replayed is still owed: written again until a tick has rebuilt it.
         final Map<Integer, OpenExchanges.Resume> resumePoints = new HashMap<>(pendingReplay);
         resumePoints.putAll(open.resumePoints());
         if (checkpoints.equals(savedCheckpoints) && resumePoints.equals(savedResumePoints))
