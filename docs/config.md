@@ -1410,7 +1410,7 @@ Configures the disk-backed storage mechanism used for high-speed request and res
 | `pre_fault` | Boolean | Touch every page of each segment before the writer gets it. Defaults to `false`, and best left so on Linux 5.14 and later. See [Performance tuning](performance_tuning.md#journal-storage-shard_count-pre_fault-and-where-segments-live). |
 | `compression` | String | `zstd` (the default) or `none`. Where zstd's native library cannot be loaded, the journal is written uncompressed and a warning is logged. See [Performance tuning](performance_tuning.md#journal-compression-compression-and-compression_level). |
 | `compression_level` | Integer | zstd level, `1` to `19`. Defaults to `1`. Ignored when `compression` is `none`. |
-| `retention` | Object | The Rust gateway only: when it deletes journal segments. After `7d` unless set. See [Retention](journaling.md#in-the-rust-gateway). |
+| `retention` | Object | The Rust gateway only: when it deletes journal segments. Unless set, it deletes none. See [Retention](journaling.md#in-the-rust-gateway). |
 | `journal_security` | Object | Which header and query parameter values are journaled in plain text, and the fingerprint key. See below. |
 
 #### Journal Redaction (`storage.journal_security`)

@@ -144,7 +144,7 @@ V1.4.1 and V1.4.2 are Met in Rust and Partial in Java. The Partial rows both hav
 | V14.1.1 | 2 | Sensitive data identified and classified | Partial | The same safe lists (vectors of `safe-headers.json`), and gap 7. |
 | V14.2.1 | 1 | No sensitive data in URLs | Met | Query values are fingerprinted at every level (`query_values_are_redacted_in_both_request_lines_at_every_level`, vectors of `redacted-queries.json`). Log lines carry the request's id, and neither its path nor its query. |
 | V14.2.2 | 2 | Sensitive data not cached in server components | Accepted | The same cache of 1,024 SHA-256 digests in each `BasicAuth`, for 15 minutes after last use. |
-| V14.2.4 | 2 | Controls for sensitive data (retention, logging) | Met | As in Java, with `storage.retention` in place of the reaper: on by default, and a segment goes after `ttl` whether it was read or not. |
+| V14.2.4 | 2 | Controls for sensitive data (retention, logging) | Met | As in Java, with `storage.retention` in place of the reaper: a segment goes once every tailer listed has read it, or after `ttl`, where one is set, whether it was read or not. With neither, the gateway warns at start that nothing is deleted. |
 
 ## V15 Secure Coding and Architecture
 

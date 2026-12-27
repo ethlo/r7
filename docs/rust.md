@@ -15,6 +15,13 @@ The Rust one starts faster, uses a fraction of the memory, and needs no JVM sett
 
 A release has the same version as tag on all of them. The images are for amd64 and arm64.
 
+<!-- docs-check: skip -->
+```yaml title="config/server.yaml"
+storage:
+  retention:
+    tailers: [/checkpoints]   # a segment is deleted once the tailer has read it
+```
+
 ```yaml title="docker-compose.yaml"
 services:
   r7:
@@ -46,10 +53,10 @@ volumes:
 
 ## Switching
 
-1. **Move `ttl`, `tailers` and `min_age` from `reaper.yaml` to [`storage.retention`](journaling.md#in-the-rust-gateway) in
-   `server.yaml`**, and take the reaper out. Its `journal_dir` and `poll_interval` have no place there. The gateway deletes
-   segments older than 7 days unless told otherwise: if your `ttl` is longer, set it before the Rust gateway starts on
-   that journal.
+1. **Move `tailers` and `min_age` from `reaper.yaml` to [`storage.retention`](journaling.md#in-the-rust-gateway) in
+   `server.yaml`**, and take the reaper out. Its `journal_dir` and `poll_interval` have no place there. The gateway has no
+   `ttl` unless you set one: it keeps a segment until the tailers have read it, where the reaper deletes it after 7 days.
+   Move `ttl` too if you want segments deleted unread.
 2. Check your configuration:
 
     ```bash
@@ -62,8 +69,9 @@ volumes:
    read-only on the gateway, as they were on the reaper. Other mounts, ports, environment variables, the user the image runs
    as (UID 65532) and the signals it stops on stay as they are.
 
-To switch back, move the settings in `storage.retention` to `reaper.yaml` again, since the JVM gateway refuses them and
-the reaper too deletes after 7 days unless told otherwise. Then change the images and start the reaper.
+To switch back, move the settings in `storage.retention` to `reaper.yaml` again, since the JVM gateway refuses them. **The
+reaper deletes after 7 days, read or not, unless told otherwise**: if the journal has older segments that no tailer has read, set
+a longer `ttl` before you start it. Then change the images and start the reaper.
 A journal written by one is read by the other, and the tailers keep their progress in the same
 checkpoint file, so each carries on where the other stopped. The gateway and the tailer can be switched one at a
 time, in any order.
