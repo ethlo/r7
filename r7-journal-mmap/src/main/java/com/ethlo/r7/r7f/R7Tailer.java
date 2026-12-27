@@ -189,6 +189,7 @@ public final class R7Tailer
     private static final long SAVE_INTERVAL_NANOS = Duration.ofSeconds(1).toNanos();
     private long lastSaveNanos;
     private boolean savedOnce;
+    private boolean saveFailed;
 
     public R7Tailer(final Path logDir, final ExchangeCompletionListener output)
     {
@@ -315,6 +316,18 @@ public final class R7Tailer
             }
 
             return totalBytesRead;
+        }
+    }
+
+    /**
+     * Whether the checkpoints could not be written when they last were to be. The next tick
+     * writes them again.
+     */
+    public boolean isSaveFailing()
+    {
+        synchronized (lock)
+        {
+            return saveFailed;
         }
     }
 
@@ -1343,6 +1356,7 @@ public final class R7Tailer
 
     private void saveCheckpoints()
     {
+        saveFailed = false;
         // Not yet replayed is still owed: written again until a tick has rebuilt it.
         final Map<Integer, OpenExchanges.Resume> resumePoints = new HashMap<>(pendingReplay);
         resumePoints.putAll(open.resumePoints());
@@ -1390,32 +1404,13 @@ public final class R7Tailer
                 channel.force(true);
             }
             Files.move(tempFile, checkpointPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            forceDirectory(checkpointPath.toAbsolutePath().getParent());
+            JournalFiles.forceDirectory(checkpointPath.toAbsolutePath().getParent());
             rememberSaved(resumePoints);
         }
         catch (final IOException e)
         {
-            logger.error("Save failed: {}", e.getMessage());
-        }
-    }
-
-    /**
-     * Makes a rename in {@code directory} durable. Not every platform can open a directory for
-     * this (Windows cannot); there the rename is as durable as the file system makes it.
-     */
-    private static void forceDirectory(final Path directory)
-    {
-        if (directory == null)
-        {
-            return;
-        }
-        try (final FileChannel channel = FileChannel.open(directory, StandardOpenOption.READ))
-        {
-            channel.force(true);
-        }
-        catch (final IOException | UnsupportedOperationException e)
-        {
-            logger.debug("Could not force directory {} to disk: {}", directory, e.toString());
+            saveFailed = true;
+            logger.error("Could not save {}: {}", checkpointPath, e.toString());
         }
     }
 

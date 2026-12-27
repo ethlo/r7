@@ -399,25 +399,16 @@ this.sequenceMarkerPath = java.util.Objects.requireNonNull(tempDir, "tempDir").r
      * Makes a directory's own contents durable, so that a rename into it survives a power
      * loss.
      * <p>
-     * Opening a directory as a channel is a POSIX affordance and is rejected on Windows. A
-     * failure is logged rather than thrown: the file's own contents are already forced by
+     * A failure is logged rather than thrown: the file's own contents are already forced by
      * the caller, and refusing to start a gateway because a development machine cannot sync
      * a directory would trade a narrow durability gap for a total outage.
      */
     private static void forceDirectory(final Path directory)
     {
-        if (directory == null)
-        {
-            return;
-        }
-        try (final FileChannel channel = FileChannel.open(directory, StandardOpenOption.READ))
-        {
-            channel.force(true);
-        }
-        catch (final IOException | UnsupportedOperationException e)
+        if (directory != null && !JournalFiles.forceDirectory(directory))
         {
             log.warn("Could not fsync the journal directory {}; the segment sequence marker is written but "
-                    + "its directory entry may not survive a power loss on this platform: {}", directory, e.toString());
+                    + "its directory entry may not survive a power loss on this platform", directory);
         }
     }
 

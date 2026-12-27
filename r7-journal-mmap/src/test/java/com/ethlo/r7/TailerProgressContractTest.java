@@ -60,6 +60,32 @@ class TailerProgressContractTest
         assertThat(progress.isDoneWith(0, 3)).as("never seen").isFalse();
     }
 
+    /**
+     * A runner that knows of it waits, rather than fail again as soon as the gateway writes.
+     */
+    @Test
+    void progressThatCannotBeSavedIsToldUntilItIs() throws IOException
+    {
+        final Path journals = Files.createDirectory(dir.resolve("journals"));
+        final Path checkpoints = dir.resolve("checkpoints");
+        try (R7fJournal journal = new R7fJournal(new R7fJournalProvider(journals, 0, 256 * 1024, false)))
+        {
+            write(journal, "done", true);
+        }
+        final R7Tailer tailer = new R7Tailer(journals, checkpoints, (exchange) ->
+        {
+        }, JournalIntegrityListener.NOOP, ReassemblyOptions.DEFAULTS);
+        Files.move(checkpoints, dir.resolve("away"));
+
+        tailer.runTick();
+        assertThat(tailer.isSaveFailing()).isTrue();
+
+        Files.createDirectory(checkpoints);
+        tailer.runTick();
+        assertThat(tailer.isSaveFailing()).isFalse();
+        assertThat(TailerProgress.read(checkpoints).isDoneWith(0, 1)).isTrue();
+    }
+
     private static void write(final R7fJournal journal, final String reqId, final boolean end) throws IOException
     {
         journal.clientRequest(JournalLevel.FULL, reqId,

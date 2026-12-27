@@ -95,18 +95,29 @@ public final class TailerRunner
 
         while (!Thread.currentThread().isInterrupted())
         {
-            tick(tailer::runTick, output, journalDir);
-            // Returns as soon as the gateway commits something, or after poll_interval.
-            tailer.awaitNewData(config.pollInterval());
+            if (tick(tailer::runTick, output, journalDir) && !tailer.isSaveFailing())
+            {
+                // Returns as soon as the gateway commits something, or after poll_interval.
+                tailer.awaitNewData(config.pollInterval());
+            }
+            else
+            {
+                // Not as soon as the gateway writes more: it would fail again, and be logged, at
+                // the pace of the traffic.
+                Thread.sleep(config.pollInterval());
+            }
         }
     }
 
     /**
      * One read and the output's after-read hook. Neither failure escapes: the loop must outlive
      * them both.
+     *
+     * @return whether both succeeded
      */
-    static void tick(final Read read, final TailerOutput output, final Path journalDir)
+    static boolean tick(final Read read, final TailerOutput output, final Path journalDir)
     {
+        boolean succeeded = true;
         try
         {
             read.run();
@@ -118,6 +129,7 @@ public final class TailerRunner
             // Catching only IOException would let that failure end the process instead of
             // reaching the retry it was designed for.
             logger.error("Error while tailing journals in {}", journalDir, e);
+            succeeded = false;
         }
         try
         {
@@ -128,7 +140,9 @@ public final class TailerRunner
         catch (final IOException | RuntimeException e)
         {
             logger.error("Error in the tailer output after reading {}", journalDir, e);
+            succeeded = false;
         }
+        return succeeded;
     }
 
     @FunctionalInterface

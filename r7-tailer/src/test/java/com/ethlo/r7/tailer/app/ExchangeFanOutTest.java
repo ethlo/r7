@@ -209,6 +209,30 @@ class ExchangeFanOutTest
     }
 
     /**
+     * The WARC records are of the heads that were journaled, so a body whose head was lost is in
+     * none of them.
+     */
+    @Test
+    void aBodyWhoseHeadWasLostIsInTheJsonLine() throws IOException
+    {
+        final ByteArrayOutputStream json = new ByteArrayOutputStream();
+        try (WarcFileWriter files = warcFiles())
+        {
+            final ExchangeFanOut fanOut = fanOut(files, true, new JsonLinesWriter(json, true));
+            fanOut.onComplete(exchange("req-1", "stored in the archive"));
+            final JournalExchange lost = exchange("req-2", "stored in the line");
+            lost.setClientResponse(null, JournalLevel.FULL, null);
+            fanOut.onComplete(lost);
+        }
+
+        final List<String> lines = lines(json);
+        assertThat(MAPPER.readTree(lines.get(0)).path("client_response").has("body")).isFalse();
+        assertThat(MAPPER.readTree(lines.get(1)).has("warc")).isTrue();
+        assertThat(MAPPER.readTree(lines.get(1)).path("client_response").has("body")).isTrue();
+        assertThat(warcText()).contains("stored in the archive").doesNotContain("stored in the line");
+    }
+
+    /**
      * Bodies off on both outputs: no body is stored anywhere, and both still say there was one.
      */
     @Test

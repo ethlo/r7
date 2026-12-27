@@ -361,6 +361,9 @@ public final class SealedFileWriter implements AutoCloseable
         Files.move(openPath, sealed, StandardCopyOption.ATOMIC_MOVE);
         openPath = null;
         closeQuietly();
+        // And its name: the tailer's checkpoints, by which the reaper deletes the journal, are
+        // forced to disk on their own.
+        JournalFiles.forceDirectory(directory);
         logger.info("Sealed {}", sealed.getFileName());
     }
 
@@ -400,6 +403,10 @@ public final class SealedFileWriter implements AutoCloseable
             format.sealing(leftover, sealed);
             Files.move(leftover, sealed, StandardCopyOption.ATOMIC_MOVE);
             logger.info("Sealed {}, left open by an earlier run", sealed.getFileName());
+        }
+        if (!leftovers.isEmpty())
+        {
+            JournalFiles.forceDirectory(directory);
         }
     }
 }
