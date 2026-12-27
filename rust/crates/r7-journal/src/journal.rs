@@ -38,17 +38,27 @@ impl Journal {
                 "shard count must be a power of 2",
             ));
         }
-        let shards = (0..config.shard_count)
-            .map(|shard| {
-                Shard::open(&ShardConfig {
-                    dir: config.dir.clone(),
-                    shard,
-                    segment_size: config.segment_size,
-                    pre_fault: config.pre_fault,
-                    compression_level: config.compression_level,
-                })
-            })
-            .collect::<io::Result<Vec<_>>>()?;
+        let mut shards = Vec::with_capacity(config.shard_count as usize);
+        for shard in 0..config.shard_count {
+            let opened = Shard::open(&ShardConfig {
+                dir: config.dir.clone(),
+                shard,
+                segment_size: config.segment_size,
+                pre_fault: config.pre_fault,
+                compression_level: config.compression_level,
+            });
+            match opened {
+                Ok(opened) => shards.push(opened),
+                Err(e) => {
+                    // The shards already open have writer and warmer threads and a segment
+                    // each: closed, not left running behind a journal that never opened
+                    for open in &shards {
+                        let _ = open.close();
+                    }
+                    return Err(e);
+                }
+            }
+        }
         Ok(Journal { shards })
     }
 

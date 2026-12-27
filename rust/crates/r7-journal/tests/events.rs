@@ -211,7 +211,7 @@ fn exchange(journal: &Journal, id: &str, body: &[u8]) {
                 response_body_bytes: 4,
                 request_checksum: Checksum::Recorded(crc32c::crc32c(body)),
                 response_checksum: Checksum::Recorded(u32::MAX),
-                attributes: &[("gateway.route", "api")],
+                attributes: &[("gateway.route", "api"), ("caf\u{e9}", "\u{263a}")],
                 ..End::default()
             },
         )
@@ -301,7 +301,14 @@ fn an_exchange_reads_back_as_it_was_journaled() {
                         i64::from(u32::MAX),
                         "all ones is a checksum, not absence"
                     );
-                    assert_eq!(headers(e.attributes()), set(&[("gateway.route", "api")]));
+                    // ISO-8859-1, as Java writes them: é is one byte, ☺ (U+263A) its low byte
+                    assert_eq!(
+                        headers(e.attributes()),
+                        vec![
+                            (b"gateway.route".to_vec(), b"api".to_vec()),
+                            (b"caf\xe9".to_vec(), vec![0x3a])
+                        ]
+                    );
                     assert!(!e.request_body_truncated());
                 }
                 other => panic!("unexpected {other:?}"),
@@ -388,5 +395,29 @@ fn an_exchange_goes_to_one_shard() {
             compression_level: 0
         })
         .is_err()
+    );
+}
+
+#[test]
+fn a_journal_that_cannot_open_every_shard_closes_the_ones_it_opened() {
+    let dir = temp_dir("half-open");
+    // Shard 1's sequence marker is unreadable as one
+    fs::write(dir.join("shard-1.seq"), b"not a sequence").expect("written");
+    let config = JournalConfig {
+        dir: dir.clone(),
+        shard_count: 2,
+        segment_size: 1 << 20,
+        pre_fault: false,
+        compression_level: 1,
+    };
+    assert!(Journal::open(&config).is_err());
+    // Shard 0 was closed: its segment sealed, none left active
+    let names: Vec<String> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        !names.iter().any(|n| n.starts_with("shard-0-") && n.ends_with(".flux")),
+        "{names:?}"
     );
 }
