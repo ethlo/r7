@@ -4809,7 +4809,7 @@ and groups by their id and every other list entry by its index. A last line coun
 <tr>
 <td><code>work_dir</code></td>
 <td>String</td>
-<td>The directory path where the memory-mapped journal files are stored. Defaults to <code>journals</code> (relative to the working directory), or to the <code>R7_JOURNAL_DIR</code> environment variable when set; the container images set it to <code>/journals</code>. Created with mode <code>0750</code>, and journal segments with <code>0640</code> (owner read-write, group read): a sidecar tailer running as another user needs to share the gateway's group. The umask can only narrow these; an existing directory or file keeps its mode.</td>
+<td>The directory path where the memory-mapped journal files are stored. Defaults to <code>journals</code> (relative to the working directory), or to the <code>R7_JOURNAL_DIR</code> environment variable when set; the container images set it to <code>/journals</code>. Created with mode <code>0750</code>, and journal segments with <code>0640</code> (owner read-write, group read): a sidecar tailer running as another user needs to share the gateway's group. The umask can only narrow these; an existing directory or file keeps its mode. One gateway to a directory: it holds a lock on <code>gateway.lock</code> in it, and a second one refuses to start. A file system without locks (some network ones) cannot tell: the gateway logs an error and starts, and keeping others out is up to you.</td>
 </tr>
 <tr>
 <td><code>shard_size</code></td>
