@@ -215,7 +215,11 @@ pub fn diff<B: Fields + ?Sized, T: Fields + ?Sized>(base: &B, target: &T, ops: &
 /// byte of each UTF-16 unit.
 fn latin1_into(text: &str, out: &mut Vec<u8>) {
     out.clear();
-    out.extend(text.encode_utf16().map(|unit| unit as u8));
+    if text.is_ascii() {
+        out.extend_from_slice(text.as_bytes());
+    } else {
+        out.extend(text.encode_utf16().map(|unit| unit as u8));
+    }
 }
 
 /// The shard an exchange's entries go to: Java's `String.hashCode` of the request id, spread
@@ -472,7 +476,7 @@ impl Encoder {
         }
         let mut offsets = std::mem::take(&mut self.headers);
         offsets.clear();
-        let mut text = Vec::new();
+        let mut text = Vec::with_capacity(64);
         for (name, value) in attributes {
             latin1_into(name, &mut text);
             let name = Some(self.fbb.create_vector(&text));

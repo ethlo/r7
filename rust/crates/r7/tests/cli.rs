@@ -166,6 +166,16 @@ impl Serving {
     }
 }
 
+/// Whether `response`'s head has a field `name` (in any case: the gateway writes names in lower
+/// case) whose value starts with `value`.
+fn has_field(response: &str, name: &str, value: &str) -> bool {
+    let head = response.split("\r\n\r\n").next().unwrap_or_default();
+    head.split("\r\n").skip(1).any(|line| {
+        line.split_once(": ")
+            .is_some_and(|(n, v)| n.eq_ignore_ascii_case(name) && v.starts_with(value))
+    })
+}
+
 /// The answer to a request whose line and headers `head` has.
 fn ask(port: u16, head: &str) -> String {
     use std::io::{Read, Write};
@@ -222,15 +232,15 @@ fn the_management_port_answers_beside_it() {
     let ask = |head: &str| ask(gateway.management, head);
     let page = ask("GET / HTTP/1.1\r\nHost: localhost");
     assert!(page.starts_with("HTTP/1.1 200 OK\r\n"), "{page}");
-    for header in [
-        "Cache-Control: no-store",
-        "X-Content-Type-Options: nosniff",
-        "X-Frame-Options: DENY",
-        "Referrer-Policy: no-referrer",
-        "Content-Security-Policy: default-src 'none'; script-src 'sha256-",
-        "Content-Type: text/html; charset=utf-8",
+    for (name, value) in [
+        ("Cache-Control", "no-store"),
+        ("X-Content-Type-Options", "nosniff"),
+        ("X-Frame-Options", "DENY"),
+        ("Referrer-Policy", "no-referrer"),
+        ("Content-Security-Policy", "default-src 'none'; script-src 'sha256-"),
+        ("Content-Type", "text/html; charset=utf-8"),
     ] {
-        assert!(page.contains(&format!("\r\n{header}")), "{header}");
+        assert!(has_field(&page, name, value), "{name}: {value}");
     }
     assert!(page.contains("<script>"));
     let head = ask("HEAD / HTTP/1.1\r\nHost: localhost");
@@ -240,7 +250,7 @@ fn the_management_port_answers_beside_it() {
     );
     let refused = ask("POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0");
     assert!(refused.starts_with("HTTP/1.1 405 "), "{refused}");
-    assert!(refused.contains("\r\nAllow: GET, HEAD\r\n"), "{refused}");
+    assert!(has_field(&refused, "Allow", "GET, HEAD"), "{refused}");
     let rebound = ask("GET /metrics HTTP/1.1\r\nHost: evil.example.com");
     assert!(rebound.starts_with("HTTP/1.1 421 "), "{rebound}");
     for path in ["/health", "/ready"] {
@@ -269,7 +279,7 @@ fn the_management_port_answers_beside_it() {
     );
     let metrics = ask("GET /metrics HTTP/1.1\r\nHost: 127.0.0.1");
     assert!(
-        metrics.contains("\r\nContent-Type: text/plain; version=0.0.4; charset=utf-8\r\n"),
+        has_field(&metrics, "Content-Type", "text/plain; version=0.0.4; charset=utf-8"),
         "{metrics}"
     );
     assert!(metrics.contains("\nr7_gateway_health 0\n"), "{metrics}");

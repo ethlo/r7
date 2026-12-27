@@ -16,7 +16,7 @@ use r7_journal::Waiting;
 
 use crate::body::{self, ClientBody, ClientFailure, ClientOutcome, RtBody, UpstreamBody};
 use crate::filters::{self, Required, RtFilter, TEXT_PLAIN_UTF8, encode_path};
-use crate::headers::Headers;
+use crate::headers::{CONTENT_LENGTH, Headers};
 use crate::matching;
 use crate::matching::{OverBudget, RequestView};
 use crate::metrics::Tunnel;
@@ -87,7 +87,7 @@ impl ShortCircuit {
 
 /// One request and its response.
 pub struct Exchange {
-    method: String,
+    method: http::Method,
     raw_path: String,
     decoded_path: String,
     /// The live query: the client's, then what filters make of it.
@@ -108,6 +108,8 @@ pub struct Exchange {
     /// (`Http1Connection.handle`).
     upgrade: Option<(OnUpgrade, Option<crate::server::ConnectionSlot>)>,
     peer: SocketAddr,
+    /// The peer's address as `X-Forwarded-For` names it
+    peer_forwarded: http::HeaderValue,
     started: Instant,
     remote: Option<RemoteInfo>,
     /// What is journaled of the exchange; `None` when nothing is
@@ -118,6 +120,8 @@ pub struct Exchange {
     relayed: bool,
     status: u16,
     response: Headers,
+    /// The response head's size once `finish` handed its fields to hyper
+    head_sent: Option<u64>,
     close_after: bool,
     body_limit: u64,
     /// The user an authentication filter accepted
@@ -183,6 +187,11 @@ fn units(s: &str) -> u64 {
 
 /// Bytes as Java's US-ASCII decoder reads a request line: anything above 0x7f becomes U+FFFD.
 fn ascii(bytes: &[u8]) -> String {
+    if let Ok(text) = std::str::from_utf8(bytes)
+        && text.is_ascii()
+    {
+        return text.to_owned();
+    }
     bytes
         .iter()
         .map(|&b| if b < 0x80 { b as char } else { '\u{FFFD}' })
@@ -197,6 +206,18 @@ fn text_bytes(text: &str) -> Vec<u8> {
     text.encode_utf16().map(|unit| unit as u8).collect()
 }
 
+/// A journaled line, its pieces joined as `text_bytes` writes text: made in one allocation.
+fn line_bytes(parts: &[&str]) -> Vec<u8> {
+    if !parts.iter().all(|part| part.is_ascii()) {
+        return text_bytes(&parts.concat());
+    }
+    let mut line = Vec::with_capacity(parts.iter().map(|part| part.len()).sum());
+    for part in parts {
+        line.extend_from_slice(part.as_bytes());
+    }
+    line
+}
+
 /// `Long.parseLong(value.trim())`.
 fn java_parse_long(value: &str) -> Option<i64> {
     let t = value.trim_matches(|c: char| c <= ' ');
@@ -208,8 +229,14 @@ fn java_parse_long(value: &str) -> Option<i64> {
 }
 
 impl Exchange {
-    pub fn new(mut request: Request<Incoming>, peer: SocketAddr) -> Self {
-        let method = request.method().as_str().to_owned();
+    pub fn new(
+        mut request: Request<Incoming>,
+        peer: remote::Peer,
+        slot: Option<crate::server::ConnectionSlot>,
+    ) -> Self {
+        let method = request.method().clone();
+        // Taken whole: its names and values move into the exchange's list, none copied
+        let fields = std::mem::take(request.headers_mut());
         let uri = request.uri();
         // CONNECT names an authority and nothing else (RFC 9112 §3.2.3): that is its target
         let connect = request.method() == http::Method::CONNECT;
@@ -220,15 +247,26 @@ impl Exchange {
         };
         let raw_query = uri.query().map(|q| ascii(q.as_bytes())).unwrap_or_default();
         let decoded_path = paths::decode(&raw_path);
-        let mut size = units(&method) + 1 + absolute_form_prefix(uri) + units(&raw_path) + 1 + 8 + 2;
+        let mut size = units(method.as_str()) + 1 + absolute_form_prefix(uri) + units(&raw_path) + 1 + 8 + 2;
         if !raw_query.is_empty() {
             size += 1 + units(&raw_query);
         }
-        let mut headers = Headers::new();
-        for (name, value) in request.headers() {
+        // Room for a Host an absolute-form target adds
+        let mut headers = Headers::with_capacity(fields.len() + 1);
+        let mut fields = fields.into_iter().peekable();
+        let mut current: Option<http::HeaderName> = None;
+        while let Some((name, value)) = fields.next() {
+            if name.is_some() {
+                current = name;
+            }
+            // A name's last value takes it over; one with more values to come gets a copy
+            let more = fields.peek().is_some_and(|(next, _)| next.is_none());
+            let Some(name) = (if more { current.clone() } else { current.take() }) else {
+                continue;
+            };
             // One character per byte, as Java reads it
             size += name.as_str().len() as u64 + 2 + value.len() as u64 + 2;
-            headers.add_wire(name.clone(), value.clone());
+            headers.add_wire(name, value);
         }
         let header_count = headers.len();
         // The authority of an absolute-form target is the request's host
@@ -240,10 +278,7 @@ impl Exchange {
         let chunked = headers.contains("Transfer-Encoding");
         let length = headers.first("Content-Length").and_then(java_parse_long).unwrap_or(0);
         let takes_upgrade = headers.first("Upgrade") == Some("websocket") && !chunked && length == 0;
-        let upgrade = takes_upgrade.then(|| {
-            let slot = request.extensions_mut().remove::<crate::server::ConnectionSlot>();
-            (hyper::upgrade::on(&mut request), slot)
-        });
+        let upgrade = takes_upgrade.then(|| (hyper::upgrade::on(&mut request), slot));
         Self {
             method,
             raw_path,
@@ -257,7 +292,8 @@ impl Exchange {
             body: Some(request.into_body()),
             has_body: chunked || length > 0,
             upgrade,
-            peer,
+            peer: peer.address,
+            peer_forwarded: peer.forwarded,
             started: Instant::now(),
             remote: None,
             recording: None,
@@ -265,6 +301,7 @@ impl Exchange {
             relayed: false,
             status: 200,
             response: Headers::new(),
+            head_sent: None,
             close_after: false,
             body_limit: u64::MAX,
             identity: None,
@@ -370,8 +407,8 @@ impl Exchange {
     fn finished(&mut self) -> Option<Arc<Finished>> {
         let recording = self.recording.take()?;
         let unsent = (self.proxy_started.is_some() && recording.sent.is_none()).then(|| {
-            let line = format!("{} {} HTTP/1.1", self.method, self.forward_target());
-            (text_bytes(&line), self.headers.clone())
+            let line = line_bytes(&[self.method.as_str(), " ", &self.forward_target(), " HTTP/1.1"]);
+            (line, self.headers.clone())
         });
         let facts = Facts {
             identity: self.identity.take(),
@@ -408,7 +445,7 @@ impl Exchange {
     /// The response as it goes to the client: committed, then written by hyper; the exchange
     /// completes when its body is over.
     fn finish(&mut self, mut body: RtBody) -> Response<RtBody> {
-        let head = self.method.eq_ignore_ascii_case("HEAD");
+        let head = self.method.as_str().eq_ignore_ascii_case("HEAD");
         if head
             && !self.length_unknown
             && !self.response.contains("Content-Length")
@@ -437,14 +474,18 @@ impl Exchange {
             Some(route) if !route.completed.is_empty() || journal.is_some() => crate::completion::Completing::wrap(
                 body,
                 self.completion(route, journal),
-                self.method == "HEAD" || matches!(self.status, 100..=199 | 204 | 304),
+                self.method.as_str() == "HEAD" || matches!(self.status, 100..=199 | 204 | 304),
             ),
             _ => body,
         };
         let mut response = Response::new(body);
-        *response.status_mut() =
-            http::StatusCode::from_u16(self.status).unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR);
-        if let Ok(reason) = hyper::ext::ReasonPhrase::try_from(crate::status::reason(self.status).into_owned()) {
+        let status = http::StatusCode::from_u16(self.status).unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR);
+        *response.status_mut() = status;
+        // hyper writes a code's canonical reason itself: r7's own only where it differs
+        let reason = crate::status::reason(self.status);
+        if status.canonical_reason() != Some(&*reason)
+            && let Ok(reason) = hyper::ext::ReasonPhrase::try_from(reason.into_owned())
+        {
             response.extensions_mut().insert(reason);
         }
         let headers = response.headers_mut();
@@ -452,9 +493,9 @@ impl Exchange {
             headers.append(http::header::CONNECTION, http::HeaderValue::from_static("close"));
         }
         // Framing is hyper's: a Transfer-Encoding a filter set would contradict it. A field that
-        // cannot go on the wire is left out.
-        self.response
-            .write_to(headers, |name| name.eq_ignore_ascii_case("Transfer-Encoding"));
+        // cannot go on the wire is left out. Moved, not copied, when the journal holds no copy
+        self.head_sent = Some(head_bytes(&self.response));
+        std::mem::take(&mut self.response).into_map(headers, |name| name.eq_ignore_ascii_case("Transfer-Encoding"));
         response
     }
 
@@ -463,7 +504,7 @@ impl Exchange {
     /// so that a circuit breaker judges the upstream by what the upstream did.
     fn replace_unrecorded(&mut self, body: RtBody) -> RtBody {
         self.recording = None;
-        let head = self.method.eq_ignore_ascii_case("HEAD");
+        let head = self.method.as_str().eq_ignore_ascii_case("HEAD");
         let judged = self
             .response_route
             .take()
@@ -535,7 +576,7 @@ impl Exchange {
     fn served(&mut self) -> Option<Served> {
         let mut served = self.served.take()?;
         served.status = self.status;
-        served.bytes_sent = head_bytes(&self.response);
+        served.bytes_sent = self.head_sent.unwrap_or_else(|| head_bytes(&self.response));
         served.body = self.client_body.clone();
         Some(served)
     }
@@ -594,7 +635,7 @@ impl Exchange {
 
     fn view(&self) -> RequestView<'_> {
         RequestView {
-            method: &self.method,
+            method: self.method.as_str(),
             path: &self.decoded_path,
             headers: &self.headers,
             query: &self.query,
@@ -605,7 +646,7 @@ impl Exchange {
     /// The request as the client sent it, before any filter.
     fn client_view(&self) -> RequestView<'_> {
         RequestView {
-            method: &self.method,
+            method: self.method.as_str(),
             path: &self.decoded_path,
             headers: &self.client_headers,
             query: &self.client_query,
@@ -629,14 +670,21 @@ impl Exchange {
         let (policy, journaling) = (route.journal.as_ref()?, rt.shared.journaling.as_ref()?);
         let query = self.client_query.to_query_string();
         let separator = if query.is_empty() { "" } else { "?" };
-        let line = format!("{} {}{separator}{query} HTTP/1.1", self.method, self.raw_path);
+        let line = line_bytes(&[
+            self.method.as_str(),
+            " ",
+            &self.raw_path,
+            separator,
+            &query,
+            " HTTP/1.1",
+        ]);
         let mut recording = Recording::new(
             journaling,
             policy,
             &self.request_id,
             (&route.id, route.group.as_deref()),
             unrouted,
-            text_bytes(&line),
+            line,
         );
         if !recording.apply_rules(Stage::Request, self.client_view(), None) {
             return Some(self.send_own(503, JOURNAL_UNAVAILABLE));
@@ -768,11 +816,18 @@ fn refusal(status: u16) -> Response<RtBody> {
 }
 
 /// `BlockingGateway.handle`.
-pub async fn handle(rt: &Runtime, request: Request<Incoming>, peer: SocketAddr) -> Answer {
+/// `slot` is the connection's place, for a request that may switch to a WebSocket tunnel: the
+/// tunnel keeps it once hyper lets go of the connection.
+pub async fn handle(
+    rt: &Runtime,
+    request: Request<Incoming>,
+    peer: remote::Peer,
+    slot: Option<crate::server::ConnectionSlot>,
+) -> Answer {
     if let Some(status) = refused_by_http_layer(&request, rt.settings.max_head_bytes) {
         return (refusal(status), None);
     }
-    let mut ex = Exchange::new(request, peer);
+    let mut ex = Exchange::new(request, peer, slot);
     ex.served = Some(Served::new(&rt.shared.listener, ex.started, ex.header_bytes));
     ex.idle_timeout = rt.settings.idle_timeout;
     let response = match within_limits(rt, &mut ex) {
@@ -869,7 +924,7 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
         )
         .await;
     }
-    if ex.method.eq_ignore_ascii_case("TRACE") {
+    if ex.method.as_str().eq_ignore_ascii_case("TRACE") {
         return refuse_unrouted(rt, ex, 501, TRACE_NOT_SUPPORTED, UnroutedReason::Trace).await;
     }
     if paths::check(&ex.decoded_path).is_some() {
@@ -1154,7 +1209,7 @@ fn required(ex: &Exchange, name: &str, check: &Required) -> Result<bool, OverBud
 
 /// `CorsFactory.GF.onClientRequest`: a preflight is answered here.
 fn cors_preflight(ex: &mut Exchange, cors: &filters::Cors) {
-    if ex.method != "OPTIONS" {
+    if ex.method.as_str() != "OPTIONS" {
         return;
     }
     let Some(origin) = ex.client_headers.first("Origin") else {
@@ -1556,7 +1611,7 @@ async fn serve_static(
     } else {
         format!("{}?{}", ex.raw_path, ex.client_query.raw())
     };
-    let method = ex.method.clone();
+    let method = ex.method.as_str().to_owned();
     let headers = ex.headers.clone();
     let answer = tokio::task::spawn_blocking(move || {
         content.serve(&Request {
@@ -1657,12 +1712,39 @@ fn failure(outcome: &ClientOutcome, deadline: Instant) -> Failed {
     }
 }
 
-fn upstream_request(ex: &Exchange, target: &Target, headers: &Headers, body: RtBody) -> Option<Request<RtBody>> {
-    let path = format!("{}{}", target.address.base_path, ex.forward_target());
+/// The target an upstream request names: the target URL's path, then `forward_target`.
+fn upstream_path(target: &Target, forward_target: String) -> String {
+    if target.address.base_path.is_empty() {
+        forward_target
+    } else {
+        format!("{}{forward_target}", target.address.base_path)
+    }
+}
+
+fn upstream_request(ex: &Exchange, path: String, headers: Headers, body: RtBody) -> Option<Request<RtBody>> {
     let mut request = Request::new(body);
-    *request.method_mut() = http::Method::from_bytes(ex.method.as_bytes()).ok()?;
+    *request.method_mut() = ex.method.clone();
     *request.uri_mut() = http::Uri::try_from(path).ok()?;
-    headers.write_to(request.headers_mut(), |_| false).then_some(request)
+    headers.into_map(request.headers_mut(), |_| false).then_some(request)
+}
+
+/// The fields an upstream is sent for this exchange; `None` when they cannot be sent.
+fn forward_headers(ex: &Exchange, target: &Target, preserve_host: bool, forward_target: &str) -> Option<Headers> {
+    let forwarded_for = match &ex.remote {
+        Some(r) if r.address.is_some() => ex.peer_forwarded.clone(),
+        _ => http::HeaderValue::from_static("unknown"),
+    };
+    upstream::request_headers(
+        target,
+        preserve_host,
+        &Forward {
+            method: ex.method.as_str(),
+            target: forward_target,
+            headers: &ex.headers,
+            forwarded_for: &forwarded_for,
+            forwarded_proto: "http",
+        },
+    )
 }
 
 async fn exchange_with(
@@ -1674,27 +1756,19 @@ async fn exchange_with(
     deadline: Instant,
 ) -> Attempt {
     let options = &upstream.options;
-    let forwarded_for = match &ex.remote {
-        Some(r) if r.address.is_some() => remote::format(ex.peer.ip()),
-        _ => "unknown".to_owned(),
-    };
     let forward_target = ex.forward_target();
-    let Some(headers) = upstream::request_headers(
-        target,
-        options.preserve_host,
-        &Forward {
-            method: &ex.method,
-            target: &forward_target,
-            headers: &ex.headers,
-            forwarded_for: &forwarded_for,
-            forwarded_proto: "http",
-        },
-    ) else {
+    let Some(headers) = forward_headers(ex, target, options.preserve_host, &forward_target) else {
         return Attempt::Failed((400, "Bad request"));
     };
     if let Some(recording) = &mut ex.recording {
-        let line = format!("{} {}{forward_target} HTTP/1.1", ex.method, target.address.base_path);
-        recording.sent = Some((text_bytes(&line), headers.clone()));
+        let line = line_bytes(&[
+            ex.method.as_str(),
+            " ",
+            &target.address.base_path,
+            &forward_target,
+            " HTTP/1.1",
+        ]);
+        recording.sent = Some((line, headers.clone()));
     }
     let Ok(permit) = target.acquire_slot(deadline).await else {
         return Attempt::Failed((503, "Upstream busy"));
@@ -1706,7 +1780,7 @@ async fn exchange_with(
     };
     let has_body = client_body.is_some();
     let body = client_body.take().unwrap_or_else(body::empty);
-    let Some(request) = upstream_request(ex, target, &headers, body) else {
+    let Some(request) = upstream_request(ex, upstream_path(target, forward_target), headers, body) else {
         return Attempt::Failed((400, "Bad request"));
     };
     let read_timeout = options.read_timeout;
@@ -1718,7 +1792,7 @@ async fn exchange_with(
         deadline,
     )
     .await;
-    let response = match sent {
+    let mut response = match sent {
         Err(()) => return Attempt::Failed((504, "Upstream timed out")),
         Ok(Ok(response)) => response,
         Ok(Err(mut error)) => {
@@ -1729,17 +1803,25 @@ async fn exchange_with(
                 error.error().is_incomplete_message() || error.error().is_canceled() || error.error().is_closed();
             let again = conn.reused
                 && closed
-                && (unsent.is_some() || (!has_body && upstream::is_idempotent(&ex.method)))
+                && (unsent.is_some() || (!has_body && upstream::is_idempotent(ex.method.as_str())))
                 && outcome.get() == ClientFailure::None;
             if !again {
                 return Attempt::Failed(failure(outcome, deadline));
             }
             let request = match unsent {
                 Some(request) => request,
-                None => match upstream_request(ex, target, &headers, body::empty()) {
-                    Some(request) => request,
-                    None => return Attempt::Failed((400, "Bad request")),
-                },
+                // The first request went to hyper with its fields: made again, as they were
+                None => {
+                    let forward_target = ex.forward_target();
+                    let request =
+                        forward_headers(ex, target, options.preserve_host, &forward_target).and_then(|headers| {
+                            upstream_request(ex, upstream_path(target, forward_target), headers, body::empty())
+                        });
+                    match request {
+                        Some(request) => request,
+                        None => return Attempt::Failed((400, "Bad request")),
+                    }
+                }
             };
             conn = match target.connect(options, deadline).await {
                 Ok(conn) => conn,
@@ -1761,7 +1843,7 @@ async fn exchange_with(
         }
     };
     let status = response.status().as_u16();
-    let head = match upstream::response_head(status, response.headers()) {
+    let head = match upstream::response_head(status, std::mem::take(response.headers_mut())) {
         Ok(head) => head,
         Err(_) => return Attempt::Failed((502, "Upstream failed")),
     };
@@ -1775,20 +1857,19 @@ async fn exchange_with(
     }
     ex.status = status;
     ex.relayed = true;
-    ex.response.extend_from(&head.relayed, |_| true);
-    let sender = conn.sender;
-    let pool = target.clone();
-    let on_end: Box<dyn FnOnce() + Send + Sync> = Box::new(move || {
-        pool.release(sender);
-        drop(permit);
-    });
-    let upstream_body = UpstreamBody::new(response.into_body(), options.read_timeout, on_end);
-    let no_body = ex.method.eq_ignore_ascii_case("HEAD") || status == 204 || status == 304;
+    if ex.response.is_empty() {
+        ex.response = head.relayed;
+    } else {
+        ex.response.extend_from(&head.relayed, |_| true);
+    }
+    let lease = target.lease(conn.sender, permit);
+    let upstream_body = UpstreamBody::new(response.into_body(), options.read_timeout, lease);
+    let no_body = ex.method.as_str().eq_ignore_ascii_case("HEAD") || status == 204 || status == 304;
     if no_body {
         drop(upstream_body);
         match head.content_length {
             // What a GET would have sent, which is often what a HEAD is asked for
-            Some(length) => ex.response.set("Content-Length", length.to_string()),
+            Some(length) => ex.response.set_fixed(&CONTENT_LENGTH, http::HeaderValue::from(length)),
             None => ex.length_unknown = true,
         }
         return Attempt::Done(ex.finish(body::empty()));
@@ -1800,10 +1881,10 @@ async fn exchange_with(
         return Attempt::Done(ex.finish(body::empty()));
     }
     if let Some(length) = head.content_length {
-        ex.response.set("Content-Length", length.to_string());
+        ex.response.set_fixed(&CONTENT_LENGTH, http::HeaderValue::from(length));
     }
     let mut response = ex.finish(upstream_body.boxed());
-    if ex.method.eq_ignore_ascii_case("HEAD") || matches!(ex.status, 100..=199 | 204 | 304) {
+    if ex.method.as_str().eq_ignore_ascii_case("HEAD") || matches!(ex.status, 100..=199 | 204 | 304) {
         // A response filter made it bodiless: the client gets no body, but the upstream's is read
         // to its end before the answer goes, as Java does, so the exchange is judged on it (and
         // the connection can be used again) before the client's next request
@@ -1899,6 +1980,20 @@ fn switch_protocols(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_is_its_pieces_as_journal_text() {
+        assert_eq!(
+            line_bytes(&["GET", " ", "/a", "?", "q=1", " HTTP/1.1"]),
+            b"GET /a?q=1 HTTP/1.1"
+        );
+        assert_eq!(line_bytes(&[]), b"");
+        // Not ASCII: one byte per UTF-16 unit, as text_bytes writes it
+        assert_eq!(
+            line_bytes(&["GET /caf\u{e9}", " HTTP/1.1"]),
+            text_bytes("GET /caf\u{e9} HTTP/1.1")
+        );
+    }
 
     #[test]
     fn paths_encode_as_java_encodes_them() {
