@@ -45,13 +45,17 @@ pub fn trust_named(env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
 }
 
 /// The authorities in `file` and in `dirs`, a list as `PATH` is one, and how many of the
-/// certificates there cannot be used as one.
+/// certificates there cannot be used as one. Each place has at least one that can.
 fn roots(file: Option<&str>, dirs: Option<&str>) -> Result<(rustls::RootCertStore, usize), String> {
     let mut roots = rustls::RootCertStore::empty();
     let mut passed_over = 0;
     let files = file.map(|file| (Some(Path::new(file)), None));
     let dirs: Vec<_> = dirs
-        .map(|dirs| std::env::split_paths(dirs).collect())
+        .map(|dirs| {
+            std::env::split_paths(dirs)
+                .filter(|dir| !dir.as_os_str().is_empty())
+                .collect()
+        })
         .unwrap_or_default();
     for (file, dir) in files
         .into_iter()
@@ -61,10 +65,15 @@ fn roots(file: Option<&str>, dirs: Option<&str>) -> Result<(rustls::RootCertStor
         if let Some(e) = read.errors.first() {
             return Err(e.to_string());
         }
-        passed_over += roots.add_parsable_certificates(read.certs).1;
+        let (added, unusable) = roots.add_parsable_certificates(read.certs);
+        if added == 0 {
+            let place = file.or(dir).unwrap_or(Path::new("")).display();
+            return Err(format!("no certificate of an authority in {place}"));
+        }
+        passed_over += unusable;
     }
     if roots.is_empty() {
-        return Err("no certificate of an authority there".to_owned());
+        return Err("no file or directory is named".to_owned());
     }
     Ok((roots, passed_over))
 }
@@ -135,6 +144,13 @@ mod tests {
         let empty = path(&dir.join("empty.pem"));
         std::fs::write(&empty, "").expect("written");
         assert!(count(Some(&empty), None).is_err());
+        assert!(count(Some(&empty), Some(&dirs)).is_err(), "beside others too");
+        let bare = dir.join("bare");
+        std::fs::create_dir(&bare).expect("made");
+        let refused = count(None, Some(&format!("{dirs}:{}", path(&bare)))).expect_err("refused");
+        assert!(refused.ends_with("/bare"), "{refused}");
+        assert_eq!(count(None, Some(&format!(":{dirs}:"))), Ok(2));
+        assert!(count(None, Some(":")).is_err());
         let missing = path(&dir.join("missing.pem"));
         assert!(count(Some(&missing), Some(&dirs)).is_err());
         let env = |name: &str| (name == FILE_VARIABLE).then(|| missing.clone());
