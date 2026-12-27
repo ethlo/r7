@@ -2,6 +2,8 @@
 //! to the Java gateway's wire behaviour by the scripts in `compat/http`.
 
 pub mod body;
+pub mod breaker;
+pub mod completion;
 pub mod filters;
 pub mod headers;
 pub mod health;

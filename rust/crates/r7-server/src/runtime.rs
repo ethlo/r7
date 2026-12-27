@@ -72,6 +72,7 @@ pub struct Route {
     pub client_request: Vec<Arc<RtFilter>>,
     pub upstream_request: Vec<Arc<RtFilter>>,
     pub response: Vec<Arc<RtFilter>>,
+    pub completed: Vec<Arc<RtFilter>>,
     /// For a route built as another's fallback: how many of its client request filters ran on
     /// the route that fell back.
     pub started_client_request: usize,
@@ -98,6 +99,7 @@ impl Route {
             client_request: of(RtFilter::on_client_request),
             upstream_request: of(RtFilter::on_upstream_request),
             response: of(RtFilter::on_response),
+            completed: of(RtFilter::on_completed),
             filters,
             started_client_request,
             upstream,

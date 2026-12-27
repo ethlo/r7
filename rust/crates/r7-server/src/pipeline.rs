@@ -94,6 +94,16 @@ pub struct Exchange {
     response: Headers,
     close_after: bool,
     body_limit: u64,
+    /// What each `CircuitBreaker` did with this exchange, by its filter's address
+    marks: Vec<(usize, crate::breaker::Mark)>,
+    /// Whether the upstream relay started, and when
+    proxy_started: Option<Instant>,
+    /// Whether the upstream caused r7's own 5xx answer
+    upstream_failed: bool,
+    /// The upstream's response head: after how long, and its status
+    upstream_head: Option<(std::time::Duration, u16)>,
+    upgraded: bool,
+    own_answer: bool,
     /// Tokens left in the client's bucket after the last `RateLimiter` took one
     rate_remaining: Option<i64>,
     /// The bucket key an authentication filter set for this client (`RATE_LIMIT_KEY`)
@@ -185,6 +195,12 @@ impl Exchange {
             response: Headers::new(),
             close_after: false,
             body_limit: u64::MAX,
+            marks: Vec::new(),
+            proxy_started: None,
+            upstream_failed: false,
+            upstream_head: None,
+            upgraded: false,
+            own_answer: false,
             rate_remaining: None,
             rate_limit_key: None,
             idle_timeout: std::time::Duration::from_secs(30),
@@ -232,9 +248,37 @@ impl Exchange {
         }
     }
 
-    /// The response as it goes to the client: committed, then written by hyper.
+    fn mark(&mut self, filter: &Arc<RtFilter>) -> &mut crate::breaker::Mark {
+        let key = Arc::as_ptr(filter) as usize;
+        let at = match self.marks.iter().position(|(k, _)| *k == key) {
+            Some(at) => at,
+            None => {
+                self.marks.push((key, crate::breaker::Mark::default()));
+                self.marks.len() - 1
+            }
+        };
+        &mut self.marks[at].1
+    }
+
+    /// The response as it goes to the client: committed, then written by hyper; the exchange
+    /// completes when its body is over.
     fn finish(&mut self, body: RtBody) -> Response<RtBody> {
         self.commit();
+        let body = match self.response_route.clone() {
+            Some(route) if !route.completed.is_empty() => crate::completion::Completing::wrap(
+                body,
+                crate::completion::Completion {
+                    route,
+                    marks: std::mem::take(&mut self.marks),
+                    proxied: self.proxy_started.is_some(),
+                    upstream_failed: self.upstream_failed,
+                    head: self.upstream_head,
+                    upgraded: self.upgraded,
+                    own_answer: self.own_answer,
+                },
+            ),
+            _ => body,
+        };
         let mut response = Response::new(body);
         *response.status_mut() =
             http::StatusCode::from_u16(self.status).unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR);
@@ -457,6 +501,12 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
         match continue_upstream(rt, ex, &route).await {
             Next::Done(response) => return response,
             Next::Fallback(fallback) => {
+                // Told to the started filters that judge upstream health (`onFallback`)
+                for filter in fallback.client_request.iter().take(fallback.started_client_request) {
+                    if matches!(filter.as_ref(), RtFilter::CircuitBreaker(_)) {
+                        ex.mark(filter).fell_back = true;
+                    }
+                }
                 start = fallback.started_client_request;
                 route = fallback;
             }
@@ -501,6 +551,14 @@ fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool {
                 Err(OverBudget) => refuse_regex_budget(ex),
             },
             RtFilter::Cors(cors) => cors_preflight(ex, cors),
+            RtFilter::CircuitBreaker(breaker) => match breaker.admit() {
+                crate::breaker::Admit::Pass => {}
+                crate::breaker::Admit::Probe => ex.mark(filter).probe = true,
+                crate::breaker::Admit::Reject => {
+                    ex.mark(filter).rejected = true;
+                    ex.short = Some(ShortCircuit::text(503, b"Service Unavailable - Circuit Open"));
+                }
+            },
             RtFilter::RateLimiter(limiter) => {
                 let key = match &ex.rate_limit_key {
                     Some(key) => key.clone(),
@@ -947,7 +1005,15 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
         }
         Some(upstream) => match relay(ex, upstream).await {
             Ok(response) => response,
-            Err((status, message)) => ex.send_own(status, message),
+            Err((status, message)) => {
+                // A full local pool means the upstream was never asked; r7's own refusals are not
+                // the upstream's failure either
+                ex.upstream_failed = status >= 500
+                    && message != "Upstream busy"
+                    && message != "WebSocket tunnelling is not supported by this server";
+                ex.own_answer = true;
+                ex.send_own(status, message)
+            }
         },
     })
 }
@@ -956,6 +1022,7 @@ type Failed = (u16, &'static str);
 
 /// `UpstreamRelay.relay`.
 async fn relay(ex: &mut Exchange, upstream: &Upstream) -> Result<Response<RtBody>, Failed> {
+    ex.proxy_started = Some(Instant::now());
     let Some(mut target) = upstream.pick() else {
         return Err((503, "No upstream available"));
     };
@@ -1118,6 +1185,7 @@ async fn exchange_with(
         Ok(head) => head,
         Err(_) => return Attempt::Failed((502, "Upstream failed")),
     };
+    ex.upstream_head = Some((ex.proxy_started.map(|s| s.elapsed()).unwrap_or_default(), status));
     if status == 101 {
         return switch_protocols(ex, response, head, permit);
     }
@@ -1194,6 +1262,7 @@ fn switch_protocols(
         return Attempt::Failed((502, "WebSocket tunnelling is not supported by this server"));
     };
     ex.status = 101;
+    ex.upgraded = true;
     for (name, value) in &head.relayed {
         ex.response.add(name.as_str(), value.as_str());
     }

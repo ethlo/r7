@@ -136,6 +136,7 @@ pub enum RtFilter {
     },
     Cors(Box<Cors>),
     RateLimiter(Box<crate::ratelimit::RateLimiter>),
+    CircuitBreaker(Box<crate::breaker::CircuitBreaker>),
     RewritePath {
         regexp: Search,
         parts: Vec<Part>,
@@ -179,6 +180,14 @@ impl RtFilter {
         let query = || bind::<configs::QueryValue>(filter).map(|c| (text(c.name), text(c.value)));
         let cookie = || bind::<configs::CookieValue>(filter).map(|c| (text(c.name), text(c.value)));
         Ok(match filter.name.as_str() {
+            "CircuitBreaker" => {
+                let c = bind::<configs::CircuitBreaker>(filter)?;
+                RtFilter::CircuitBreaker(Box::new(crate::breaker::CircuitBreaker::new(
+                    c.failure_threshold.unwrap_or(1),
+                    c.cooldown_period.map_or(Duration::from_secs(30), |d| d.0),
+                    c.slow_call.map(|d| d.0),
+                )))
+            }
             "RateLimiter" => {
                 let c = bind::<configs::RateLimiter>(filter)?;
                 let ttl = c.max_bucket_ttl().unwrap_or(Duration::from_secs(30));
@@ -333,8 +342,14 @@ impl RtFilter {
                 | RtFilter::Require { .. }
                 | RtFilter::Cors(_)
                 | RtFilter::RateLimiter(_)
+                | RtFilter::CircuitBreaker(_)
                 | RtFilter::TemplateRedirect { .. }
         )
+    }
+
+    /// Judges the exchange once it is over (`CompletedGatewayFilter`).
+    pub fn on_completed(&self) -> bool {
+        matches!(self, RtFilter::CircuitBreaker(_))
     }
 
     /// Runs on the upstream request (`UpstreamRequestGatewayFilter`).

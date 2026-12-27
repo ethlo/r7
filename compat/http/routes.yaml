@@ -397,3 +397,12 @@ routes:
     upstream:
       targets:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-breaker
+    match:
+      - PathPrefix: { prefix: /f/breaker }
+    filters:
+      - CircuitBreaker: { failure_threshold: 1, cooldown_period: 1h }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
