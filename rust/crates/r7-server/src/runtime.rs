@@ -11,7 +11,7 @@ use r7_core::routes::{TargetStateOverride, UNROUTED_ROUTE_ID};
 
 use crate::filters::RtFilter;
 use crate::health::HealthSpec;
-use crate::journaling::Policy;
+use crate::journaling::{Policy, Rules};
 use crate::matching::{Cond, OverBudget, RequestView};
 use crate::recording::Journaling;
 use crate::remote::RemoteAddressResolver;
@@ -136,8 +136,8 @@ pub struct Routes {
 }
 
 /// The compiled policy, or `None` for one that can record nothing.
-fn journal_policy(policy: &r7_core::build::JournalPolicy) -> Result<Option<Arc<Policy>>, String> {
-    let policy = Policy::build(policy)?;
+fn journal_policy(policy: &r7_core::build::JournalPolicy, rules: &mut Rules) -> Result<Option<Arc<Policy>>, String> {
+    let policy = Policy::build(policy, rules)?;
     Ok(policy.may_journal().then(|| Arc::new(policy)))
 }
 
@@ -160,6 +160,7 @@ impl Routes {
         let mut root: Option<Vec<Arc<RtFilter>>> = None;
         let mut groups: HashMap<String, Vec<Arc<RtFilter>>> = HashMap::new();
         let mut upstreams: HashMap<String, Arc<Upstream>> = HashMap::new();
+        let mut rules = Rules::default();
         let mut list = Vec::new();
         for built in &snapshot.routes {
             list.push(Arc::new(Self::route(
@@ -168,6 +169,7 @@ impl Routes {
                 &mut root,
                 &mut groups,
                 &mut upstreams,
+                &mut rules,
             )?));
         }
         let by_id: HashMap<String, Arc<Route>> = list.iter().map(|r| (r.id.clone(), r.clone())).collect();
@@ -192,7 +194,7 @@ impl Routes {
                     None,
                     None,
                 );
-                route.journal = journal_policy(policy).map_err(|e| format!("unrouted: {e}"))?;
+                route.journal = journal_policy(policy, &mut rules).map_err(|e| format!("unrouted: {e}"))?;
                 Some(Arc::new(route))
             }
         };
@@ -210,6 +212,7 @@ impl Routes {
         root: &mut Option<Vec<Arc<RtFilter>>>,
         groups: &mut HashMap<String, Vec<Arc<RtFilter>>>,
         upstreams: &mut HashMap<String, Arc<Upstream>>,
+        rules: &mut Rules,
     ) -> Result<Route, String> {
         let in_route = |e: String| format!("route '{}': {e}", built.id);
         let own_match = Arc::new(Cond::build(&built.own_match).map_err(in_route)?);
@@ -297,7 +300,7 @@ impl Routes {
             .filter(|id| !id.trim().is_empty());
         let mut route = Route::new(built.id.clone(), group_match, own_match, filters, 0, upstream, fallback);
         route.group = built.group.clone();
-        route.journal = journal_policy(&built.journal).map_err(in_route)?;
+        route.journal = journal_policy(&built.journal, rules).map_err(in_route)?;
         Ok(route)
     }
 
