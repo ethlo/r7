@@ -46,10 +46,12 @@ pub struct Journaling {
 /// The file in the journal's directory that the Java and the Rust gateway both lock.
 const LOCK_FILE: &str = "gateway.lock";
 
-/// The journal's directory, held for this process alone.
+/// The journal's directory, held for this process alone. The file's lock is let go first, while the
+/// directory's still keeps another journal of this process out: that one's lock on the file would
+/// go with it.
 struct Lock {
-    _directory: std::fs::File,
     _file: std::fs::File,
+    _directory: std::fs::File,
 }
 
 /// Takes the journal's directory for this process alone: recovery would seal or delete the
@@ -73,8 +75,8 @@ fn lock(dir: &std::path::Path) -> Result<Lock, String> {
         .map_err(failed)?;
     held(dir, fcntl_lock(&file, FlockOperation::NonBlockingLockExclusive))?;
     Ok(Lock {
-        _directory: directory,
         _file: file,
+        _directory: directory,
     })
 }
 

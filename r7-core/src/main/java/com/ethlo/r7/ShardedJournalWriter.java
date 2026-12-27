@@ -25,9 +25,18 @@ public final class ShardedJournalWriter<T extends Journal>
         this.shards = (T[]) new Journal[shardCount];
         this.mask = shardCount - 1;
 
-        for (int i = 0; i < shardCount; i++)
+        try
         {
-            shards[i] = shardFactory.apply(i);
+            for (int i = 0; i < shardCount; i++)
+            {
+                shards[i] = shardFactory.apply(i);
+            }
+        }
+        catch (final RuntimeException | Error e)
+        {
+            // Nobody else knows of the ones that did open
+            shutdown();
+            throw e;
         }
     }
 
@@ -48,11 +57,22 @@ public final class ShardedJournalWriter<T extends Journal>
         return shards[index];
     }
 
-    public void shutdown()
+    /**
+     * Closes every shard.
+     *
+     * @return whether all of them closed. If not, something may still be writing to the journal.
+     */
+    public boolean shutdown()
     {
         logger.info("Shutting down ShardedJournalWriter, closing {} shards", shards.length);
+        boolean stopped = true;
         for (T journal : shards)
         {
+            if (journal == null)
+            {
+                // Opening stopped before it
+                continue;
+            }
             try
             {
                 journal.close();
@@ -60,7 +80,9 @@ public final class ShardedJournalWriter<T extends Journal>
             catch (Exception e)
             {
                 logger.error("Error closing journal shard", e);
+                stopped = false;
             }
         }
+        return stopped;
     }
 }

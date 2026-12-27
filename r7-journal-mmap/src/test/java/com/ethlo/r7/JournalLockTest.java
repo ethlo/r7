@@ -4,9 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.IOException;
+import java.net.MalformedURLException;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -61,6 +66,51 @@ class JournalLockTest
             other.destroyForcibly().waitFor();
         }
         JournalLock.acquire(this.dir).close();
+    }
+
+    /**
+     * As two web applications of one servlet container have it. The refusal must not cost the first
+     * its lock either.
+     */
+    @Test
+    void anotherCopyOfTheClassIsRefusedToo() throws Exception
+    {
+        final URL[] classPath = Stream.of(System.getProperty("java.class.path").split(File.pathSeparator))
+                .map(entry -> toUrl(Path.of(entry)))
+                .toArray(URL[]::new);
+        try (JournalLock ignored = JournalLock.acquire(this.dir);
+             URLClassLoader other = new URLClassLoader(classPath, ClassLoader.getPlatformClassLoader()))
+        {
+            final Class<?> copy = other.loadClass(JournalLock.class.getName());
+            assertThat(copy).isNotSameAs(JournalLock.class);
+            assertThatThrownBy(() -> copy.getMethod("acquire", Path.class).invoke(null, this.dir))
+                    .hasCauseInstanceOf(IllegalStateException.class);
+            final Process process = new ProcessBuilder(
+                    Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-cp", System.getProperty("java.class.path"), Holder.class.getName(), this.dir.toString())
+                    .redirectErrorStream(true)
+                    .start();
+            try (BufferedReader output = process.inputReader())
+            {
+                assertThat(output.readAllAsString()).contains("another gateway is using the journal").doesNotContain("held");
+            }
+            finally
+            {
+                process.destroyForcibly().waitFor();
+            }
+        }
+    }
+
+    private static URL toUrl(final Path path)
+    {
+        try
+        {
+            return path.toUri().toURL();
+        }
+        catch (final MalformedURLException e)
+        {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static void assertInUse(final Path directory)

@@ -26,10 +26,16 @@ public final class JournalLock implements AutoCloseable
     private static final Logger log = LoggerFactory.getLogger(JournalLock.class);
 
     /**
-     * The directories this JVM holds. Asked before the file is opened: POSIX locks belong to the
-     * process, and closing any channel on the file would release the lock another one here holds.
+     * Followed by a directory, the system property that says this JVM holds it. Asked before the
+     * file is opened: POSIX locks belong to the process, and closing any channel on the file would
+     * release the lock another one here holds. A system property, because two web applications each
+     * have their own copy of this class.
      */
-    private static final Set<Path> HELD = ConcurrentHashMap.newKeySet();
+    private static final String HELD = "com.ethlo.r7.journal.held:";
+    /**
+     * Keeps a lock that is never closed from being garbage collected, which would release it.
+     */
+    private static final Set<JournalLock> OPEN = ConcurrentHashMap.newKeySet();
 
     private final Path directory;
     private final FileChannel channel;
@@ -47,7 +53,7 @@ public final class JournalLock implements AutoCloseable
     public static JournalLock acquire(final Path directory) throws IOException
     {
         final Path real = directory.toRealPath();
-        if (!HELD.add(real))
+        if (System.getProperties().putIfAbsent(HELD + real, "") != null)
         {
             throw inUse(directory);
         }
@@ -62,7 +68,9 @@ public final class JournalLock implements AutoCloseable
                 throw inUse(directory);
             }
             acquired = true;
-            return new JournalLock(real, channel);
+            final JournalLock lock = new JournalLock(real, channel);
+            OPEN.add(lock);
+            return lock;
         }
         finally
         {
@@ -72,7 +80,7 @@ public final class JournalLock implements AutoCloseable
                 {
                     channel.close();
                 }
-                HELD.remove(real);
+                System.clearProperty(HELD + real);
             }
         }
     }
@@ -117,7 +125,8 @@ public final class JournalLock implements AutoCloseable
         }
         finally
         {
-            HELD.remove(this.directory);
+            OPEN.remove(this);
+            System.clearProperty(HELD + this.directory);
         }
     }
 }

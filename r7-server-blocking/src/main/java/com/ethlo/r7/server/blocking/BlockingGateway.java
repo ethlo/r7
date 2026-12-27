@@ -131,9 +131,9 @@ public final class BlockingGateway implements AutoCloseable
         {
             // Nothing of a gateway that failed to start may keep running: a servlet container
             // retries a failed deploy in the same JVM.
-            abandon(journalOpening);
+            final boolean stopped = abandon(journalOpening);
             this.scheduler.shutdown();
-            if (lock != null)
+            if (lock != null && stopped)
             {
                 lock.close();
             }
@@ -154,25 +154,43 @@ public final class BlockingGateway implements AutoCloseable
     }
 
     /**
-     * Shuts down the journal of a gateway that failed to start, once it has finished opening.
+     * Shuts down the journal of a gateway that failed to start, once it has finished opening. An
+     * interrupt does not cut that short, and is kept for the caller.
+     *
+     * @return whether nothing writes to it any more
      */
-    private static void abandon(final FutureTask<ShardedJournalWriter<R7fJournal>> journalOpening)
+    static boolean abandon(final FutureTask<ShardedJournalWriter<R7fJournal>> journalOpening)
     {
         if (journalOpening == null)
         {
-            return;
+            return true;
         }
+        boolean interrupted = Thread.interrupted();
         try
         {
-            journalOpening.get().shutdown();
+            while (true)
+            {
+                try
+                {
+                    return journalOpening.get().shutdown();
+                }
+                catch (final InterruptedException e)
+                {
+                    interrupted = true;
+                }
+            }
         }
         catch (final ExecutionException e)
         {
-            // It never opened, so there is nothing to shut down
+            // It never opened, and closed what it had
+            return true;
         }
-        catch (final InterruptedException e)
+        finally
         {
-            Thread.currentThread().interrupt();
+            if (interrupted)
+            {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -399,12 +417,15 @@ public final class BlockingGateway implements AutoCloseable
             return;
         }
         this.managementEndpoint.close();
-        this.journalWriter.shutdown();
+        final boolean stopped = this.journalWriter.shutdown();
         this.metricsRegistry.close();
         this.scheduler.shutdown();
-        // Last: whoever takes the directory next must find nothing here still writing to it
-        // So not in a finally either: after a failure above, something may be, and the directory
-        // stays taken until this process ends.
-        this.journalLock.close();
+        // Whoever takes the directory next must find nothing here still writing to it. So it is let
+        // go last, and not at all if the journal did not stop: then it stays taken until this
+        // process ends.
+        if (stopped)
+        {
+            this.journalLock.close();
+        }
     }
 }

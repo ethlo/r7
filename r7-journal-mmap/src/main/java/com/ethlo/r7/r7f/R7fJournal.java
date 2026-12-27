@@ -267,7 +267,16 @@ public final class R7fJournal implements Journal
         this.compressionLevel = provider.getCompressionLevel();
         this.codec = compressionLevel > 0 ? R7fConstants.CODEC_ZSTD_BATCH : R7fConstants.CODEC_NONE;
         this.commitSignal = provider.openCommitSignal();
-        rotateSegment();
+        try
+        {
+            rotateSegment();
+        }
+        catch (final RuntimeException | Error e)
+        {
+            // Its warmer would go on creating segments
+            provider.close();
+            throw e;
+        }
         this.batcher = compressionLevel > 0 ? new Batcher(provider.getShardId()) : null;
     }
 
@@ -1527,7 +1536,7 @@ public final class R7fJournal implements Journal
             // Sealing now would close the segment under a writer that may still place a
             // batch, and that batch would be refused and lost. Left open, the segment stays
             // .flux and recovery seals it after what the writer did place.
-            return;
+            throw new IOException("Journal shard " + provider.getShardId() + "'s writer thread did not stop in time");
         }
         closeSegments();
     }
@@ -1615,6 +1624,7 @@ if (finalizer.isAlive())
             catch (final InterruptedException e)
             {
                 Thread.currentThread().interrupt();
+                finalizerFailure = new IOException("Interrupted while waiting for rotated segments to be finalized", e);
                 logger.warn("Interrupted while waiting for rotated segments to be finalized");
                 return;
             }

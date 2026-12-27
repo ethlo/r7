@@ -8,13 +8,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
 import java.util.concurrent.ForkJoinWorkerThread;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.ethlo.r7.ShardedJournalWriter;
 import com.ethlo.r7.config.ConfigurationException;
+import com.ethlo.r7.r7f.R7fJournal;
+import com.ethlo.r7.r7f.R7fJournalProvider;
 
 /**
  * A servlet container creates a gateway on every deploy and closes it on every undeploy, in a
@@ -86,6 +90,22 @@ class BlockingGatewayThreadLeakTest
         }
 
         assertNoThreadsBeyond(before);
+    }
+
+    @Test
+    void anInterruptedStartStillWaitsForTheJournalToOpenAndClose()
+    {
+        final FutureTask<ShardedJournalWriter<R7fJournal>> opening = new FutureTask<>(() -> {
+            Thread.sleep(200);
+            return new ShardedJournalWriter<>(1, _ -> new R7fJournal(new R7fJournalProvider(this.dir, 0, 1 << 20, false)));
+        });
+        Thread.ofPlatform().daemon().start(opening);
+        Thread.currentThread().interrupt();
+        final boolean stopped = BlockingGateway.abandon(opening);
+        // Kept for the caller, and cleared for the next test
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(stopped).isTrue();
+        assertThat(this.dir.toFile().list((_, name) -> name.endsWith(".flux"))).isEmpty();
     }
 
     private Path serverFile() throws IOException
