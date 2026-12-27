@@ -265,7 +265,6 @@ where
     T: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
 {
     let handshake = hyper::client::conn::http1::Builder::new()
-        .title_case_headers(true)
         .max_headers(MAX_HEADER_COUNT)
         // The whole response head within MAX_HEAD_BYTES, as Java's upstream client holds it
         .max_buf_size(MAX_HEAD_BYTES)

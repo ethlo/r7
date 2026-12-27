@@ -216,7 +216,6 @@ pub async fn serve_connection<F>(
     let mut builder = http1::Builder::new();
     builder
         .timer(TokioTimer::new())
-        .title_case_headers(true)
         .max_headers(HYPER_MAX_HEADERS.max(limits.max_header_count + 1))
         .max_buf_size((limits.max_head_bytes as usize).saturating_mul(4).max(64 * 1024))
         // With a timer, hyper reads heads under its own 30 s timeout unless told not to: the
