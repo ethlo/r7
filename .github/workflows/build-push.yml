@@ -2,7 +2,8 @@ name: Build and push images
 
 # A merge to main publishes the development images as :main. A version tag (v1.0.0-beta.1)
 # publishes a release: the same three images tagged with that exact version and nothing else,
-# plus a GitHub release. No floating tag (latest, 1.0) is ever written for a pre-release: a
+# plus a GitHub release. The same programs in Rust are published beside them, tagged :main-rust or
+# with the version and -rust. No floating tag (latest, 1.0) is ever written for a pre-release: a
 # deployment that pins one must never be moved onto a beta behind its back.
 on:
   push:
@@ -35,6 +36,7 @@ jobs:
       contents: read
     outputs:
       release: ${{ steps.tag.outputs.release }}
+      image_tag: ${{ steps.tag.outputs.image_tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -133,7 +135,103 @@ jobs:
           push: true
           tags: ghcr.io/${{ github.repository }}-reaper:${{ steps.tag.outputs.image_tag }}
 
-  # Runs only once all three images are pushed, so a release page never names an image that
+  # The Rust images, on a machine of each kind: Dockerfile.rust runs the programs it builds, which
+  # is far too slow under emulation. Pushed without a tag; publish-rust gives them one together.
+  build-rust:
+    needs: build-jvm
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      packages: write
+      contents: read
+    # One for each image and kind of machine; those of the two runs are put together
+    outputs:
+      gateway-amd64: ${{ steps.digests.outputs.gateway-amd64 }}
+      gateway-arm64: ${{ steps.digests.outputs.gateway-arm64 }}
+      tailer-amd64: ${{ steps.digests.outputs.tailer-amd64 }}
+      tailer-arm64: ${{ steps.digests.outputs.tailer-arm64 }}
+      reaper-amd64: ${{ steps.digests.outputs.reaper-amd64 }}
+      reaper-arm64: ${{ steps.digests.outputs.reaper-arm64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # As for the Java images: nothing is pushed that has not passed its tests, here on the kind
+      # of machine it is for
+      - name: Test
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          cargo test --locked
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The one build of all three; the pushes below find it in the builder's cache
+      - name: Build
+        env:
+          VERSION: ${{ needs.build-jvm.outputs.release == 'true' && needs.build-jvm.outputs.image_tag || '' }}
+        run: |
+          for image in gateway tailer reaper; do
+            docker buildx build -f Dockerfile.rust --target "$image" ${VERSION:+--build-arg "R7_VERSION=$VERSION"} \
+              --load -t "r7-$image:built" .
+          done
+      - name: Test the images
+        run: docker/test-images.sh r7-gateway:built r7-tailer:built r7-reaper:built
+
+      - name: Push by digest
+        id: digests
+        env:
+          REPOSITORY: ghcr.io/${{ github.repository }}
+          VERSION: ${{ needs.build-jvm.outputs.release == 'true' && needs.build-jvm.outputs.image_tag || '' }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          for image in gateway tailer reaper; do
+            docker buildx build -f Dockerfile.rust --target "$image" ${VERSION:+--build-arg "R7_VERSION=$VERSION"} \
+              --output "type=image,name=$REPOSITORY-$image,push-by-digest=true,name-canonical=true,push=true" \
+              --metadata-file "$RUNNER_TEMP/$image.json" .
+            echo "$image-$ARCH=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/$image.json")" >> "$GITHUB_OUTPUT"
+          done
+
+  publish-rust:
+    needs: [build-jvm, build-rust]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag the images of both kinds of machine as one
+        env:
+          REPOSITORY: ghcr.io/${{ github.repository }}
+          TAG: ${{ needs.build-jvm.outputs.image_tag }}-rust
+          DIGESTS: ${{ toJSON(needs.build-rust.outputs) }}
+        run: |
+          for image in gateway tailer reaper; do
+            amd64="$(jq -er --arg k "$image-amd64" '.[$k]' <<< "$DIGESTS")"
+            arm64="$(jq -er --arg k "$image-arm64" '.[$k]' <<< "$DIGESTS")"
+            docker buildx imagetools create -t "$REPOSITORY-$image:$TAG" "$REPOSITORY-$image@$amd64" "$REPOSITORY-$image@$arm64"
+          done
+
+  # Runs only once all three Java images are pushed, so a release page never names an image that
   # does not exist
   github-release:
     needs: build-jvm
