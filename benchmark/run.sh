@@ -55,6 +55,8 @@ PIN_SLICE="r7bench.slice"
 BACKEND_IMAGE="${R7_BENCH_BACKEND_IMAGE:-nginx:alpine@sha256:df221db836e1754089190208cee7eeda94f233197056426eda74a43ab1abeac2}"
 # The peers, pinned the same way. The nginx proxy is the backend's image with another config.
 PEER_NGINX_IMAGE="${R7_BENCH_PEER_NGINX_IMAGE:-$BACKEND_IMAGE}"
+# Built from rust/ in this checkout when not named (peers/r7-rust/Dockerfile)
+PEER_R7_RUST_IMAGE="${R7_BENCH_PEER_R7_RUST_IMAGE:-}"
 PEER_CLOUD_GATEWAY_IMAGE="${R7_BENCH_PEER_CLOUD_GATEWAY_IMAGE:-ethlocom/cloud-gateway:1.7.9@sha256:87a2e2d3f4895aba73d4fd80301dce6ea12aab9a3b369e69c10a776a8907b9e7}"
 
 JVM_OPTS_DEFAULT="-XX:+UseZGC --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow"
@@ -110,8 +112,9 @@ Options:
   --journal-levels LIST      levels for the journal scenario
                              (default: METADATA,HEADERS,FULL)
   --peers LIST               other gateways for the peers scenario, measured like
-                             passthrough on the gateway's cores
-                             (default: nginx,cloud-gateway)
+                             passthrough on the gateway's cores: nginx,
+                             cloud-gateway, r7-rust (the Rust port, built from
+                             rust/, journal off) (default: nginx,cloud-gateway)
   --jar PATH                 gateway jar (default: newest r7-helidon/target/*.jar)
   --out DIR                  results dir (default: benchmark/results/<timestamp>)
   --quick                    5s warmup, 10s wrk and 15s wrk2 runs, api-get
@@ -209,7 +212,8 @@ fi
 if has "$SCENARIOS" peers; then
   IFS=',' read -ra _pl <<< "$PEERS"
   for p in "${_pl[@]}"; do
-    [[ "$p" == "nginx" || "$p" == "cloud-gateway" ]] || die "unknown peer: $p (nginx, cloud-gateway)"
+    [[ "$p" == "nginx" || "$p" == "cloud-gateway" || "$p" == "r7-rust" ]] \
+      || die "unknown peer: $p (nginx, cloud-gateway, r7-rust)"
   done
   if ! has "$SCENARIOS" passthrough; then
     warn "peers scenario needs passthrough to compare with; adding it"
@@ -446,6 +450,20 @@ container_pid() {
 }
 GW_CPUS_RECORDED=0
 
+# The process the gateway under test runs as (r7 or a peer), or nothing for the baseline.
+gateway_pid() {
+  if [[ -n "$GW_PID" ]]; then echo "$GW_PID"
+  elif [[ -n "$PEER_CID" ]]; then container_pid "$PEER_CID"
+  elif (( GW_COMPOSE )); then container_pid r7-bench-gateway
+  fi
+}
+# CPU seconds the gateway has used so far, or nothing.
+gateway_cpu() {
+  local pid; pid="$(gateway_pid)"
+  [[ -n "$pid" && "$pid" != 0 ]] && python3 "$HERE/lib/cpu.py" "$pid"
+  return 0
+}
+
 start_backend() {
   log "starting nginx reference backend on :$BACKEND_PORT"
   local conf="$RUNDIR/nginx.conf"
@@ -539,6 +557,22 @@ start_gateway() {
   fi
 }
 
+# The r7-rust peer's image: the one named, else built once from rust/ in this checkout.
+r7_rust_image() {
+  if [[ -n "$PEER_R7_RUST_IMAGE" ]]; then
+    echo "$PEER_R7_RUST_IMAGE"
+    return
+  fi
+  local tag="r7-rust-bench:$(git -C "$HERE/.." rev-parse --short HEAD 2>/dev/null || echo local)"
+  if ! docker image inspect "$tag" >/dev/null 2>&1; then
+    log "building $tag from rust/ (once per commit)"
+    docker build -q -t "$tag" -f "$HERE/peers/r7-rust/Dockerfile" "$HERE/../rust" >&2 \
+      || die "could not build the r7-rust peer image"
+  fi
+  PEER_R7_RUST_IMAGE="$tag"
+  echo "$tag"
+}
+
 # A peer gateway in place of r7: same port, same cores, same memory limit as the r7 container,
 # in front of the same backend. Its configuration is in peers/.
 # start_peer <peer>
@@ -584,6 +618,19 @@ start_peer() {
       esac
       args+=(-v "$conf:/config:ro" -e SPRING_CONFIG_LOCATION=/config/application.yaml
              -e "JAVA_TOOL_OPTIONS=-XX:MaxDirectMemorySize=200M$gc")
+      ;;
+    r7-rust)
+      # The Rust port, journal off (it has no journal writer yet): the same routes and server
+      # settings as r7's passthrough, in its working directory as r7's image reads them
+      image="$(r7_rust_image)"
+      conf="$RUNDIR/peers/r7-rust"
+      mkdir -p "$conf"
+      sed -e "s|__JOURNAL_LEVEL__|NONE|g" -e "s|__BACKEND_URL__|http://127.0.0.1:$BACKEND_PORT|g" \
+        "$HERE/config/routes.yaml.tmpl" > "$conf/routes.yaml"
+      sed -e "s|__WORK_DIR__|/tmp|g" -e "s|__GW_PORT__|$GW_PORT|g" -e "s|__GW_STATUS_PORT__|$GW_STATUS_PORT|g" \
+        "$HERE/config/server.yaml.tmpl" > "$conf/server.yaml"
+      chmod a+rx "$conf" && chmod a+r "$conf"/*.yaml
+      args+=(-v "$conf:/app/config:ro")
       ;;
     *) die "unknown peer: $peer" ;;
   esac
@@ -707,7 +754,8 @@ fire() {
   log "measure ${tag} (${duration}, repeat ${rep}/${reps})"
   # A failed run still gets a result file, so it shows in the report; its exit status goes
   # into the metadata, where the verdict rejects it rather than trusting the parser to notice.
-  local status=0
+  local status=0 cpu_before cpu_after
+  cpu_before="$(gateway_cpu)"
   if [[ "$tool" == "wrk" ]]; then
     "${PIN[@]}" wrk -t"$THREADS" -c"$CONNECTIONS" -d"$duration" --latency --timeout 5s \
         -s "$script" "$url" > "$RAW/$file_tag.txt" 2>&1 || status=$?
@@ -715,15 +763,20 @@ fire() {
     "${PIN[@]}" wrk2 -t"$THREADS" -c"$CONNECTIONS" -d"$duration" -R"$rate" --latency --timeout 5s \
          -s "$script" "$url" > "$RAW/$file_tag.txt" 2>&1 || status=$?
   fi
+  cpu_after="$(gateway_cpu)"
   (( status == 0 )) || warn "${tool} exited with status ${status}; see $RAW/$file_tag.txt"
 
   local meta
-  meta="$(python3 - "$scenario" "$workload" "$tool" "$journal" "$MODE" "$rate" "$rep" "$status" <<'PY'
+  meta="$(python3 - "$scenario" "$workload" "$tool" "$journal" "$MODE" "$rate" "$rep" "$status" \
+      "$cpu_before" "$cpu_after" <<'PY'
 import json, sys
-s, w, t, j, m, r, n, x = sys.argv[1:9]
+s, w, t, j, m, r, n, x, before, after = sys.argv[1:11]
+# The gateway's CPU over the measured run (warmup excluded): None for the baseline, or when
+# the gateway's process could not be read
+cpu = round(float(after) - float(before), 3) if before and after else None
 print(json.dumps({"scenario": s, "workload": w, "tool": t, "journal": j,
                   "mode": m, "repeat": int(n), "exit_status": int(x),
-                  "rate": int(r) if t == "wrk2" else None}))
+                  "rate": int(r) if t == "wrk2" else None, "gateway_cpu_s": cpu}))
 PY
 )"
   python3 "$HERE/lib/parse.py" parse "$RAW/$file_tag.txt" "$meta" > "$OUT/$file_tag.json"
@@ -849,7 +902,7 @@ log "results -> $OUT"
   echo "r7_poller_mode=${R7_POLLER_MODE:-default}"
   echo "backend_image=$BACKEND_IMAGE"
   if has "$SCENARIOS" peers; then
-    echo "peers=$PEERS peer_nginx_image=$PEER_NGINX_IMAGE peer_cloud_gateway_image=$PEER_CLOUD_GATEWAY_IMAGE"
+    echo "peers=$PEERS peer_nginx_image=$PEER_NGINX_IMAGE peer_cloud_gateway_image=$PEER_CLOUD_GATEWAY_IMAGE peer_r7_rust_image=${PEER_R7_RUST_IMAGE:-built from rust/}"
   fi
   echo "ports=gateway:$GW_PORT management:$GW_STATUS_PORT backend:$BACKEND_PORT"
   echo "pinning=$PIN_METHOD backend_cpus=${BACKEND_CPUS:-none} gateway_cpus=${GATEWAY_CPUS:-none} load_cpus=${LOAD_CPUS:-none}"

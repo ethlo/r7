@@ -156,6 +156,14 @@ def spread_pct(values):
     return 100.0 * (max(vals) - min(vals)) / m
 
 
+def cpu_us_per_request(row):
+    """The gateway's CPU per request served in one run, in microseconds, or None."""
+    cpu, requests = row["meta"].get("gateway_cpu_s"), row["stats"].get("requests")
+    if cpu is None or not requests:
+        return None
+    return cpu * 1e6 / requests
+
+
 def group(rows):
     """Collapse repeats into one aggregate per configuration."""
     buckets = {}
@@ -172,6 +180,7 @@ def group(rows):
                     errors.append(e)
         out[k] = {
             "meta": rs[0]["meta"],
+            "cpu_us": med([cpu_us_per_request(r) for r in rs]),
             "n": len(rs),
             "rps": med([s["rps"] for s in stats]),
             "rps_spread": spread_pct([s["rps"] for s in stats]),
@@ -269,7 +278,7 @@ def report(d, fmt_kind="md"):
             r7_ref[ref_key] = a
 
     main_hdr = ["scenario", "workload", "tool", "journal", "n",
-                "req/s", "±", "vs base", "vs r7", "p50", "p99", "p99.9", "max", "bad"]
+                "req/s", "±", "vs base", "vs r7", "cpu µs/req", "p50", "p99", "p99.9", "max", "bad"]
     sweep_hdr = ["journal", "workload", "rate", "n",
                  "req/s", "p50", "p99", "p99.9", "max", "bad"]
     main, sweep = [], []
@@ -310,6 +319,7 @@ def report(d, fmt_kind="md"):
             fmt(a["rps"], 0), pct(a["rps_spread"]),
             delta(a["rps"], b["rps"]) if b and b is not a else "-",
             delta(a["rps"], r["rps"]) if r and r is not a and not is_baseline else "-",
+            fmt(a["cpu_us"], 1),
             fmt(a["p50_ms"], 3), fmt(a["p99_ms"], 3),
             fmt(a["p999_ms"], 3), fmt(a["max_ms"], 2), bad,
         ])
@@ -355,6 +365,11 @@ def report(d, fmt_kind="md"):
         "`vs r7` is throughput against the `passthrough` run - same topology, same",
         "co-location, so the co-location noise cancels. **This is the number to",
         "quote for filter and journal cost.**",
+        "",
+        "`cpu µs/req` is the gateway's own CPU (user + system, its whole process tree)",
+        "over the measured run, divided by the requests it served. On wrk2 rows, where",
+        "every gateway serves the same rate, it is the cost to compare; at saturation it",
+        "also counts the gateway's own overload.",
         "",
         "wrk2 rows are rate-limited and correct for coordinated omission, so their",
         "latency figures are the ones to quote. wrk rows show saturation",
