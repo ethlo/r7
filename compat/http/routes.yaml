@@ -529,6 +529,15 @@ routes:
           directories: ["${COMPAT_STATIC_DIR}/main"]
       - RemoveResponseHeader: { name: X-Content-Type-Options }
 
+  - id: static-reset-content
+    match:
+      - PathPrefix: { prefix: /static-reset }
+    filters:
+      - StripPathPrefix: { parts: 1 }
+      - StaticContent:
+          directories: ["${COMPAT_STATIC_DIR}/main"]
+      - SetStatus: { status: 205 }
+
   - id: static-spa
     match:
       - PathPrefix: { prefix: /spa-app }

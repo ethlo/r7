@@ -496,8 +496,10 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
                 sendUnrecorded();
                 return;
             }
+            // A response filter gave the file a status that carries no body (SetStatus 204)
+            final boolean bodiless = forbidsBody(clientResponse());
             writeHead();
-            if (headOnly)
+            if (bodiless || headOnly)
             {
                 sendNoBody();
                 return;
