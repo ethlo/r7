@@ -286,6 +286,21 @@ fn the_management_port_answers_beside_it() {
 }
 
 #[test]
+fn what_is_older_than_the_ttl_is_deleted_at_once() {
+    let journal = scratch("retention").join("journal");
+    std::fs::create_dir_all(&journal).unwrap();
+    let expired = journal.join("shard-0-1000-1-1000-2000.r7f");
+    std::fs::write(&expired, "").unwrap();
+    let gateway = serve("retention");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while expired.exists() {
+        assert!(std::time::Instant::now() < deadline, "not deleted");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    drop(gateway);
+}
+
+#[test]
 fn a_signal_stops_it_with_the_journal_sealed() {
     for (signal, status) in [("TERM", 143), ("INT", 130)] {
         let mut gateway = serve(&format!("signal-{signal}"));

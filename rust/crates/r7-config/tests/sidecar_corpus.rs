@@ -1,21 +1,15 @@
-//! `compat/config/tailer` and `compat/config/reaper`: every case's file (or the defaults where it has
-//! none) refused with Java's message, or read to the settings Java shows.
+//! `compat/config/tailer`: every case's file (or the defaults where it has none) refused with
+//! Java's message, or read to the settings Java shows.
 
 use std::path::{Path, PathBuf};
 
-use r7_config::{ConfigError, reaper, tailer, yaml};
+use r7_config::{ConfigError, tailer, yaml};
 use serde_json::{Value, json};
 
 #[test]
 fn tailer_yaml_as_java_reads_it() {
     let effective = |file: &Path, text: Option<&str>| Ok(tailer::load(file, text, &|_| None)?.effective());
     assert!(checked("tailer", effective) >= 26);
-}
-
-#[test]
-fn reaper_yaml_as_java_reads_it() {
-    let effective = |file: &Path, text: Option<&str>| Ok(reaper::load(file, text, &|_| None)?.effective());
-    assert!(checked("reaper", effective) >= 11);
 }
 
 /// How many cases there are, all as expected.

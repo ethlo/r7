@@ -93,6 +93,16 @@ pub struct Storage {
     pub journal_security: Option<JournalSecurity>,
     pub compression: Option<String>,
     pub compression_level: Option<i32>,
+    pub retention: Option<Retention>,
+}
+
+/// When the gateway deletes the journal's segments. The Rust gateway's own: beside the Java one
+/// this is the reaper's work, and these are the settings of its `reaper.yaml`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Retention {
+    pub ttl: Option<ConfigDuration>,
+    pub tailers: Option<Vec<Option<String>>>,
+    pub min_age: Option<ConfigDuration>,
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -188,6 +198,7 @@ impl ServerConfig {
         let limits = self.limits();
         let storage = self.storage();
         let security = storage.journal_security();
+        let retention = storage.retention();
         json!({
             "server": {
                 "host": server.host(),
@@ -235,6 +246,11 @@ impl ServerConfig {
                 },
                 "compression": storage.compression(),
                 "compression_level": storage.compression_level(),
+                "retention": {
+                    "ttl": format_duration(retention.ttl()),
+                    "tailers": retention.tailers().collect::<Vec<_>>(),
+                    "min_age": format_duration(retention.min_age()),
+                },
             },
         })
     }
@@ -421,6 +437,10 @@ impl Storage {
         self.journal_security.clone().unwrap_or_default()
     }
 
+    pub fn retention(&self) -> Retention {
+        self.retention.clone().unwrap_or_default()
+    }
+
     /// zstd unless set; as written otherwise, trimmed and in lower case.
     pub fn compression(&self) -> String {
         self.compression
@@ -495,6 +515,34 @@ impl Storage {
                     SEGMENT_SIZE_MULTIPLE / 1024
                 ),
             );
+        }
+        self.retention().validate(&mut v.nested("retention"));
+    }
+}
+
+impl Retention {
+    /// How long a segment is kept, whether it was read or not.
+    pub fn ttl(&self) -> Duration {
+        duration(self.ttl, Duration::from_secs(7 * 24 * 60 * 60))
+    }
+
+    /// The checkpoint directories of the tailers that must all be done with a segment before it is
+    /// deleted ahead of its time.
+    pub fn tailers(&self) -> impl Iterator<Item = &str> {
+        names(&self.tailers)
+    }
+
+    /// How old a segment must be before it is deleted ahead of its time.
+    pub fn min_age(&self) -> Duration {
+        duration(self.min_age, Duration::from_secs(60 * 60))
+    }
+
+    fn validate(&self, v: &mut Validation<'_>) {
+        if self.ttl().is_zero() {
+            v.field_error("ttl", "must be positive, was 0ms");
+        }
+        if list(&self.tailers).iter().any(|t| t.as_deref().is_none_or(is_blank)) {
+            v.field_error("tailers", "must not contain a blank entry");
         }
     }
 }
@@ -694,6 +742,41 @@ mod tests {
         let shown = format!("{config:?} {config:#?}");
         assert!(!shown.contains(&key), "{shown}");
         assert!(shown.contains("fingerprint_key: Some(\"******\")"), "{shown}");
+    }
+
+    #[test]
+    fn retention_is_on_unless_set_and_refuses_what_it_cannot_use() {
+        let read = |retention: &str| {
+            let key = "k".repeat(40);
+            let text = format!("storage:\n  journal_security:\n    fingerprint_key: {key}\n{retention}");
+            load(Path::new("server.yaml"), Some(&text), &|_| None)
+        };
+        let shown = |retention: &str| {
+            let config = read(retention).expect("valid");
+            config.effective(&|_| None, 1)["storage"]["retention"].clone()
+        };
+        assert_eq!(shown(""), json!({"ttl": "7d", "tailers": [], "min_age": "1h"}));
+        assert_eq!(
+            shown("  retention:\n    ttl: 36h\n    tailers: [/checkpoints/tailer]\n    min_age: 0s\n"),
+            json!({"ttl": "36h", "tailers": ["/checkpoints/tailer"], "min_age": "0ms"})
+        );
+        for (retention, line) in [
+            (
+                "ttl: 0s",
+                "server.yaml:5:5: storage.retention.ttl: must be positive, was 0ms",
+            ),
+            (
+                "tailers: [a, ' ']",
+                "server.yaml:5:5: storage.retention.tailers: must not contain a blank entry",
+            ),
+            (
+                "poll_interval: 1m",
+                "server.yaml:5:5: storage.retention.poll_interval: unknown option 'poll_interval'; the options here are min_age, tailers, ttl",
+            ),
+        ] {
+            let refused = read(&format!("  retention:\n    {retention}\n")).expect_err(retention);
+            assert_eq!(refused.lines().first().map(String::as_str), Some(line));
+        }
     }
 
     #[test]

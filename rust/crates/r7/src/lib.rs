@@ -198,6 +198,7 @@ fn serve() -> ExitCode {
     let signalled = Arc::new(AtomicU8::new(0));
     let signal = signalled.clone();
     let workers = others.clone();
+    let retention = shared.retention.clone();
     let also = move |gateway: &Arc<reload::Gateway>| {
         // Before anything is served: a signal that nobody waits for ends the process at once,
         // with exchanges open and the journal unsealed
@@ -220,6 +221,13 @@ fn serve() -> ExitCode {
             ));
         };
         threads().push(management::start(management, management_listener, background)?);
+        if let Some(retention) = retention {
+            // Not waited for: a segment it did not get to is there for the next start
+            std::thread::Builder::new()
+                .name("r7-retention".to_owned())
+                .spawn(move || retention.run())
+                .map_err(|e| format!("cannot start a thread: {e}"))?;
+        }
         for (index, listener) in listeners.into_iter().enumerate() {
             let thread = spawn_worker(index + 1, listener, gateway.clone())?;
             threads().push(thread);

@@ -1,6 +1,6 @@
 //! `.r7_checkpoints`: how far a tailer has read each segment, and where the exchanges it still
 //! has open began. The Java tailer's file, a `java.util.Properties` one, which a Rust tailer
-//! carries on from and which the reaper decides by.
+//! carries on from and which the gateway decides by when a segment may go.
 //!
 //! ```text
 //! journal-<shard>-<segment>=<offset>:<next sequence>
@@ -15,7 +15,7 @@ use std::path::Path;
 pub const FILE_NAME: &str = ".r7_checkpoints";
 /// Begins the keys that say where open exchanges began.
 pub const OPEN_PREFIX: &str = "open.";
-/// The offset of a segment read to its end and delivered in full: a reaper may delete it.
+/// The offset of a segment read to its end and delivered in full: it may be deleted.
 pub const FINISHED: i64 = -1;
 
 pub fn segment_key(shard: i32, sequence: i64) -> String {

@@ -236,6 +236,14 @@ impl Report {
                 failure,
             });
         }
+        let swept = shared.retention.as_ref().map(|r| r.swept());
+        let retention = swept.as_ref().map(|swept| {
+            json!({
+                "last_sweep": swept.at.map(instant),
+                "segments_deleted": swept.deleted,
+                "problem": swept.problem,
+            })
+        });
         let (route_configs, components) = live_routes(&runtime);
         let health = GatewayHealth::of(&routes_status, journal_problems, &components);
         let process = Process::now();
@@ -258,7 +266,7 @@ impl Report {
                 "memory": process,
             },
             "connector_statistics": connections,
-            "journaling": {"available_space": available, "shards": shards},
+            "journaling": {"available_space": available, "shards": shards, "retention": retention},
             "route_metrics": metrics,
             "unrouted_requests": unrouted_requests,
             "unrouted_journal": unrouted_journal,
@@ -320,6 +328,14 @@ impl Report {
         for shard in &shards {
             let number = shard.shard.to_string();
             out.sample("r7_journal_bytes_total", &[("shard", &number)], shard.bytes_placed);
+        }
+        if let Some(swept) = &swept {
+            out.metric(
+                "r7_journal_segments_deleted_total",
+                "counter",
+                "Journal segments storage.retention deleted.",
+            )
+            .sample("r7_journal_segments_deleted_total", &[], swept.deleted);
         }
         out.routes(&metrics, &histograms);
         out.components(&components);

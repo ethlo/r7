@@ -82,6 +82,9 @@ fn server_yaml_as_java_reads_it() {
                     continue;
                 }
                 let mut got = config.effective(&lookup, 4);
+                // Only the Rust gateway deletes segments: beside Java's the reaper does
+                let storage = got["storage"].as_object_mut().unwrap();
+                assert!(storage.remove("retention").is_some());
                 let in_file = text.as_deref().is_some_and(|t| t.contains("shard_count"));
                 if !in_file {
                     got["storage"]["shard_count"] = Value::from(CPU_DEFAULT);

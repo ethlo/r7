@@ -217,6 +217,21 @@ fn replace_differing(node: &mut Value) {
     }
 }
 
+/// Takes out what only the Rust gateway has: the reaper's work, which a Java one leaves to the reaper.
+fn take_retention(status: &mut Value) -> Vec<Value> {
+    let system = &mut status["system"];
+    let mut taken: Vec<Value> = ["configuration", "configuration_defaults"]
+        .iter_mut()
+        .filter_map(|of| system[*of]["storage"].as_object_mut()?.shift_remove("retention"))
+        .collect();
+    taken.extend(
+        status["journaling"]
+            .as_object_mut()
+            .and_then(|j| j.shift_remove("retention")),
+    );
+    taken
+}
+
 fn normalised(mut status: Value) -> Value {
     status["system"]["version"] = json!("<version>");
     status["system"]["configuration_defaults"]["storage"]["shard_count"] = json!("<processors>");
@@ -239,7 +254,11 @@ fn status_and_metrics_are_java_s_after_the_same_requests() {
     read("requests.txt").lines().for_each(|request| gateway.send(request));
     // The last exchange completes after its answer has gone out
     std::thread::sleep(Duration::from_millis(200));
-    let status = normalised(gateway.status());
+    let mut status = gateway.status();
+    let settings = json!({"ttl": "7d", "tailers": [], "min_age": "1h"});
+    let swept = json!({"last_sweep": null, "segments_deleted": 0, "problem": null});
+    assert_eq!(take_retention(&mut status), [settings.clone(), settings, swept]);
+    let status = normalised(status);
     let expected: Value = serde_json::from_str(&read("expected-status.json")).expect("JSON");
     let pretty = |value: &Value| serde_json::to_string_pretty(value).expect("JSON");
     // As text, so that what the dashboard lists comes in the same order too
@@ -259,7 +278,7 @@ fn status_and_metrics_are_java_s_after_the_same_requests() {
         .collect();
     let metrics: Vec<String> = metrics
         .lines()
-        .filter(|line| about(line) != "r7_process_resident_bytes")
+        .filter(|line| !["r7_process_resident_bytes", "r7_journal_segments_deleted_total"].contains(&&*about(line)))
         .map(|line| match line.rsplit_once(' ') {
             Some((_, _)) if line.starts_with("r7_info{") => "r7_info{version=\"<version>\"} 1".to_owned(),
             Some((series, _)) if numbers.contains(&series_of(line)) => format!("{series} <number>"),

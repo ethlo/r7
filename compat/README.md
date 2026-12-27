@@ -23,7 +23,7 @@ the change: it is the user-visible part of it.
 | --- | --- |
 | `config/gateway/` | `GatewayConfigCompatTest` (r7-server-blocking) |
 | `config/tailer/` | `TailerConfigCompatTest` (r7-tailer) |
-| `config/reaper/` | `ReaperConfigCompatTest` (r7-reaper) |
+| `config/reaper/` | `ReaperConfigCompatTest` (r7-reaper); Java only: the Rust gateway deletes its own segments, by `storage.retention` in `server.yaml`, which Java refuses |
 | `config/environment.json` | `GatewayConfigCompatTest` |
 | `vectors/` | `CompatVectorsTest` (r7-server-blocking); `yaml-trees.json`: `YamlTreeVectorsTest` (r7-config); `yaml-binding.json`: `YamlBindingVectorsTest` (r7-server-blocking); `url-keys.json`: `OutputsCompatTest` (r7-tailer) |
 | `journal/` | `JournalCompatTest` (r7-tailer) |

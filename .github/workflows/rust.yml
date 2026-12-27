@@ -50,11 +50,11 @@ jobs:
 
       - name: Build
         run: |
-          for image in gateway tailer reaper builder; do
+          for image in gateway tailer builder; do
             docker buildx build -f Dockerfile.rust --target "$image" --load -t "r7-$image:built" .
           done
       - name: Test
-        run: docker/test-images.sh r7-gateway:built r7-tailer:built r7-reaper:built
+        run: docker/test-images.sh r7-gateway:built r7-tailer:built
       - name: Test the builder
         run: docker/test-builder.sh r7-builder:built r7-gateway:built
 

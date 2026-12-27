@@ -1,0 +1,222 @@
+//! Deletes the journal's segments: once they are older than `ttl`, whether anything read them or
+//! not, or earlier once every tailer listed is done with them (`storage.retention`).
+//!
+//! Sealed segments and quarantined ones only. A segment still being written is its shard's,
+//! whatever its age.
+
+use std::collections::HashSet;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use r7_config::human_units::format_duration;
+use r7_config::server::{Environment, Storage};
+use r7_journal::format::{ACTIVE_EXTENSION, CORRUPT_EXTENSION, SEALED_EXTENSION, SegmentName};
+use r7_journal::progress::Progress;
+
+const INTERVAL: Duration = Duration::from_secs(60);
+
+pub struct Retention {
+    journal_dir: PathBuf,
+    ttl: Duration,
+    /// Checkpoint directories.
+    tailers: Vec<PathBuf>,
+    min_age: Duration,
+    told: Mutex<Told>,
+    /// Apart from `told`, which a sweep holds to its end: a disk that hangs must not hang the
+    /// management port as well.
+    swept: Mutex<Swept>,
+}
+
+/// What the log has said already, not to say it in every sweep.
+#[derive(Default)]
+struct Told {
+    of_progress: bool,
+    /// Names that have no age.
+    unknown: HashSet<String>,
+}
+
+/// What the sweeps have come to, for the management port.
+#[derive(Debug, Clone, Default)]
+pub struct Swept {
+    /// When the last one ended.
+    pub at: Option<SystemTime>,
+    /// Segments deleted since the gateway started.
+    pub deleted: u64,
+    /// What the last sweep could not do.
+    pub problem: Option<String>,
+}
+
+impl Retention {
+    pub fn new(config: &Storage, env: Environment<'_>) -> Self {
+        let retention = config.retention();
+        Self {
+            journal_dir: config.work_dir(env).into(),
+            ttl: retention.ttl(),
+            tailers: retention.tailers().map(PathBuf::from).collect(),
+            min_age: retention.min_age(),
+            told: Mutex::default(),
+            swept: Mutex::default(),
+        }
+    }
+
+    /// Sweeps now and every minute, for as long as the process lives. On a thread of its own:
+    /// deleting a large file can take the disk a while.
+    pub fn run(&self) -> ! {
+        tracing::info!("{}", self.describe());
+        loop {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+            self.sweep(i64::try_from(now.as_millis()).unwrap_or(i64::MAX));
+            std::thread::sleep(INTERVAL);
+        }
+    }
+
+    pub fn swept(&self) -> Swept {
+        locked(&self.swept).clone()
+    }
+
+    /// Deletes what is due at `now`, in epoch milliseconds, and says how many segments that was. One
+    /// that cannot be deleted is told and left for the next sweep.
+    pub fn sweep(&self, now: i64) -> usize {
+        let mut told = locked(&self.told);
+        let mut deleted = 0;
+        let (progress, mut problem) = self.progress(&mut told);
+        if let Err(e) = self.delete(now, progress.as_deref(), &mut told, &mut deleted, &mut problem) {
+            let unread = format!("Could not read {}: {e}", self.journal_dir.display());
+            tracing::error!("{unread}");
+            problem = Some(unread);
+        }
+        let mut swept = locked(&self.swept);
+        swept.at = Some(SystemTime::now());
+        swept.deleted += deleted as u64;
+        swept.problem = problem;
+        deleted
+    }
+
+    fn delete(
+        &self,
+        now: i64,
+        progress: Option<&[Progress]>,
+        told: &mut Told,
+        deleted: &mut usize,
+        problem: &mut Option<String>,
+    ) -> io::Result<()> {
+        for entry in std::fs::read_dir(&self.journal_dir)? {
+            let path = entry?.path();
+            // The gateway's names are ASCII
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            let Some((stem, sealed)) = reapable(name) else {
+                continue;
+            };
+            let Some(segment) = SegmentName::parse(stem) else {
+                if told.unknown.insert(name.to_owned()) {
+                    tracing::warn!("The name of {name} does not say how old it is; leaving it alone");
+                }
+                continue;
+            };
+            let older_than = |age: Duration| {
+                // Never the file's own time, which a restore or a copy sets anew
+                let time = segment.last_event.unwrap_or(segment.created);
+                i128::from(now) - i128::from(time) > age.as_millis().cast_signed()
+            };
+            // A quarantined segment is never done with: nothing reads it
+            let done = |tailers: &[Progress]| tailers.iter().all(|t| t.is_done_with(segment.shard, segment.sequence));
+            let why = if older_than(self.ttl) {
+                "older than ttl"
+            } else if sealed && older_than(self.min_age) && progress.is_some_and(done) {
+                "every tailer is done with it"
+            } else {
+                continue;
+            };
+            match std::fs::remove_file(&path) {
+                Ok(()) => {
+                    tracing::info!("Deleted {name}: {why}");
+                    *deleted += 1;
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    let kept = format!("Could not delete {name}, trying again in the next sweep: {e}");
+                    tracing::warn!("{kept}");
+                    *problem = Some(kept);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Every tailer's progress, or why not. Neither when there are no tailers. Without all of them
+    /// nothing is proven, and only age counts.
+    fn progress(&self, told: &mut Told) -> (Option<Vec<Progress>>, Option<String>) {
+        if self.tailers.is_empty() {
+            return (None, None);
+        }
+        let mut all = Vec::with_capacity(self.tailers.len());
+        for tailer in &self.tailers {
+            match Progress::read(tailer) {
+                Ok(progress) => all.push(progress),
+                Err(e) => {
+                    let problem = format!("{}; deleting by age only until there is one", unreadable(tailer, &e));
+                    if !std::mem::replace(&mut told.of_progress, true) {
+                        tracing::warn!("{problem}");
+                    }
+                    return (None, Some(problem));
+                }
+            }
+        }
+        told.of_progress = false;
+        (Some(all), None)
+    }
+
+    fn describe(&self) -> String {
+        let early = if self.tailers.is_empty() {
+            String::new()
+        } else {
+            let tailers: Vec<String> = self.tailers.iter().map(|t| t.display().to_string()).collect();
+            format!(
+                ", or once {} old and done with by the tailers with checkpoints in {}",
+                format_duration(self.min_age),
+                tailers.join(" and ")
+            )
+        };
+        format!(
+            "Deleting the journal segments in {} older than {}{early}",
+            self.journal_dir.display(),
+            format_duration(self.ttl)
+        )
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn unreadable(tailer: &Path, e: &io::Error) -> String {
+    format!("No readable checkpoint file in {} ({e})", tailer.display())
+}
+
+/// The name without its extensions, and whether it is of a sealed segment rather than of a
+/// quarantined one, sealed or not. `None` for any other file.
+fn reapable(name: &str) -> Option<(&str, bool)> {
+    if !name.starts_with("shard-") {
+        return None;
+    }
+    if let Some(stem) = name.strip_suffix(SEALED_EXTENSION) {
+        return Some((stem, true));
+    }
+    // `.corrupt`, or `.corrupt.<n>` where that name was taken
+    let (quarantined, number) = name.rsplit_once(CORRUPT_EXTENSION)?;
+    let numbered = number.strip_prefix('.');
+    if !(number.is_empty() || numbered.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))) {
+        return None;
+    }
+    let sealed = quarantined.strip_suffix(SEALED_EXTENSION);
+    Some((
+        sealed
+            .or_else(|| quarantined.strip_suffix(ACTIVE_EXTENSION))
+            .unwrap_or(quarantined),
+        false,
+    ))
+}
