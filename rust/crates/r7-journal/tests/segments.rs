@@ -440,8 +440,8 @@ fn a_sealed_segment_cut_short_inside_a_fragment_header_reports_the_suffix() {
     );
 }
 
-/// Reads fail past a point, as a device error would.
-struct FailingPast(Vec<u8>, u64);
+/// Reads fail past a point, as a device error would, and are counted.
+struct FailingPast(Vec<u8>, u64, std::cell::Cell<u32>);
 
 impl r7_journal::reader::Source for FailingPast {
     fn len(&self) -> u64 {
@@ -449,6 +449,7 @@ impl r7_journal::reader::Source for FailingPast {
     }
     fn read_at(&self, buf: &mut [u8], at: u64) -> std::io::Result<()> {
         if at + buf.len() as u64 > self.1 {
+            self.2.set(self.2.get() + 1);
             return Err(std::io::Error::other("device error"));
         }
         buf.copy_from_slice(&self.0[at as usize..at as usize + buf.len()]);
@@ -460,8 +461,10 @@ impl r7_journal::reader::Source for FailingPast {
 fn bytes_that_cannot_be_read_stop_the_reading_and_are_not_damage() {
     let dir = temp_dir("read-error");
     let (path, end) = unsealed(&dir, &[b"one", b"two", b"three"]);
-    let source = FailingPast(fs::read(&path).expect("read"), end - 10);
-    let fragments = Fragments::new(&source, end, BLOCK, format::CODEC_NONE);
+    let bytes = fs::read(&path).expect("read");
+    let whole = bytes.len() as u64;
+    let source = FailingPast(bytes, end - 10, Default::default());
+    let fragments = Fragments::new(&source, whole, BLOCK, format::CODEC_NONE);
     let mut seen = 0;
     let scan = r7_journal::reader::scan(&fragments, Tail::Final, |_| seen += 1);
     assert_eq!(seen, 2, "the records before the failure");
@@ -470,6 +473,7 @@ fn bytes_that_cannot_be_read_stop_the_reading_and_are_not_damage() {
         fragments.take_failure().expect("the failure").to_string(),
         "device error"
     );
+    assert_eq!(source.2.get(), 1, "a failing disk is not asked for every later block");
 }
 
 /// A segment written and never sealed, as a stop leaves it.
@@ -696,4 +700,93 @@ fn a_fragment_forged_inside_a_payload_is_never_read_as_framing() {
     assert!(!delivered.contains(&&b"FORGED"[..]), "a forged entry was delivered");
     assert_eq!(delivered.last().copied(), Some(&b"and another"[..]));
     assert!(delivered.contains(&&b"after the boundary"[..]));
+}
+
+/// The segment of `shard` in `dir` holding one batch, compressed and framed correctly, of empty
+/// entries with these Sequences.
+fn batch_of(dir: &Path, sequences: &[u32]) -> Segment {
+    let mut plain = Vec::new();
+    for sequence in sequences {
+        plain.extend_from_slice(&sequence.to_be_bytes());
+        plain.extend_from_slice(&[0; 8]);
+    }
+    let mut content = Vec::new();
+    content.extend_from_slice(&(plain.len() as u32).to_be_bytes());
+    content.extend_from_slice(&(sequences.len() as u32).to_be_bytes());
+    content.extend_from_slice(&zstd::bulk::compress(&plain, 1).expect("compressed"));
+    let mut segment = started(dir, format::CODEC_ZSTD_BATCH);
+    segment.place(&content, sequences.len() as u32).expect("placed");
+    segment
+}
+
+fn started(dir: &Path, codec: u16) -> Segment {
+    let warmed = Provider::new(dir, 1, 1 << 20, false)
+        .expect("provider")
+        .create()
+        .expect("created");
+    Segment::start(warmed, 1 << 20, format::DEFAULT_BLOCK_SIZE, codec).expect("started")
+}
+
+#[test]
+fn nothing_follows_the_highest_sequence_in_a_batch() {
+    let segment = batch_of(&temp_dir("batch-overflow"), &[u32::MAX, 0]);
+    let bytes = fs::read(segment.path()).expect("read");
+    let fragments = Fragments::new(bytes.as_slice(), bytes.len() as u64, BLOCK, format::CODEC_ZSTD_BATCH);
+    assert!(
+        matches!(fragments.read(1024), Read::Damaged { problem, .. } if problem == "batch entry 1 has Sequence 0 after 4294967295")
+    );
+}
+
+/// The count does not start over after the highest Sequence: a duplicate behind it is not read.
+#[test]
+fn a_sequence_no_segment_reaches_stops_the_scan() {
+    let mut segment = started(&temp_dir("sequence-overflow"), format::CODEC_NONE);
+    for sequence in [1u32, u32::MAX, 1] {
+        let mut content = sequence.to_be_bytes().to_vec();
+        content.extend_from_slice(&[0; 8]);
+        segment.place(&content, 1).expect("placed");
+    }
+    let bytes = fs::read(segment.path()).expect("read");
+    let fragments = Fragments::new(bytes.as_slice(), bytes.len() as u64, BLOCK, format::CODEC_NONE);
+    let mut seen = Vec::new();
+    let scan = r7_journal::reader::scan(&fragments, Tail::Uncommitted, |r| {
+        seen.extend(r.entries.iter().map(|e| e.sequence));
+    });
+    assert!(scan.stopped_on_regression);
+    assert_eq!((seen, scan.last_sequence), (vec![1], 1));
+}
+
+#[test]
+fn dropping_the_last_handle_closes_the_shard() {
+    for level in [0, 1] {
+        let dir = temp_dir(&format!("dropped-{level}"));
+        let shard = Shard::open(&ShardConfig {
+            dir: dir.clone(),
+            shard: 0,
+            segment_size: 1 << 20,
+            pre_fault: false,
+            compression_level: level,
+        })
+        .expect("shard opens");
+        let other = shard.clone();
+        shard.append(b"one", b"").expect("appended");
+        drop(shard);
+        other.append(b"two", b"").expect("still open");
+        drop(other);
+
+        let segments = r7_journal::sealed_segments(&dir).expect("listed");
+        assert_eq!(segments.len(), 1, "level {level}");
+        let read = r7_journal::read_segment(&segments[0]).expect("readable");
+        assert_eq!(read.scan.entry_count, 2);
+        let names: Vec<_> = fs::read_dir(&dir)
+            .expect("listed")
+            .map(|e| e.expect("entry").file_name())
+            .collect();
+        assert!(
+            !names
+                .iter()
+                .any(|n| n.to_string_lossy().ends_with(format::ACTIVE_EXTENSION)),
+            "{names:?}"
+        );
+    }
 }

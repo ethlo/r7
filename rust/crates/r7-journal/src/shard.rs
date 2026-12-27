@@ -138,10 +138,11 @@ impl Writer {
         Ok(())
     }
 
-    /// Places one uncompressed entry, its Sequence still zero.
-    fn place_entry(&mut self, content: &[u8]) -> Result<u64, JournalError> {
+    /// Stamps the Sequence of one uncompressed entry, still zero, and places it.
+    fn place_entry(&mut self, content: &mut [u8]) -> Result<u64, JournalError> {
         let segment = self.ensure_capacity(content.len() as u64)?;
-        let placed = place_stamped(segment, content).map_err(JournalError::from);
+        content[..4].copy_from_slice(&segment.next_sequence().to_be_bytes());
+        let placed = segment.place(content, 1).map_err(JournalError::from);
         let taken = self.stop_on_error(placed)?;
         self.signal.signal();
         Ok(taken)
@@ -193,14 +194,6 @@ impl Writer {
         self.warmer.stop();
         sealed
     }
-}
-
-/// Stamps the entry's Sequence and places it.
-fn place_stamped(segment: &mut Segment, content: &[u8]) -> io::Result<u64> {
-    // The content is the caller's; the Sequence goes in a copy of its first word
-    let mut stamped = content.to_vec();
-    stamped[..4].copy_from_slice(&segment.next_sequence().to_be_bytes());
-    segment.place(&stamped, 1)
 }
 
 /// Creates the next segment file ahead of need on its own thread, so a rotation does not wait
@@ -349,10 +342,62 @@ struct Inner {
     bytes_placed: AtomicU64,
 }
 
-/// One shard of the journal. Cheap to clone; every clone writes the same segments.
+/// One shard of the journal. Cheap to clone; every clone writes the same segments. Dropping the
+/// last one closes the shard, as [`Shard::close`] does.
 #[derive(Clone)]
 pub struct Shard {
-    inner: Arc<Inner>,
+    inner: Arc<Owned>,
+}
+
+/// The handles' side of a shard. The writer thread holds [`Inner`] itself, so it does not keep
+/// this alive.
+struct Owned(Arc<Inner>);
+
+impl std::ops::Deref for Owned {
+    type Target = Inner;
+
+    fn deref(&self) -> &Inner {
+        &self.0
+    }
+}
+
+impl Drop for Owned {
+    fn drop(&mut self) {
+        if self.0.batcher.as_ref().is_some_and(|b| lock(&b.state).stopping) {
+            // Closed already, or given up on
+            return;
+        }
+        if let Err(e) = self.0.close() {
+            eprintln!("Journal shard {} could not be closed: {e}", self.0.shard);
+        }
+    }
+}
+
+impl Inner {
+    fn close(&self) -> io::Result<()> {
+        if let Some(batcher) = &self.batcher {
+            {
+                let mut state = lock(&batcher.state);
+                state.stopping = true;
+                batcher.work.notify_all();
+                batcher.stage_free.notify_all();
+            }
+            let done = lock(&batcher.writer_done);
+            let (done, _) = batcher
+                .writer_done_signal
+                .wait_timeout_while(done, SHUTDOWN_TIMEOUT, |done| !*done)
+                .unwrap_or_else(|p| p.into_inner());
+            if !*done {
+                eprintln!(
+                    "Journal shard {}'s writer thread was still placing entries after {} ms; leaving the segment unsealed for recovery.",
+                    self.shard,
+                    SHUTDOWN_TIMEOUT.as_millis()
+                );
+                return Ok(());
+            }
+        }
+        lock(&self.writer).close()
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -396,15 +441,16 @@ impl Shard {
             }),
             work: Condvar::new(),
             stage_free: Condvar::new(),
-            writer_done: Mutex::new(false),
+            // Until the thread starts
+            writer_done: Mutex::new(true),
             writer_done_signal: Condvar::new(),
         });
-        let inner = Arc::new(Inner {
+        let inner = Owned(Arc::new(Inner {
             shard: config.shard,
             writer: Mutex::new(writer),
             batcher,
             bytes_placed: AtomicU64::new(0),
-        });
+        }));
         // The writer starts the first segment now, as Java's does, so a journal that cannot
         // create one fails at startup rather than on the first request
         lock(&inner.writer).ensure_capacity(1).map_err(|e| match e {
@@ -412,12 +458,19 @@ impl Shard {
             other => io::Error::other(other.to_string()),
         })?;
         if inner.batcher.is_some() {
-            let shard = Arc::clone(&inner);
+            let shard = Arc::clone(&inner.0);
+            let done = |done| {
+                if let Some(batcher) = &inner.batcher {
+                    *lock(&batcher.writer_done) = done;
+                }
+            };
+            done(false);
             std::thread::Builder::new()
                 .name(format!("r7-journal-writer-{}", config.shard))
-                .spawn(move || run_writer(&shard))?;
+                .spawn(move || run_writer(&shard))
+                .inspect_err(|_| done(true))?;
         }
-        Ok(Shard { inner })
+        Ok(Shard { inner: Arc::new(inner) })
     }
 
     /// Whether entries are batched, so bodies must be cut into [`BODY_PIECE`]s.
@@ -451,7 +504,7 @@ impl Shard {
         let Some(batcher) = &self.inner.batcher else {
             let mut content = Vec::with_capacity(length);
             push_entry(&mut content, fb, raw);
-            let taken = lock(&self.inner.writer).place_entry(&content)?;
+            let taken = lock(&self.inner.writer).place_entry(&mut content)?;
             self.inner.bytes_placed.fetch_add(taken, Ordering::Relaxed);
             return Ok(length);
         };
@@ -553,28 +606,7 @@ impl Shard {
 
     /// Places what is staged, seals the active segment and stops. Later entries are refused.
     pub fn close(&self) -> io::Result<()> {
-        if let Some(batcher) = &self.inner.batcher {
-            {
-                let mut state = lock(&batcher.state);
-                state.stopping = true;
-                batcher.work.notify_all();
-                batcher.stage_free.notify_all();
-            }
-            let done = lock(&batcher.writer_done);
-            let (done, _) = batcher
-                .writer_done_signal
-                .wait_timeout_while(done, SHUTDOWN_TIMEOUT, |done| !*done)
-                .unwrap_or_else(|p| p.into_inner());
-            if !*done {
-                eprintln!(
-                    "Journal shard {}'s writer thread was still placing entries after {} ms; leaving the segment unsealed for recovery.",
-                    self.inner.shard,
-                    SHUTDOWN_TIMEOUT.as_millis()
-                );
-                return Ok(());
-            }
-        }
-        lock(&self.inner.writer).close()
+        self.inner.close()
     }
 
     /// The active segment's path and write position, for tests.
