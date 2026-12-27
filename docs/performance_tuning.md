@@ -10,6 +10,8 @@ the same host) and are there to show direction and size, not to promise throughp
 before and after with `benchmark/run.sh` (see [Benchmarks](benchmarks.md)); only the
 passthrough-relative deltas carry over to other hardware.
 
+This page is written for the JVM images. [The Rust images](rust.md#tuning) says which parts hold for those.
+
 ---
 
 ## Journal storage: `shard_count`, `pre_fault` and where segments live
