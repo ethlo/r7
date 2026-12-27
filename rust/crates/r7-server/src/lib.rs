@@ -33,3 +33,5 @@ pub mod tls;
 pub mod upstream;
 pub mod watch;
 pub mod workers;
+
+pub use pipeline::extension;

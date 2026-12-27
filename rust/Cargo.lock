@@ -333,6 +333,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-plugin"
+version = "0.1.0"
+dependencies = [
+ "r7",
+ "serde",
+]
+
+[[package]]
 name = "fancy-regex"
 version = "0.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -999,9 +1007,11 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 name = "r7"
 version = "0.1.0"
 dependencies = [
+ "http",
  "mimalloc",
  "r7-core",
  "r7-server",
+ "serde",
  "serde_json",
  "tokio",
 ]

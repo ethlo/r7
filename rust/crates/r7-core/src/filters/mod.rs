@@ -9,6 +9,7 @@ use r7_config::validation::Validation;
 use r7_config::yaml::Node;
 use serde::de::DeserializeOwned;
 
+use crate::extensions::{self, Instance};
 use crate::predicates::closest_within_five;
 
 /// Where a filter is declared: one instance for everything beneath it.
@@ -29,7 +30,9 @@ impl DeclarationLevel {
     }
 }
 
-/// Every filter's name, sorted, as the unknown-filter message lists them.
+pub const ALL_LEVELS: &[DeclarationLevel] = &[DeclarationLevel::Root, DeclarationLevel::Group, DeclarationLevel::Route];
+
+/// Every filter of r7's own by name, sorted, as the unknown-filter message lists them.
 pub const NAMES: [&str; 33] = [
     "AddCorrelationId",
     "AddQueryParameter",
@@ -68,13 +71,16 @@ pub const NAMES: [&str; 33] = [
 
 /// Whether `name` is a filter, or the problem naming it is.
 pub fn known(name: &str) -> Result<(), String> {
-    if NAMES.contains(&name) {
+    let mut names = NAMES.to_vec();
+    names.extend(extensions::filters().iter().map(|f| f.name));
+    if names.contains(&name) {
         return Ok(());
     }
-    let suggestion = closest_within_five(name, &NAMES).map_or_else(String::new, |c| format!(" Did you mean '{c}'?"));
+    names.sort_unstable();
+    let suggestion = closest_within_five(name, &names).map_or_else(String::new, |c| format!(" Did you mean '{c}'?"));
     Err(format!(
         "Unknown filter: '{name}'.{suggestion} Available filters are: {}",
-        NAMES.join(", ")
+        names.join(", ")
     ))
 }
 
@@ -83,7 +89,7 @@ pub fn levels(name: &str) -> &'static [DeclarationLevel] {
     match name {
         // Its state belongs to one upstream
         "CircuitBreaker" => &[DeclarationLevel::Route],
-        _ => &[DeclarationLevel::Root, DeclarationLevel::Group, DeclarationLevel::Route],
+        _ => extensions::filter(name).map_or(ALL_LEVELS, |f| f.levels),
     }
 }
 
@@ -99,6 +105,8 @@ pub struct Filter {
     pub sets_query: bool,
     /// The one line the management view shows for it, any secret masked: Java's `summary()`.
     pub summary: String,
+    /// The filter itself, when it is not one of r7's own.
+    pub extension: Option<Instance>,
 }
 
 impl std::fmt::Debug for Filter {
@@ -130,6 +138,16 @@ pub fn create(name: &str, args: &Node, v: &mut Validation) -> Option<Filter> {
     if let Err(message) = known(name) {
         v.error(None, message);
         return None;
+    }
+    if let Some(extension) = extensions::filter(name) {
+        let (instance, summary) = (extension.create)(args, v)?;
+        return Some(Filter {
+            name: name.to_owned(),
+            args: std::sync::Arc::new(args.clone()),
+            sets_query: false,
+            summary,
+            extension: Some(instance),
+        });
     }
     use configs::*;
     let (sets_query, summary) = match name {
@@ -167,6 +185,7 @@ pub fn create(name: &str, args: &Node, v: &mut Validation) -> Option<Filter> {
         args: std::sync::Arc::new(args.clone()),
         sets_query,
         summary,
+        extension: None,
     })
 }
 

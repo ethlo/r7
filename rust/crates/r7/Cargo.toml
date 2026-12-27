@@ -1,6 +1,6 @@
 [package]
 name = "r7"
-description = "The r7 gateway binary"
+description = "The r7 gateway: the program, and the library to build it with filters of your own"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+http = "1"
 r7-core = { path = "../r7-core" }
 r7-server = { path = "../r7-server" }
 tokio = { version = "1.55", features = ["net", "rt", "signal"] }
@@ -17,6 +18,7 @@ tokio = { version = "1.55", features = ["net", "rt", "signal"] }
 mimalloc = { version = "0.1", default-features = false }
 
 [dev-dependencies]
+serde.workspace = true
 serde_json.workspace = true
 
 [lints]

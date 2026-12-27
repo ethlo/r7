@@ -1,0 +1,13 @@
+[package]
+name = "example-plugin"
+description = "A filter and a predicate that are not r7's own, as docs/extensibility.md explains them"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+r7 = { git = "https://github.com/ethlo/r7" }
+serde = { version = "1", features = ["derive"] }
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -3,15 +3,18 @@
 //! the responses, draw a `Sample` and read why a request went unrouted.
 
 use std::cell::Cell;
+use std::sync::Arc;
 
 use r7_core::build::JournalRule as BuiltRule;
 use r7_core::predicates::{Condition, Leg, Predicate, UnroutedReason};
 use r7_journal::events::Level;
 
+use crate::extension::{self, AnyResponsePredicate};
 use crate::headers::Headers;
 use crate::matching::{self, OverBudget, Pattern, Pred, RequestView};
 
 /// A response a condition can look at.
+#[derive(Clone, Copy)]
 pub struct ResponseView<'a> {
     pub status: u16,
     pub headers: &'a Headers,
@@ -36,9 +39,17 @@ impl RuleInput<'_> {
 
 pub enum ResponsePred {
     HasHeader(String),
-    Header { name: String, value: String },
-    MatchHeader { name: String, pattern: Pattern },
+    Header {
+        name: String,
+        value: String,
+    },
+    MatchHeader {
+        name: String,
+        pattern: Pattern,
+    },
     Status(Vec<(u16, u16)>),
+    /// Not one of r7's own
+    Extension(Arc<dyn AnyResponsePredicate>),
 }
 
 impl ResponsePred {
@@ -59,6 +70,7 @@ impl ResponsePred {
             ResponsePred::Status(ranges) => ranges
                 .iter()
                 .any(|&(low, high)| (low..=high).contains(&response.status)),
+            ResponsePred::Extension(predicate) => predicate.test(&extension::Response::new(*response)),
         })
     }
 }
@@ -96,6 +108,9 @@ impl RuleCond {
                         pattern: Pattern::new(regexp)?,
                     },
                     Predicate::Status { ranges, .. } => ResponsePred::Status(ranges.clone()),
+                    Predicate::Extension(extension) => {
+                        ResponsePred::Extension(extension::running(&extension.instance)?)
+                    }
                     other => return Err(format!("the {} predicate does not test a response", other.name())),
                 },
                 *leg,

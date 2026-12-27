@@ -13,6 +13,7 @@ use r7_core::filters::Filter;
 use r7_core::filters::configs;
 use r7_core::filters::template::{self, Groups, Part};
 
+use crate::extension::{self, AnyFilter};
 use crate::matching::{OverBudget, Pattern};
 use crate::metrics::Registry;
 use crate::report::ComponentStatus;
@@ -164,6 +165,8 @@ pub enum RtFilter {
         parts: Vec<Part>,
         status: u16,
     },
+    /// Not one of r7's own
+    Extension(Arc<dyn AnyFilter>),
 }
 
 impl std::fmt::Debug for RtFilter {
@@ -191,6 +194,9 @@ impl RtFilter {
     pub fn build(filter: &Filter, metrics: &Arc<Registry>) -> Result<Self, String> {
         fn bind<T: DeserializeOwned>(filter: &Filter) -> Result<T, String> {
             bind_value(&filter.args, None).map_err(|p| format!("{}: {}", filter.name, p.message))
+        }
+        if let Some(extension) = &filter.extension {
+            return extension::running(extension).map(RtFilter::Extension);
         }
         let pair = |c: configs::HeaderValue| (text(c.name), text(c.value));
         let named = || bind::<configs::NameOnly>(filter).map(|c| text(c.name));
@@ -412,6 +418,7 @@ impl RtFilter {
         match self {
             RtFilter::CircuitBreaker(breaker) => Some(breaker.status()),
             RtFilter::RateLimiter(limiter) => Some(limiter.status()),
+            RtFilter::Extension(filter) => filter.status(),
             _ => None,
         }
     }
@@ -419,6 +426,7 @@ impl RtFilter {
     /// The filter's name in routes.yaml.
     pub fn name(&self) -> &'static str {
         match self {
+            RtFilter::Extension(filter) => filter.name(),
             RtFilter::BasicAuth(_) => "BasicAuth",
             RtFilter::StaticContent(_) => "StaticContent",
             RtFilter::JwtAuth(_) => "JwtAuth",
@@ -461,7 +469,8 @@ impl RtFilter {
     pub fn on_client_request(&self) -> bool {
         matches!(
             self,
-            RtFilter::RequestSizeLimit { .. }
+            RtFilter::Extension(_)
+                | RtFilter::RequestSizeLimit { .. }
                 | RtFilter::ReturnResponse { .. }
                 | RtFilter::Require { .. }
                 | RtFilter::Cors(_)
@@ -476,14 +485,18 @@ impl RtFilter {
 
     /// Judges the exchange once it is over (`CompletedGatewayFilter`).
     pub fn on_completed(&self) -> bool {
-        matches!(self, RtFilter::CircuitBreaker(_) | RtFilter::SimpleMetrics(_))
+        matches!(
+            self,
+            RtFilter::CircuitBreaker(_) | RtFilter::SimpleMetrics(_) | RtFilter::Extension(_)
+        )
     }
 
     /// Runs on the upstream request (`UpstreamRequestGatewayFilter`).
     pub fn on_upstream_request(&self) -> bool {
         matches!(
             self,
-            RtFilter::StripPathPrefix { .. }
+            RtFilter::Extension(_)
+                | RtFilter::StripPathPrefix { .. }
                 | RtFilter::AddRequestHeader { .. }
                 | RtFilter::SetRequestHeader { .. }
                 | RtFilter::RemoveRequestHeader { .. }
@@ -504,7 +517,8 @@ impl RtFilter {
     pub fn on_response(&self) -> bool {
         matches!(
             self,
-            RtFilter::AddResponseHeader { .. }
+            RtFilter::Extension(_)
+                | RtFilter::AddResponseHeader { .. }
                 | RtFilter::SetResponseHeader { .. }
                 | RtFilter::RemoveResponseHeader { .. }
                 | RtFilter::SetStatus { .. }

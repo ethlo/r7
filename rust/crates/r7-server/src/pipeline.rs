@@ -58,6 +58,10 @@ const REGEX_BUDGET_EXCEEDED: &str =
 const AMBIGUOUS_PATH: &str = "Bad Request: ambiguous request path";
 const UNSUPPORTED_TRANSFER_ENCODING: &str = "Bad Request: Transfer-Encoding must be exactly 'chunked'";
 
+pub mod extension;
+
+use extension::{ClientRequest, ClientResponse, Kept, UpstreamRequest};
+
 /// A filter's answer in place of the upstream's (`ShortCircuitGatewayResponse`).
 struct ShortCircuit {
     status: u16,
@@ -151,6 +155,8 @@ pub struct Exchange {
     matched: Option<Arc<Route>>,
     /// The `SimpleMetrics` that count this exchange as active, by address
     counted: Vec<usize>,
+    /// What extensions hand to each other
+    attachments: http::Extensions,
     /// Whether the completed filters were handed this exchange: they are told of it once
     completed: bool,
     /// The switch to another protocol, as the route's metrics count it
@@ -278,6 +284,7 @@ impl Exchange {
             idle_timeout: std::time::Duration::from_secs(30),
             short: None,
             response_route: None,
+            attachments: http::Extensions::new(),
             completed: false,
             matched: None,
             counted: Vec::new(),
@@ -328,6 +335,7 @@ impl Exchange {
                         counters.responded(std::time::SystemTime::now());
                     }
                 }
+                RtFilter::Extension(extension) => extension.on_client_response(&mut ClientResponse(self)),
                 RtFilter::Cors(cors) => cors_response(&self.client_headers, &mut self.response, cors),
                 RtFilter::RateLimiter(limiter) => {
                     let key = Arc::as_ptr(filter) as usize;
@@ -491,6 +499,8 @@ impl Exchange {
             .iter()
             .any(|f| matches!(**f, RtFilter::SimpleMetrics(_)));
         self.completed = true;
+        let extended = route.completed.iter().any(|f| matches!(**f, RtFilter::Extension(_)));
+        let kept = extended.then(|| Kept::of(self));
         let started = std::mem::take(&mut self.counted);
         let counted = self
             .matched
@@ -517,6 +527,7 @@ impl Exchange {
             own_answer: self.own_answer,
             journal,
             relayed: self.relayed,
+            kept,
         }
     }
 
@@ -547,6 +558,32 @@ impl Exchange {
         self.faulted = true;
         self.response_route = Some(route.clone());
         self.send_own(500, UNEXPECTED_ERROR)
+    }
+
+    /// r7's own 500 where an extension, or r7 itself, panicked: in a filter stage, or while the
+    /// response was being finalised, so nothing of that response is kept.
+    fn failed(&mut self) -> Response<RtBody> {
+        eprintln!("Request {}: failed unexpectedly", self.request_id);
+        self.discard_response();
+        self.own_answer = true;
+        self.upstream_failed = false;
+        self.send_own(500, UNEXPECTED_ERROR)
+    }
+
+    /// Before an answer of r7's own that takes the place of a response a filter failed on. No
+    /// response filter runs (again).
+    fn discard_response(&mut self) {
+        self.faulted = true;
+        self.committed = false;
+        self.relayed = false;
+        self.upgraded = false;
+        self.length_unknown = false;
+        self.short = None;
+        self.tunnels.clear();
+        self.response = Headers::new();
+        if let Some((_, _, relayed)) = self.recording.as_mut().and_then(|r| r.upstream.as_mut()) {
+            *relayed = false;
+        }
     }
 
     /// `refuse`: the connection closes after the answer.
@@ -740,9 +777,26 @@ pub async fn handle(rt: &Runtime, request: Request<Incoming>, peer: SocketAddr) 
     ex.idle_timeout = rt.settings.idle_timeout;
     let response = match within_limits(rt, &mut ex) {
         Some(refused) => refused,
-        None => pipeline(rt, &mut ex).await,
+        None => match unless_it_panics(pipeline(rt, &mut ex)).await {
+            Some(response) => response,
+            None => ex.failed(),
+        },
     };
     (response, ex.served())
+}
+
+/// What `future` ends with; `None` once it panics, which the panic's own message reports.
+async fn unless_it_panics<F: Future>(future: F) -> Option<F::Output> {
+    let mut future = std::pin::pin!(future);
+    std::future::poll_fn(|cx| {
+        // Nothing of the future is used after a panic, and the exchange is answered from scratch
+        let polled = std::panic::AssertUnwindSafe(|| future.as_mut().poll(cx));
+        match std::panic::catch_unwind(polled) {
+            Ok(poll) => poll.map(Some),
+            Err(_) => std::task::Poll::Ready(None),
+        }
+    })
+    .await
 }
 
 fn within_limits(rt: &Runtime, ex: &mut Exchange) -> Option<Response<RtBody>> {
@@ -784,7 +838,14 @@ impl Drop for Exchange {
         self.set_text_plain();
         self.relayed = false;
         self.upgraded = false;
-        if !self.commit() {
+        // A panic out of a drop could end the process
+        let committed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.commit()));
+        let recorded = committed.unwrap_or_else(|_| {
+            self.discard_response();
+            self.set_text_plain();
+            self.commit()
+        });
+        if !recorded {
             self.recording = None;
         }
         let journal = self.finished();
@@ -995,6 +1056,11 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> Opti
                             body: b"Service Unavailable".to_vec(),
                         });
                     }
+                }
+            }
+            RtFilter::Extension(extension) => {
+                if let Err(answer) = extension.on_client_request(&mut ClientRequest(ex)).await {
+                    answer.give(ex);
                 }
             }
             RtFilter::SimpleMetrics(metrics) => {
@@ -1408,6 +1474,11 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
             RtFilter::RemoveRequestCookie { name } => params::remove_cookie(&mut ex.headers, name),
             RtFilter::InjectBasicAuth { header } => ex.headers.set("Authorization", header.as_str()),
             RtFilter::JwtAuth(auth) => auth.on_upstream_request(&mut ex.headers, ex.jwt_claims.as_deref()),
+            RtFilter::Extension(extension) => {
+                if let Err(answer) = extension.on_upstream_request(&mut UpstreamRequest(ex)).await {
+                    answer.give(ex);
+                }
+            }
             RtFilter::StaticContent(content) => return Next::Done(serve_static(ex, route, content.clone()).await),
             RtFilter::AddCorrelationId { trust_incoming } => {
                 let resolved = match ex.headers.first(X_CORRELATION_ID) {
