@@ -629,8 +629,8 @@ volumes:
 
 ### In the Rust gateway
 
-The [Rust gateway](rust.md) deletes its own segments, and there is no reaper beside it. What `reaper.yaml` says goes into its
-`server.yaml`, with the same meaning and the same defaults:
+The [Rust gateway](rust.md) deletes its own segments, and there is no reaper beside it. Three settings of `reaper.yaml` go
+into its `server.yaml`, with the same meaning and the same defaults:
 
 <!-- docs-check: skip -->
 ```yaml title="server.yaml"
@@ -642,7 +642,7 @@ storage:
     min_age: 1h
 ```
 
-`journal_dir` is the gateway's own `work_dir`, and it looks at start and every minute. It deletes by `ttl` without
+The other two are gone: the directory is the gateway's own `work_dir`, and it looks at start and every minute. It deletes by `ttl` without
 any of this set. The tailer still mounts the journal read-only; the gateway mounts the tailers' checkpoints read-only,
 and writes nothing of theirs.
 

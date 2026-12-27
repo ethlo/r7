@@ -46,9 +46,10 @@ volumes:
 
 ## Switching
 
-1. **Move `reaper.yaml` into `server.yaml`**, as [`storage.retention`](journaling.md#in-the-rust-gateway), and take the
-   reaper out. The gateway deletes segments older than 7 days unless told otherwise: if your `ttl` is longer, set
-   it before the Rust gateway starts on that journal.
+1. **Move `ttl`, `tailers` and `min_age` from `reaper.yaml` to [`storage.retention`](journaling.md#in-the-rust-gateway) in
+   `server.yaml`**, and take the reaper out. Its `journal_dir` and `poll_interval` have no place there. The gateway deletes
+   segments older than 7 days unless told otherwise: if your `ttl` is longer, set it before the Rust gateway starts on
+   that journal.
 2. Check your configuration:
 
     ```bash
