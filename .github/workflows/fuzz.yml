@@ -46,9 +46,10 @@ jobs:
       - name: Seeds from compat/
         run: cargo run --locked --manifest-path ../Cargo.toml -p r7-fuzz --bin r7-fuzz-seeds -- corpus
 
+      # -a: arithmetic that overflows is a failure here, where a release build would wrap
       - name: Fuzz
         run: >
-          cargo +nightly fuzz run -O ${{ matrix.target }} --
+          cargo +nightly fuzz run -O -a ${{ matrix.target }} --
           -max_total_time=${SECONDS_PER_TARGET} -rss_limit_mb=4096 -timeout=20
 
       - name: Keep the input that failed
