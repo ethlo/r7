@@ -2,7 +2,9 @@
 
 This file is r7's evidence for the claim *self-assessed against OWASP ASVS 5.0.0, Level 2*. It lists every Level 1 and Level 2 requirement, 253 in total. Each row gives the requirement's status and its evidence: the control that meets it, the reason it does not apply, or what still has to happen before it is met.
 
-The point is transparency, not a clean sheet: an Accepted row is a legitimate outcome when its reason is written down. This is a working document, not yet a claim. It becomes one when every **Gap** and **Partial** row is closed or turned into a recorded decision, and someone outside the project has reviewed the evidence. Keep it current: a PR that removes a control, or adds a feature that brings a chapter into scope, updates the rows it touches. A JWT filter, for example, would bring V9 into scope.
+The point is transparency, not a clean sheet: an Accepted row is a legitimate outcome when its reason is written down. This is a working document, not yet a claim. It becomes one when every **Gap** and **Partial** row is closed or turned into a recorded decision, and someone outside the project has reviewed the evidence. Keep it current: a PR that removes a control, or adds a feature that brings a chapter into scope, updates the rows it touches.
+
+The evidence here is that of the Java gateway. [`asvs-l2-rust.md`](asvs-l2-rust.md) has the rows whose evidence is different in Rust.
 
 ## Scope and assumptions
 
@@ -31,19 +33,19 @@ The point is transparency, not a clean sheet: an Accepted row is a legitimate ou
 | V3 Web Frontend Security | 5 |  |  |  | 13 | 1 |
 | V4 API and Web Service | 2 |  |  | 1 | 2 | 5 |
 | V5 File Handling | 3 |  |  |  |  | 6 |
-| V6 Authentication | 4 |  |  | 2 | 1 | 28 |
+| V6 Authentication | 6 |  |  | 2 | 2 | 25 |
 | V7 Session Management |  |  |  |  |  | 18 |
 | V8 Authorization | 2 |  |  |  | 1 | 4 |
-| V9 Self-contained Tokens |  |  |  |  |  | 7 |
-| V10 OAuth and OIDC |  |  |  |  |  | 29 |
-| V11 Cryptography | 5 | 2 |  | 1 |  | 6 |
+| V9 Self-contained Tokens | 6 |  |  |  | 1 |  |
+| V10 OAuth and OIDC | 3 |  |  |  | 2 | 24 |
+| V11 Cryptography | 5 | 2 |  | 2 | 1 | 4 |
 | V12 Secure Communication | 1 |  |  | 2 | 5 | 1 |
-| V13 Configuration | 5 | 1 |  | 1 | 6 |  |
+| V13 Configuration | 3 | 3 |  | 1 | 6 |  |
 | V14 Data Protection | 4 | 2 |  | 1 | 1 | 1 |
 | V15 Secure Coding and Architecture | 9 | 4 |  |  |  |  |
 | V16 Security Logging and Error Handling | 8 | 2 |  |  | 6 |  |
 | V17 WebRTC |  |  |  |  |  | 7 |
-| **Total** | **65** | **14** | **0** | **8** | **36** | **130** |
+| **Total** | **74** | **16** | **0** | **9** | **41** | **113** |
 
 ## Gaps
 
@@ -67,6 +69,7 @@ Also recorded:
 - **Accepted:** the listener is plaintext and `BasicAuth` is single-factor (V12.2.1, V12.3.1, V4.4.1, V6.3.3); see Scope.
 - **Accepted:** each `BasicAuth` filter instance caches SHA-256 digests of verified credentials in memory, up to 1,024 per instance, to avoid a bcrypt round per request (V14.2.2).
 - **Accepted:** only static credentials towards upstreams (V13.2.1), and bcrypt's 72-byte password limit (V6.2.8).
+- **Accepted:** 2,048-bit RSA keys, about 112 bits of security, from identity providers and in certificates (V11.2.3).
 - **Roadmap:** fuzzing the journal decoder and the request guards with Jazzer moves V1.4.1 and V1.4.2 to Met. Publishing an SBOM with each image moves V15.1.2 to Met, and scanning the container base images moves V15.2.1 to Met.
 
 ## V1 Encoding and Sanitization
@@ -176,7 +179,7 @@ Also recorded:
 |---|---|---|---|---|
 | V6.1.1 | 1 | Documented anti-brute-force controls | Met | `docs/config.md` says `BasicAuth` has no lockout, and shows a `RateLimiter` before it and journaling of failed logins with an `on_response` rule on `Status` ([#74](https://github.com/ethlo/r7/pull/74)). It also documents the bcrypt concurrency cap ([#47](https://github.com/ethlo/r7/pull/47)). |
 | V6.1.2 | 2 | Context-specific password blocklist | N/A | `BasicAuth` checks configured bcrypt hashes; there is no user store, registration, password change or recovery. Credential policy belongs to whoever generates the hashes. |
-| V6.1.3 | 2 | All authentication pathways documented | Met | `BasicAuth` is the only authenticator. |
+| V6.1.3 | 2 | All authentication pathways documented | Met | `BasicAuth` and `JwtAuth` are the only authenticators, both in `docs/config.md`. |
 | V6.2.1 | 1 | Password length at least 8 | N/A | `BasicAuth` checks configured bcrypt hashes; there is no user store, registration, password change or recovery. Credential policy belongs to whoever generates the hashes. |
 | V6.2.2 | 1 | Users can change passwords | N/A | `BasicAuth` checks configured bcrypt hashes; there is no user store, registration, password change or recovery. Credential policy belongs to whoever generates the hashes. |
 | V6.2.3 | 1 | Password change needs the current password | N/A | `BasicAuth` checks configured bcrypt hashes; there is no user store, registration, password change or recovery. Credential policy belongs to whoever generates the hashes. |
@@ -205,10 +208,10 @@ Also recorded:
 | V6.6.1 | 2 | PSTN OTP restrictions | N/A | r7 has no OTP or out-of-band factors. |
 | V6.6.2 | 2 | Out-of-band codes bound to the request | N/A | r7 has no OTP or out-of-band factors. |
 | V6.6.3 | 2 | Out-of-band code brute force | N/A | r7 has no OTP or out-of-band factors. |
-| V6.8.1 | 2 | Identity not spoofable across IdPs | N/A | r7 does not federate identity. |
-| V6.8.2 | 2 | Assertion signatures validated | N/A | r7 does not federate identity. |
-| V6.8.3 | 2 | SAML assertions used once | N/A | r7 does not federate identity. |
-| V6.8.4 | 2 | Authentication strength from the IdP verified | N/A | r7 does not federate identity. |
+| V6.8.1 | 2 | Identity not spoofable across IdPs | Met | `JwtAuth` accepts a token only when its `iss` equals a configured issuer exactly, and verifies it with that issuer's keys alone, so one identity provider cannot vouch for another's users. The journal records the issuer with every identity, and the docs tell upstreams to key users on issuer and subject (`JwtAuthFactoryTest`). |
+| V6.8.2 | 2 | Assertion signatures validated | Met | `JwtAuth` verifies the signature of every token; one without a signature is refused (V9.1.1). |
+| V6.8.3 | 2 | SAML assertions used once | N/A | No SAML. |
+| V6.8.4 | 2 | Authentication strength from the IdP verified | Operator | `JwtAuth` does not judge how a user signed in. `forward_claims_as_headers` can hand a claim such as `acr` to the upstream that needs to know. |
 
 ## V7 Session Management
 
@@ -245,7 +248,7 @@ Not applicable: r7 is stateless: no sessions or session tokens. `BasicAuth` veri
 |---|---|---|---|---|
 | V8.1.1 | 1 | Documented function- and data-level authorisation rules | Met | Route predicates and filters are the function-level rules, declared in `routes.yaml`, with first-match semantics specified in `docs/config.md` §3. Data-level rules are the upstream's. |
 | V8.1.2 | 2 | Documented field-level rules | N/A | r7 does not inspect payloads. |
-| V8.2.1 | 1 | Function-level access needs explicit permission | Operator | A route is public unless the operator puts `BasicAuth` or a `Require*` filter on it. Where they do, the check holds: ambiguous paths that could match one route and reach another are refused ([#39](https://github.com/ethlo/r7/pull/39), [#40](https://github.com/ethlo/r7/pull/40)), fallback routes carry the matched route's filters ([#41](https://github.com/ethlo/r7/pull/41), `FallbackValidationTest`, `BasicAuthFallbackTest`), and no match is 404. |
+| V8.2.1 | 1 | Function-level access needs explicit permission | Operator | A route is public unless the operator puts `BasicAuth`, `JwtAuth` or a `Require*` filter on it. Where they do, the check holds: ambiguous paths that could match one route and reach another are refused ([#39](https://github.com/ethlo/r7/pull/39), [#40](https://github.com/ethlo/r7/pull/40)), fallback routes carry the matched route's filters ([#41](https://github.com/ethlo/r7/pull/41), `FallbackValidationTest`, `BasicAuthFallbackTest`), and no match is 404. |
 | V8.2.2 | 1 | Data-specific access (IDOR) | N/A | The upstream's. |
 | V8.2.3 | 2 | Field-level access | N/A | The upstream's. |
 | V8.3.1 | 1 | Authorisation at a trusted layer | Met | Enforced in the gateway on the decoded, guarded request, never from client-controlled hints (`X-Forwarded-*` stripped, [#43](https://github.com/ethlo/r7/pull/43)). |
@@ -253,38 +256,39 @@ Not applicable: r7 is stateless: no sessions or session tokens. `BasicAuth` veri
 
 ## V9 Self-contained Tokens
 
-Not applicable: r7 has no JWT or other token validation. A token-validating filter would bring this chapter into scope.
+`JwtAuth` verifies access tokens. r7 issues none.
 
-<details><summary>7 requirements</summary>
-
-| ID | L | Requirement |
-|---|---|---|
-| V9.1.1 | 1 | Token signature validated |
-| V9.1.2 | 1 | Algorithm allowlist |
-| V9.1.3 | 1 | Trusted key sources |
-| V9.2.1 | 1 | Validity window checked |
-| V9.2.2 | 2 | Token type checked |
-| V9.2.3 | 2 | Audience checked |
-| V9.2.4 | 2 | Audience restriction per issuer key |
-
-</details>
+| ID | L | Requirement | Status | Evidence |
+|---|---|---|---|---|
+| V9.1.1 | 1 | Token signature validated | Met | Every token's signature is verified before a claim is used, except `iss`, which only chooses the keys (`JwtAuthFactoryTest`). |
+| V9.1.2 | 1 | Algorithm allowlist | Met | RS, PS and ES with 256 to 512 bits. `none`, HMAC and encrypted tokens are refused, so a public key can never be taken for an HMAC secret. |
+| V9.1.3 | 1 | Trusted key sources | Met | Keys come only from the configured `jwks_url`, over `https` (plain `http` for a loopback host only). `jku`, `x5u` and `jwk` in a token are ignored. |
+| V9.2.1 | 1 | Validity window checked | Met | `exp` is required and `nbf` honoured, with a clock skew of 60 s by default and 300 s at most. |
+| V9.2.2 | 2 | Token type checked | Operator | The type must be `JWT`, `at+jwt` or absent. Many identity providers mark ID tokens `JWT` too, so what tells an access token apart is an `audience` that only access tokens carry, which is the operator's to choose. |
+| V9.2.3 | 2 | Audience checked | Met | `audience` is a required setting, and the token's `aud` must contain it. |
+| V9.2.4 | 2 | Audience restriction per issuer key | Met | A token without an audience is refused. The docs say why: an identity provider signs the tokens of all its clients with the same keys. |
 
 ## V10 OAuth and OIDC
 
-Not applicable: r7 is not an OAuth client, resource server or authorisation server.
+With `JwtAuth`, r7 is a resource server's front door. It is not an OAuth client or an authorisation server.
 
-<details><summary>29 requirements</summary>
+| ID | L | Requirement | Status | Evidence |
+|---|---|---|---|---|
+| V10.1.1 | 2 | Tokens only to components that need them | Met | `JwtAuth` takes the verified token off the request; `forward_credentials` passes it on where an upstream needs it. |
+| V10.3.1 | 2 | Resource server audience check | Met | V9.2.3. |
+| V10.3.2 | 2 | Delegated authorisation from claims | Operator | r7 does not decide by scope. The upstream does, from the claims forwarded to it. |
+| V10.3.3 | 2 | Unique user from token | Met | The journal identifies a caller by issuer and subject; the username beside them is for the reader. |
+| V10.3.4 | 2 | Authentication strength from token | Operator | As V6.8.4. |
+
+Not applicable: the requirements for clients and authorisation servers.
+
+<details><summary>24 requirements</summary>
 
 | ID | L | Requirement |
 |---|---|---|
-| V10.1.1 | 2 | Tokens only to components that need them |
 | V10.1.2 | 2 | Values bound to the authorisation flow |
 | V10.2.1 | 2 | OAuth client CSRF protection |
 | V10.2.2 | 2 | Mix-up defence |
-| V10.3.1 | 2 | Resource server audience check |
-| V10.3.2 | 2 | Delegated authorisation from claims |
-| V10.3.3 | 2 | Unique user from token |
-| V10.3.4 | 2 | Authentication strength from token |
 | V10.4.1 | 1 | Redirect URI allowlist |
 | V10.4.2 | 1 | Authorisation code single use |
 | V10.4.3 | 1 | Authorisation code lifetime |
@@ -313,11 +317,11 @@ Not applicable: r7 is not an OAuth client, resource server or authorisation serv
 
 | ID | L | Requirement | Status | Evidence |
 |---|---|---|---|---|
-| V11.1.1 | 2 | Key management policy | N/A | r7 holds no cryptographic keys: no TLS listener, no signing. bcrypt hashes are verifiers, not keys. |
-| V11.1.2 | 2 | Cryptographic inventory | Partial | Uses: bcrypt (`BasicAuth` verification); SHA-256 for `BasicAuth` cache keys, the dashboard's CSP script hash, WARC payload digests written by the WARC tailer, and `bin/flatc.sha256`; HMAC-SHA-256 for redaction fingerprints (`Fingerprint`, keyed by the operator's `fingerprint_key`); CRC32C for journal corruption detection, not as a security control; JDK TLS and the JVM trust store for `https` upstreams. Apart from the operator-supplied fingerprint key, r7 has no keys or certificates of its own. Moving this list into `docs/security.md` with an owner makes it a maintained inventory (gap 7). |
+| V11.1.1 | 2 | Key management policy | Operator | r7 makes no keys. The one it is given is the journal's `fingerprint_key`: `docs/journaling.md` says what it protects, who may have it and what changing it costs, and keeping and replacing it is the operator's. The public keys of identity providers are fetched and replaced as those rotate them. |
+| V11.1.2 | 2 | Cryptographic inventory | Partial | Uses: bcrypt (`BasicAuth` verification); SHA-256 for `BasicAuth` cache keys, the dashboard's CSP script hash, WARC payload digests written by the WARC tailer, and `bin/flatc.sha256`; HMAC-SHA-256 for redaction fingerprints (`Fingerprint`, keyed by the operator's `fingerprint_key`); CRC32C for journal corruption detection, not as a security control; JDK TLS and the JVM trust store for `https` upstreams; RSA and ECDSA verification of JWTs (`JwtAuth`). Apart from the operator-supplied fingerprint key, r7 has no keys or certificates of its own. Moving this list into `docs/security.md` with an owner makes it a maintained inventory (gap 7). |
 | V11.2.1 | 2 | Industry-validated implementations | Met | The JDK's TLS stack and `MessageDigest`; bcrypt is jBCrypt (Damien Miller, ISC licence), vendored unmodified for verification. Nothing hand-rolled. |
 | V11.2.2 | 2 | Crypto agility | Accepted | SHA-256 is hard-coded, but in places where changing it needs no migration: in-memory cache keys and a CSP hash recomputed at startup. Where a digest is persisted it is labelled: WARC payload digests carry their algorithm (`sha256:`), as the WARC format requires, and journal fingerprints their scheme (`fp:`, HMAC-SHA-256 truncated to 64 bits), so another algorithm can sit alongside either under its own label. bcrypt hashes name their own scheme and cost. Upstream TLS follows JDK security properties. |
-| V11.2.3 | 2 | At least 128-bit security | Met | JDK default TLS suites. bcrypt is outside this metric. |
+| V11.2.3 | 2 | At least 128-bit security | Accepted | JDK default TLS suites, and HMAC-SHA-256. RSA keys of 2,048 bits, which give about 112 bits, are accepted from identity providers and in certificates, because they are what most use. bcrypt is outside this metric. |
 | V11.3.1 | 1 | No ECB or weak padding | N/A | r7 encrypts nothing itself. |
 | V11.3.2 | 1 | Approved ciphers and modes | Met | Upstream TLS uses the JDK defaults. |
 | V11.3.3 | 2 | Authenticated encryption | N/A | No application-level encryption. |
@@ -326,7 +330,7 @@ Not applicable: r7 is not an OAuth client, resource server or authorisation serv
 | V11.4.3 | 2 | Collision-resistant integrity hashes | Met | SHA-256 ([#60](https://github.com/ethlo/r7/pull/60)). Journal integrity against tampering is out of scope: file permissions protect journals ([#48](https://github.com/ethlo/r7/pull/48)). |
 | V11.4.4 | 2 | KDF for keys derived from passwords | N/A | No keys derived from passwords. |
 | V11.5.1 | 2 | CSPRNG, 128 bits for unguessable values | N/A | r7 generates no secrets. Request IDs are correlation identifiers, not capabilities. |
-| V11.6.1 | 2 | Approved key generation and signatures | N/A | No keys or signatures. |
+| V11.6.1 | 2 | Approved key generation and signatures | Met | r7 signs nothing. `JwtAuth` verifies RSA (PKCS#1 v1.5 and PSS) and ECDSA signatures with SHA-256, SHA-384 or SHA-512, through the JDK. |
 
 ## V12 Secure Communication
 
@@ -346,12 +350,12 @@ Not applicable: r7 is not an OAuth client, resource server or authorisation serv
 
 | ID | L | Requirement | Status | Evidence |
 |---|---|---|---|---|
-| V13.1.1 | 2 | Communication needs documented | Partial | Upstreams are listed in `routes.yaml` and the ports in `server.yaml`/`docs/config.md`; no single page yet names every connection (data plane, management, upstreams, tailers' sinks). Gap 7. |
+| V13.1.1 | 2 | Communication needs documented | Partial | Upstreams are listed in `routes.yaml` and the ports in `server.yaml`/`docs/config.md`; no single page yet names every connection (data plane, management, upstreams, identity providers' keys, tailers' sinks). Gap 7. |
 | V13.2.1 | 2 | Backend communication authenticated | Accepted | r7 presents only static credentials to an upstream (`InjectBasicAuth`, or a fixed header), which ASVS 5.0 does not accept here; mTLS client certificates and short-lived tokens are not supported. Accepted for deployments where the private network is the trust boundary (see Scope). |
 | V13.2.2 | 2 | Least-privilege accounts for backend communication | Operator | The accounts r7 uses towards upstreams are whatever credentials the operator configures. r7's own process runs as UID 65532 on distroless bases, with journals at 0640 in a 0750 directory ([#48](https://github.com/ethlo/r7/pull/48)). |
 | V13.2.3 | 2 | No default credentials for backend services | Operator | r7 ships none, but it cannot tell whether an operator's `InjectBasicAuth` or header credential is a default one. |
-| V13.2.4 | 2 | Allowlist of external resources | Met | Upstream targets are an explicit list in configuration; requests cannot choose one (V1.3.6). |
-| V13.2.5 | 2 | Server-side allowlist for outbound requests | Met | As V13.2.4. |
+| V13.2.4 | 2 | Allowlist of external resources | Partial | Upstream targets and identity providers' key URLs are explicit in the configuration; requests cannot choose one (V1.3.6). A provider may redirect the fetch of its keys to another host, over `https` only: r7 does not hold that host to a list, and only the deployment's egress rules can. |
+| V13.2.5 | 2 | Server-side allowlist for outbound requests | Partial | As V13.2.4. |
 | V13.3.1 | 2 | Secrets management solution | Operator | `${VAR}` interpolation lets secrets come from the environment or a mounted secret rather than the YAML; the vault is the deployment's. |
 | V13.3.2 | 2 | Least privilege for secrets | Operator | Access to the YAML, the environment and mounted secrets is the deployment's. r7 keeps secrets out of its own outputs: `@Sensitive` values are masked in management output and URL credentials redacted in summaries ([#46](https://github.com/ethlo/r7/pull/46)). |
 | V13.4.1 | 1 | No source control metadata served | Operator | `StaticContent` refuses dotfiles, `.git/` included, unless a route sets `serve_hidden_files` ([#50](https://github.com/ethlo/r7/pull/50), `StaticContentHiddenFilesE2ETest`). With it set, keeping `.git/` out of the web root is the operator's job. |
@@ -385,7 +389,7 @@ Not applicable: r7 is not an OAuth client, resource server or authorisation serv
 | V15.2.2 | 2 | Defences against resource exhaustion | Partial | In code: regex budget ([#53](https://github.com/ethlo/r7/pull/53), shared per check since [#76](https://github.com/ethlo/r7/pull/76)), bcrypt semaphore ([#47](https://github.com/ethlo/r7/pull/47)), listener limits (header size and count, parse timeout, entity size), `RateLimiter`, `CircuitBreaker`, journal backpressure. ASVS asks for these to follow documented decisions, and that documentation is gap 7 (V15.1.3). |
 | V15.2.3 | 2 | No extraneous functionality in production | Met | Distroless images hold only the jar; test code is not packaged. |
 | V15.3.1 | 1 | Only the required fields returned | Met | Management summaries mask `@Sensitive` values and fingerprint secrets ([#46](https://github.com/ethlo/r7/pull/46)). |
-| V15.3.2 | 2 | Outbound calls do not follow redirects | Met | The proxy passes upstream 3xx responses to the client and never follows them. |
+| V15.3.2 | 2 | Outbound calls do not follow redirects | Met | The proxy passes upstream 3xx responses to the client and never follows them. The one fetch of its own, `JwtAuth` reading an identity provider's keys, follows at most 5, from `https` to `https` only (`JwtAuthRedirectTest`). |
 | V15.3.3 | 2 | Mass assignment | Met | Config deserialises with `FAIL_ON_UNKNOWN_PROPERTIES` onto records. |
 | V15.3.4 | 2 | Original client IP transferred through trusted fields | Met | `RemoteAddressResolver` believes forwarding headers only from `trusted_proxies`, right to left, and fails closed (`RemoteAddressResolverTest`); untrusted peers' forwarding headers are stripped before proxying ([#43](https://github.com/ethlo/r7/pull/43)). |
 | V15.3.5 | 2 | Strict types and comparisons | Met | Java, with typed config records. |

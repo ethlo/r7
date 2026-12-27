@@ -48,7 +48,8 @@ These are deployment assumptions, not vulnerabilities:
   validation beyond what r7's filters are configured to check.
 
 `design/asvs-l2.md` records how r7 measures up against OWASP ASVS 5.0 Level 2, including
-the requirements that are accepted rather than met.
+the requirements that are accepted rather than met, and `design/asvs-l2-rust.md` what differs
+for the Rust gateway.
 
 ## Remediation time frames
 
