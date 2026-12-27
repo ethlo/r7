@@ -1,0 +1,13 @@
+{
+  "f-no-length.client_statuses.200" : 1,
+  "f-no-length.egress.header_bytes" : 42,
+  "f-no-length.egress.total_bytes" : 42,
+  "f-no-length.ingress.header_bytes" : 78,
+  "f-no-length.ingress.total_bytes" : 78,
+  "f-no-length.total" : 1,
+  "f-no-length.upstream" : 1,
+  "f-no-length.upstream_statuses.200" : 1,
+  "listener.bytes_received" : 78,
+  "listener.bytes_sent" : 42,
+  "listener.request_count" : 1
+}

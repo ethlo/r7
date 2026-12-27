@@ -1,0 +1,14 @@
+{
+  "f-breaker.client_statuses.503" : 2,
+  "f-breaker.egress.body_bytes" : 38,
+  "f-breaker.egress.header_bytes" : 151,
+  "f-breaker.egress.total_bytes" : 189,
+  "f-breaker.ingress.header_bytes" : 123,
+  "f-breaker.ingress.total_bytes" : 123,
+  "f-breaker.total" : 2,
+  "f-breaker.upstream" : 1,
+  "f-breaker.upstream_statuses.503" : 1,
+  "listener.bytes_received" : 123,
+  "listener.bytes_sent" : 189,
+  "listener.request_count" : 2
+}

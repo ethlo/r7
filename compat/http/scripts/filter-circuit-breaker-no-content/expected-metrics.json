@@ -1,0 +1,14 @@
+{
+  "f-breaker-no-content.client_statuses.204" : 2,
+  "f-breaker-no-content.egress.body_bytes" : 4,
+  "f-breaker-no-content.egress.header_bytes" : 132,
+  "f-breaker-no-content.egress.total_bytes" : 136,
+  "f-breaker-no-content.ingress.header_bytes" : 145,
+  "f-breaker-no-content.ingress.total_bytes" : 145,
+  "f-breaker-no-content.total" : 2,
+  "f-breaker-no-content.upstream" : 1,
+  "f-breaker-no-content.upstream_statuses.503" : 1,
+  "listener.bytes_received" : 145,
+  "listener.bytes_sent" : 136,
+  "listener.request_count" : 2
+}

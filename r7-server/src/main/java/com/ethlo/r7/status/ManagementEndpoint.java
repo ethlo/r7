@@ -185,10 +185,10 @@ public final class ManagementEndpoint
     }
 
     /**
-     * Renders the JSON and the metrics. A failure keeps the previous snapshot, which ages until
+     * Renders the JSON and the metrics now, not at the next interval. A failure keeps the previous snapshot, which ages until
      * {@code /health} reports it.
      */
-    void render()
+    public void render()
     {
         try
         {

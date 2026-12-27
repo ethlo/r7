@@ -52,7 +52,7 @@ pub struct Counted {
     /// The client's body, if it was read
     pub request_body: Option<ClientOutcome>,
     pub response_head_bytes: u64,
-    /// What the client was sent of the response's body
+    /// What was read of the response's body for the client
     pub response_body_bytes: u64,
 }
 
@@ -149,29 +149,29 @@ pub struct Completing {
     /// The response carries no body on the wire (`HEAD`, `1xx`, `204`, `304`), so hyper drops
     /// it unread: that is the exchange delivered, not a client gone
     bodiless: bool,
-    /// Whether the client is sent what is read of it
-    sent_on: bool,
+    /// Whether what is read of it is this exchange's, and counts
+    counts: bool,
     /// What was read of the body and is more than the journal takes at once
     rest: Bytes,
 }
 
 impl Completing {
     pub fn wrap(inner: RtBody, record: Completion, bodiless: bool) -> RtBody {
-        Self::boxed(inner, record, bodiless, !bodiless)
+        Self::boxed(inner, record, bodiless, true)
     }
 
-    /// A body the client gets nothing of, to be read to its end.
+    /// A body that r7's own answer went out in place of, to be read to its end.
     pub fn unsent(inner: RtBody, record: Completion) -> RtBody {
         Self::boxed(inner, record, false, false)
     }
 
-    fn boxed(inner: RtBody, record: Completion, bodiless: bool, sent_on: bool) -> RtBody {
+    fn boxed(inner: RtBody, record: Completion, bodiless: bool, counts: bool) -> RtBody {
         RtBody::new(Self {
             inner,
             record: Some(record),
             waiting: Waiting::default(),
             bodiless,
-            sent_on,
+            counts,
             rest: Bytes::new(),
         })
     }
@@ -199,7 +199,7 @@ impl Drop for Completing {
                         record: Some(record),
                         waiting: Waiting::default(),
                         bodiless: false,
-                        sent_on: false,
+                        counts: self.counts,
                         rest: std::mem::take(&mut self.rest),
                     };
                     handle.spawn(async move { drain(RtBody::new(rest)).await });
@@ -266,7 +266,7 @@ impl Body for Completing {
             }
             _ => std::mem::take(&mut this.rest),
         };
-        if this.sent_on
+        if this.counts
             && let Some(Completion {
                 counted: Some(counted), ..
             }) = &mut this.record

@@ -1,0 +1,14 @@
+{
+  "f-auth.client_statuses.200" : 1,
+  "f-auth.egress.body_bytes" : 2,
+  "f-auth.egress.header_bytes" : 61,
+  "f-auth.egress.total_bytes" : 63,
+  "f-auth.ingress.header_bytes" : 96,
+  "f-auth.ingress.total_bytes" : 96,
+  "f-auth.total" : 1,
+  "f-auth.upstream" : 1,
+  "f-auth.upstream_statuses.200" : 1,
+  "listener.bytes_received" : 96,
+  "listener.bytes_sent" : 63,
+  "listener.request_count" : 1
+}

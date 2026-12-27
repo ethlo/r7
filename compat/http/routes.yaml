@@ -1,6 +1,10 @@
 # The routes every script in scripts/ runs against (compat/README.md).
 version: compat-http
 
+# What each script adds to the counters is in its expected-metrics.json
+filters:
+  - SimpleMetrics: {}
+
 # Everything is journaled whole, but for the routes that say otherwise: what each script leaves
 # in the journal is in its expected-journal.json
 journal:

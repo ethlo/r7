@@ -1,0 +1,14 @@
+{
+  "f-rewrite.client_statuses.200" : 1,
+  "f-rewrite.egress.body_bytes" : 2,
+  "f-rewrite.egress.header_bytes" : 61,
+  "f-rewrite.egress.total_bytes" : 63,
+  "f-rewrite.ingress.header_bytes" : 82,
+  "f-rewrite.ingress.total_bytes" : 82,
+  "f-rewrite.total" : 1,
+  "f-rewrite.upstream" : 1,
+  "f-rewrite.upstream_statuses.200" : 1,
+  "listener.bytes_received" : 82,
+  "listener.bytes_sent" : 63,
+  "listener.request_count" : 1
+}

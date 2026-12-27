@@ -1,0 +1,14 @@
+{
+  "f-cookie.client_statuses.200" : 1,
+  "f-cookie.egress.body_bytes" : 2,
+  "f-cookie.egress.header_bytes" : 61,
+  "f-cookie.egress.total_bytes" : 63,
+  "f-cookie.ingress.header_bytes" : 106,
+  "f-cookie.ingress.total_bytes" : 106,
+  "f-cookie.total" : 1,
+  "f-cookie.upstream" : 1,
+  "f-cookie.upstream_statuses.200" : 1,
+  "listener.bytes_received" : 106,
+  "listener.bytes_sent" : 63,
+  "listener.request_count" : 1
+}

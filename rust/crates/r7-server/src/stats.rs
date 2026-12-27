@@ -115,23 +115,22 @@ pub struct Served {
     stats: Arc<ListenerStats>,
     since: Instant,
     pub status: u16,
-    pub head_bytes_sent: u64,
-    pub body_bytes_sent: u64,
-    pub head_bytes_received: u64,
+    pub bytes_sent: u64,
+    /// Besides `body`
+    pub bytes_received: u64,
     /// The client's body, if it was read
     pub body: Option<crate::body::ClientOutcome>,
 }
 
 impl Served {
-    pub fn new(stats: &Arc<ListenerStats>, since: Instant, head_bytes_received: u64) -> Self {
+    pub fn new(stats: &Arc<ListenerStats>, since: Instant, bytes_received: u64) -> Self {
         stats.requests.up();
         Self {
             stats: stats.clone(),
             since,
             status: 0,
-            head_bytes_sent: 0,
-            body_bytes_sent: 0,
-            head_bytes_received,
+            bytes_sent: 0,
+            bytes_received,
             body: None,
         }
     }
@@ -145,11 +144,9 @@ impl Drop for Served {
         if self.status == 500 {
             shard.errors.fetch_add(1, Relaxed);
         }
-        shard
-            .bytes_sent
-            .fetch_add(self.head_bytes_sent + self.body_bytes_sent, Relaxed);
+        shard.bytes_sent.fetch_add(self.bytes_sent, Relaxed);
         let body = self.body.as_ref().map_or(0, crate::body::ClientOutcome::read);
-        shard.bytes_received.fetch_add(self.head_bytes_received + body, Relaxed);
+        shard.bytes_received.fetch_add(self.bytes_received + body, Relaxed);
         let nanos = u64::try_from(self.since.elapsed().as_nanos()).unwrap_or(u64::MAX);
         shard.nanos.fetch_add(nanos, Relaxed);
         if nanos > shard.max_nanos.load(Relaxed) {

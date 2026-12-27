@@ -1,0 +1,14 @@
+{
+  "chain-a.client_statuses.200" : 1,
+  "chain-a.egress.body_bytes" : 2,
+  "chain-a.egress.header_bytes" : 129,
+  "chain-a.egress.total_bytes" : 131,
+  "chain-a.ingress.header_bytes" : 100,
+  "chain-a.ingress.total_bytes" : 100,
+  "chain-a.total" : 1,
+  "chain-a.upstream" : 1,
+  "chain-a.upstream_statuses.200" : 1,
+  "listener.bytes_received" : 100,
+  "listener.bytes_sent" : 131,
+  "listener.request_count" : 1
+}

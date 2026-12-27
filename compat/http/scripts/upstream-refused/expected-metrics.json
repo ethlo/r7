@@ -1,0 +1,13 @@
+{
+  "dead.client_statuses.503" : 1,
+  "dead.egress.body_bytes" : 26,
+  "dead.egress.header_bytes" : 90,
+  "dead.egress.total_bytes" : 116,
+  "dead.ingress.header_bytes" : 66,
+  "dead.ingress.total_bytes" : 66,
+  "dead.total" : 1,
+  "dead.upstream" : 1,
+  "listener.bytes_received" : 66,
+  "listener.bytes_sent" : 116,
+  "listener.request_count" : 1
+}

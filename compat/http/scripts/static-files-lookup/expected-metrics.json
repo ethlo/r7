@@ -1,0 +1,16 @@
+{
+  "listener.bytes_received" : 746,
+  "listener.bytes_sent" : 1424,
+  "listener.request_count" : 11,
+  "static-files.client_statuses.200" : 5,
+  "static-files.client_statuses.302" : 1,
+  "static-files.client_statuses.403" : 1,
+  "static-files.client_statuses.404" : 2,
+  "static-files.client_statuses.405" : 1,
+  "static-files.egress.body_bytes" : 78,
+  "static-files.egress.header_bytes" : 1221,
+  "static-files.egress.total_bytes" : 1299,
+  "static-files.ingress.header_bytes" : 675,
+  "static-files.ingress.total_bytes" : 675,
+  "static-files.total" : 10
+}

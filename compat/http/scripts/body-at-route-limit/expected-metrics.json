@@ -1,0 +1,15 @@
+{
+  "limited.client_statuses.200" : 1,
+  "limited.egress.body_bytes" : 2,
+  "limited.egress.header_bytes" : 61,
+  "limited.egress.total_bytes" : 63,
+  "limited.ingress.body_bytes" : 1024,
+  "limited.ingress.header_bytes" : 90,
+  "limited.ingress.total_bytes" : 1114,
+  "limited.total" : 1,
+  "limited.upstream" : 1,
+  "limited.upstream_statuses.200" : 1,
+  "listener.bytes_received" : 1114,
+  "listener.bytes_sent" : 63,
+  "listener.request_count" : 1
+}

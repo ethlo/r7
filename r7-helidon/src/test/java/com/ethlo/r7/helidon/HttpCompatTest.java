@@ -76,6 +76,7 @@ class HttpCompatTest
     private static RecordingUpstream upstream;
     private static R7Helidon gateway;
     private static ScriptJournal journal;
+    private static ScriptMetrics metrics;
     private static int gatewayPort;
     private static int managementPort;
 
@@ -94,6 +95,7 @@ class HttpCompatTest
         System.setProperty("COMPAT_STATIC_DIR", copyStatic(DIR.resolve("static"), workDir.resolve("static")).toString());
         gateway = new R7Helidon(DIR.resolve("routes.yaml"), DIR.resolve("server.yaml"));
         journal = new ScriptJournal(workDir, workDir.resolve("checkpoints"));
+        metrics = new ScriptMetrics(gateway.managementEndpoint());
     }
 
     /**
@@ -179,6 +181,7 @@ class HttpCompatTest
         addIfNotNull(problems, GoldenFiles.check(dir.resolve("expected-upstream.txt"), upstreamText.toString()));
         addIfNotNull(problems, GoldenFiles.check(dir.resolve("expected-response.txt"), Escapes.encode(normalise(response, headRequest(request)))));
         addIfNotNull(problems, GoldenFiles.check(dir.resolve("expected-journal.json"), ScriptJournal.text(journal.next(), gatewayPort, upstream.port())));
+        addIfNotNull(problems, GoldenFiles.check(dir.resolve("expected-metrics.json"), metrics.next()));
         assertThat(problems).isEmpty();
     }
 

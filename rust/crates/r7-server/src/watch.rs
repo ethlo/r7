@@ -184,7 +184,7 @@ impl Body for Tracked {
     fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
         let frame = Pin::new(&mut self.inner).poll_frame(cx);
         if let (Poll::Ready(Some(Ok(frame))), Some(served)) = (&frame, &mut self.served) {
-            served.body_bytes_sent += frame.data_ref().map_or(0, |data| data.len() as u64);
+            served.bytes_sent += frame.data_ref().map_or(0, |data| data.len() as u64);
         }
         frame
     }

@@ -155,7 +155,7 @@ pub struct Exchange {
     tunnels: Vec<Tunnel>,
     /// What became of the client's body, once it was to be read
     client_body: Option<ClientOutcome>,
-    /// The exchange as the listener counts it, until its answer or its tunnel takes that over
+    /// The exchange as the listener counts it, until its answer takes that over
     served: Option<Served>,
     committed: bool,
     upstream_uri: Option<String>,
@@ -520,7 +520,7 @@ impl Exchange {
     fn served(&mut self) -> Option<Served> {
         let mut served = self.served.take()?;
         served.status = self.status;
-        served.head_bytes_sent = head_bytes(&self.response);
+        served.bytes_sent = head_bytes(&self.response);
         served.body = self.client_body.clone();
         Some(served)
     }
@@ -1794,7 +1794,7 @@ fn switch_protocols(
         return Attempt::Done(answer);
     }
     let tunnelled = ex.tunnelled.take().map(Tunnelled::new);
-    let counted = (std::mem::take(&mut ex.tunnels), ex.served());
+    let counted = std::mem::take(&mut ex.tunnels);
     tokio::spawn(async move {
         use crate::watch::Carried;
         // Both places count until the tunnel closes: the upstream's and the client's

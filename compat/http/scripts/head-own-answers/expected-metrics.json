@@ -1,0 +1,20 @@
+{
+  "echo.client_statuses.200" : 1,
+  "echo.egress.header_bytes" : 64,
+  "echo.egress.total_bytes" : 64,
+  "echo.ingress.header_bytes" : 71,
+  "echo.ingress.total_bytes" : 71,
+  "echo.total" : 1,
+  "echo.upstream" : 1,
+  "echo.upstream_statuses.200" : 1,
+  "f-redirect-away.client_statuses.302" : 1,
+  "f-redirect-away.egress.header_bytes" : 105,
+  "f-redirect-away.egress.total_bytes" : 105,
+  "f-redirect-away.ingress.header_bytes" : 50,
+  "f-redirect-away.ingress.total_bytes" : 50,
+  "f-redirect-away.total" : 1,
+  "listener.bytes_received" : 223,
+  "listener.bytes_sent" : 389,
+  "listener.request_count" : 4,
+  "unrouted_requests" : 2
+}

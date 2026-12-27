@@ -1,0 +1,23 @@
+{
+  "listener.bytes_received" : 121,
+  "listener.bytes_sent" : 126,
+  "listener.request_count" : 2,
+  "shared-one.client_statuses.200" : 1,
+  "shared-one.egress.body_bytes" : 2,
+  "shared-one.egress.header_bytes" : 61,
+  "shared-one.egress.total_bytes" : 63,
+  "shared-one.ingress.header_bytes" : 51,
+  "shared-one.ingress.total_bytes" : 51,
+  "shared-one.total" : 1,
+  "shared-one.upstream" : 1,
+  "shared-one.upstream_statuses.200" : 1,
+  "shared-two.client_statuses.200" : 1,
+  "shared-two.egress.body_bytes" : 2,
+  "shared-two.egress.header_bytes" : 61,
+  "shared-two.egress.total_bytes" : 63,
+  "shared-two.ingress.header_bytes" : 70,
+  "shared-two.ingress.total_bytes" : 70,
+  "shared-two.total" : 1,
+  "shared-two.upstream" : 1,
+  "shared-two.upstream_statuses.200" : 1
+}
