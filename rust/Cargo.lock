@@ -1026,13 +1026,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "r7-builder"
-version = "0.1.0"
-dependencies = [
- "toml",
-]
-
-[[package]]
 name = "r7-config"
 version = "0.1.0"
 dependencies = [
