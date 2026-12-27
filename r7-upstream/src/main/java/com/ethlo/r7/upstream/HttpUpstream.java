@@ -309,7 +309,7 @@ public final class HttpUpstream implements UpstreamHandle
             while ((c = idle.pollFirst()) != null)
             {
                 idleCount.decrementAndGet();
-                if (!c.socket.isClosed() && now - c.idleSince < ttl && !c.reader.hasUnread())
+                if (!c.socket.isClosed() && now - c.idleSince < ttl && !c.hasUnread())
                 {
                     c.reused = true;
                     return c;
@@ -340,7 +340,7 @@ public final class HttpUpstream implements UpstreamHandle
                 socket.connect(new InetSocketAddress(host, port), timeoutMillis);
                 if (!secure)
                 {
-                    return new Connection(socket, readTimeoutMillis);
+                    return new Connection(socket, socket, readTimeoutMillis);
                 }
                 // The handshake gets what the TCP connect left of the connect timeout, then reads
                 // are bounded by the read timeout.
@@ -357,7 +357,7 @@ public final class HttpUpstream implements UpstreamHandle
                 tls.setSSLParameters(parameters);
                 tls.startHandshake();
                 tls.setSoTimeout(0);
-                return new Connection(tls, readTimeoutMillis);
+                return new Connection(tls, socket, readTimeoutMillis);
             }
             catch (final IOException e)
             {
@@ -404,6 +404,10 @@ public final class HttpUpstream implements UpstreamHandle
     static final class Connection
     {
         final Socket socket;
+        /**
+         * What the bytes arrive on: {@link #socket} itself, or the one its TLS runs over.
+         */
+        private final Socket wire;
         final LineReader reader;
         final OutputStream out;
         boolean reused;
@@ -419,12 +423,32 @@ public final class HttpUpstream implements UpstreamHandle
          */
         final long readTimeoutNanos;
 
-        Connection(final Socket socket, final int readTimeoutMillis) throws IOException
+        Connection(final Socket socket, final Socket wire, final int readTimeoutMillis) throws IOException
         {
             this.socket = socket;
+            this.wire = wire;
             this.readTimeoutNanos = readTimeoutMillis == 0 ? Long.MAX_VALUE : TimeUnit.MILLISECONDS.toNanos(readTimeoutMillis);
             this.reader = new LineReader(socket.getInputStream());
             this.out = new BufferedOutputStream(socket.getOutputStream(), 8192);
+        }
+
+        /**
+         * Whether anything has arrived that nobody has read. Between a response and the next
+         * request there must not be. A TLS socket says nothing of a record it has yet to decrypt,
+         * so the one under it is asked too; what is there can be a session ticket or a key
+         * update, which costs a new connection.
+         */
+        boolean hasUnread()
+        {
+            try
+            {
+                return reader.hasBuffered() || socket.getInputStream().available() > 0 || wire.getInputStream().available() > 0;
+            }
+            catch (final IOException e)
+            {
+                // Not a connection to use again
+                return true;
+            }
         }
 
         void close()
@@ -614,23 +638,6 @@ public final class HttpUpstream implements UpstreamHandle
         boolean hasBuffered()
         {
             return pos < limit;
-        }
-
-        /**
-         * Whether there is anything to read without waiting. Between a response and the next
-         * request there must not be.
-         */
-        boolean hasUnread()
-        {
-            try
-            {
-                return hasBuffered() || in.available() > 0;
-            }
-            catch (final IOException e)
-            {
-                // Not a connection to use again
-                return true;
-            }
         }
 
         byte[] buffer()

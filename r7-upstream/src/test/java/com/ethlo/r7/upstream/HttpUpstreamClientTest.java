@@ -107,6 +107,38 @@ class HttpUpstreamClientTest
     }
 
     @Test
+    void whatArrivesWhileAnHttpsConnectionIsIdleIsNotTheNextAnswer() throws Exception
+    {
+        final KeyStore keys = selfSigned("localhost");
+        try (Upstream live = Upstream.tls(OK, serverContext(keys)))
+        {
+            live.stray = STRAY;
+            final HttpUpstream upstream = new HttpUpstream(UpstreamOptions.defaults().withSslContext(clientContext(keys)));
+            upstream.onTargetUp(URI.create("https://localhost:" + live.port()));
+            assertThat(relay(upstream).body()).isEqualTo("ok");
+            assertThat(live.straySent.tryAcquire(5, TimeUnit.SECONDS)).isTrue();
+            Thread.sleep(100);
+            assertThat(relay(upstream).body()).isEqualTo("ok");
+        }
+    }
+
+    @Test
+    void anIdleHttpsConnectionIsUsedAgain() throws Exception
+    {
+        final KeyStore keys = selfSigned("localhost");
+        try (Upstream live = Upstream.tls(OK, serverContext(keys)))
+        {
+            final HttpUpstream upstream = new HttpUpstream(UpstreamOptions.defaults().withSslContext(clientContext(keys)));
+            upstream.onTargetUp(URI.create("https://localhost:" + live.port()));
+            for (int i = 0; i < 3; i++)
+            {
+                assertThat(relay(upstream).body()).isEqualTo("ok");
+            }
+            assertThat(live.connections.get()).isEqualTo(1);
+        }
+    }
+
+    @Test
     void anIdleConnectionIsUsedAgain() throws Exception
     {
         try (Upstream live = Upstream.answering(OK))
