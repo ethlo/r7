@@ -556,6 +556,44 @@ fn a_stopped_journal_refuses_what_it_cannot_record() {
     assert!(asked.load(Ordering::SeqCst) - before < 5, "the circuit opened");
 }
 
+/// On a full disk the shards can only open in the space it makes.
+#[test]
+fn what_is_due_is_deleted_before_the_shards_open() {
+    let dir = std::env::temp_dir().join(format!("r7-gateway-journal-due-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    r7_journal::segment::create_directories(&dir).expect("created");
+    let names = || {
+        let entries = std::fs::read_dir(&dir).expect("listed");
+        let mut names: Vec<_> = entries
+            .map(|e| e.expect("read").file_name().into_string().expect("ASCII"))
+            .filter(|n| n.starts_with("shard-0-"))
+            .collect();
+        names.sort();
+        names
+    };
+    std::fs::write(dir.join("shard-0.seq"), "7").expect("written");
+    let segment = |sequence| format!("shard-0-1000-{sequence}-1000-2000.r7f");
+    for sequence in [6, 7, 8] {
+        std::fs::write(dir.join(segment(sequence)), "").expect("written");
+    }
+
+    let journaling = Journaling::open(&config(&dir), &env).expect("the journal opens");
+    let left = names();
+    assert_eq!(journaling.retention.swept().deleted, 2);
+    assert_eq!(
+        left.iter().filter(|n| n.ends_with(".r7f")).collect::<Vec<_>>(),
+        [&segment(8)]
+    );
+    assert!(
+        left.iter().any(|n| n.ends_with("-9.flux")),
+        "8 was not counted, and its name kept its number from being given again: {left:?}"
+    );
+
+    assert_eq!(journaling.retention.sweep(1_800_000_000_000), 1, "it is counted now");
+    let _ = journaling.journal.close();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Two gateways on one directory would seal and delete each other's segments.
 #[test]
 fn a_directory_another_gateway_journals_to_is_refused() {

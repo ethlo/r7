@@ -14,6 +14,7 @@ use r7_config::human_units::format_duration;
 use r7_config::server::{Environment, Storage};
 use r7_journal::format::{ACTIVE_EXTENSION, CORRUPT_EXTENSION, SEALED_EXTENSION, SegmentName};
 use r7_journal::progress::Progress;
+use r7_journal::segment::counted;
 
 const INTERVAL: Duration = Duration::from_secs(60);
 
@@ -64,12 +65,17 @@ impl Retention {
     /// Sweeps now and every minute, for as long as the process lives. On a thread of its own:
     /// deleting a large file can take the disk a while.
     pub fn run(&self) -> ! {
-        tracing::info!("{}", self.describe());
         loop {
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-            self.sweep(i64::try_from(now.as_millis()).unwrap_or(i64::MAX));
+            self.sweep(now());
             std::thread::sleep(INTERVAL);
         }
+    }
+
+    /// The sweep before the shards open, which takes space that a full disk does not have. The
+    /// caller holds the lock on the directory.
+    pub(crate) fn before_open(&self) {
+        tracing::info!("{}", self.describe());
+        self.sweep_to(now(), true);
     }
 
     pub fn swept(&self) -> Swept {
@@ -79,10 +85,14 @@ impl Retention {
     /// Deletes what is due at `now`, in epoch milliseconds, and says how many segments that was. One
     /// that cannot be deleted is told and left for the next sweep.
     pub fn sweep(&self, now: i64) -> usize {
+        self.sweep_to(now, false)
+    }
+
+    fn sweep_to(&self, now: i64, opening: bool) -> usize {
         let mut told = locked(&self.told);
         let mut deleted = 0;
         let (progress, mut problem) = self.progress(&mut told);
-        if let Err(e) = self.delete(now, progress.as_deref(), &mut told, &mut deleted, &mut problem) {
+        if let Err(e) = self.delete(now, opening, progress.as_deref(), &mut told, &mut deleted, &mut problem) {
             let unread = format!("Could not read {}: {e}", self.journal_dir.display());
             tracing::error!("{unread}");
             problem = Some(unread);
@@ -97,6 +107,7 @@ impl Retention {
     fn delete(
         &self,
         now: i64,
+        opening: bool,
         progress: Option<&[Progress]>,
         told: &mut Told,
         deleted: &mut usize,
@@ -131,6 +142,13 @@ impl Retention {
             } else {
                 continue;
             };
+            // Until its shard is open, the name of a segment the shard has not counted is all that
+            // keeps its number from being given again, to one the tailers would take for this one
+            if opening
+                && !counted(&self.journal_dir, segment.shard).is_ok_and(|n| i128::from(n) >= segment.sequence.into())
+            {
+                continue;
+            }
             match std::fs::remove_file(&path) {
                 Ok(()) => {
                     tracing::info!("Deleted {name}: {why}");
@@ -187,6 +205,11 @@ impl Retention {
             format_duration(self.ttl)
         )
     }
+}
+
+fn now() -> i64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(now.as_millis()).unwrap_or(i64::MAX)
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

@@ -236,7 +236,7 @@ impl Report {
                 failure,
             });
         }
-        let swept = shared.retention.as_ref().map(|r| r.swept());
+        let swept = shared.journaling.as_ref().map(|j| j.retention.swept());
         let retention = swept.as_ref().map(|swept| {
             json!({
                 "last_sweep": swept.at.map(instant),

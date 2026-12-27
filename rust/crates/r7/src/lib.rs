@@ -216,7 +216,7 @@ fn serve() -> ExitCode {
     let signalled = Arc::new(AtomicU8::new(0));
     let signal = signalled.clone();
     let workers = others.clone();
-    let retention = shared.retention.clone();
+    let retention = shared.journaling.as_ref().map(|j| j.retention.clone());
     let also = move |gateway: &Arc<reload::Gateway>| {
         // Before anything is served: a signal that nobody waits for ends the process at once,
         // with exchanges open and the journal unsealed
