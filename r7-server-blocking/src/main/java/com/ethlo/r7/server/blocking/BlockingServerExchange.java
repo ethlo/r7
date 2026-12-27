@@ -875,6 +875,11 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
     @Override
     public void onResponseBody(final byte[] buffer, final int offset, final int length)
     {
+        if (isResponseUnrecorded())
+        {
+            // Read to its end, and not sent: r7's own answer went out instead
+            return;
+        }
         this.responseBodyBytes += length;
         if (this.responseTee != null)
         {
