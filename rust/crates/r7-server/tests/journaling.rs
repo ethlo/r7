@@ -116,7 +116,7 @@ fn a_response_body_is_never_journaled_ahead_of_its_client_request() {
     ex.client_request(
         LINE,
         &headers(&[("Host", "api.example.com")]),
-        &[192, 0, 2, 1],
+        [192, 0, 2, 1],
         IpSource::Socket,
     );
     ex.upstream_request(LINE, &headers(&[("Host", "backend")]));
@@ -151,7 +151,7 @@ fn query_values_are_redacted_in_both_request_lines_at_every_level() {
     for level in [Level::Metadata, Level::Headers, Level::Full] {
         let setup = setup(&format!("query-{level:?}"));
         let mut ex = setup.exchange(policy(level, Level::None));
-        ex.client_request(LINE, &headers(&[]), &[192, 0, 2, 1], IpSource::Socket);
+        ex.client_request(LINE, &headers(&[]), [192, 0, 2, 1], IpSource::Socket);
         ex.upstream_request(LINE, &headers(&[]));
         ex.end_exchange(End::default());
         let events = setup.events();
@@ -176,7 +176,7 @@ fn a_body_is_capped_and_flagged_only_when_it_exceeds_the_cap() {
             request_truncate_at: Some(cap),
             ..policy(Level::Full, Level::None)
         });
-        ex.client_request(LINE, &headers(&[]), &[192, 0, 2, 1], IpSource::Socket);
+        ex.client_request(LINE, &headers(&[]), [192, 0, 2, 1], IpSource::Socket);
         for piece in sent.chunks(3) {
             ex.request_body(piece);
         }
@@ -204,7 +204,7 @@ fn a_journaled_response_anchors_its_request_as_metadata() {
     ex.client_request(
         LINE,
         &headers(&[("Host", "api.example.com")]),
-        &[192, 0, 2, 1],
+        [192, 0, 2, 1],
         IpSource::Socket,
     );
     ex.client_response(
@@ -247,7 +247,7 @@ fn the_forwarded_request_is_a_difference_from_the_redacted_one() {
             ("Authorization", "Bearer x"),
             ("Host", "api.example.com"),
         ]),
-        &[192, 0, 2, 1],
+        [192, 0, 2, 1],
         IpSource::Socket,
     );
     ex.upstream_request(
@@ -485,7 +485,7 @@ fn a_sample_is_drawn_once_and_an_unrouted_reason_read() {
 fn an_exchange_no_level_journals_writes_nothing() {
     let setup = setup("silent");
     let mut ex = setup.exchange(policy(Level::None, Level::None));
-    ex.client_request(LINE, &headers(&[]), &[192, 0, 2, 1], IpSource::Socket);
+    ex.client_request(LINE, &headers(&[]), [192, 0, 2, 1], IpSource::Socket);
     ex.response_body(b"x");
     ex.client_response(200, b"HTTP/1.1 200 OK", &headers(&[]));
     assert!(!ex.is_at_least_metadata());

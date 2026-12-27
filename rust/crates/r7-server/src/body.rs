@@ -17,6 +17,7 @@ use r7_journal::Waiting;
 use tokio::time::{Instant, Sleep};
 
 use crate::recording::Recorder;
+use crate::upstream::Lease;
 
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -233,27 +234,29 @@ impl std::fmt::Display for ReadTimeout {
 
 impl std::error::Error for ReadTimeout {}
 
-/// The upstream's body: each read bounded by the read timeout, and `on_end` called once it
-/// has all arrived, which hands the connection back to its pool. Dropped before its end, the
-/// connection closes.
+/// The upstream's body: each read bounded by the read timeout, and its connection's lease
+/// released once it has all arrived, which hands the connection back to its pool. Dropped
+/// before its end, the connection closes.
 pub struct UpstreamBody {
     inner: Incoming,
     read_timeout: Duration,
-    timer: Pin<Box<Sleep>>,
+    /// Made when a read first waits: a body that is there when asked for (most are, read with
+    /// their head) never sets a timer
+    timer: Option<Pin<Box<Sleep>>>,
     /// Whether `timer` times the read now waiting: it starts when a read first finds nothing,
     /// so time the client spends not reading (backpressure) never counts against the upstream
     armed: bool,
-    on_end: Option<Box<dyn FnOnce() + Send + Sync>>,
+    lease: Option<Lease>,
 }
 
 impl UpstreamBody {
-    pub fn new(inner: Incoming, read_timeout: Duration, on_end: Box<dyn FnOnce() + Send + Sync>) -> Self {
+    pub fn new(inner: Incoming, read_timeout: Duration, lease: Lease) -> Self {
         Self {
             inner,
             read_timeout,
-            timer: Box::pin(tokio::time::sleep(read_timeout)),
+            timer: None,
             armed: false,
-            on_end: Some(on_end),
+            lease: Some(lease),
         }
     }
 }
@@ -262,9 +265,9 @@ impl Drop for UpstreamBody {
     fn drop(&mut self) {
         // A body with nothing left to read, such as a HEAD answer's, is never polled
         if self.inner.is_end_stream()
-            && let Some(on_end) = self.on_end.take()
+            && let Some(lease) = self.lease.take()
         {
-            on_end();
+            lease.release();
         }
     }
 }
@@ -277,13 +280,13 @@ impl Body for UpstreamBody {
         let this = &mut *self;
         match Pin::new(&mut this.inner).poll_frame(cx) {
             Poll::Ready(None) => {
-                if let Some(on_end) = this.on_end.take() {
-                    on_end();
+                if let Some(lease) = this.lease.take() {
+                    lease.release();
                 }
                 Poll::Ready(None)
             }
             Poll::Ready(Some(Err(e))) => {
-                this.on_end = None;
+                this.lease = None;
                 Poll::Ready(Some(Err(e.into())))
             }
             Poll::Ready(Some(Ok(frame))) => {
@@ -292,21 +295,26 @@ impl Body for UpstreamBody {
                     Ok(data) => Poll::Ready(Some(Ok(Frame::data(data)))),
                     // Trailers are not relayed
                     Err(_) => {
-                        if let Some(on_end) = this.on_end.take() {
-                            on_end();
+                        if let Some(lease) = this.lease.take() {
+                            lease.release();
                         }
                         Poll::Ready(None)
                     }
                 }
             }
             Poll::Pending => {
-                if !this.armed {
-                    this.armed = true;
-                    let deadline = Instant::now() + this.read_timeout;
-                    this.timer.as_mut().reset(deadline);
-                }
-                ready!(this.timer.as_mut().poll(cx));
-                this.on_end = None;
+                let timer = match this.timer.take() {
+                    Some(mut timer) => {
+                        if !this.armed {
+                            timer.as_mut().reset(Instant::now() + this.read_timeout);
+                        }
+                        timer
+                    }
+                    None => Box::pin(tokio::time::sleep(this.read_timeout)),
+                };
+                this.armed = true;
+                ready!(this.timer.insert(timer).as_mut().poll(cx));
+                this.lease = None;
                 Poll::Ready(Some(Err(Box::new(ReadTimeout))))
             }
         }

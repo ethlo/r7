@@ -453,7 +453,7 @@ impl ClientResponse<'_> {
 /// What [`Completed`] shows of an exchange, kept until it is over: only for a route with an
 /// extension.
 pub struct Kept {
-    method: String,
+    method: http::Method,
     path: String,
     query: params::Query,
     headers: Headers,
@@ -494,7 +494,7 @@ pub struct Completed<'a> {
 impl Completed<'_> {
     pub fn request(&self) -> Request<'_> {
         Request(RequestView {
-            method: &self.kept.method,
+            method: self.kept.method.as_str(),
             path: &self.kept.path,
             headers: &self.kept.headers,
             query: &self.kept.query,

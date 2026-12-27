@@ -73,43 +73,56 @@ fn is_ows(c: char) -> bool {
 }
 
 pub fn sanitize(headers: &mut Headers, trusted_peer: bool) {
-    let mut upgrade: Option<String> = None;
-    let mut connection: Vec<String> = Vec::new();
-    let mut candidates: Vec<(String, Kind)> = Vec::new();
-    for (name, value) in headers.iter() {
+    // One look to learn what the first Upgrade and every Connection say, then one pass that
+    // drops every field the rules or a Connection token name: removing names one at a time
+    // went over the whole list once per name
+    let mut upgrade = false;
+    let mut connection = false;
+    let mut any = false;
+    for name in headers.names() {
         let Some(kind) = kind_of(name) else {
             continue;
         };
-        if kind == Kind::Upgrade && upgrade.is_none() {
-            upgrade = Some(value.to_owned());
+        any = true;
+        if kind == Kind::Upgrade {
+            upgrade = true;
         } else if kind == Kind::HopByHop && name.eq_ignore_ascii_case("Connection") {
-            connection.push(value.to_owned());
+            connection = true;
         }
-        candidates.push((name.to_owned(), kind));
     }
-    let web_socket = upgrade.is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
-    for line in &connection {
-        for token in line.split(',') {
-            let token = token.trim_matches(is_ows);
-            let protected = ["keep-alive", "close", "Host", "Content-Length", "Transfer-Encoding"]
-                .iter()
-                .any(|p| token.eq_ignore_ascii_case(p))
-                || (web_socket && token.eq_ignore_ascii_case("Upgrade"));
-            if !token.is_empty() && !protected {
-                headers.remove(token);
+    if !any {
+        return;
+    }
+    let web_socket = upgrade
+        && headers
+            .first("Upgrade")
+            .is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
+    let mut named: Vec<String> = Vec::new();
+    if connection {
+        for line in headers.all("Connection") {
+            for token in line.split(',') {
+                let token = token.trim_matches(is_ows);
+                let protected = ["keep-alive", "close", "Host", "Content-Length", "Transfer-Encoding"]
+                    .iter()
+                    .any(|p| token.eq_ignore_ascii_case(p))
+                    || (web_socket && token.eq_ignore_ascii_case("Upgrade"));
+                if !token.is_empty() && !protected {
+                    named.push(token.to_owned());
+                }
             }
         }
     }
-    for (name, kind) in candidates {
-        let remove = match kind {
-            Kind::HopByHop | Kind::Te | Kind::Forwarding => true,
-            Kind::Upgrade => !web_socket,
-            Kind::ProxyChain => !trusted_peer,
-        };
-        if remove {
-            headers.remove(&name);
+    headers.retain(|name| {
+        if named.iter().any(|token| name.eq_ignore_ascii_case(token)) {
+            return false;
         }
-    }
+        match kind_of(name) {
+            None => true,
+            Some(Kind::HopByHop | Kind::Te | Kind::Forwarding) => false,
+            Some(Kind::Upgrade) => web_socket,
+            Some(Kind::ProxyChain) => trusted_peer,
+        }
+    });
     if web_socket {
         headers.set("Connection", "Upgrade");
     }

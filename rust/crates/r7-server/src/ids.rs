@@ -55,7 +55,8 @@ fn of(mut timestamp: u64, mut random: u64) -> String {
         *slot = ALPHABET[(random % 58) as usize];
         random /= 58;
     }
-    buffer.iter().map(|b| *b as char).collect()
+    // Every character is from the base58 alphabet: ASCII
+    String::from_utf8_lossy(&buffer).into_owned()
 }
 
 #[cfg(test)]

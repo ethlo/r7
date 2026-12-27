@@ -58,7 +58,14 @@ impl Attributes {
     }
 
     pub fn pairs(&self) -> Vec<(&str, &str)> {
-        self.0.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect()
+        self.pairs_with_room(0)
+    }
+
+    /// The pairs, with room for `more` before the list grows.
+    pub fn pairs_with_room(&self, more: usize) -> Vec<(&str, &str)> {
+        let mut pairs = Vec::with_capacity(self.0.len() + more);
+        pairs.extend(self.0.iter().map(|(n, v)| (n.as_str(), v.as_str())));
+        pairs
     }
 }
 
@@ -310,30 +317,36 @@ impl ExchangeJournal {
         }
     }
 
-    pub fn client_request(&mut self, line: &[u8], headers: &Headers, client_ip: &[u8], source: IpSource) {
-        let line = self.redact_line(line);
-        self.client_request = Some((line, headers.clone(), client_ip.to_vec(), source));
+    pub fn client_request(
+        &mut self,
+        line: impl Into<Vec<u8>>,
+        headers: &Headers,
+        client_ip: impl Into<Vec<u8>>,
+        source: IpSource,
+    ) {
+        let line = self.redact_line(line.into());
+        self.client_request = Some((line, headers.clone(), client_ip.into(), source));
         if self.request_level == Level::Full {
             self.flush_request();
         }
     }
 
-    pub fn upstream_request(&mut self, line: &[u8], headers: &Headers) {
-        let line = self.redact_line(line);
+    pub fn upstream_request(&mut self, line: impl Into<Vec<u8>>, headers: &Headers) {
+        let line = self.redact_line(line.into());
         self.upstream_request = Some((line, headers.clone()));
         if self.request_level == Level::Full {
             self.flush_request();
         }
     }
 
-    pub fn upstream_response(&mut self, status: u16, line: &[u8], headers: &Headers, relayed: bool) {
-        self.upstream_response = Some((status, line.to_vec(), headers.clone(), relayed));
+    pub fn upstream_response(&mut self, status: u16, line: impl Into<Vec<u8>>, headers: &Headers, relayed: bool) {
+        self.upstream_response = Some((status, line.into(), headers.clone(), relayed));
         self.flush_request();
         self.flush_response();
     }
 
-    pub fn client_response(&mut self, status: u16, line: &[u8], headers: &Headers) {
-        self.client_response = Some((status, line.to_vec(), headers.clone()));
+    pub fn client_response(&mut self, status: u16, line: impl Into<Vec<u8>>, headers: &Headers) {
+        self.client_response = Some((status, line.into(), headers.clone()));
         self.flush_response();
     }
 
@@ -508,9 +521,17 @@ impl ExchangeJournal {
 
     /// The request line with its query redacted, at every level: the start line is in every
     /// record.
-    fn redact_line(&self, line: &[u8]) -> Vec<u8> {
-        redaction::redact_request_line(line, &self.security.safe_query_parameters, &self.security.fingerprint)
-            .into_owned()
+    /// The line as journaled: itself, unless a query value in it is to be fingerprinted.
+    fn redact_line(&self, line: Vec<u8>) -> Vec<u8> {
+        let redacted = match redaction::redact_request_line(
+            &line,
+            &self.security.safe_query_parameters,
+            &self.security.fingerprint,
+        ) {
+            std::borrow::Cow::Owned(redacted) => Some(redacted),
+            std::borrow::Cow::Borrowed(_) => None,
+        };
+        redacted.unwrap_or(line)
     }
 }
 

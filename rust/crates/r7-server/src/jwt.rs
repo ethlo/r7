@@ -553,7 +553,7 @@ impl JwtAuth {
         if self.forward.is_empty() {
             return;
         }
-        headers.retain(|name, _| !self.managed.contains(&canonical_header_name(name)));
+        headers.retain(|name| !self.managed.contains(&canonical_header_name(name)));
         let Some(claims) = claims else {
             return;
         };

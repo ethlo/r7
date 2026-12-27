@@ -290,7 +290,7 @@ impl Recording {
             Some(remote::IpSource::Unknown) | None => IpSource::Unknown,
         };
         let mut state = self.recorder.state();
-        state.journal.client_request(&line, headers, &address, source);
+        state.journal.client_request(line, headers, address, source);
         !state.journal.write_failed() && state.journal.can_record()
     }
 }
@@ -325,23 +325,28 @@ pub struct Finished {
 
 /// `{PROTOCOL} {CODE} {REASON}`, in the client's protocol for either response.
 fn response_line(status: u16) -> Vec<u8> {
-    format!("HTTP/1.1 {status} {}", crate::status::reason(status)).into_bytes()
+    let reason = crate::status::reason(status);
+    // The code's digits, written from the last
+    let (mut digits, mut at, mut rest) = ([0u8; 5], 5, status);
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (rest % 10) as u8;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    let mut line = Vec::with_capacity("HTTP/1.1 ".len() + (5 - at) + 1 + reason.len());
+    line.extend_from_slice(b"HTTP/1.1 ");
+    line.extend_from_slice(&digits[at..]);
+    line.push(b' ');
+    line.extend_from_slice(reason.as_bytes());
+    line
 }
 
 /// A response head's size on the wire, as Java counts it.
 pub fn head_bytes(headers: &Headers) -> u64 {
-    let fields: usize = headers
-        .iter()
-        .map(|(name, value)| {
-            let units = if value.is_ascii() {
-                value.len()
-            } else {
-                value.chars().count()
-            };
-            name.len() + 2 + units + 2
-        })
-        .sum();
-    "HTTP/1.1".len() as u64 + 1 + 3 + 2 + fields as u64 + 2
+    "HTTP/1.1".len() as u64 + 1 + 3 + 2 + headers.field_units() as u64 + 2
 }
 
 impl Finished {
@@ -382,16 +387,16 @@ impl Finished {
         }
         let (recording, facts) = (&self.recording, &self.facts);
         if let Some((line, headers)) = recording.sent.as_ref().or(facts.unsent.as_ref()) {
-            state.journal.upstream_request(line, headers);
+            state.journal.upstream_request(line.as_slice(), headers);
             if let Some((status, headers, relayed)) = &recording.upstream {
                 state
                     .journal
-                    .upstream_response(*status, &response_line(*status), headers, *relayed);
+                    .upstream_response(*status, response_line(*status), headers, *relayed);
             }
         }
         state
             .journal
-            .client_response(facts.status, &response_line(facts.status), &facts.response);
+            .client_response(facts.status, response_line(facts.status), &facts.response);
     }
 
     fn end(&self, state: &mut State, upstream_ended: bool) {
@@ -410,7 +415,8 @@ impl Finished {
                 wall - i64::try_from(now.saturating_duration_since(m).as_nanos()).unwrap_or(0)
             })
         };
-        let attributes = self.attributes();
+        let identity = self.facts.identity.as_ref().map(IdentityText::of);
+        let attributes = self.attributes(identity.as_ref());
         state.journal.end_exchange(End {
             client_start: at(Some(facts.started)),
             client_end: wall,
@@ -426,38 +432,77 @@ impl Finished {
             response_checksum: Checksum::NotRecorded,
             request_body_truncated: false,
             response_body_truncated: false,
-            attributes: &attributes.pairs(),
+            attributes: &attributes,
         });
     }
 
-    /// `GatewayPipeline.tagExchangeAttributes`.
-    fn attributes(&self) -> Attributes {
+    /// `GatewayPipeline.tagExchangeAttributes`: the exchange's attributes and the gateway's
+    /// own, borrowed where they are kept rather than copied.
+    fn attributes<'a>(&'a self, identity: Option<&'a IdentityText>) -> Vec<(&'a str, &'a str)> {
         let recording = &self.recording;
-        let mut attributes = recording.attributes.clone();
-        attributes.add(ROUTE_ID_KEY, recording.route_id.as_str());
+        let mut attributes = recording.attributes.pairs_with_room(4);
+        attributes.push((ROUTE_ID_KEY, recording.route_id.as_str()));
         if let Some(group) = &recording.route_group {
-            attributes.add(ROUTE_GROUP_KEY, group.as_str());
+            attributes.push((ROUTE_GROUP_KEY, group.as_str()));
         }
         if let Some(name) = recording.short_circuit {
-            attributes.add(SHORT_CIRCUIT_FILTER_KEY, name);
+            attributes.push((SHORT_CIRCUIT_FILTER_KEY, name));
         }
         // In plain text: who made the request is what an audit record exists to answer
-        if let Some(identity) = &self.facts.identity {
-            attributes.set(IDENTITY_SCHEME_KEY, identity.scheme);
+        if let Some(identity) = identity {
+            set_pair(&mut attributes, IDENTITY_SCHEME_KEY, identity.scheme);
             if let Some(issuer) = &identity.issuer {
-                attributes.set(IDENTITY_ISSUER_KEY, journal_text(issuer));
+                set_pair(&mut attributes, IDENTITY_ISSUER_KEY, issuer);
             }
-            attributes.set(IDENTITY_SUBJECT_KEY, journal_text(&identity.subject));
+            set_pair(&mut attributes, IDENTITY_SUBJECT_KEY, &identity.subject);
             if let Some(username) = &identity.username {
-                attributes.set(IDENTITY_USERNAME_KEY, journal_text(username));
+                set_pair(&mut attributes, IDENTITY_USERNAME_KEY, username);
             }
         }
         match recording.targets.as_slice() {
             [] => {}
-            [one] => attributes.set(UPSTREAM_TARGET_KEY, one.as_str()),
-            many => attributes.set_all(UPSTREAM_TARGET_KEY, many.iter().cloned()),
+            [one] => set_pair(&mut attributes, UPSTREAM_TARGET_KEY, one),
+            many => {
+                attributes.retain(|(name, _)| *name != UPSTREAM_TARGET_KEY);
+                attributes.extend(many.iter().map(|target| (UPSTREAM_TARGET_KEY, target.as_str())));
+            }
         }
         attributes
+    }
+}
+
+/// `Attributes::set` on borrowed pairs: the first pair of `name` takes `value` where it
+/// stands and later ones go; a new name goes last.
+fn set_pair<'a>(pairs: &mut Vec<(&'a str, &'a str)>, name: &'a str, value: &'a str) {
+    match pairs.iter().position(|(n, _)| *n == name) {
+        Some(first) => {
+            pairs[first].1 = value;
+            let mut i = 0;
+            pairs.retain(|(n, _)| {
+                i += 1;
+                i <= first + 1 || *n != name
+            });
+        }
+        None => pairs.push((name, value)),
+    }
+}
+
+/// An identity's values as the journal writes them (`journal_text`).
+struct IdentityText {
+    scheme: &'static str,
+    issuer: Option<String>,
+    subject: String,
+    username: Option<String>,
+}
+
+impl IdentityText {
+    fn of(identity: &Identity) -> IdentityText {
+        IdentityText {
+            scheme: identity.scheme,
+            issuer: identity.issuer.as_deref().map(journal_text),
+            subject: journal_text(&identity.subject),
+            username: identity.username.as_deref().map(journal_text),
+        }
     }
 }
 
@@ -482,5 +527,18 @@ impl Drop for Tunnelled {
     fn drop(&mut self) {
         self.finished
             .tunnel_closed(*self.from_client.get_mut(), *self.to_client.get_mut());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_response_line_is_protocol_code_and_reason() {
+        for status in [200, 404, 101, 599, 999, 7, 65535] {
+            let expected = format!("HTTP/1.1 {status} {}", crate::status::reason(status));
+            assert_eq!(response_line(status), expected.into_bytes());
+        }
     }
 }
