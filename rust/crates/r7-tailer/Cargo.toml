@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+r7-config = { path = "../r7-config" }
 r7-journal = { path = "../r7-journal" }
 r7-journal-fbs = { path = "../r7-journal-fbs" }
 aws-lc-rs = "1.20"
@@ -18,11 +19,14 @@ crc32c = "0.6"
 data-encoding = "2.11"
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 lru = "0.19"
+mimalloc = { version = "0.1", default-features = false }
 regex = "1.13"
+signal-hook = { version = "0.4.6", default-features = false, features = ["iterator"] }
 uuid = { version = "1.30", features = ["v4"] }
 zstd = { version = "0.13", default-features = false }
 
 [dev-dependencies]
+rustix = { version = "1", features = ["process"] }
 serde_json = { workspace = true }
 
 [lints]
