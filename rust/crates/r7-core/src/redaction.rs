@@ -98,44 +98,32 @@ impl QueryNames {
     }
 }
 
-/// Java's `String.CASE_INSENSITIVE_ORDER` equality: UTF-16 unit by unit, equal when equal
-/// after upper casing, or after upper then lower casing, each by the one-character mapping.
+/// Java's `String.CASE_INSENSITIVE_ORDER` equality: character by character, equal after upper
+/// then lower casing, each by Unicode's simple (one character to one) mapping.
 fn equals_ignore_case(a: &str, b: &str) -> bool {
-    let (mut a, mut b) = (a.encode_utf16(), b.encode_utf16());
+    let (mut a, mut b) = (a.chars(), b.chars());
     loop {
         match (a.next(), b.next()) {
             (None, None) => return true,
-            (Some(x), Some(y)) => {
-                if x != y {
-                    let (ux, uy) = (simple_upper(x), simple_upper(y));
-                    if ux != uy && simple_lower(ux) != simple_lower(uy) {
-                        return false;
-                    }
-                }
-            }
+            (Some(x), Some(y)) if x == y || folded(x) == folded(y) => {}
             _ => return false,
         }
     }
 }
 
-fn simple_upper(unit: u16) -> u16 {
-    one_to_one(unit, |c| c.to_uppercase().collect())
-}
-
-fn simple_lower(unit: u16) -> u16 {
-    one_to_one(unit, |c| c.to_lowercase().collect())
-}
-
-/// A case mapping of one UTF-16 unit that maps to exactly one unit; any other mapping (a
-/// surrogate, or one that becomes several characters) leaves it as it is, as
-/// `Character.toUpperCase(char)` does.
-fn one_to_one(unit: u16, map: impl Fn(char) -> Vec<char>) -> u16 {
-    let Some(c) = char::from_u32(u32::from(unit)) else {
-        return unit;
-    };
-    match map(c).as_slice() {
-        [single] if (*single as u32) <= 0xFFFF => *single as u16,
-        _ => unit,
+/// The simple upper then lower case of a character. The standard library has the full mappings
+/// only; where one is several characters the simple mapping is the character itself, or (Greek
+/// letters with iota subscript) one that lower cases back to it. The one exception is `İ`.
+fn folded(c: char) -> char {
+    fn single(mut mapped: impl Iterator<Item = char>, or: char) -> char {
+        match (mapped.next(), mapped.next()) {
+            (Some(one), None) => one,
+            _ => or,
+        }
+    }
+    match single(c.to_uppercase(), c) {
+        '\u{130}' => 'i',
+        upper => single(upper.to_lowercase(), upper),
     }
 }
 
@@ -162,7 +150,7 @@ pub fn java_url_decode(s: &str) -> Option<String> {
                     // Incomplete trailing escape
                     return None;
                 }
-                out.push_str(&String::from_utf8_lossy(&bytes));
+                push_utf8(&mut out, &bytes);
             }
             c => {
                 out.push(c);
@@ -171,6 +159,23 @@ pub fn java_url_decode(s: &str) -> Option<String> {
         }
     }
     Some(out)
+}
+
+/// UTF-8 as Java's `new String(bytes, UTF_8)` reads it. Both replace the longest malformed
+/// prefix with one U+FFFD, but Java takes a surrogate's three bytes (or the first two, when the
+/// third is no continuation byte) as one such prefix and Rust its bytes one by one.
+fn push_utf8(out: &mut String, mut bytes: &[u8]) {
+    // 0xED only ever starts a character, so splitting there cuts none in two
+    while let Some(at) = bytes
+        .windows(2)
+        .position(|pair| pair[0] == 0xED && (0xA0..=0xBF).contains(&pair[1]))
+    {
+        out.push_str(&String::from_utf8_lossy(&bytes[..at]));
+        out.push('\u{FFFD}');
+        let third = bytes.get(at + 2).is_some_and(|b| (0x80..=0xBF).contains(b));
+        bytes = &bytes[at + 2 + usize::from(third)..];
+    }
+    out.push_str(&String::from_utf8_lossy(bytes));
 }
 
 /// Two hex digits.

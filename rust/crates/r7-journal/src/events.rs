@@ -216,6 +216,15 @@ impl Default for Encoder {
 }
 
 impl Encoder {
+    fn request_id(&mut self, id: &str) -> WIPOffset<Vector<'static, u8>> {
+        if id.is_ascii() {
+            return self.fbb.create_vector(id.as_bytes());
+        }
+        let mut bytes = Vec::with_capacity(id.len());
+        latin1_into(id, &mut bytes);
+        self.fbb.create_vector(&bytes)
+    }
+
     pub fn client_request<H: Fields + ?Sized>(
         &mut self,
         level: Level,
@@ -226,7 +235,7 @@ impl Encoder {
         source: IpSource,
     ) -> &[u8] {
         self.fbb.reset();
-        let req_id = Some(self.fbb.create_vector(request_id.as_bytes()));
+        let req_id = Some(self.request_id(request_id));
         let start_line = Some(self.fbb.create_vector(start_line));
         let headers = self.header_vector(headers);
         let client_ip = Some(self.fbb.create_vector(client_ip));
@@ -255,7 +264,7 @@ impl Encoder {
         base: Option<&B>,
     ) -> &[u8] {
         self.fbb.reset();
-        let req_id = Some(self.fbb.create_vector(request_id.as_bytes()));
+        let req_id = Some(self.request_id(request_id));
         let start_line = Some(self.fbb.create_vector(start_line));
         let header_delta = self.delta(DeltaBase::ClientRequest, base, headers);
         let headers = if header_delta.is_none() {
@@ -287,7 +296,7 @@ impl Encoder {
         relayed: bool,
     ) -> &[u8] {
         self.fbb.reset();
-        let req_id = Some(self.fbb.create_vector(request_id.as_bytes()));
+        let req_id = Some(self.request_id(request_id));
         let start_line = Some(self.fbb.create_vector(start_line));
         let headers = self.header_vector(headers);
         let event = fbs::UpstreamResponse::create(
@@ -315,7 +324,7 @@ impl Encoder {
         base: Option<&B>,
     ) -> &[u8] {
         self.fbb.reset();
-        let req_id = Some(self.fbb.create_vector(request_id.as_bytes()));
+        let req_id = Some(self.request_id(request_id));
         let start_line = Some(self.fbb.create_vector(start_line));
         let header_delta = self.delta(DeltaBase::UpstreamResponse, base, headers);
         let headers = if header_delta.is_none() {
@@ -340,21 +349,21 @@ impl Encoder {
     /// The event for one piece of a body; the piece itself is the entry's raw payload.
     pub fn request_body(&mut self, request_id: &str, length: u32) -> &[u8] {
         self.fbb.reset();
-        let req_id = Some(self.fbb.create_vector(request_id.as_bytes()));
+        let req_id = Some(self.request_id(request_id));
         let event = fbs::RequestBody::create(&mut self.fbb, &fbs::RequestBodyArgs { req_id, length });
         self.finish(fbs::EventPayload::RequestBody, event.as_union_value())
     }
 
     pub fn response_body(&mut self, request_id: &str, length: u32) -> &[u8] {
         self.fbb.reset();
-        let req_id = Some(self.fbb.create_vector(request_id.as_bytes()));
+        let req_id = Some(self.request_id(request_id));
         let event = fbs::ResponseBody::create(&mut self.fbb, &fbs::ResponseBodyArgs { req_id, length });
         self.finish(fbs::EventPayload::ResponseBody, event.as_union_value())
     }
 
     pub fn end_exchange(&mut self, request_id: &str, end: &End) -> &[u8] {
         self.fbb.reset();
-        let req_id = Some(self.fbb.create_vector(request_id.as_bytes()));
+        let req_id = Some(self.request_id(request_id));
         let attributes = self.attribute_vector(end.attributes);
         let event = fbs::EndExchange::create(
             &mut self.fbb,

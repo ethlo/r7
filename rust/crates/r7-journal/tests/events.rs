@@ -421,3 +421,33 @@ fn a_journal_that_cannot_open_every_shard_closes_the_ones_it_opened() {
         "{names:?}"
     );
 }
+
+#[test]
+fn a_request_id_is_written_as_iso_8859_1_in_every_event() {
+    let mut encoder = events::Encoder::default();
+    let id = "caf\u{e9}-\u{2713}";
+    let none = set(&[]);
+    let mut written = vec![
+        encoder
+            .client_request(Level::Headers, id, b"GET / HTTP/1.1", &none, b"", IpSource::Socket)
+            .to_vec(),
+        encoder.request_body(id, 1).to_vec(),
+        encoder.response_body(id, 1).to_vec(),
+    ];
+    written.push(encoder.end_exchange(id, &End::default()).to_vec());
+    for event in &written {
+        let event = fbs::root_as_journal_event(event).expect("an event");
+        let req_id = match event.event_type() {
+            fbs::EventPayload::ClientRequest => event.event_as_client_request().and_then(|e| e.req_id()),
+            fbs::EventPayload::RequestBody => event.event_as_request_body().and_then(|e| e.req_id()),
+            fbs::EventPayload::ResponseBody => event.event_as_response_body().and_then(|e| e.req_id()),
+            _ => event.event_as_end_exchange().and_then(|e| e.req_id()),
+        };
+        assert_eq!(
+            req_id.expect("an id").bytes(),
+            b"caf\xE9-\x13",
+            "{:?}",
+            event.event_type()
+        );
+    }
+}
