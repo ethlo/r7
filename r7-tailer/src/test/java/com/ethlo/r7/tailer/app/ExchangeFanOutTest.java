@@ -23,6 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.ethlo.r7.api.IpSource;
 import com.ethlo.r7.journal.api.BodyChecksum;
+import com.ethlo.r7.journal.api.ExchangeCompletionListener;
 import com.ethlo.r7.journal.api.JournalExchange;
 import com.ethlo.r7.journal.api.JournalLevel;
 import com.ethlo.r7.json.JsonLinesWriter;
@@ -206,6 +207,56 @@ class ExchangeFanOutTest
         assertThat(warc).doesNotContain("same body").doesNotContain("WARC-Type: revisit");
         assertThat(count(warc, "WARC-Truncated: unspecified")).isEqualTo(2);
         assertThat(count(warc, "WARC-Payload-Digest:")).isEqualTo(2);
+    }
+
+    /**
+     * The WARC records are of the heads that were journaled, so a body whose head was lost is in
+     * none of them.
+     */
+    @Test
+    void aBodyWhoseHeadWasLostIsInTheJsonLine() throws IOException
+    {
+        final ByteArrayOutputStream json = new ByteArrayOutputStream();
+        try (WarcFileWriter files = warcFiles())
+        {
+            final ExchangeFanOut fanOut = fanOut(files, true, new JsonLinesWriter(json, true));
+            fanOut.onComplete(exchange("req-1", "stored in the archive"));
+            final JournalExchange lost = exchange("req-2", "stored in the line");
+            lost.appendRequestBody(ByteBuffer.wrap("uploaded, and archived".getBytes(StandardCharsets.UTF_8)));
+            lost.setClientResponse(null, JournalLevel.FULL, null);
+            fanOut.onComplete(lost);
+        }
+
+        final List<String> lines = lines(json);
+        assertThat(MAPPER.readTree(lines.get(0)).path("client_response").has("body")).isFalse();
+        assertThat(MAPPER.readTree(lines.get(1)).has("warc")).isTrue();
+        assertThat(MAPPER.readTree(lines.get(1)).path("client_response").has("body")).isTrue();
+        assertThat(MAPPER.readTree(lines.get(1)).path("client_request").has("body")).as("stored once").isFalse();
+        assertThat(warcText()).contains("stored in the archive", "uploaded, and archived").doesNotContain("stored in the line");
+    }
+
+    /**
+     * Damaged bytes are never archived, so they are in the line, beside the checksum they fail.
+     */
+    @Test
+    void aDamagedBodyIsInTheJsonLine() throws IOException
+    {
+        final ByteArrayOutputStream json = new ByteArrayOutputStream();
+        try (WarcFileWriter files = warcFiles())
+        {
+            final WarcExchangeWriter warc = new WarcExchangeWriter(files, new PayloadDedupIndex(16), true);
+            final ExchangeFanOut fanOut = new ExchangeFanOut(warc, WarcOutputConfig.Exchanges.ALL, new JsonLinesWriter(json, true));
+            final JournalExchange damaged = exchange("req-1", "not what was sent");
+            final BodyChecksum journaled = BodyChecksum.ofUnsigned32(1);
+            damaged.setJournalChecksums(BodyChecksum.NOT_RECORDED, journaled);
+            fanOut.onChecksumMismatch(damaged, ExchangeCompletionListener.BodyKind.RESPONSE, journaled, damaged.getObservedResponseChecksum());
+            fanOut.onComplete(damaged);
+        }
+
+        final JsonNode response = MAPPER.readTree(lines(json).getFirst()).path("client_response");
+        assertThat(response.has("body")).isTrue();
+        assertThat(response.has("observed_checksum")).isTrue();
+        assertThat(warcText()).contains("WARC-R7-Checksum-Mismatch: true").doesNotContain("not what was sent");
     }
 
     /**

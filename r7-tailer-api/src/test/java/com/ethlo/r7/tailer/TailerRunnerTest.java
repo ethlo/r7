@@ -36,16 +36,19 @@ class TailerRunnerTest
             }
         };
 
-        TailerRunner.tick(() ->
+        assertThat(TailerRunner.tick(() ->
         {
             throw new UncheckedIOException(new IOException("No space left on device"));
-        }, output, JOURNALS);
-        TailerRunner.tick(() ->
+        }, output, JOURNALS)).isFalse();
+        assertThat(TailerRunner.tick(() ->
         {
             throw new IOException("Input/output error");
-        }, output, JOURNALS);
+        }, output, JOURNALS)).isFalse();
+        assertThat(TailerRunner.tick(() ->
+        {
+        }, output, JOURNALS)).isTrue();
 
-        assertThat(afterTicks).hasValue(2);
+        assertThat(afterTicks).hasValue(3);
     }
 
     @Test
@@ -66,8 +69,8 @@ class TailerRunnerTest
             }
         };
 
-        TailerRunner.tick(reads::incrementAndGet, failing, JOURNALS);
-        TailerRunner.tick(reads::incrementAndGet, failing, JOURNALS);
+        assertThat(TailerRunner.tick(reads::incrementAndGet, failing, JOURNALS)).isFalse();
+        assertThat(TailerRunner.tick(reads::incrementAndGet, failing, JOURNALS)).isFalse();
 
         assertThat(reads).hasValue(2);
     }

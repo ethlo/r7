@@ -217,11 +217,16 @@ impl ExchangeListener for Outputs {
         let at = kept.as_ref().or(written.as_ref().map(|written| &written.at));
         let line = match &mut self.lines {
             Some(lines) => {
-                // A head missing from the journal has no record, and then nor has its body
+                // A head missing from the journal has no record, and then nor has its body; and
+                // damaged bytes are never archived
                 let stores = at.is_some() && self.warc.as_ref().is_some_and(WarcWriter::stores_bodies);
                 let in_warc = InWarc {
-                    request: stores && exchange.client_request.start_line.is_some(),
-                    response: stores && exchange.client_response.start_line.is_some(),
+                    request: stores
+                        && exchange.client_request.start_line.is_some()
+                        && exchange.mismatch(BodyKind::Request).is_none(),
+                    response: stores
+                        && exchange.client_response.start_line.is_some()
+                        && exchange.mismatch(BodyKind::Response).is_none(),
                 };
                 lines.write(exchange, None, at, in_warc)
             }
