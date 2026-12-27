@@ -1027,7 +1027,10 @@ dependencies = [
  "hyper-util",
  "r7-config",
  "r7-core",
+ "r7-journal",
  "r7-server",
+ "r7-tailer",
+ "serde",
  "serde_json",
  "tokio",
 ]
@@ -1036,6 +1039,7 @@ dependencies = [
 name = "r7-journal"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "crc32c",
  "r7-journal-fbs",
  "rustix",
@@ -1082,6 +1086,19 @@ dependencies = [
  "tokio-rustls",
  "url",
  "webpki-roots",
+]
+
+[[package]]
+name = "r7-tailer"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "bytes",
+ "crc32c",
+ "jiff",
+ "r7-journal",
+ "r7-journal-fbs",
+ "serde_json",
 ]
 
 [[package]]

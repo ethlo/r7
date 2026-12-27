@@ -26,6 +26,25 @@ impl Level {
             Level::Full => fbs::FbsJournalLevel::FULL,
         }
     }
+
+    pub fn read(stored: fbs::FbsJournalLevel) -> Option<Level> {
+        Some(match stored {
+            fbs::FbsJournalLevel::NONE => Level::None,
+            fbs::FbsJournalLevel::METADATA => Level::Metadata,
+            fbs::FbsJournalLevel::HEADERS => Level::Headers,
+            fbs::FbsJournalLevel::FULL => Level::Full,
+            _ => return None,
+        })
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Level::None => "NONE",
+            Level::Metadata => "METADATA",
+            Level::Headers => "HEADERS",
+            Level::Full => "FULL",
+        }
+    }
 }
 
 /// Where the client address came from.
@@ -46,6 +65,25 @@ impl IpSource {
             IpSource::XRealIp => fbs::IpSource::X_REAL_IP,
         }
     }
+
+    pub fn read(stored: fbs::IpSource) -> Option<IpSource> {
+        Some(match stored {
+            fbs::IpSource::UNKNOWN => IpSource::Unknown,
+            fbs::IpSource::SOCKET => IpSource::Socket,
+            fbs::IpSource::X_FORWARDED_FOR => IpSource::XForwardedFor,
+            fbs::IpSource::X_REAL_IP => IpSource::XRealIp,
+            _ => return None,
+        })
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            IpSource::Unknown => "UNKNOWN",
+            IpSource::Socket => "SOCKET",
+            IpSource::XForwardedFor => "X_FORWARDED_FOR",
+            IpSource::XRealIp => "X_REAL_IP",
+        }
+    }
 }
 
 /// The CRC32C of a journaled body, or none when the writer passed no body bytes. Stored as the
@@ -62,6 +100,24 @@ impl Checksum {
         match self {
             Checksum::NotRecorded => -1,
             Checksum::Recorded(crc) => i64::from(crc),
+        }
+    }
+
+    /// `None` for a value no writer stores.
+    pub fn read(stored: i64) -> Option<Checksum> {
+        match stored {
+            -1 => Some(Checksum::NotRecorded),
+            crc => u32::try_from(crc).ok().map(Checksum::Recorded),
+        }
+    }
+}
+
+/// As Java prints one: the unsigned value.
+impl std::fmt::Display for Checksum {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Checksum::NotRecorded => f.write_str("not recorded"),
+            Checksum::Recorded(crc) => write!(f, "{crc}"),
         }
     }
 }

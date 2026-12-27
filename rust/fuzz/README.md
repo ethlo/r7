@@ -10,6 +10,7 @@ stable, so a target that stops building or breaks on a seed fails the normal Rus
 | `request` | raw bytes on a connection to a gateway serving `compat/http`'s routes                   |
 | `jwt`     | JWKS documents, signed tokens with a fuzzed header and payload, or raw `Authorization`   |
 | `paths`   | request targets: decoding, the ambiguous-path guard, query strings                      |
+| `journal` | a segment file, sealed or active, or the entries of one, through the tailer to JSON     |
 
 ```sh
 cd rust/fuzz

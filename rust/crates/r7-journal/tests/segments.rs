@@ -106,7 +106,12 @@ fn read_back(dir: &Path) -> (Entries, usize) {
             (1..=sequences.len() as u32).collect::<Vec<_>>(),
             "Sequences start at 1 in every segment"
         );
-        entries.extend(records.into_iter().flat_map(|r| r.entries).map(|e| (e.fb, e.raw)));
+        entries.extend(
+            records
+                .into_iter()
+                .flat_map(|r| r.entries)
+                .map(|e| (e.fb.to_vec(), e.raw.to_vec())),
+        );
     }
     (entries, segments.len())
 }
@@ -694,7 +699,7 @@ fn a_fragment_forged_inside_a_payload_is_never_read_as_framing() {
     assert!(matches!(fragments.read(1024), Read::Damaged { .. }));
     let mut delivered: Vec<Vec<u8>> = Vec::new();
     r7_journal::reader::scan(&fragments, Tail::Uncommitted, |r| {
-        delivered.extend(r.entries.into_iter().map(|e| e.fb))
+        delivered.extend(r.entries.into_iter().map(|e| e.fb.to_vec()))
     });
     let delivered: Vec<&[u8]> = delivered.iter().map(Vec::as_slice).collect();
     assert!(!delivered.contains(&&b"FORGED"[..]), "a forged entry was delivered");
