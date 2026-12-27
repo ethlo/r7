@@ -72,7 +72,10 @@ async fn connection(gateway: Arc<Gateway>, stream: TcpStream, peer: SocketAddr, 
         .max_buf_size((settings.max_head_bytes as usize).saturating_mul(4).max(64 * 1024))
         // With a timer, hyper reads heads under its own 30 s timeout unless told not to: the
         // watchdog below keeps both of r7's clocks
-        .header_read_timeout(None);
+        .header_read_timeout(None)
+        // A client that sends its request and then shuts its side (`nc -N`, some HTTP/1.0
+        // clients) still gets the answer, as from Java: a FIN only says nothing more is coming
+        .half_close(true);
     let activity = Activity::new();
     let watched = activity.clone();
     let service = service_fn(move |mut request: hyper::Request<hyper::body::Incoming>| {
