@@ -2,14 +2,17 @@
 
 mod common;
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
 use common::*;
 use r7_tailer::bodies::BodyFiles;
+use r7_tailer::exchange::{End, Exchange, ExchangeListener};
 use r7_tailer::frames::{Frames, record};
 use r7_tailer::integrity::Silent;
 use r7_tailer::outputs::{LineBodies, LineFiles, Lines, Outputs};
@@ -177,5 +180,39 @@ fn addresses_have_the_keys_java_gives_them() {
     assert!(keys.len() > 30);
     for (url, key) in keys {
         assert_eq!(r7_tailer::cdxj::url_key(&url), key, "{url}");
+    }
+}
+
+/// Its records are of the heads that were journaled, so a body whose head was lost is in none.
+#[test]
+fn a_body_whose_head_was_lost_is_in_the_line() {
+    #[derive(Clone, Default)]
+    struct Line(Rc<RefCell<Vec<u8>>>);
+    impl std::io::Write for Line {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.borrow_mut().write(bytes)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let dir = TempDir::new("lost-head");
+    let mut exchange = Exchange::new("req-1".to_owned());
+    exchange.client_request.start_line = Some(b"GET / HTTP/1.1".to_vec());
+    exchange.client_response.start_line = Some(b"HTTP/1.1 200 OK".to_vec());
+    exchange.response_body.append(b"the answer");
+    exchange.end = Some(End::default());
+    let encoded = "dGhlIGFuc3dlcg==";
+    for (lost, in_line) in [(false, false), (true, true)] {
+        if lost {
+            exchange.client_response.start_line = None;
+        }
+        let line = Line::default();
+        let lines = Lines::new(Box::new(line.clone()), LineBodies::Inline);
+        let mut outputs = Outputs::new(Some(warc(&dir, true)), false, Some(lines));
+        outputs.complete(&exchange).expect("written");
+        let line = String::from_utf8(line.0.take()).expect("UTF-8");
+        assert!(line.contains("\"warc\""), "{line}");
+        assert_eq!(line.contains(encoded) || line.contains("the answer"), in_line, "{line}");
     }
 }

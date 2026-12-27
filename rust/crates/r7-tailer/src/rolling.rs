@@ -65,6 +65,8 @@ pub struct RollingFiles<F> {
     rollover: Rollover,
     pub format: F,
     open: Option<Open>,
+    /// A sealed file whose name a power loss could still take away.
+    unsynced: bool,
     #[cfg(test)]
     pub faults: Faults,
 }
@@ -76,6 +78,7 @@ pub struct Faults {
     /// An append gets this far.
     pub write_after: Option<usize>,
     pub cut: bool,
+    pub sync_directory: bool,
 }
 
 impl<F: Format> RollingFiles<F> {
@@ -92,10 +95,11 @@ impl<F: Format> RollingFiles<F> {
             return invalid("files must be allowed some age".to_owned());
         }
         create_directories(&rollover.directory)?;
-        let files = RollingFiles {
+        let mut files = RollingFiles {
             rollover,
             format,
             open: None,
+            unsynced: false,
             #[cfg(test)]
             faults: Faults::default(),
         };
@@ -179,28 +183,46 @@ impl<F: Format> RollingFiles<F> {
             open.size >= self.rollover.max_size
                 || (open.size > open.header_size && open.since.elapsed() >= self.rollover.max_age)
         });
-        if due { self.seal() } else { Ok(()) }
+        if due { self.seal() } else { self.sync_directory() }
     }
 
     /// Seals the open file; one with nothing in it is deleted. After an error it is still the open
     /// file, and is sealed by the next call.
     pub fn seal(&mut self) -> io::Result<()> {
         self.cut_back()?;
-        let Some(open) = &self.open else { return Ok(()) };
+        let Some(open) = &self.open else {
+            return self.sync_directory();
+        };
         if open.size <= open.header_size {
             fs::remove_file(&open.path)?;
         } else {
             open.file.sync_all()?;
             self.finish(&open.path, &open.name)?;
+            self.unsynced = true;
         }
         self.open = None;
-        Ok(())
+        self.sync_directory()
     }
 
     fn finish(&self, open: &Path, name: &str) -> io::Result<()> {
         let sealed = self.rollover.directory.join(name);
         self.format.sealing(open, &sealed)?;
         fs::rename(open, sealed)
+    }
+
+    /// The names of the sealed files, and what [`Format::sealing`] put beside them, survive a power
+    /// loss from here on. A failure is told by every call until one succeeds: the tailer's
+    /// checkpoints, by which the journal is deleted, are synced on their own.
+    fn sync_directory(&mut self) -> io::Result<()> {
+        if self.unsynced {
+            #[cfg(test)]
+            if self.faults.sync_directory {
+                return Err(io::ErrorKind::StorageFull.into());
+            }
+            File::open(&self.rollover.directory)?.sync_all()?;
+            self.unsynced = false;
+        }
+        Ok(())
     }
 
     fn open_next(&mut self) -> io::Result<()> {
@@ -234,7 +256,7 @@ impl<F: Format> RollingFiles<F> {
         Ok(())
     }
 
-    fn seal_leftovers(&self) -> io::Result<()> {
+    fn seal_leftovers(&mut self) -> io::Result<()> {
         for path in named(
             &self.rollover.directory,
             &self.rollover.prefix,
@@ -258,8 +280,9 @@ impl<F: Format> RollingFiles<F> {
             }
             file.sync_all()?;
             self.finish(&path, name)?;
+            self.unsynced = true;
         }
-        Ok(())
+        self.sync_directory()
     }
 }
 
@@ -357,6 +380,7 @@ mod tests {
             files.faults = Faults {
                 write_after: Some(3),
                 cut: cut_fails,
+                ..Faults::default()
             };
             assert!(files.append(b"second;").is_err());
             assert_eq!(files.size(), 6);
@@ -428,6 +452,22 @@ mod tests {
         fs::remove_file(dir.0.join("fail")).expect("removed");
         files.seal().expect("sealed");
         assert_eq!(dir.holds(".rec"), ["h;one;2;"]);
+    }
+
+    #[test]
+    fn a_name_that_may_not_survive_a_power_loss_is_told_until_it_does() {
+        let dir = Dir::new("sync-fails");
+        let mut files = dir.files(LONG);
+        files.append(b"one;").expect("written");
+        files.faults.sync_directory = true;
+        assert!(files.seal().is_err());
+        assert_eq!(dir.holds(".rec"), ["h;one;"]);
+        assert!(files.roll_if_due().is_err() && files.seal().is_err());
+        files.append(b"2;").expect("the next file is another matter");
+        files.faults.sync_directory = false;
+        files.roll_if_due().expect("synced");
+        assert_eq!(dir.holds(OPEN_SUFFIX), ["h;2;"]);
+        assert!(!files.unsynced);
     }
 
     #[test]
