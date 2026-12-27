@@ -796,7 +796,8 @@ fn check(expected_file: &Path, actual: &[u8], head_request: bool, requests: bool
             if !requests && is_refusal(&expected) {
                 // hyper answers an HTTP/1.0 request in HTTP/1.0, and the reason is the layer's own
                 let status = |m: &[u8]| m.get(9..12).map(<[u8]>::to_vec);
-                if status(&expected).is_some() && status(&expected) == status(actual) {
+                let whole = find(actual, b"\r\n\r\n", 0).is_some();
+                if whole && status(&expected) == status(actual) {
                     return;
                 }
             }
