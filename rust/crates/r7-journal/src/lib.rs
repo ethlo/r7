@@ -86,7 +86,9 @@ fn files_ending_in(dir: &Path, extension: &str) -> io::Result<Vec<std::path::Pat
     let mut files = Vec::new();
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
-        if path.to_str().is_some_and(|n| n.ends_with(extension)) {
+        // The name alone, and as bytes: the directories above it need not be UTF-8
+        let name = path.file_name().map(|n| n.as_encoded_bytes()).unwrap_or_default();
+        if name.ends_with(extension.as_bytes()) {
             files.push(path);
         }
     }
