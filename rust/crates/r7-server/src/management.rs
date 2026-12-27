@@ -90,7 +90,15 @@ impl Management {
         Ok(this)
     }
 
+    /// Renders the report now. A failure keeps the one before, which ages until `/health` tells.
     pub fn render(&self) {
+        let rendering = std::panic::AssertUnwindSafe(|| self.renew());
+        if std::panic::catch_unwind(rendering).is_err() {
+            eprintln!("could not render the management port's status");
+        }
+    }
+
+    fn renew(&self) {
         // Its age is that of its oldest reading, not of the end of a slow rendering
         let at = Instant::now();
         let report = Report::render(&self.gateway, &self.fixed);
