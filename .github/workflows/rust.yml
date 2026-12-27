@@ -40,7 +40,8 @@ jobs:
 
   # Milestone 4's gate: the Java tailer reads journals the Rust writer made exactly as it reads
   # the Java writer's. The golden entries are written again through the Rust writer, then
-  # JournalCompatTest reads them and compares with the lines it expects of the Java cases.
+  # JournalCompatTest reads them and compares with the lines it expects of the Java cases. Then the
+  # Rust gateway's own journals of the HTTP scripts, against what the Java gateway's hold.
   java-reads-rust-journals:
     name: Java tailer reads Rust journals
     runs-on: ubuntu-latest
@@ -67,6 +68,17 @@ jobs:
 
       - name: Read them with the Java tailer
         run: |
-          ./mvnw -B -q install -DskipTests -pl r7-tailer -am
+          ./mvnw -B -q install -DskipTests -pl r7-helidon -am
           ./mvnw -B test -pl r7-tailer -Dtest=JournalCompatTest -Dsurefire.failIfNoSpecifiedTests=false \
             "-Dr7.compat.journal.foreign=$RUNNER_TEMP/rust-journals"
+
+      - name: Journal the HTTP scripts with the Rust gateway
+        working-directory: rust
+        run: |
+          mkdir "$RUNNER_TEMP/rust-http"
+          R7_COMPAT_JOURNALS="$RUNNER_TEMP/rust-http" cargo test --locked -p r7-server --test http_compat
+
+      - name: Compare them with the Java gateway's
+        run: |
+          ./mvnw -B test -pl r7-helidon -Dtest=ForeignHttpJournalTest -Dsurefire.failIfNoSpecifiedTests=false \
+            "-Dr7.compat.http.journals=$RUNNER_TEMP/rust-http"
