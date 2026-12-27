@@ -98,10 +98,15 @@ fn no_arguments_without_a_routes_file_exit_1() {
     );
 }
 
-#[test]
-fn no_arguments_serve_the_routes() {
-    use std::io::{Read, Write};
-    let dir = scratch("serve");
+/// The gateway as a process of its own, once it says it listens.
+struct Serving {
+    child: std::process::Child,
+    port: u16,
+    dir: PathBuf,
+}
+
+fn serve(name: &str) -> Serving {
+    let dir = scratch(name);
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -109,12 +114,12 @@ fn no_arguments_serve_the_routes() {
         .port();
     std::fs::write(
         dir.join("routes.yaml"),
-        "routes:\n  - id: hello\n    match:\n      - PathPrefix:\n          prefix: /\n    filters:\n      - ReturnResponse:\n          status: 200\n          body: hello\n",
+        "routes:\n  - id: hello\n    match:\n      - PathPrefix:\n          prefix: /\n    filters:\n      - ReturnResponse:\n          status: 200\n          body: hello\n    journal:\n      response:\n        level: METADATA\n",
     )
     .unwrap();
     std::fs::write(
         dir.join("server.yaml"),
-        format!("server:\n  host: 127.0.0.1\n  port: {port}\n"),
+        format!("server:\n  host: 127.0.0.1\n  port: {port}\nstorage:\n  work_dir: {0}/journal\n  shard_count: 1\n  shard_size: 1MB\n", dir.display()),
     )
     .unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_r7"))
@@ -140,15 +145,56 @@ fn no_arguments_serve_the_routes() {
         let _ = child.kill();
         panic!("the gateway did not listen: {e}");
     }
-    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-    stream
-        .write_all(b"GET / HTTP/1.1\r\nHost: a.example\r\nConnection: close\r\n\r\n")
-        .unwrap();
-    let mut response = String::new();
-    let read = stream.read_to_string(&mut response);
-    let _ = child.kill();
-    let _ = child.wait();
-    read.unwrap();
+    Serving { child, port, dir }
+}
+
+impl Serving {
+    fn get(&self) -> String {
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream
+            .write_all(b"GET / HTTP/1.1\r\nHost: a.example\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        response
+    }
+}
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn no_arguments_serve_the_routes() {
+    let response = serve("serve").get();
     assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
     assert!(response.ends_with("\r\n\r\nhello"), "{response}");
+}
+
+#[test]
+fn a_signal_stops_it_with_the_journal_sealed() {
+    for (signal, status) in [("TERM", 143), ("INT", 130)] {
+        let mut gateway = serve(&format!("signal-{signal}"));
+        gateway.get();
+        let pid = gateway.child.id().to_string();
+        assert!(
+            Command::new("kill")
+                .args(["-s", signal, &pid])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert_eq!(gateway.child.wait().unwrap().code(), Some(status));
+        let files: Vec<String> = std::fs::read_dir(gateway.dir.join("journal"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        let ending = |extension: &str| files.iter().filter(|f| f.ends_with(extension)).count();
+        assert_eq!((ending(".r7f"), ending(".flux")), (1, 0), "{files:?}");
+    }
 }

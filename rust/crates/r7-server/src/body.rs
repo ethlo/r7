@@ -15,6 +15,8 @@ use http_body_util::combinators::BoxBody;
 use hyper::body::Incoming;
 use tokio::time::{Instant, Sleep};
 
+use crate::recording::Recorder;
+
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 /// Every body the gateway sends, to the client or upstream.
@@ -38,6 +40,8 @@ pub enum ClientFailure {
     TooLarge = 1,
     /// The client broke its framing or went away.
     Bad = 2,
+    /// It was to be journaled, and the journal refused it
+    Unrecorded = 3,
 }
 
 /// What became of the client's body: whether it failed, read after the upstream exchange
@@ -68,6 +72,7 @@ impl ClientOutcome {
         match self.0.failure.load(Ordering::Acquire) {
             1 => ClientFailure::TooLarge,
             2 => ClientFailure::Bad,
+            3 => ClientFailure::Unrecorded,
             _ => ClientFailure::None,
         }
     }
@@ -113,15 +118,17 @@ pub struct ClientBody {
     limit: u64,
     read: u64,
     outcome: ClientOutcome,
+    recorder: Option<Recorder>,
 }
 
 impl ClientBody {
-    pub fn new(inner: Incoming, limit: u64, outcome: ClientOutcome) -> Self {
+    pub fn new(inner: Incoming, limit: u64, outcome: ClientOutcome, recorder: Option<Recorder>) -> Self {
         Self {
             inner,
             limit,
             read: 0,
             outcome,
+            recorder,
         }
     }
 }
@@ -148,9 +155,18 @@ impl Body for ClientBody {
                     return Poll::Ready(None);
                 };
                 this.read += data.len() as u64;
+                if let Some(recorder) = &this.recorder {
+                    recorder.count_request_body(data.len());
+                }
                 if this.read > this.limit {
                     this.outcome.set(ClientFailure::TooLarge);
                     return Poll::Ready(Some(Err(Box::new(ClientBodyError("request body too large")))));
+                }
+                if let Some(recorder) = &this.recorder
+                    && !recorder.request_body(&data)
+                {
+                    this.outcome.set(ClientFailure::Unrecorded);
+                    return Poll::Ready(Some(Err(Box::new(ClientBodyError("request body not journaled")))));
                 }
                 if this.inner.is_end_stream() {
                     this.outcome.mark_sent();

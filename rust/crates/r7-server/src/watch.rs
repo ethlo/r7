@@ -190,7 +190,12 @@ impl Body for Tracked {
 
 /// Copies one direction of a tunnel, each transfer a sign of life; ends with a shutdown of the
 /// writing side once the reading side closes.
-pub async fn pump<R, W>(mut from: R, mut to: W, activity: &Activity) -> std::io::Result<()>
+pub async fn pump<R, W>(
+    mut from: R,
+    mut to: W,
+    activity: &Activity,
+    carried: &std::sync::atomic::AtomicU64,
+) -> std::io::Result<()>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -201,6 +206,7 @@ where
         if read == 0 {
             return to.shutdown().await;
         }
+        carried.fetch_add(read as u64, std::sync::atomic::Ordering::Relaxed);
         to.write_all(&buffer[..read]).await?;
         to.flush().await?;
         activity.touch();

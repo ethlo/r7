@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use arc_swap::ArcSwap;
 use r7_config::server::ServerConfig;
 
+use crate::recording::Journaling;
 use crate::runtime::Runtime;
 
 /// How often the file is looked at
@@ -24,7 +25,13 @@ pub struct Gateway {
     status: Mutex<Status>,
     /// One place per client connection under `max_connections`, across every listener
     open: Arc<tokio::sync::Semaphore>,
+    places: u32,
+    stopping: tokio::sync::watch::Sender<bool>,
 }
+
+/// How long the requests in flight get to finish once the gateway is stopping, as Helidon gives
+/// them (its default `shutdown-grace-period`).
+pub const SHUTDOWN_GRACE: Duration = Duration::from_millis(500);
 
 /// When the running routes were loaded, and when an edit was last refused.
 #[derive(Debug, Clone, Copy)]
@@ -39,15 +46,12 @@ impl Gateway {
     }
 
     pub fn shared(runtime: Arc<Runtime>) -> Arc<Self> {
-        let open = Arc::new(tokio::sync::Semaphore::new(
-            runtime
-                .settings
-                .max_connections
-                .clamp(1, tokio::sync::Semaphore::MAX_PERMITS),
-        ));
+        let places = runtime.settings.max_connections.clamp(1, u32::MAX as usize) as u32;
         Arc::new(Self {
             current: ArcSwap::new(runtime),
-            open,
+            open: Arc::new(tokio::sync::Semaphore::new(places as usize)),
+            places,
+            stopping: tokio::sync::watch::Sender::new(false),
             status: Mutex::new(Status {
                 loaded_at: SystemTime::now(),
                 rejected_at: None,
@@ -58,6 +62,26 @@ impl Gateway {
     /// Places for client connections, shared by every listener serving this gateway.
     pub fn connection_places(&self) -> Arc<tokio::sync::Semaphore> {
         self.open.clone()
+    }
+
+    /// Stops the gateway: every listener closes, and every connection once the request it is
+    /// serving has been answered.
+    pub fn stop(&self) {
+        self.stopping.send_replace(true);
+    }
+
+    /// Becomes ready once [`Gateway::stop`] is called.
+    pub fn stopping(&self) -> impl Future<Output = ()> + Send + use<> {
+        let mut stopping = self.stopping.subscribe();
+        async move {
+            // The gateway gone, its sender too, is as good as stopped
+            let _ = stopping.wait_for(|stopping| *stopping).await;
+        }
+    }
+
+    /// Waits until every connection is closed, tunnels included, though no longer than `grace`.
+    pub async fn drained(&self, grace: Duration) {
+        let _ = tokio::time::timeout(grace, self.open.acquire_many(self.places)).await;
     }
 
     /// The routes a request accepted now runs on, to its end.
@@ -122,10 +146,11 @@ pub type Env = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 pub type Builder = Arc<dyn Fn(&std::path::Path, &str) -> Result<Runtime, String> + Send + Sync>;
 
 /// A builder from the server settings in service and `env` for `${...}` references.
-pub fn builder(server: ServerConfig, env: Env) -> Builder {
+/// Every generation writes to the one journal.
+pub fn builder(server: ServerConfig, env: Env, journaling: Option<Arc<Journaling>>) -> Builder {
     Arc::new(move |path, text| {
         let snapshot = r7_core::build::build_from(path, text, &|name| env(name)).map_err(|e| e.to_string())?;
-        Runtime::new(&server, &snapshot)
+        Runtime::new(&server, &snapshot, journaling.clone())
     })
 }
 

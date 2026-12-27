@@ -18,7 +18,7 @@ fn routes(ids: &[&str]) -> String {
 }
 
 fn build() -> Builder {
-    reload::builder(ServerConfig::default(), Arc::new(|_: &str| None))
+    reload::builder(ServerConfig::default(), Arc::new(|_: &str| None), None)
 }
 
 fn ids(gateway: &Gateway) -> Vec<String> {
