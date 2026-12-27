@@ -311,7 +311,29 @@ public final class GatewayPipeline
         shortCircuit(null, ex, unrouted);
     }
 
+    /**
+     * Runs the request on {@code route}, from its filter at {@code startIndex} on. An exception
+     * nothing here expects, from a filter most likely, is answered while it still can be: escaping
+     * to the server, it would leave a client answered and a request journaled without an end.
+     */
     private void executeRequestFilters(final ServerExchange ex, final DefaultGatewayRoute route, final int startIndex)
+    {
+        try
+        {
+            runRequestFilters(ex, route, startIndex);
+        }
+        catch (final RuntimeException e)
+        {
+            if (ex.isAnswered())
+            {
+                throw e;
+            }
+            this.errorHandler.handleError(ex, e);
+            answerFault(ex, route);
+        }
+    }
+
+    private void runRequestFilters(final ServerExchange ex, final DefaultGatewayRoute route, final int startIndex)
     {
         final ClientRequestGatewayFilter[] filters = route.clientRequestFilters();
 
@@ -431,6 +453,12 @@ public final class GatewayPipeline
         }
 
         registerResponseListeners(ex, route);
+        if (upstreamContext == null)
+        {
+            logger.error("Request {}: route '{}' has no upstream and no filter answered the request", ex.requestId(), route.id());
+            sendOwnResponse(ex, HttpStatuses.INTERNAL_SERVER_ERROR, ErrorMessages.UNEXPECTED_ERROR.duplicate());
+            return;
+        }
 
         ex.proxyStartNanos = System.nanoTime();
 
@@ -439,15 +467,16 @@ public final class GatewayPipeline
 
         try
         {
-            if (upstreamContext == null)
-            {
-                throw new IllegalStateException("Route '" + route.id() + "' has no upstream and no filter answered the request");
-            }
             ex.proxy(upstreamContext.handle());
         }
         catch (final Exception e)
         {
+            // Mostly the upstream's failure, answered by the relay already
             this.errorHandler.handleError(ex, e);
+            if (!ex.isAnswered())
+            {
+                answerFault(ex, route);
+            }
         }
     }
 
@@ -485,10 +514,39 @@ public final class GatewayPipeline
     }
 
     /**
+     * Answers with r7's own 500 after an unexpected exception, whatever the response held so far.
+     * The exchange is journaled and completed like any other, but the response filters do not run
+     * (again): one of them may be what failed.
+     */
+    private static void answerFault(final ServerExchange ex, final DefaultGatewayRoute route)
+    {
+        ex.faulted = true;
+        // What the upstream said, if it was asked, is on record as a head r7 did not relay
+        ex.upstreamResponseRelayed = false;
+        if (ex.upstreamResponded)
+        {
+            ex.upstreamResponse = ex.upstreamResponseAsRead();
+        }
+        registerResponseListeners(ex, route);
+        replaceResponse(ex);
+        ex.sendBody(ErrorMessages.UNEXPECTED_ERROR.duplicate());
+    }
+
+    /**
      * Called by the server when the response is about to commit: the one place a response is
-     * finalised, whether the upstream, a filter, static content or r7 itself answered.
+     * finalised, whether the upstream, a filter, static content or r7 itself answered. Called
+     * again if that fails, for r7's own answer in its place.
      */
     public void onResponseCommit(final ServerExchange ex)
+    {
+        if (!ex.faulted)
+        {
+            finaliseResponse(ex);
+        }
+        journalResponse(ex);
+    }
+
+    private static void finaliseResponse(final ServerExchange ex)
     {
         // Only a head the upstream sent: on a proxy failure r7 commits its own 502, 503 or 504,
         // which is the client's leg alone. Recorded as the upstream's, it would put words in the
@@ -507,8 +565,7 @@ public final class GatewayPipeline
         // truthfully. Gating on the client's Upgrade header alone (checked before the
         // request was even proxied) would call every rejected upgrade attempt a live
         // websocket, including ones the upstream answered with a plain error.
-        final boolean upgraded = !ex.isShortCircuited() && ex.clientResponse().status() == SWITCHING_PROTOCOLS && ex.webSocketRequested;
-        ex.webSocketUpgraded = upgraded;
+        ex.webSocketUpgraded = !ex.isShortCircuited() && ex.clientResponse().status() == SWITCHING_PROTOCOLS && ex.webSocketRequested;
 
         // Reverse iteration on the way out (onion): the filter declared first is closest to the
         // client and gets the final say.
@@ -529,7 +586,10 @@ public final class GatewayPipeline
                 headers.set(X_CONTENT_TYPE_OPTIONS, NOSNIFF);
             }
         }
+    }
 
+    private static void journalResponse(final ServerExchange ex)
+    {
         // The head is final, and no body byte has been written: the last point the response
         // level can still decide whether the body is captured from its first byte. The rules
         // are the journal's, so after a fallback they are the route first matched.
@@ -544,7 +604,7 @@ public final class GatewayPipeline
                 replaceUnrecordedResponse(ex);
                 return;
             }
-            if (upgraded)
+            if (ex.webSocketUpgraded)
             {
                 attachWebSocketLifecycleTracking(ex);
             }
@@ -565,8 +625,14 @@ public final class GatewayPipeline
     private static void replaceUnrecordedResponse(final ServerExchange ex)
     {
         ex.responseUnrecorded = true;
-        ex.webSocketUpgraded = false;
         ex.journal = null;
+        replaceResponse(ex);
+    }
+
+    /** Leaves nothing of the response as it stood: the head is that of r7's own 500. */
+    private static void replaceResponse(final ServerExchange ex)
+    {
+        ex.webSocketUpgraded = false;
         final MutableGatewayResponse response = ex.clientResponse();
         final Set<String> names = new HashSet<>();
         response.headers().forEach((name, value) -> names.add(name));
@@ -623,7 +689,7 @@ public final class GatewayPipeline
     /**
      * A regex that exhausted its budget is a deliberate refusal, not a fault: answered as a 500
      * short-circuit, so response and completion filters run and the journal entry is completed,
-     * as for any other refused request. Unexpected exceptions still fail closed without them.
+     * as for any other refused request. An unexpected exception is answered by {@link #answerFault}.
      */
     private static void refuseRegexBudget(final ServerExchange ex, final RegexBudget.RegexBudgetExceededException e)
     {

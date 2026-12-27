@@ -792,18 +792,11 @@ fn check(expected_file: &Path, actual: &[u8], head_request: bool, requests: bool
         Err(_) => problems.push(format!("{} is missing", expected_file.display())),
         Ok(expected) => {
             let expected = decode(&expected);
-            // A refusal of the HTTP layer compares by its status line: the other side may say why
+            // A refusal of the HTTP layer compares by its status: the other side may say why
             if !requests && is_refusal(&expected) {
-                // The status and reason; hyper answers an HTTP/1.0 request in HTTP/1.0
-                let line = |m: &[u8]| {
-                    m.split(|&b| b == b'\n')
-                        .next()
-                        .unwrap_or_default()
-                        .get(8..)
-                        .unwrap_or_default()
-                        .to_vec()
-                };
-                if line(&expected) == line(actual) {
+                // hyper answers an HTTP/1.0 request in HTTP/1.0, and the reason is the layer's own
+                let status = |m: &[u8]| m.get(9..12).map(<[u8]>::to_vec);
+                if status(&expected).is_some() && status(&expected) == status(actual) {
                     return;
                 }
             }

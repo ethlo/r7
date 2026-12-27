@@ -43,6 +43,8 @@ const TRACE_NOT_SUPPORTED: &str = "Not Implemented: TRACE is not supported";
 const NO_UPSTREAM_AVAILABLE: &str = "Service Unavailable: no upstream server is available";
 const NO_ROUTE: &str = "No route found for request";
 const X_CORRELATION_ID: &str = "X-Correlation-Id";
+const UNEXPECTED_ERROR: &str = "Internal Server Error";
+const CONTROL_IN_QUERY_VALUE: &[u8] = b"A query parameter used to rewrite the request has a control character in it";
 const MISSING_QUERY_VALUE: &[u8] = b"Query parameter needed to rewrite the request is missing or ambiguous";
 const INVALID_REDIRECT: &[u8] = b"Redirect target could not be computed for this request";
 const REGEX_BUDGET_EXCEEDED: &str =
@@ -183,9 +185,14 @@ impl Exchange {
     pub fn new(mut request: Request<Incoming>, peer: SocketAddr) -> Self {
         let method = request.method().as_str().to_owned();
         let uri = request.uri();
-        let raw_path = ascii(uri.path().as_bytes());
-        let raw_query = uri.query().map(|q| ascii(q.as_bytes())).unwrap_or_default();
+        // CONNECT names an authority and nothing else (RFC 9112 §3.2.3): that is its target
+        let connect = request.method() == http::Method::CONNECT;
         let authority = uri.authority().map(|a| latin1(a.as_str().as_bytes()));
+        let raw_path = match &authority {
+            Some(authority) if connect => authority.clone(),
+            _ => ascii(uri.path().as_bytes()),
+        };
+        let raw_query = uri.query().map(|q| ascii(q.as_bytes())).unwrap_or_default();
         let decoded_path = paths::decode(&raw_path);
         let mut size = units(&method) + 1 + absolute_form_prefix(uri) + units(&raw_path) + 1 + 8 + 2;
         if !raw_query.is_empty() {
@@ -199,7 +206,9 @@ impl Exchange {
         }
         let header_count = headers.len();
         // The authority of an absolute-form target is the request's host
-        if let Some(authority) = authority {
+        if let Some(authority) = authority
+            && !connect
+        {
             headers.set("Host", authority);
         }
         let chunked = headers.contains("Transfer-Encoding");
@@ -354,25 +363,29 @@ impl Exchange {
     /// The response as it goes to the client: committed, then written by hyper; the exchange
     /// completes when its body is over.
     fn finish(&mut self, mut body: RtBody) -> Response<RtBody> {
-        if !self.commit() {
-            body = self.replace_unrecorded(body);
-        }
-        if matches!(self.status, 204 | 304) {
-            // A response filter may have given the answer a status that carries no body: nothing is
-            // left for these to frame. An upstream's body is still read to its end; r7's own is
-            // not sent
-            self.response.remove("Content-Length");
-            self.response.remove("Transfer-Encoding");
-            if !self.relayed {
-                body = body::empty();
-            }
-        } else if self.method.eq_ignore_ascii_case("HEAD")
+        let head = self.method.eq_ignore_ascii_case("HEAD");
+        if head
             && !self.length_unknown
             && !self.response.contains("Content-Length")
             && let Some(length) = hyper::body::Body::size_hint(&body).exact()
         {
-            // The length a GET would be sent (RFC 9110 §9.3.2); hyper leaves out one of 0
+            // The length a GET would be sent (RFC 9110 §9.3.2); hyper leaves out one of 0.
+            // Before the response filters, which may take it off
             self.response.set("Content-Length", length.to_string());
+        }
+        if !self.commit() {
+            body = self.replace_unrecorded(body);
+        }
+        let bodiless = matches!(self.status, 204 | 304);
+        if bodiless {
+            // A response filter may have given the answer a status that carries no body: nothing is
+            // left for these to frame
+            self.response.remove("Content-Length");
+            self.response.remove("Transfer-Encoding");
+        }
+        if (head || bodiless) && !self.relayed {
+            // An upstream's body is still read to its end; r7's own is not sent
+            body = body::empty();
         }
         let journal = self.finished();
         let body = match self.response_route.clone() {
@@ -417,6 +430,10 @@ impl Exchange {
         self.status = 500;
         self.response = Headers::new();
         self.set_text_plain();
+        if self.method.eq_ignore_ascii_case("HEAD") {
+            self.response
+                .set("Content-Length", RESPONSE_UNRECORDED.len().to_string());
+        }
         body::full(RESPONSE_UNRECORDED)
     }
 
@@ -921,17 +938,6 @@ fn short_circuit(ex: &mut Exchange, route: &Arc<Route>, filter: Option<&'static 
     ex.finish(body::full(content))
 }
 
-/// An exception nothing in r7 catches: Helidon's own answer, and the connection closes.
-fn unhandled() -> Response<RtBody> {
-    let mut response = Response::new(body::full(&b"Internal Server Error"[..]));
-    *response.status_mut() = http::StatusCode::INTERNAL_SERVER_ERROR;
-    let headers = response.headers_mut();
-    headers.insert(http::header::CONNECTION, http::HeaderValue::from_static("close"));
-    headers.insert(http::header::CONTENT_TYPE, http::HeaderValue::from_static("text/plain"));
-    headers.insert(http::header::VARY, http::HeaderValue::from_static("Accept-Encoding"));
-    response
-}
-
 /// `refuseRegexBudget`: a deliberate refusal, answered as a short-circuit.
 fn refuse_regex_budget(ex: &mut Exchange) {
     ex.short = Some(ShortCircuit::text(500, REGEX_BUDGET_EXCEEDED.as_bytes()));
@@ -1287,13 +1293,11 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
                 sets_query,
             } => match rewrite_path(ex, regexp, parts, *sets_query) {
                 Ok(Rewrite::Unchanged) => {}
-                Ok(Rewrite::Path(path)) => {
-                    if path.chars().any(|c| c < ' ' || c == '\u{7f}') {
-                        // `requireNoControlCharacters` throws, and nothing in r7 catches it
-                        return Next::Done(unhandled());
-                    }
-                    ex.upstream_uri = Some(encode_path(&path));
+                // The path guard refused these in the client's path, so they are a query value's
+                Ok(Rewrite::Path(path)) if path.chars().any(|c| c < ' ' || c == '\u{7f}') => {
+                    ex.short = Some(ShortCircuit::text(400, CONTROL_IN_QUERY_VALUE));
                 }
+                Ok(Rewrite::Path(path)) => ex.upstream_uri = Some(encode_path(&path)),
                 Ok(Rewrite::MissingValue) => ex.short = Some(ShortCircuit::text(400, MISSING_QUERY_VALUE)),
                 Err(OverBudget) => refuse_regex_budget(ex),
             },
@@ -1312,10 +1316,12 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
     }
     ex.response_route = Some(route.clone());
     Next::Done(match &route.upstream {
-        // `IllegalStateException`, which the error handler only logs: Helidon answers for r7
         None => {
-            ex.status = 500;
-            ex.finish(body::empty())
+            eprintln!(
+                "route '{}' has no upstream and no filter answered the request",
+                route.id
+            );
+            ex.send_own(500, UNEXPECTED_ERROR)
         }
         Some(upstream) => match relay(ex, upstream).await {
             Ok(response) => response,
@@ -1362,7 +1368,8 @@ async fn serve_static(
     })
     .await;
     let Ok(answer) = answer else {
-        return unhandled();
+        ex.response_route = Some(route.clone());
+        return ex.send_own(500, UNEXPECTED_ERROR);
     };
     ex.short = Some(ShortCircuit {
         status: 200,

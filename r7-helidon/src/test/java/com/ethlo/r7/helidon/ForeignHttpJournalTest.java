@@ -77,13 +77,28 @@ class ForeignHttpJournalTest
         {
             if (script.compared)
             {
-                final Path expected = GoldenFiles.root().resolve("http/scripts").resolve(script.name).resolve("expected-journal.json");
-                tests.put(script.name, DynamicTest.dynamicTest(script.name, () ->
-                        assertThat(ScriptJournal.loosened(ScriptJournal.text(script.exchanges, gatewayPort, upstreamPort)))
-                                .isEqualTo(ScriptJournal.loosened(Files.readString(expected)))));
+                tests.put(script.name, DynamicTest.dynamicTest(script.name, () -> compare(script, gatewayPort, upstreamPort)));
             }
         }
         return tests.values().stream();
+    }
+
+    private static void compare(final Script script, final int gatewayPort, final int upstreamPort) throws IOException
+    {
+        final String expected = Files.readString(GoldenFiles.root().resolve("http/scripts").resolve(script.name).resolve("expected-journal.json"));
+        final String actual = ScriptJournal.text(script.exchanges, gatewayPort, upstreamPort);
+        if (expected.equals(ScriptJournal.text(List.of(), gatewayPort, upstreamPort)))
+        {
+            // Helidon refused the request before the Java gateway saw it. One that hyper lets
+            // through is refused by r7 itself, which has it on record.
+            assertThat(script.exchanges).allSatisfy(exchange ->
+            {
+                assertThat(exchange.get("route_id").asString()).isEqualTo("<unrouted>");
+                assertThat(exchange.get("client_response").get("status").asInt()).isGreaterThanOrEqualTo(400);
+            });
+            return;
+        }
+        assertThat(ScriptJournal.loosened(actual)).isEqualTo(ScriptJournal.loosened(expected));
     }
 
     /** The last script to begin by then: they run one after another. */

@@ -94,6 +94,8 @@ public abstract class ServerExchange implements ConditionInput, ClientRequestGat
     // commits: a head r7 then refuses (a 101 it cannot tunnel) is still the upstream's answer.
     boolean upstreamResponded;
     boolean responseUnrecorded;
+    // An unexpected exception ended the exchange: r7's own 500 is the answer
+    boolean faulted;
     // Whether the response committing is that head, relayed. If not, r7 answers in its place,
     // and the upstream response is taken from the head as read instead.
     boolean upstreamResponseRelayed;
@@ -259,8 +261,13 @@ public abstract class ServerExchange implements ConditionInput, ClientRequestGat
     // --- Listener registration ---------------------------------------------------------------
 
     /**
+     * Whether the response head is on its way to the client, so that no other answer can be given.
+     */
+    protected abstract boolean isAnswered();
+
+    /**
      * Makes the server call {@link GatewayPipeline#onResponseCommit(ServerExchange)} when the
-     * response is about to commit.
+     * response is about to commit. Asked again after a commit that failed, it is called again.
      */
     protected abstract void listenForCommit();
 

@@ -155,7 +155,9 @@ final class ScriptJournal implements AutoCloseable
         }
         return JSON.writeValueAsString(all)
                 .replaceAll("(?<![0-9])" + gatewayPort + "(?![0-9])", "<gateway-port>")
-                .replaceAll("(?<![0-9])" + upstreamPort + "(?![0-9])", "<upstream-port>") + "\n";
+                .replaceAll("(?<![0-9])" + upstreamPort + "(?![0-9])", "<upstream-port>")
+                // The dead target's
+                .replaceAll("127\\.0\\.0\\.1:[0-9]+", "127.0.0.1:<port>") + "\n";
     }
 
     private static JsonNode normalise(final String name, final JsonNode node)

@@ -665,9 +665,17 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
     }
 
     @Override
+    protected boolean isAnswered()
+    {
+        // Our own flag first: a server's "response sent" can stay false while a body streams.
+        return this.headWritten || isResponseStarted();
+    }
+
+    @Override
     protected void listenForCommit()
     {
         this.commitRequested = true;
+        this.committed = false;
     }
 
     @Override
@@ -754,6 +762,16 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
             {
                 throw failure.getCause();
             }
+        }
+        catch (final RuntimeException e)
+        {
+            // Nobody expects it, so nobody ended the body: cut short, the client must not take
+            // what it got for the whole
+            if (isAnswered())
+            {
+                abortResponse();
+            }
+            throw e;
         }
     }
 
@@ -990,8 +1008,7 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
 
     private void respondError(final int status, final String message)
     {
-        // Our own flag first: a server's "response sent" can stay false while a body streams.
-        if (this.headWritten || isResponseStarted())
+        if (isAnswered())
         {
             return;
         }
