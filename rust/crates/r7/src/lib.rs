@@ -126,7 +126,7 @@ impl Gateway {
 fn serve() -> ExitCode {
     let started = SystemTime::now();
     let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
-    if let Err(message) = r7_config::logging::start(&env) {
+    if let Err(message) = r7_config::logging::start(&env).and_then(|()| r7_server::tls::trust_named(&env)) {
         eprintln!("{message}");
         return ExitCode::from(1);
     }
