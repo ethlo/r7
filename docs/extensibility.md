@@ -450,6 +450,9 @@ keeps that rule from firing.
 The dashboard lists the names of an extension's settings and never their values, since only its
 author knows which are secrets. `summary()` is the line to show there instead.
 
+Log with `r7::tracing::warn!("…")`. `R7_LOG` sets what is logged: `info` unless set, or by crate as
+in `info,block_token=debug`.
+
 ### Building the image
 
 List the crates in `plugins.toml`, each as Cargo's `[dependencies]` names one:

@@ -219,11 +219,11 @@ pub fn watch_every(
             match loaded {
                 Ok(runtime) => {
                     gateway.replace(runtime);
-                    eprintln!("r7: loaded {}", path.display());
+                    tracing::info!("loaded {}", path.display());
                 }
                 Err(message) => {
                     gateway.rejected();
-                    eprintln!("r7: {} not loaded, the running routes stay: {message}", path.display());
+                    tracing::error!("{} not loaded, the running routes stay: {message}", path.display());
                 }
             }
         }

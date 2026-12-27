@@ -240,7 +240,7 @@ fn what_fails_is_tried_again_each_interval() {
         let intervals = usize::try_from(begun.elapsed().as_millis() / 50).expect("few") + 2;
         running.wait().expect("waited");
         let lines = stderr.lines().map(|l| l.expect("read"));
-        let failed = lines.filter(|l| l.starts_with(told)).count();
+        let failed = lines.filter(|l| l.contains(told)).count();
         assert!(
             (1..=intervals).contains(&failed),
             "{name}: {failed} times in {intervals} intervals"

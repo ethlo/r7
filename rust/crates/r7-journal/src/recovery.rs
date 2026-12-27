@@ -211,16 +211,16 @@ fn quarantine_path(file: &Path) -> Option<PathBuf> {
 
 fn quarantine(file: &Path, name: &str, reason: String, events: &mut Vec<Event>) {
     let Some(target) = quarantine_path(file) else {
-        eprintln!(
-            "r7: unable to quarantine unreadable segment {name}: every .corrupt name for it is taken; leaving it in place ({reason})"
+        tracing::error!(
+            "unable to quarantine unreadable segment {name}: every .corrupt name for it is taken; leaving it in place ({reason})"
         );
         return;
     };
     // A hard link fails rather than replace a file that appeared in between
     match fs::hard_link(file, &target).and_then(|()| fs::remove_file(file)) {
         Ok(()) => {
-            eprintln!(
-                "r7: quarantined unreadable segment {name} as {}: {reason}",
+            tracing::warn!(
+                "quarantined unreadable segment {name} as {}: {reason}",
                 target.display()
             );
             events.push(Event::Quarantined {
@@ -228,6 +228,6 @@ fn quarantine(file: &Path, name: &str, reason: String, events: &mut Vec<Event>) 
                 reason,
             });
         }
-        Err(e) => eprintln!("r7: unable to quarantine unreadable segment {name}: {e}"),
+        Err(e) => tracing::error!("unable to quarantine unreadable segment {name}: {e}"),
     }
 }

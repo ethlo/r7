@@ -687,7 +687,7 @@ impl Registry {
                 match saved {
                     Err(e) if !failing => {
                         failing = true;
-                        eprintln!("could not save the route metrics: {e}");
+                        tracing::error!("could not save the route metrics: {e}");
                     }
                     Err(_) => {}
                     Ok(()) => failing = false,

@@ -32,7 +32,7 @@ fn warn_once(set: &Mutex<Option<HashSet<PathBuf>>>, base: &Path, message: impl F
     if let Ok(mut set) = set.lock()
         && set.get_or_insert_with(HashSet::new).insert(base.to_path_buf())
     {
-        eprintln!("{}", message());
+        tracing::warn!("{}", message());
     }
 }
 

@@ -14,6 +14,7 @@ pub mod jwt;
 pub mod management;
 pub mod matching;
 pub mod metrics;
+pub mod paced;
 pub mod params;
 pub mod paths;
 pub mod pipeline;

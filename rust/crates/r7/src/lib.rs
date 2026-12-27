@@ -52,6 +52,8 @@ use r7_server::reload;
 use r7_server::report::Fixed;
 use r7_server::runtime::{Runtime, Shared};
 use tokio::signal::unix::{SignalKind, signal};
+/// What a plug-in logs with: `r7::tracing::warn!("…")`. `R7_LOG` sets the levels.
+pub use tracing;
 
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -124,6 +126,10 @@ impl Gateway {
 fn serve() -> ExitCode {
     let started = SystemTime::now();
     let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
+    if let Err(message) = r7_config::logging::start(&env) {
+        eprintln!("{message}");
+        return ExitCode::from(1);
+    }
     let loaded = match check::load(&env, &env) {
         Ok(loaded) => loaded,
         Err(message) => {
@@ -217,7 +223,7 @@ fn serve() -> ExitCode {
             let thread = spawn_worker(index + 1, listener, gateway.clone())?;
             threads().push(thread);
         }
-        eprintln!("r7 gateway listening on {address}, management on {management_address}");
+        tracing::info!("r7 gateway listening on {address}, management on {management_address}");
         Ok(())
     };
     if let Err(message) = worker(0, first, gateway, also) {
@@ -230,10 +236,10 @@ fn serve() -> ExitCode {
     }
     // Every worker is gone, and with it every exchange: nothing is counted or written after this
     if let Err(e) = held.metrics.save() {
-        eprintln!("could not save the route metrics: {e}");
+        tracing::error!("could not save the route metrics: {e}");
     }
     if let Some(Err(e)) = held.journaling.map(|j| j.journal.close()) {
-        eprintln!("the journal was not closed cleanly, and is recovered at the next start: {e}");
+        tracing::error!("the journal was not closed cleanly, and is recovered at the next start: {e}");
     }
     ExitCode::from(128 + signalled.load(Ordering::Relaxed))
 }

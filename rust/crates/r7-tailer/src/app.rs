@@ -78,7 +78,7 @@ pub fn run(config: &TailerConfig, stop: &Stop) -> io::Result<()> {
         ReassemblyOptions::default(),
         stop.clone(),
     )?;
-    eprintln!("{}", describe(config));
+    tracing::info!("{}", describe(config));
     follow(&mut tailer, config, stop);
     // The checkpoints first: they are of what is in the files, finished or not
     tailer.shutdown();
@@ -90,14 +90,14 @@ fn follow<I: Integrity>(tailer: &mut Tailer<Outputs, I>, config: &TailerConfig, 
         let mut failing = match tailer.tick() {
             Ok(tick) => tick.stalled || tick.unsaved,
             Err(e) => {
-                eprintln!("Could not read all of the journal in {}: {e}", config.journal_dir());
+                tracing::error!("Could not read all of the journal in {}: {e}", config.journal_dir());
                 true
             }
         };
         // Also after an error: an exchange that keeps failing does not keep the files of those
         // before it from being finished
         if let Err(e) = tailer.listener_mut().roll_if_due() {
-            eprintln!("Could not finish an output file: {e}");
+            tracing::error!("Could not finish an output file: {e}");
             failing = true;
         }
         // Not as soon as the gateway writes more, which would fail and say so at its pace

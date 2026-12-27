@@ -270,7 +270,7 @@ impl<L: ExchangeListener> Reassembler<L> {
             if self.in_flight.len() >= self.options.max_in_flight {
                 // A backstop against running out of memory, not a way to tune anything
                 let given_up = self.give_up_on(Incomplete::CapacityEvicted, |_| true);
-                eprintln!(
+                tracing::warn!(
                     "More than {} exchanges are open; gave up on all {given_up}, some of which may have been about to end",
                     self.options.max_in_flight
                 );
@@ -303,7 +303,7 @@ impl<L: ExchangeListener> Reassembler<L> {
         let given_up = self.give_up_on(Incomplete::TimedOut, |exchange| too_old(exchange.created));
         self.oldest = self.in_flight.values().map(|t| t.exchange.created).min();
         if given_up > 0 {
-            eprintln!(
+            tracing::warn!(
                 "Gave up on {given_up} exchange(s) that did not end within {}s: the journal of those requests is incomplete",
                 max_age.as_secs()
             );
@@ -320,7 +320,7 @@ impl<L: ExchangeListener> Reassembler<L> {
         for tracked in &given_up {
             self.counts.abandoned += 1;
             if let Err(e) = self.listener.abandoned(&tracked.exchange, reason) {
-                eprintln!(
+                tracing::error!(
                     "The consumer refused abandoned exchange {} ({}); there is no entry to offer again, so it is dropped: {e}",
                     tracked.exchange.request_id,
                     reason.name()

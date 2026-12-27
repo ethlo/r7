@@ -30,40 +30,40 @@ pub struct Logged;
 impl Integrity for Logged {
     fn entries_missing(&mut self, segment: &str, offset: u64, expected: i64, found: i64) {
         let missing = found - expected;
-        eprintln!(
+        tracing::warn!(
             "Journal '{segment}' is missing {missing} {} at offset {offset} (expected sequence {expected}, found {found})",
             if missing == 1 { "entry" } else { "entries" }
         );
     }
 
     fn corrupt_region(&mut self, segment: &str, offset: u64, bytes_skipped: u64, reason: &str) {
-        eprintln!(
+        tracing::error!(
             "Journal '{segment}' has a corrupt region at offset {offset} ({bytes_skipped} bytes skipped): {reason}"
         );
     }
 
     fn sequence_regression(&mut self, segment: &str, offset: u64, expected: i64, found: i64) {
-        eprintln!(
+        tracing::warn!(
             "Journal '{segment}' has a sequence regression at offset {offset} (expected {expected}, found {found})"
         );
     }
 
     fn delta_unreconstructable(&mut self, request_id: &str, part: &str, reason: &str) {
-        eprintln!("Could not reconstruct {part} headers for request '{request_id}': {reason}");
+        tracing::warn!("Could not reconstruct {part} headers for request '{request_id}': {reason}");
     }
 
     fn segment_quarantined(&mut self, segment: &str, reason: &str) {
-        eprintln!("Journal segment '{segment}' is left in place and not read: {reason}");
+        tracing::warn!("Journal segment '{segment}' is left in place and not read: {reason}");
     }
 
     fn delivery_stalled(&mut self, segment: &str, offset: u64, sequence: i64, cause: &Refusal) {
-        eprintln!(
+        tracing::warn!(
             "Delivery stalled on journal '{segment}' at offset {offset} (sequence {sequence}); will retry: {cause}"
         );
     }
 
     fn damaged_while_written(&mut self, segment: &str, offset: u64, problem: &str) {
-        eprintln!(
+        tracing::warn!(
             "Damaged entry at offset {offset} in active segment {segment} ({problem}); left until the segment is sealed"
         );
     }

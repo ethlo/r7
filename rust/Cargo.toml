@@ -12,8 +12,10 @@ publish = false
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive", "rc"] }
-# As configured, in the order of the file, is how the management port shows the settings
+jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 signal-hook = { version = "0.4.6", default-features = false }
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+# As configured, in the order of the file, is how the management port shows the settings
 serde_json = { version = "1", features = ["preserve_order"] }
 
 # The gateway binary is built whole-program: about a tenth less CPU per request in the

@@ -367,7 +367,7 @@ impl CommitSignal {
                 count,
             },
             Err(e) => {
-                eprintln!(
+                tracing::warn!(
                     "Could not create commit signal {}; tailers will poll this shard: {e}",
                     path.display()
                 );

@@ -195,7 +195,7 @@ impl KeySet {
             return Err(format!("no usable key ({})", problems.join("; ")));
         }
         if !problems.is_empty() {
-            eprintln!("JwtAuth: keys left out of the fetched set: {}", problems.join("; "));
+            tracing::warn!("JwtAuth: keys left out of the fetched set: {}", problems.join("; "));
         }
         Ok(Self { keys })
     }
@@ -577,7 +577,7 @@ impl JwtAuth {
         };
         if last.is_none_or(|at| now.duration_since(at) >= DROP_WARNING_INTERVAL) {
             *last = Some(now);
-            eprintln!(
+            tracing::warn!(
                 "JwtAuth left claim '{claim}' out of header {header}: its value holds a character beyond ISO-8859-1 or a control character. {total} claim value(s) left out so far."
             );
         }
@@ -1001,7 +1001,7 @@ impl KeySource {
         let keys = match self.fetch_once().await {
             Ok(set) => Arc::new(set),
             Err(e) => {
-                eprintln!("JwtAuth: keys not fetched: {e}");
+                tracing::warn!("JwtAuth: keys not fetched: {e}");
                 return Err(Unavailable);
             }
         };

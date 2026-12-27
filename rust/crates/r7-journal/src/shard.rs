@@ -101,7 +101,7 @@ impl Writer {
     /// Passes the result on, stopping the shard if it is an I/O error.
     fn stop_on_error<T>(&mut self, result: Result<T, JournalError>) -> Result<T, JournalError> {
         if let Err(JournalError::Io(e)) = &result {
-            eprintln!("ERROR journal shard stopped: {e}");
+            tracing::error!("journal shard stopped: {e}");
             self.failed = Some(Arc::from(e.to_string()));
         }
         result
@@ -247,7 +247,7 @@ impl Warmer {
         let warmed = next.recv().map_err(|_| io::Error::other("segment warmer stopped"))??;
         let waited = started.elapsed();
         if waited >= Duration::from_millis(100) {
-            eprintln!(
+            tracing::warn!(
                 "Waited {} ms for a warmed segment; journal writes were blocked for that long",
                 waited.as_millis()
             );
@@ -417,7 +417,7 @@ impl Drop for Owned {
             return;
         }
         if let Err(e) = self.0.close() {
-            eprintln!("Journal shard {} could not be closed: {e}", self.0.shard);
+            tracing::error!("Journal shard {} could not be closed: {e}", self.0.shard);
         }
     }
 }
@@ -439,7 +439,7 @@ impl Inner {
                 .wait_timeout_while(done, SHUTDOWN_TIMEOUT, |done| !*done)
                 .unwrap_or_else(|p| p.into_inner());
             if !*done {
-                eprintln!(
+                tracing::warn!(
                     "Journal shard {}'s writer thread was still placing entries after {} ms; leaving the segment unsealed for recovery.",
                     self.shard,
                     SHUTDOWN_TIMEOUT.as_millis()
@@ -672,7 +672,7 @@ fn fail(state: &mut Batching, batcher: &Batcher, shard: u32, cause: &str, lost: 
     state.failure = Some(Arc::from(cause));
     state.filling.clear();
     state.waiting.clear();
-    eprintln!(
+    tracing::error!(
         "Journal shard {shard} stopped: {cause}. {lost} staged entr{} could not be placed and {} lost; the shard refuses entries from now on.",
         if lost == 1 { "y" } else { "ies" },
         if lost == 1 { "is" } else { "are" }

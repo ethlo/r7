@@ -408,7 +408,7 @@ impl ExchangeJournal {
             // health); the exchange goes on, and says so once
             Err(e) if !self.write_failed => {
                 self.write_failed = true;
-                eprintln!("ERROR journal entry for {} not written: {e}", self.request_id);
+                tracing::error!("journal entry for {} not written: {e}", self.request_id);
             }
             Err(_) => {}
         }
