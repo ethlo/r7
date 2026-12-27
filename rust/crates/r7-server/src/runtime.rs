@@ -1,6 +1,7 @@
 //! The routes and settings a running gateway works from, built from `routes.yaml` and
 //! `server.yaml` as loaded by `r7-core` and `r7-config`.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -114,13 +115,13 @@ impl Route {
         }
     }
 
-    pub fn matches(&self, request: &RequestView<'_>) -> Result<bool, OverBudget> {
+    pub fn matches(&self, request: &RequestView<'_>, draw: &Cell<f64>) -> Result<bool, OverBudget> {
         if let Some(group) = &self.group_match
-            && !group.matches(request)?
+            && !group.matches(request, draw)?
         {
             return Ok(false);
         }
-        self.own_match.matches(request)
+        self.own_match.matches(request, draw)
     }
 }
 
@@ -336,8 +337,9 @@ impl Routes {
 
     /// The first route whose `match` the request meets.
     pub fn find(&self, request: &RequestView<'_>) -> Result<Option<Arc<Route>>, OverBudget> {
+        let draw = Cell::new(f64::NAN);
         for route in &self.list {
-            if route.matches(request)? {
+            if route.matches(request, &draw)? {
                 return Ok(Some(route.clone()));
             }
         }
