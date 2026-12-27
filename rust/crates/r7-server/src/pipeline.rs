@@ -722,6 +722,8 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
     let mut route = route;
     let mut start = 0;
     loop {
+        // From here on the exchange can be cut off while it waits: this route's rules apply then too
+        ex.response_route = Some(route.clone());
         if let Some(filter) = request_filters(ex, &route, start).await {
             return short_circuit(ex, &route, Some(filter));
         }
@@ -1683,6 +1685,7 @@ fn switch_protocols(
     }
     let tunnelled = ex.tunnelled.take().map(Tunnelled::new);
     tokio::spawn(async move {
+        use crate::watch::Carried;
         // Both places count until the tunnel closes: the upstream's and the client's
         let _held = (permit, slot);
         let uncounted = Default::default();
@@ -1697,8 +1700,8 @@ fn switch_protocols(
         let (client_read, client_write) = tokio::io::split(TokioIo::new(client));
         let (up_read, up_write) = tokio::io::split(TokioIo::new(upstream));
         tokio::select! {
-            _ = crate::watch::pump(up_read, client_write, &activity, to_client) => {}
-            _ = crate::watch::pump(client_read, up_write, &activity, from_client) => {}
+            _ = crate::watch::pump(up_read, client_write, &activity, Carried::Written(to_client)) => {}
+            _ = crate::watch::pump(client_read, up_write, &activity, Carried::Read(from_client)) => {}
             () = crate::watch::tunnel_idle(&activity, idle) => {}
         }
     });

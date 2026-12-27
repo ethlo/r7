@@ -24,20 +24,22 @@ struct Running {
     serving: std::thread::JoinHandle<()>,
 }
 
-fn start(name: &str, routes: &str) -> Running {
-    let dir = std::env::temp_dir().join(format!("r7-gateway-journal-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let work = dir.display().to_string();
-    let env = move |name: &str| match name {
-        "R7_FINGERPRINT_KEY" => Some(KEY.to_owned()),
-        "R7_STORAGE_WORK_DIR" => Some(work.clone()),
-        _ => None,
-    };
+fn env(name: &str) -> Option<String> {
+    (name == "R7_FINGERPRINT_KEY").then(|| KEY.to_owned())
+}
+
+fn config(dir: &std::path::Path) -> r7_config::server::ServerConfig {
     let server = format!(
         "storage:\n  work_dir: {}\n  shard_count: 1\n  shard_size: 64KB\n  pre_fault: false\n  compression: none\n",
         dir.display()
     );
-    let config = r7_config::server::load("server.yaml".as_ref(), Some(&server), &env).expect("server.yaml");
+    r7_config::server::load("server.yaml".as_ref(), Some(&server), &env).expect("server.yaml")
+}
+
+fn start(name: &str, routes: &str) -> Running {
+    let dir = std::env::temp_dir().join(format!("r7-gateway-journal-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let config = config(&dir);
     let snapshot = r7_core::build::build_from("routes.yaml".as_ref(), routes, &env).expect("routes.yaml");
     let journaling = Journaling::open(&config, &env).expect("the journal opens");
     let journal = journaling.journal.clone();
@@ -411,8 +413,11 @@ fn a_stopped_journal_refuses_what_it_cannot_record() {
     ]
     .concat();
     let gateway = start("stopped", &routes);
-    // The disk goes away: the shard stops when it needs its next segment
-    std::fs::remove_dir_all(&gateway.dir).expect("removed");
+    // The disk goes away: the shard stops when it needs its next segment. Its warmer may be
+    // creating one meanwhile, which leaves the directory not empty for a moment
+    while gateway.dir.exists() {
+        let _ = std::fs::remove_dir_all(&gateway.dir);
+    }
     for _ in 0..100 {
         let _ = gateway
             .connect()
@@ -445,4 +450,74 @@ fn a_stopped_journal_refuses_what_it_cannot_record() {
         assert_eq!(gateway.get("/guarded/broken"), unrecorded);
     }
     assert!(asked.load(Ordering::SeqCst) - before < 5, "the circuit opened");
+}
+
+/// Two gateways on one directory would seal and delete each other's segments.
+#[test]
+fn a_directory_another_gateway_journals_to_is_refused() {
+    let gateway = start("shared", &format!("routes:\n{}", route("a", 1, METADATA)));
+    let refused = Journaling::open(&config(&gateway.dir), &env).err().expect("refused");
+    assert!(
+        refused.starts_with("another gateway is using the journal in "),
+        "{refused}"
+    );
+    let dir = gateway.dir.clone();
+    gateway.stop();
+    r7_journal::segment::create_directories(&dir).expect("created");
+    assert!(Journaling::open(&config(&dir), &env).is_ok(), "free again");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// One piece of a body can be larger than a whole segment.
+#[test]
+fn a_body_larger_than_a_segment_is_journaled_in_pieces() {
+    let body = "0123456789abcdef".repeat(8 * 1024);
+    let gateway = start(
+        "large",
+        &format!(
+            "routes:\n  - id: own\n    match:\n      - PathPrefix: {{prefix: /own}}\n    filters:\n      - ReturnResponse: {{status: 200, body: {body}}}\n{FULL}"
+        ),
+    );
+    assert_eq!(gateway.get("/own/a"), (200, body.clone()));
+    let events = gateway.stop();
+    let journaled: String = events.iter().filter_map(|e| e.strip_prefix("response body ")).collect();
+    assert_eq!(journaled, body);
+    assert!(events.last().is_some_and(|e| e.starts_with("end 200 in=0 out=131072 ")));
+}
+
+/// Cut off while a request filter waits, an exchange still has its route's response rules applied.
+#[test]
+fn an_exchange_cut_off_in_a_filter_is_recorded_by_the_response_rules() {
+    use base64::Engine;
+    let (reached, waiting) = mpsc::channel();
+    let reached = std::sync::Mutex::new(reached);
+    let (port, _) = upstream(move |_, _| {
+        let _ = reached.lock().unwrap().send(());
+        std::thread::sleep(Duration::from_secs(5));
+    });
+    let filter = format!(
+        "    filters:\n      - JwtAuth: {{issuer: https://auth.example.com, jwks_url: 'http://127.0.0.1:{port}/keys', audience: a}}\n{ON_5XX}"
+    );
+    let gateway = start("filter", &format!("routes:\n{}", route("guarded", port, &filter)));
+    let part = |json: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(json);
+    let token = [
+        part(r#"{"alg":"RS256","kid":"a"}"#),
+        part(r#"{"iss":"https://auth.example.com","aud":"a","sub":"s","exp":99999999999}"#),
+        part("signature"),
+    ]
+    .join(".");
+    let mut client = gateway.connect();
+    write!(
+        client,
+        "GET /guarded/a HTTP/1.1\r\nHost: api.example.com\r\nAuthorization: Bearer {token}\r\n\r\n"
+    )
+    .expect("sent");
+    waiting
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the keys are fetched");
+    let events = gateway.stop();
+    assert!(
+        events.last().is_some_and(|e| e.starts_with("end 502 ")),
+        "recorded: {events:?}"
+    );
 }

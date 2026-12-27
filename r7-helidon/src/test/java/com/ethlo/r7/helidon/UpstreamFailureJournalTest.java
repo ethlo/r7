@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -175,6 +176,15 @@ public class UpstreamFailureJournalTest extends AbstractR7IntegrationTest
             Assertions.assertTrue(exchange.getClientResponseStartLine().contains("500"), exchange.getClientResponseStartLine());
             UPSTREAM_SERVER.verify(0, anyRequestedFor(urlPathEqualTo(marker)));
         }
+    }
+
+    @Test
+    public void aRequestEndedBeforeSimpleMetricsIsNotTakenOffTheActiveOnes()
+    {
+        given().when().get("/failing-request/uncounted").then().statusCode(500);
+
+        final Object active = managementJsonAfter(Instant.now()).get("route_metrics.find { it.id == 'failing-request' }.request_statistics.active");
+        Assertions.assertEquals(0, active);
     }
 
     @Test

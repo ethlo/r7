@@ -339,6 +339,7 @@ struct Inner {
     shard: u32,
     writer: Mutex<Writer>,
     batcher: Option<Batcher>,
+    body_piece: usize,
     bytes_placed: AtomicU64,
 }
 
@@ -449,6 +450,13 @@ impl Shard {
             shard: config.shard,
             writer: Mutex::new(writer),
             batcher,
+            // Uncompressed, a large entry costs the other writers no more than the copy, so it is
+            // only cut to fit a segment
+            body_piece: if level > 0 {
+                BODY_PIECE
+            } else {
+                usize::try_from(segment_size / 2).unwrap_or(usize::MAX)
+            },
             bytes_placed: AtomicU64::new(0),
         }));
         // The writer starts the first segment now, as Java's does, so a journal that cannot
@@ -480,7 +488,7 @@ impl Shard {
 
     /// The largest body entry to write in one piece.
     pub fn body_piece(&self) -> usize {
-        if self.compressed() { BODY_PIECE } else { usize::MAX }
+        self.inner.body_piece
     }
 
     /// Bytes placed in segments, after compression.
