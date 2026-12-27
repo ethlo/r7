@@ -23,6 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.ethlo.r7.api.IpSource;
 import com.ethlo.r7.journal.api.BodyChecksum;
+import com.ethlo.r7.journal.api.ExchangeCompletionListener;
 import com.ethlo.r7.journal.api.JournalExchange;
 import com.ethlo.r7.journal.api.JournalLevel;
 import com.ethlo.r7.json.JsonLinesWriter;
@@ -232,6 +233,30 @@ class ExchangeFanOutTest
         assertThat(MAPPER.readTree(lines.get(1)).path("client_response").has("body")).isTrue();
         assertThat(MAPPER.readTree(lines.get(1)).path("client_request").has("body")).as("stored once").isFalse();
         assertThat(warcText()).contains("stored in the archive", "uploaded, and archived").doesNotContain("stored in the line");
+    }
+
+    /**
+     * Damaged bytes are never archived, so they are in the line, beside the checksum they fail.
+     */
+    @Test
+    void aDamagedBodyIsInTheJsonLine() throws IOException
+    {
+        final ByteArrayOutputStream json = new ByteArrayOutputStream();
+        try (WarcFileWriter files = warcFiles())
+        {
+            final WarcExchangeWriter warc = new WarcExchangeWriter(files, new PayloadDedupIndex(16), true);
+            final ExchangeFanOut fanOut = new ExchangeFanOut(warc, WarcOutputConfig.Exchanges.ALL, new JsonLinesWriter(json, true));
+            final JournalExchange damaged = exchange("req-1", "not what was sent");
+            final BodyChecksum journaled = BodyChecksum.ofUnsigned32(1);
+            damaged.setJournalChecksums(BodyChecksum.NOT_RECORDED, journaled);
+            fanOut.onChecksumMismatch(damaged, ExchangeCompletionListener.BodyKind.RESPONSE, journaled, damaged.getObservedResponseChecksum());
+            fanOut.onComplete(damaged);
+        }
+
+        final JsonNode response = MAPPER.readTree(lines(json).getFirst()).path("client_response");
+        assertThat(response.has("body")).isTrue();
+        assertThat(response.has("observed_checksum")).isTrue();
+        assertThat(warcText()).contains("WARC-R7-Checksum-Mismatch: true").doesNotContain("not what was sent");
     }
 
     /**
