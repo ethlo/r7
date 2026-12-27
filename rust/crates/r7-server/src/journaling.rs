@@ -212,6 +212,18 @@ impl ExchangeJournal {
         self.request_level != Level::None || self.response_level != Level::None
     }
 
+    /// Whether what is to be journaled of this exchange can be: false once its shard has
+    /// stopped. Below FULL nothing is written until the response has gone out, too late to
+    /// refuse anything, so the pipeline asks first.
+    pub fn can_record(&self) -> bool {
+        !self.is_at_least_metadata() || self.journal.shard(&self.request_id).failure().is_none()
+    }
+
+    /// Whether an entry of this exchange was refused.
+    pub fn write_failed(&self) -> bool {
+        self.write_failed
+    }
+
     pub fn bytes_written(&self) -> usize {
         self.bytes_written
     }
@@ -293,37 +305,41 @@ impl ExchangeJournal {
     }
 
     /// Journals the part of this request body piece the cap keeps, after anchoring the request:
-    /// a body entry a reader cannot attach to a request is discarded as an orphan.
-    pub fn request_body(&mut self, data: &[u8]) {
+    /// a body entry a reader cannot attach to a request is discarded as an orphan. False when
+    /// the journal refused it.
+    pub fn request_body(&mut self, data: &[u8]) -> bool {
         if self.request_level != Level::Full {
-            return;
+            return true;
         }
         self.flush_request();
         let (kept, truncated) = capped(data, self.request_truncate_at, self.request_body_journaled);
         self.request_body_truncated |= truncated;
         if kept.is_empty() {
-            return;
+            return !self.write_failed;
         }
         self.request_crc = Some(crc32c::crc32c_append(self.request_crc.unwrap_or(0), kept));
         self.request_body_journaled += kept.len() as u64;
         let written = self.journal.request_body(&self.request_id, kept);
         self.count(written);
+        !self.write_failed
     }
 
-    pub fn response_body(&mut self, data: &[u8]) {
+    /// As [`Self::request_body`], for the response body.
+    pub fn response_body(&mut self, data: &[u8]) -> bool {
         if self.response_level != Level::Full {
-            return;
+            return true;
         }
         self.flush_request();
         let (kept, truncated) = capped(data, self.response_truncate_at, self.response_body_journaled);
         self.response_body_truncated |= truncated;
         if kept.is_empty() {
-            return;
+            return !self.write_failed;
         }
         self.response_crc = Some(crc32c::crc32c_append(self.response_crc.unwrap_or(0), kept));
         self.response_body_journaled += kept.len() as u64;
         let written = self.journal.response_body(&self.request_id, kept);
         self.count(written);
+        !self.write_failed
     }
 
     /// Writes whatever is still held, then the end record, with the checksums and truncation

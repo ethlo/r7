@@ -37,7 +37,7 @@ pub fn config(data: &[u8]) {
             return;
         };
         if let Ok(snapshot) = r7_core::build::build_from(file, &text, &env) {
-            let _ = r7_server::runtime::Runtime::new(&r7_config::server::ServerConfig::default(), &snapshot);
+            let _ = r7_server::runtime::Runtime::new(&r7_config::server::ServerConfig::default(), &snapshot, None);
         }
     } else {
         let file = Path::new("server.yaml");

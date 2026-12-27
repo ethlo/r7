@@ -21,17 +21,23 @@ use crate::matching::{OverBudget, RequestView};
 use crate::params;
 use crate::params::Query;
 use crate::paths;
+use crate::recording::{FALLBACK_KEY, Facts, Finished, Identity, Recording, Stage, Tunnelled, UNROUTED_REASON_KEY};
 use crate::remote::{self, RemoteInfo};
+use crate::rules::ResponseView;
 use crate::runtime::{Route, Runtime};
 use crate::sanitize::sanitize;
 use crate::upstream::{self, ConnectError, Forward, Target, Upstream, latin1};
 use r7_core::filters::configs::stays_on_template_origin;
 use r7_core::filters::template::{Component, Part};
+use r7_core::predicates::UnroutedReason;
 
 const NOSNIFF: &str = "nosniff";
 const X_CONTENT_TYPE_OPTIONS: &str = "X-Content-Type-Options";
 
 /// `ErrorMessages`.
+const JOURNAL_UNAVAILABLE: &str = "Service Unavailable: the request cannot be recorded";
+/// The body was refused by the journal: r7's failure, not the upstream's.
+const NOT_RECORDED: &str = "Internal Server Error";
 const TRACE_NOT_SUPPORTED: &str = "Not Implemented: TRACE is not supported";
 const NO_UPSTREAM_AVAILABLE: &str = "Service Unavailable: no upstream server is available";
 const NO_ROUTE: &str = "No route found for request";
@@ -89,13 +95,23 @@ pub struct Exchange {
     /// (`Http1Connection.handle`).
     upgrade: Option<(OnUpgrade, Option<crate::server::ConnectionSlot>)>,
     peer: SocketAddr,
+    started: Instant,
     remote: Option<RemoteInfo>,
+    /// What is journaled of the exchange; `None` when nothing is
+    recording: Option<Recording>,
+    /// A tunnelled exchange's records, for the tunnel to end
+    tunnelled: Option<Arc<Finished>>,
+    /// Whether the response is the upstream's, relayed
+    relayed: bool,
+    /// Whether the response goes out with no body of its own, its head as it stands: a relayed
+    /// HEAD, 204 or 304, or a file's
+    head_as_is: bool,
     status: u16,
     response: Headers,
     close_after: bool,
     body_limit: u64,
     /// The user an authentication filter accepted
-    identity: Option<String>,
+    identity: Option<Identity>,
     /// The claims of the token a `JwtAuth` verified, for the headers it forwards
     jwt_claims: Option<Arc<crate::jwt::Claims>>,
     /// Whether the client's own `Authorization` was checked here and is not forwarded
@@ -143,6 +159,14 @@ fn ascii(bytes: &[u8]) -> String {
         .iter()
         .map(|&b| if b < 0x80 { b as char } else { '\u{FFFD}' })
         .collect()
+}
+
+/// Text as the journal's start lines hold it: the low byte of each UTF-16 unit.
+fn text_bytes(text: &str) -> Vec<u8> {
+    if text.is_ascii() {
+        return text.as_bytes().to_vec();
+    }
+    text.encode_utf16().map(|unit| unit as u8).collect()
 }
 
 /// `Long.parseLong(value.trim())`.
@@ -199,7 +223,12 @@ impl Exchange {
             has_body: chunked || length > 0,
             upgrade,
             peer,
+            started: Instant::now(),
             remote: None,
+            recording: None,
+            tunnelled: None,
+            relayed: false,
+            head_as_is: false,
             status: 200,
             response: Headers::new(),
             close_after: false,
@@ -226,15 +255,22 @@ impl Exchange {
         }
     }
 
-    /// `BlockingServerExchange.commit`: the response filters run once, in reverse.
-    fn commit(&mut self) {
+    /// `BlockingServerExchange.commit`: the response filters run once, in reverse, then the
+    /// journal's response rules. False when the exchange is to be journaled and cannot be: the
+    /// client must not get this response.
+    fn commit(&mut self) -> bool {
         let Some(route) = self.response_route.clone() else {
-            return;
+            return true;
         };
         if self.committed {
-            return;
+            return true;
         }
         self.committed = true;
+        if self.relayed
+            && let Some(recording) = &mut self.recording
+        {
+            recording.upstream = Some((self.status, self.response.clone(), true));
+        }
         for filter in route.response.iter().rev() {
             match filter.as_ref() {
                 RtFilter::AddResponseHeader { name, value } => self.response.add(name.as_str(), value.as_str()),
@@ -261,6 +297,47 @@ impl Exchange {
         if self.short.is_some() && !self.served_static && !self.response.contains(X_CONTENT_TYPE_OPTIONS) {
             self.response.set(X_CONTENT_TYPE_OPTIONS, NOSNIFF);
         }
+        let Some(mut recording) = self.recording.take() else {
+            return true;
+        };
+        let recorded = recording.apply_rules(
+            Stage::Response,
+            self.client_view(),
+            Some(ResponseView {
+                status: self.status,
+                headers: &self.response,
+            }),
+        );
+        self.recording = Some(recording);
+        recorded
+    }
+
+    /// The exchange's records as far as its head decides them.
+    fn finished(&mut self) -> Option<Arc<Finished>> {
+        let recording = self.recording.take()?;
+        self.response_route.as_ref()?;
+        let unsent = (self.proxy_started.is_some() && recording.sent.is_none()).then(|| {
+            let line = format!("{} {} HTTP/1.1", self.method, self.forward_target());
+            (text_bytes(&line), self.headers.clone())
+        });
+        let facts = Facts {
+            identity: self.identity.take(),
+            unsent,
+            status: self.status,
+            response: self.response.clone(),
+            started: self.started,
+            proxy_started: self.proxy_started,
+            upstream_head: self
+                .proxy_started
+                .zip(self.upstream_head)
+                .map(|(at, (after, _))| at + after),
+            request_header_bytes: self.header_bytes,
+        };
+        let finished = Arc::new(Finished::new(recording, facts, self.upgraded));
+        if self.upgraded {
+            self.tunnelled = Some(finished.clone());
+        }
+        Some(finished)
     }
 
     fn mark(&mut self, filter: &Arc<RtFilter>) -> &mut crate::breaker::Mark {
@@ -277,10 +354,30 @@ impl Exchange {
 
     /// The response as it goes to the client: committed, then written by hyper; the exchange
     /// completes when its body is over.
-    fn finish(&mut self, body: RtBody) -> Response<RtBody> {
-        self.commit();
+    fn finish(&mut self, mut body: RtBody) -> Response<RtBody> {
+        if !self.commit() {
+            // Nothing of the answer that cannot be recorded reaches the client
+            self.recording = None;
+            self.own_answer = true;
+            self.upstream_failed = false;
+            self.upgraded = false;
+            self.close_after = true;
+            self.status = 500;
+            self.response = Headers::new();
+            body = body::empty();
+        }
+        if matches!(self.status, 204 | 304) && !self.head_as_is {
+            // A response filter gave the answer a status that carries no body: nothing is left
+            // for these to frame. An upstream's body is still read to its end; r7's own is not sent
+            self.response.remove("Content-Length");
+            self.response.remove("Transfer-Encoding");
+            if !self.relayed {
+                body = body::empty();
+            }
+        }
+        let journal = self.finished();
         let body = match self.response_route.clone() {
-            Some(route) if !route.completed.is_empty() => crate::completion::Completing::wrap(
+            Some(route) if !route.completed.is_empty() || journal.is_some() => crate::completion::Completing::wrap(
                 body,
                 crate::completion::Completion {
                     route,
@@ -290,6 +387,8 @@ impl Exchange {
                     head: self.upstream_head,
                     upgraded: self.upgraded,
                     own_answer: self.own_answer,
+                    journal,
+                    relayed: self.relayed,
                 },
                 self.method == "HEAD" || matches!(self.status, 100..=199 | 204 | 304),
             ),
@@ -338,6 +437,46 @@ impl Exchange {
             query: &self.query,
             remote: self.remote.as_ref().and_then(|r| r.address),
         }
+    }
+
+    /// The request as the client sent it, before any filter.
+    fn client_view(&self) -> RequestView<'_> {
+        RequestView {
+            method: &self.method,
+            path: &self.decoded_path,
+            headers: &self.client_headers,
+            query: &self.client_query,
+            remote: self.remote.as_ref().and_then(|r| r.address),
+        }
+    }
+
+    /// `GatewayPipeline.open`: what a request needs before its filters run: its id, the
+    /// client's headers as filters and the journal see them, the live ones sanitised, and its
+    /// journal opened. The answer when it must be journaled and cannot be.
+    fn open(&mut self, rt: &Runtime, route: &Route, unrouted: Option<UnroutedReason>) -> Option<Response<RtBody>> {
+        self.request_id = crate::ids::generate();
+        self.client_headers = self.headers.clone();
+        let trusted = self.remote.as_ref().is_some_and(|r| r.trusted_peer);
+        sanitize(&mut self.headers, trusted);
+        let (policy, journaling) = (route.journal.as_ref()?, rt.journaling.as_ref()?);
+        let mut recording = Recording::new(
+            journaling,
+            policy,
+            &self.request_id,
+            (&route.id, route.group.as_deref()),
+            unrouted,
+        );
+        if !recording.apply_rules(Stage::Request, self.client_view(), None) {
+            return Some(self.send_own(503, JOURNAL_UNAVAILABLE));
+        }
+        let query = self.client_query.to_query_string();
+        let separator = if query.is_empty() { "" } else { "?" };
+        let line = format!("{} {}{separator}{query} HTTP/1.1", self.method, self.raw_path);
+        if !recording.client_request(&text_bytes(&line), &self.client_headers, self.remote.as_ref()) {
+            return Some(self.send_own(503, JOURNAL_UNAVAILABLE));
+        }
+        self.recording = Some(recording);
+        None
     }
 
     /// The target sent upstream: the path as changed by filters, or as received, and the query.
@@ -482,34 +621,44 @@ fn transfer_encoding_acceptable(headers: &Headers) -> bool {
 /// `GatewayPipeline.handle`.
 async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
     if !transfer_encoding_acceptable(&ex.headers) {
-        return ex.refuse(400, UNSUPPORTED_TRANSFER_ENCODING);
+        ex.close_after = true;
+        return refuse_unrouted(
+            rt,
+            ex,
+            400,
+            UNSUPPORTED_TRANSFER_ENCODING,
+            UnroutedReason::TransferEncoding,
+        );
     }
     if ex.method.eq_ignore_ascii_case("TRACE") {
-        return ex.send_own(501, TRACE_NOT_SUPPORTED);
+        return refuse_unrouted(rt, ex, 501, TRACE_NOT_SUPPORTED, UnroutedReason::Trace);
     }
     if paths::check(&ex.decoded_path).is_some() {
-        return ex.send_own(400, AMBIGUOUS_PATH);
+        return refuse_unrouted(rt, ex, 400, AMBIGUOUS_PATH, UnroutedReason::AmbiguousPath);
     }
     ex.remote = Some(rt.settings.resolver.resolve(Some(ex.peer.ip()), &ex.headers));
     let route = match rt.routes.find(&ex.view()) {
         Ok(Some(route)) => route,
-        Ok(None) => return ex.send_own(404, NO_ROUTE),
-        Err(OverBudget) => return ex.send_own(500, REGEX_BUDGET_EXCEEDED),
+        Ok(None) => return refuse_unrouted(rt, ex, 404, NO_ROUTE, UnroutedReason::NoRoute),
+        Err(OverBudget) => {
+            return refuse_unrouted(rt, ex, 500, REGEX_BUDGET_EXCEEDED, UnroutedReason::RegexBudget);
+        }
     };
-    // open
-    ex.request_id = crate::ids::generate();
-    ex.client_headers = ex.headers.clone();
-    let trusted = ex.remote.as_ref().is_some_and(|r| r.trusted_peer);
-    sanitize(&mut ex.headers, trusted);
+    if let Some(refused) = ex.open(rt, &route, None) {
+        return refused;
+    }
     let mut route = route;
     let mut start = 0;
     loop {
-        if request_filters(ex, &route, start).await {
-            return short_circuit(ex, &route);
+        if let Some(filter) = request_filters(ex, &route, start).await {
+            return short_circuit(ex, &route, Some(filter));
         }
         match continue_upstream(rt, ex, &route).await {
             Next::Done(response) => return response,
             Next::Fallback(fallback) => {
+                if let Some(recording) = &mut ex.recording {
+                    recording.attributes.set(FALLBACK_KEY, fallback.id.as_str());
+                }
                 // Told to the started filters that judge upstream health (`onFallback`)
                 for filter in fallback.client_request.iter().take(fallback.started_client_request) {
                     if matches!(filter.as_ref(), RtFilter::CircuitBreaker(_)) {
@@ -523,8 +672,33 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
     }
 }
 
-/// The client request filters from `start`; `true` when one answered.
-async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool {
+/// `GatewayPipeline.refuseBeforeRouting`: with an `unrouted` section, answered and journaled
+/// as a route's refusal is; otherwise answered directly, leaving no entry.
+fn refuse_unrouted(
+    rt: &Runtime,
+    ex: &mut Exchange,
+    status: u16,
+    body: &str,
+    reason: UnroutedReason,
+) -> Response<RtBody> {
+    let Some(route) = rt.routes.unrouted.clone() else {
+        return ex.send_own(status, body);
+    };
+    if ex.remote.is_none() {
+        ex.remote = Some(rt.settings.resolver.resolve(Some(ex.peer.ip()), &ex.headers));
+    }
+    if let Some(refused) = ex.open(rt, &route, Some(reason)) {
+        return refused;
+    }
+    if let Some(recording) = &mut ex.recording {
+        recording.attributes.set(UNROUTED_REASON_KEY, reason.config_name());
+    }
+    ex.short = Some(ShortCircuit::text(status, body.as_bytes()));
+    short_circuit(ex, &route, None)
+}
+
+/// The client request filters from `start`; the name of the one that answered.
+async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> Option<&'static str> {
     for filter in route.client_request.iter().skip(start) {
         match filter.as_ref() {
             RtFilter::RequestSizeLimit { max } => {
@@ -565,7 +739,12 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool
                 let values: Vec<&str> = values.iter().map(String::as_str).collect();
                 match auth.check(&values).await {
                     crate::basic_auth::Verdict::Accepted(user) => {
-                        ex.identity = Some(user);
+                        ex.identity = Some(Identity {
+                            scheme: "basic",
+                            issuer: None,
+                            subject: user.clone(),
+                            username: Some(user),
+                        });
                         if !auth.forward_credentials {
                             ex.authorization_consumed = true;
                         }
@@ -596,8 +775,17 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool
                 let values: Vec<String> = ex.client_headers.all("Authorization").map(str::to_owned).collect();
                 let values: Vec<&str> = values.iter().map(String::as_str).collect();
                 match auth.check(&values).await {
-                    crate::jwt::Verdict::Accepted { subject, claims, .. } => {
-                        ex.identity = Some(subject);
+                    crate::jwt::Verdict::Accepted {
+                        subject,
+                        username,
+                        claims,
+                    } => {
+                        ex.identity = Some(Identity {
+                            scheme: "jwt",
+                            issuer: claims.string("iss").map(str::to_owned),
+                            subject,
+                            username,
+                        });
                         ex.jwt_claims = Some(claims);
                         if !auth.forward_credentials {
                             ex.authorization_consumed = true;
@@ -667,14 +855,17 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool
             _ => {}
         }
         if ex.short.is_some() {
-            return true;
+            return Some(filter.name());
         }
     }
-    false
+    None
 }
 
-/// `GatewayPipeline.shortCircuit`.
-fn short_circuit(ex: &mut Exchange, route: &Arc<Route>) -> Response<RtBody> {
+/// `GatewayPipeline.shortCircuit`: `filter` is the one that answered, none when r7 did.
+fn short_circuit(ex: &mut Exchange, route: &Arc<Route>, filter: Option<&'static str>) -> Response<RtBody> {
+    if let Some(recording) = &mut ex.recording {
+        recording.short_circuit = filter;
+    }
     let Some(short) = ex.short.as_ref() else {
         return ex.finish(body::empty());
     };
@@ -1066,14 +1257,14 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
             _ => {}
         }
         if ex.short.is_some() {
-            return Next::Done(short_circuit(ex, route));
+            return Next::Done(short_circuit(ex, route, Some(filter.name())));
         }
     }
     if let Some(uri) = &ex.upstream_uri {
         let path = uri.split('?').next().unwrap_or_default();
         if paths::check(&paths::decode(path)).is_some() {
             ex.short = Some(ShortCircuit::text(400, AMBIGUOUS_PATH.as_bytes()));
-            return Next::Done(short_circuit(ex, route));
+            return Next::Done(short_circuit(ex, route, None));
         }
     }
     ex.response_route = Some(route.clone());
@@ -1090,6 +1281,7 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
                 // the upstream's failure either
                 ex.upstream_failed = status >= 500
                     && message != "Upstream busy"
+                    && message != NOT_RECORDED
                     && message != "WebSocket tunnelling is not supported by this server";
                 ex.own_answer = true;
                 ex.send_own(status, message)
@@ -1135,11 +1327,15 @@ async fn serve_static(
         body: Vec::new(),
     });
     ex.served_static = true;
+    if let Some(recording) = &mut ex.recording {
+        recording.short_circuit = Some("StaticContent");
+    }
     ex.status = answer.status;
     for (name, value) in answer.headers {
         ex.response.set(name, value);
     }
     ex.response_route = Some(route.clone());
+    ex.head_as_is = !matches!(answer.body, AnswerBody::Bytes(_));
     match answer.body {
         AnswerBody::Empty => ex.finish(body::empty()),
         AnswerBody::Bytes(bytes) => ex.finish(body::full(bytes)),
@@ -1165,14 +1361,18 @@ async fn relay(ex: &mut Exchange, upstream: &Upstream) -> Result<Response<RtBody
     }
     let outcome = ClientOutcome::default();
     let mut client_body = if ex.has_body {
-        ex.body
-            .take()
-            .map(|b| ClientBody::new(b, ex.body_limit, outcome.clone()).boxed())
+        ex.body.take().map(|b| {
+            let recorder = ex.recording.as_ref().map(|r| r.recorder.clone());
+            ClientBody::new(b, ex.body_limit, outcome.clone(), recorder).boxed()
+        })
     } else {
         None
     };
     let mut tries_left = upstream.target_count().max(1);
     loop {
+        if let Some(recording) = &mut ex.recording {
+            recording.targets.push(target.uri.clone());
+        }
         match exchange_with(ex, upstream, &target, &mut client_body, &outcome, deadline).await {
             Attempt::Done(response) => return Ok(response),
             Attempt::Failed(failed) => return Err(failed),
@@ -1202,6 +1402,7 @@ fn failure(outcome: &ClientOutcome, deadline: Instant) -> Failed {
     match outcome.get() {
         ClientFailure::TooLarge => (413, "Request body too large"),
         ClientFailure::Bad => (400, "Bad request"),
+        ClientFailure::Unrecorded => (500, NOT_RECORDED),
         ClientFailure::None if Instant::now() >= deadline => (504, "Upstream timed out"),
         ClientFailure::None => (502, "Upstream failed"),
     }
@@ -1242,6 +1443,10 @@ async fn exchange_with(
     ) else {
         return Attempt::Failed((400, "Bad request"));
     };
+    if let Some(recording) = &mut ex.recording {
+        let line = format!("{} {}{forward_target} HTTP/1.1", ex.method, target.address.base_path);
+        recording.sent = Some((text_bytes(&line), headers.clone()));
+    }
     let Ok(permit) = target.acquire_slot(deadline).await else {
         return Attempt::Failed((503, "Upstream busy"));
     };
@@ -1313,9 +1518,14 @@ async fn exchange_with(
     };
     ex.upstream_head = Some((ex.proxy_started.map(|s| s.elapsed()).unwrap_or_default(), status));
     if status == 101 {
+        // Kept in case r7 refuses the switch and answers in its place
+        if let Some(recording) = &mut ex.recording {
+            recording.upstream = Some((status, head.relayed.clone(), false));
+        }
         return switch_protocols(ex, response, head, permit);
     }
     ex.status = status;
+    ex.relayed = true;
     ex.response.extend_from(&head.relayed, |_| true);
     let sender = conn.sender;
     let pool = target.clone();
@@ -1327,6 +1537,7 @@ async fn exchange_with(
     let no_body = ex.method.eq_ignore_ascii_case("HEAD") || status == 204 || status == 304;
     if no_body {
         drop(upstream_body);
+        ex.head_as_is = true;
         return Attempt::Done(ex.finish(body::empty()));
     }
     if status == 205 {
@@ -1395,14 +1606,26 @@ fn switch_protocols(
     };
     ex.status = 101;
     ex.upgraded = true;
+    ex.relayed = true;
     ex.response.extend_from(&head.relayed, |_| true);
     ex.response.set("Upgrade", upgrade);
     ex.response.set("Connection", "Upgrade");
     let upstream_side = hyper::upgrade::on(&mut response);
     let idle = ex.idle_timeout;
+    let answer = ex.finish(body::empty());
+    if !ex.upgraded {
+        // The switch cannot be recorded, and the client was told so instead
+        return Attempt::Done(answer);
+    }
+    let tunnelled = ex.tunnelled.take().map(Tunnelled::new);
     tokio::spawn(async move {
         // Both places count until the tunnel closes: the upstream's and the client's
         let _held = (permit, slot);
+        let uncounted = Default::default();
+        let (from_client, to_client) = match &tunnelled {
+            Some(t) => (&t.from_client, &t.to_client),
+            None => (&uncounted, &uncounted),
+        };
         let (Ok(client), Ok(upstream)) = tokio::join!(client_side, upstream_side) else {
             return;
         };
@@ -1410,12 +1633,12 @@ fn switch_protocols(
         let (client_read, client_write) = tokio::io::split(TokioIo::new(client));
         let (up_read, up_write) = tokio::io::split(TokioIo::new(upstream));
         tokio::select! {
-            _ = crate::watch::pump(up_read, client_write, &activity) => {}
-            _ = crate::watch::pump(client_read, up_write, &activity) => {}
+            _ = crate::watch::pump(up_read, client_write, &activity, to_client) => {}
+            _ = crate::watch::pump(client_read, up_write, &activity, from_client) => {}
             () = crate::watch::tunnel_idle(&activity, idle) => {}
         }
     });
-    Attempt::Done(ex.finish(body::empty()))
+    Attempt::Done(answer)
 }
 
 #[cfg(test)]

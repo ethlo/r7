@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use arc_swap::ArcSwap;
 use r7_config::server::ServerConfig;
 
+use crate::recording::Journaling;
 use crate::runtime::Runtime;
 
 /// How often the file is looked at
@@ -122,10 +123,11 @@ pub type Env = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 pub type Builder = Arc<dyn Fn(&std::path::Path, &str) -> Result<Runtime, String> + Send + Sync>;
 
 /// A builder from the server settings in service and `env` for `${...}` references.
-pub fn builder(server: ServerConfig, env: Env) -> Builder {
+/// Every generation writes to the one journal.
+pub fn builder(server: ServerConfig, env: Env, journaling: Option<Arc<Journaling>>) -> Builder {
     Arc::new(move |path, text| {
         let snapshot = r7_core::build::build_from(path, text, &|name| env(name)).map_err(|e| e.to_string())?;
-        Runtime::new(&server, &snapshot)
+        Runtime::new(&server, &snapshot, journaling.clone())
     })
 }
 

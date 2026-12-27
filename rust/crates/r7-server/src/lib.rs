@@ -16,6 +16,7 @@ pub mod params;
 pub mod paths;
 pub mod pipeline;
 pub mod ratelimit;
+pub mod recording;
 pub mod reload;
 pub mod remote;
 pub mod rules;

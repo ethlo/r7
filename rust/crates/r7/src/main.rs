@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use r7_core::check;
+use r7_server::recording::Journaling;
 use r7_server::reload::Gateway;
 use r7_server::runtime::Runtime;
 
@@ -55,7 +56,14 @@ fn run() -> ExitCode {
     // One worker per core this process may run on (its cpuset or affinity, not the host's)
     let workers = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     r7_server::workers::configure(workers);
-    let runtime = match Runtime::new(&loaded.server, &loaded.snapshot) {
+    let journaling = match Journaling::open(&loaded.server, &env) {
+        Ok(journaling) => journaling,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::from(1);
+        }
+    };
+    let runtime = match Runtime::new(&loaded.server, &loaded.snapshot, Some(journaling.clone())) {
         Ok(runtime) => runtime,
         Err(message) => {
             eprintln!("{message}");
@@ -103,7 +111,7 @@ fn run() -> ExitCode {
                 modified: routes_modified,
                 content: &routes_bytes,
             },
-            r7_server::reload::builder(server, env),
+            r7_server::reload::builder(server, env, Some(journaling)),
         ));
     };
     match worker(0, first, gateway, reloads) {
