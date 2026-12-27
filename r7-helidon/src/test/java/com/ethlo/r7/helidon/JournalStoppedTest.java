@@ -4,6 +4,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.lessThan;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,6 +17,8 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -47,6 +50,8 @@ public class JournalStoppedTest extends AbstractR7IntegrationTest
         switchingUpstream = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
         Thread.ofVirtual().start(JournalStoppedTest::switchProtocols);
         System.setProperty("SWITCHING_PORT", Integer.toString(switchingUpstream.getLocalPort()));
+        // The counts of an earlier run of this test, which the gateway would take up again
+        Files.deleteIfExists(Path.of("journals", "telemetry.json"));
         startGateway("configs/journal-stopped/routes.yaml");
         final BlockingGateway gateway = (BlockingGateway) fieldOf(IN_PROCESS_SERVER, "gateway");
         final ShardedJournalWriter<?> writer = gateway.pipeline().journalWriter();
@@ -140,13 +145,19 @@ public class JournalStoppedTest extends AbstractR7IntegrationTest
     }
 
     @Test
-    public void theUpstreamsFailureStillCountsAgainstIt()
+    public void theUpstreamsFailureStillCountsAgainstIt() throws Exception
     {
         UPSTREAM_SERVER.stubFor(get(urlPathEqualTo("/guarded/broken")).willReturn(aResponse().withStatus(502).withBody("secret")));
-        given().when().get("/guarded/broken").then().statusCode(500);
-        given().when().get("/guarded/broken").then().statusCode(500);
-        // The first answer opened the circuit
-        UPSTREAM_SERVER.verify(1, getRequestedFor(urlPathEqualTo("/guarded/broken")));
+        for (int i = 0; i < 10; i++)
+        {
+            given().when().get("/guarded/broken").then().statusCode(500);
+        }
+        // The first answer opens the circuit, once its body is read: that ends after the client's
+        // answer, so the next request may still get through
+        UPSTREAM_SERVER.verify(lessThan(5), getRequestedFor(urlPathEqualTo("/guarded/broken")));
+        // What was read of the upstream's body was not sent to the client, nor counted as sent
+        final int sent = 10 * "Internal Server Error: the response cannot be recorded".length();
+        assertThat(metricsOf("guarded", 10).<Integer>get("traffic_flow.egress.body_bytes")).isEqualTo(sent);
     }
 
     @Test
@@ -167,30 +178,30 @@ public class JournalStoppedTest extends AbstractR7IntegrationTest
             assertThat(answer).doesNotContainIgnoringCase("X-Upstream");
         }
 
-        final JsonPath statistics = statisticsOf("switching");
+        final JsonPath metrics = metricsOf("switching", 1);
         // The filter counted it as open, and then heard that it was over
-        assertThat(statistics.<Integer>get("websocket_total")).isEqualTo(1);
-        assertThat(statistics.<Integer>get("websocket_active")).isIn(null, 0);
-        assertThat(statistics.<Map<String, Integer>>get("client_statuses")).isEqualTo(Map.of("500", 1));
-        assertThat(statistics.<Map<String, Integer>>get("upstream_statuses")).isEqualTo(Map.of("101", 1));
+        assertThat(metrics.<Integer>get("request_statistics.websocket_total")).isEqualTo(1);
+        assertThat(metrics.<Integer>get("request_statistics.websocket_active")).isIn(null, 0);
+        assertThat(metrics.<Map<String, Integer>>get("request_statistics.client_statuses")).isEqualTo(Map.of("500", 1));
+        assertThat(metrics.<Map<String, Integer>>get("request_statistics.upstream_statuses")).isEqualTo(Map.of("101", 1));
     }
 
     /**
-     * The route's request statistics, once the 2 s snapshot has counted its request.
+     * The route's metrics, once the 2 s snapshot has counted this many requests.
      */
-    private static JsonPath statisticsOf(final String route) throws InterruptedException
+    private static JsonPath metricsOf(final String route, final long requests) throws InterruptedException
     {
         final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (true)
         {
             final JsonPath status = given().accept("application/json").baseUri("http://localhost").port(18888).when().get("/").then().statusCode(200).extract().jsonPath();
-            final String path = "route_metrics.find { it.id == '" + route + "' }.request_statistics";
-            final Number total = status.get(path + ".total");
-            if (total != null && total.longValue() >= 1)
+            final String path = "route_metrics.find { it.id == '" + route + "' }";
+            final Number total = status.get(path + ".request_statistics.total");
+            if (total != null && total.longValue() >= requests)
             {
                 return status.setRootPath(path);
             }
-            assertThat(System.nanoTime()).as("the request was not counted in time").isLessThan(deadline);
+            assertThat(System.nanoTime()).as("the requests were not counted in time").isLessThan(deadline);
             Thread.sleep(250);
         }
     }
