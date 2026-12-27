@@ -886,7 +886,7 @@ Provides token-bucket rate limiting. Requests exceeding the limit are rejected w
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `capacity` | Long | Yes | Maximum number of tokens the bucket can hold. |
+| `capacity` | Long | Yes | Maximum number of tokens the bucket can hold, at most `4294967295`. An empty bucket must refill to `capacity` within 292 years (`capacity / refill_tokens` refill periods). |
 | `refill_tokens` | Long | Yes | Number of tokens added to the bucket per refill period. |
 | `refill_period` | Duration | Yes | The time interval (e.g., `2s`) for the token refill. |
 | `max_buckets` | Long | No | Maximum number of unique identities/buckets to track. Defaults to `10000`. A bucket is dropped once it has refilled, since a fresh one is the same; when `max_buckets` clients with tokens spent are tracked, a new client's bucket replaces the one used longest ago. |

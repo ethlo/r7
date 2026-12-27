@@ -167,9 +167,13 @@ impl KeySet {
     /// RFC 7517 section 5: a key of a type r7 does not know, missing a member or out of range
     /// is ignored and the rest of the set used. A set with keys but none usable is an error.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let Value::Object(json) = parse_json(text)? else {
+        // A duplicate in the set's own object refuses the set; in one key, only that key
+        let Value::Object(json) = parse_marking_duplicates(text)? else {
             return Err("not a JSON object".to_owned());
         };
+        if json.contains_key(DUPLICATE_MEMBER) {
+            return Err("duplicate member name".to_owned());
+        }
         let Some(Value::Array(entries)) = json.get("keys") else {
             return Err("Missing required \"keys\" member".to_owned());
         };
@@ -177,6 +181,7 @@ impl KeySet {
         let mut problems = Vec::new();
         for (index, entry) in entries.iter().enumerate() {
             let parsed = match entry {
+                _ if has_duplicate(entry) => Err("duplicate member name".to_owned()),
                 Value::Object(entry) => Jwk::parse(entry),
                 _ => Err("not a JSON object".to_owned()),
             };
@@ -776,7 +781,9 @@ fn base64url(text: &str) -> Option<Vec<u8>> {
 }
 
 /// JSON as Gson reads it for nimbus: a member named twice is an error, at any depth
-fn parse_json(text: &str) -> Result<Value, String> {
+/// JSON whose objects with a member name twice carry [`DUPLICATE_MEMBER`], so the caller
+/// decides how much a duplicate refuses: a whole token, or one key of a set.
+fn parse_marking_duplicates(text: &str) -> Result<Value, String> {
     struct Strict(Value);
     impl<'de> Deserialize<'de> for Strict {
         fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -821,8 +828,8 @@ fn parse_json(text: &str) -> Result<Value, String> {
             let mut map = Map::new();
             while let Some(key) = access.next_key::<String>()? {
                 let Strict(value) = access.next_value()?;
-                if map.insert(key.clone(), value).is_some() {
-                    return Err(serde::de::Error::custom(format!("duplicate key: {key}")));
+                if map.insert(key, value).is_some() {
+                    map.insert(DUPLICATE_MEMBER.to_owned(), Value::Null);
                 }
             }
             Ok(Value::Object(map))
@@ -831,6 +838,28 @@ fn parse_json(text: &str) -> Result<Value, String> {
     serde_json::from_str::<Strict>(text)
         .map(|s| s.0)
         .map_err(|e| e.to_string())
+}
+
+/// Marks an object in which a member name came twice (RFC 7515 §5.2, RFC 7517 §4): such an
+/// object is refused, never read with one of its values picked
+const DUPLICATE_MEMBER: &str = "\u{0}r7: duplicate member";
+
+/// Whether a duplicate member name is anywhere in `value`.
+fn has_duplicate(value: &Value) -> bool {
+    match value {
+        Value::Object(map) => map.contains_key(DUPLICATE_MEMBER) || map.values().any(has_duplicate),
+        Value::Array(all) => all.iter().any(has_duplicate),
+        _ => false,
+    }
+}
+
+/// JSON with no member name twice in any object.
+fn parse_json(text: &str) -> Result<Value, String> {
+    let value = parse_marking_duplicates(text)?;
+    if has_duplicate(&value) {
+        return Err("duplicate member name".to_owned());
+    }
+    Ok(value)
 }
 
 /// The keys could not be had
@@ -1167,5 +1196,22 @@ mod tests {
         assert!(KeySet::parse(r#"{"nokeys":[]}"#).is_err());
         let mixed = r#"{"keys":[{"kty":"RSA","n":"AQAB"},{"kty":"oct","k":"AQ"},"x"]}"#;
         assert_eq!(KeySet::parse(mixed).unwrap().keys.len(), 1, "the usable key is kept");
+    }
+
+    #[test]
+    fn a_duplicate_member_refuses_its_key_or_the_set_it_is_in() {
+        let one_bad = r#"{"keys":[{"kty":"oct","k":"AQ"},{"kty":"oct","k":"AQ","kid":"a","kid":"b"}]}"#;
+        assert_eq!(
+            KeySet::parse(one_bad).unwrap().keys.len(),
+            1,
+            "only the key with the duplicate goes"
+        );
+        let deep = r#"{"keys":[{"kty":"oct","k":"AQ","x5c":[{"a":1,"a":1}]}]}"#;
+        assert!(KeySet::parse(deep).is_err(), "nested in the only key");
+        assert!(KeySet::parse(r#"{"keys":[{"kty":"oct","k":"AQ"}],"keys":[]}"#).is_err());
+        assert!(
+            parse_json(r#"{"\u0000r7: duplicate member":1}"#).is_err(),
+            "the mark itself refuses"
+        );
     }
 }

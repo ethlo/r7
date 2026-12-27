@@ -1,0 +1,25 @@
+# An empty bucket's refill, ceil(capacity / refill_tokens) refill periods, must be a time in
+# nanoseconds: 106751 days fits, 106752 does not
+routes:
+  - id: fits
+    match:
+      - PathPrefix: {prefix: /fits}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    filters:
+      - RateLimiter:
+          capacity: 106751
+          refill_tokens: 1
+          refill_period: 1d
+  - id: past
+    match:
+      - PathPrefix: {prefix: /past}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    filters:
+      - RateLimiter:
+          capacity: 213504
+          refill_tokens: 2
+          refill_period: 1d

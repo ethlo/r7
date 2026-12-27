@@ -1,0 +1,24 @@
+# The Rust gateway's limiter counts a burst in 32 bits: 4294967295 is the largest capacity
+routes:
+  - id: largest
+    match:
+      - PathPrefix: {prefix: /largest}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    filters:
+      - RateLimiter:
+          capacity: 4294967295
+          refill_tokens: 1
+          refill_period: 1ms
+  - id: past
+    match:
+      - PathPrefix: {prefix: /past}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    filters:
+      - RateLimiter:
+          capacity: 4294967296
+          refill_tokens: 1
+          refill_period: 1s

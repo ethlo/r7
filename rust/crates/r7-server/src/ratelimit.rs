@@ -165,6 +165,9 @@ impl<C: Clock + Clone> RateLimiter<C> {
         ipv6_prefix_length: u32,
         clock: C,
     ) -> Self {
+        // Validation keeps capacity within 1..=u32::MAX (RATE_LIMITER_MAX_CAPACITY) and a full
+        // refill within i64 nanoseconds, so neither fallback below is ever taken for a loaded
+        // route
         let burst = NonZeroU32::new(u32::try_from(capacity.max(1)).unwrap_or(u32::MAX)).unwrap_or(NonZeroU32::MIN);
         let per_token = refill_period.as_nanos() / u128::try_from(refill_tokens.max(1)).unwrap_or(1);
         let per_token = Duration::from_nanos(u64::try_from(per_token.max(1)).unwrap_or(u64::MAX));

@@ -122,6 +122,11 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
 
         private static final long DEFAULT_MAX_BUCKETS = 10_000L;
         private static final long MINIMUM_EXPIRY_TIME_MILLIS = Duration.ofSeconds(30).toMillis();
+        /**
+         * The largest burst: a client allowed more than four billion requests at once is not rate
+         * limited, and the Rust gateway's limiter counts a burst in 32 bits.
+         */
+        static final long MAX_CAPACITY = 0xFFFF_FFFFL;
 
         /**
          * How long a bucket stays after its last use: the time an empty bucket takes to refill to
@@ -172,6 +177,11 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                     .requirePositive("max_buckets", maxBuckets())
                     .ifValid(() ->
                     {
+                        if (capacity() > MAX_CAPACITY)
+                        {
+                            result.addError("capacity", "must be at most " + MAX_CAPACITY);
+                            return;
+                        }
                         try
                         {
                             new GF(this).createNewBucket("_config_test");
@@ -199,7 +209,32 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
                                 throw e;
                             }
                         }
+                        if (!result.hasErrors() && fullRefillOverflows())
+                        {
+                            result.addError(
+                                    "capacity",
+                                    "capacity / refill_tokens refill periods must come to at most 292 years, the longest time counted in nanoseconds"
+                            );
+                        }
                     });
+        }
+
+        /**
+         * Whether an empty bucket's time to refill, ceil(capacity / refill_tokens) refill periods,
+         * is past what nanoseconds count. The bucket's expiry is that time, so it must be a time.
+         */
+        private boolean fullRefillOverflows()
+        {
+            final long refillPeriods = -Math.floorDiv(-this.capacity, this.refillTokens);
+            try
+            {
+                Math.multiplyExact(refillPeriods, this.refillPeriod.toNanos());
+                return false;
+            }
+            catch (final ArithmeticException e)
+            {
+                return true;
+            }
         }
 
         @Override

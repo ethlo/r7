@@ -449,6 +449,9 @@ impl FilterConfig for CircuitBreaker {
     }
 }
 
+/// The largest `RateLimiter` capacity: a burst counted in 32 bits (Java's `MAX_CAPACITY`)
+pub const RATE_LIMITER_MAX_CAPACITY: i64 = u32::MAX as i64;
+
 #[derive(Debug, Deserialize)]
 pub struct RateLimiter {
     pub capacity: Option<i64>,
@@ -480,21 +483,41 @@ impl FilterConfig for RateLimiter {
         if v.has_errors() {
             return;
         }
-        // Where Bucket4j refuses the bandwidth: a period past Long.MAX_VALUE nanoseconds, or more
-        // than one token per nanosecond
-        let (Some(period), Some(tokens)) = (self.refill_period, self.refill_tokens) else {
+        let (Some(capacity), Some(period), Some(tokens)) = (self.capacity, self.refill_period, self.refill_tokens)
+        else {
             return;
         };
-        match i64::try_from(period.0.as_nanos()) {
-            Err(_) => v.field_error(
-                "refill_period",
-                "must be at most 292 years, the longest period counted in nanoseconds",
-            ),
-            Ok(nanos) if tokens > nanos => v.field_error(
-                "refill_period",
-                "refill_tokens per refill_period must be at most 1 token per nanosecond",
-            ),
-            Ok(_) => {}
+        // The limiter counts a burst in 32 bits
+        if capacity > RATE_LIMITER_MAX_CAPACITY {
+            v.field_error("capacity", format!("must be at most {RATE_LIMITER_MAX_CAPACITY}"));
+            return;
+        }
+        // A period past Long.MAX_VALUE nanoseconds, or more than one token per nanosecond
+        let nanos = match i64::try_from(period.0.as_nanos()) {
+            Err(_) => {
+                v.field_error(
+                    "refill_period",
+                    "must be at most 292 years, the longest period counted in nanoseconds",
+                );
+                return;
+            }
+            Ok(nanos) if tokens > nanos => {
+                v.field_error(
+                    "refill_period",
+                    "refill_tokens per refill_period must be at most 1 token per nanosecond",
+                );
+                return;
+            }
+            Ok(nanos) => nanos,
+        };
+        // An empty bucket's refill is its expiry, so it must be a time in nanoseconds
+        // Both positive and capacity within 32 bits: no overflow
+        let refill_periods = (capacity + tokens - 1) / tokens;
+        if refill_periods.checked_mul(nanos).is_none() {
+            v.field_error(
+                "capacity",
+                "capacity / refill_tokens refill periods must come to at most 292 years, the longest time counted in nanoseconds",
+            );
         }
     }
 }

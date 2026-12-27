@@ -116,6 +116,26 @@ class RateLimiterFactoryTest
     }
 
     @Test
+    void aBurstPastFourBillionIsRejected()
+    {
+        final ValidationResult atMost = new ValidationResult();
+        new RateLimiterFactory.Config(RateLimiterFactory.Config.MAX_CAPACITY, 1L, Duration.ofNanos(1), null, 64).validate(atMost);
+        assertThat(atMost.getErrors()).isEmpty();
+
+        final ValidationResult past = new ValidationResult();
+        new RateLimiterFactory.Config(RateLimiterFactory.Config.MAX_CAPACITY + 1, 1L, Duration.ofSeconds(1), null, 64).validate(past);
+        assertThat(past.getErrors()).singleElement().asString().contains("capacity").contains("must be at most 4294967295");
+    }
+
+    @Test
+    void aBucketThatWouldTakePast292YearsToRefillIsAConfigErrorNotACrash()
+    {
+        final ValidationResult result = new ValidationResult();
+        new RateLimiterFactory.Config(1_000_000_000L, 1L, Duration.ofDays(1), null, 64).validate(result);
+        assertThat(result.getErrors()).singleElement().asString().contains("capacity").contains("292 years");
+    }
+
+    @Test
     void aPrefixLengthOutsideIpv6IsRejected()
     {
         final ValidationResult tooLong = new ValidationResult();

@@ -127,7 +127,12 @@ impl StaticContent {
         if !self.serve_hidden_files && is_hidden(relative) {
             return answer(404, headers, AnswerBody::Empty);
         }
-        match self.serve_relative(request, relative, &mut headers) {
+        let served = self.serve_relative(request, relative, &mut headers);
+        // A file that failed after the headers went to it: they were taken with it
+        if served.is_err() && !headers.iter().any(|(name, _)| *name == "X-Content-Type-Options") {
+            headers.insert(0, ("X-Content-Type-Options", NOSNIFF.to_owned()));
+        }
+        match served {
             Ok(answer) => answer,
             Err(Failure::Denied(path)) => {
                 let base = self.base_of(&path);
@@ -726,6 +731,31 @@ mod tests {
         assert_eq!(with_trailing_slash("/docs?a=1"), "/docs/?a=1");
         assert_eq!(with_trailing_slash("//docs"), "/docs/");
         assert_eq!(with_trailing_slash("///evil.example/x?y"), "/evil.example/x/?y");
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_answered_with_nosniff_still_on() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("r7-static-denied-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("secret.txt");
+        std::fs::write(&file, "x").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads it anyway: nothing to see then
+        if std::fs::File::open(&file).is_err() {
+            let content = StaticContent::new(vec![root.display().to_string()], false, false, None);
+            let headers = Headers::default();
+            let answer = content.serve(&Request {
+                method: "GET",
+                path: "/secret.txt",
+                client_target: "/secret.txt".to_owned(),
+                headers: &headers,
+            });
+            assert_eq!(answer.status, 403);
+            assert!(answer.headers.contains(&("X-Content-Type-Options", NOSNIFF.to_owned())));
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
