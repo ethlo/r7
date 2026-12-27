@@ -489,3 +489,10 @@ routes:
     upstream:
       targets:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-answers-nothing
+    match:
+      - PathPrefix: { prefix: /f/answers-nothing }
+    filters:
+      # Not on a failure of r7's own
+      - SetStatus: { status: 200 }

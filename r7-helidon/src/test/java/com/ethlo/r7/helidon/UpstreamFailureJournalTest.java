@@ -1,6 +1,7 @@
 package com.ethlo.r7.helidon;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static io.restassured.RestAssured.given;
@@ -15,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -30,6 +32,7 @@ import com.ethlo.r7.journal.api.JournalExchange;
 import com.ethlo.r7.journal.api.JournalIntegrityListener;
 import com.ethlo.r7.journal.api.ReassemblyOptions;
 import com.ethlo.r7.r7f.R7Tailer;
+import io.restassured.response.Response;
 
 /**
  * The upstream response leg holds only what an upstream sent. When none answered - a refused
@@ -156,6 +159,49 @@ public class UpstreamFailureJournalTest extends AbstractR7IntegrationTest
         Assertions.assertEquals(502, exchange.getStatus());
         Assertions.assertTrue(exchange.getClientResponseStartLine().contains("502"), exchange.getClientResponseStartLine());
         Assertions.assertFalse(exchange.isUpstreamResponseRelayed(), "the response body journaled is r7's 502, not the upstream's");
+    }
+
+    @Test
+    public void aFilterThatFailsOnTheRequestIsAnsweredAndJournaledAs500() throws Exception
+    {
+        for (final String route : new String[]{"failing-request", "failing-upstream", "answers-nothing"})
+        {
+            final String marker = "/" + route + "/" + UUID.randomUUID();
+            final String body = given().when().get(marker).then().statusCode(500).header("X-Content-Type-Options", "nosniff").extract().asString();
+            Assertions.assertEquals("Internal Server Error", body);
+
+            final JournalExchange exchange = readBack(marker);
+            Assertions.assertFalse(exchange.wasProxied(), route);
+            Assertions.assertEquals(500, exchange.getStatus());
+            Assertions.assertTrue(exchange.getClientResponseStartLine().contains("500"), exchange.getClientResponseStartLine());
+            UPSTREAM_SERVER.verify(0, anyRequestedFor(urlPathEqualTo(marker)));
+        }
+    }
+
+    @Test
+    public void aRequestEndedBeforeSimpleMetricsIsNotTakenOffTheActiveOnes()
+    {
+        given().when().get("/failing-request/uncounted").then().statusCode(500);
+
+        final Object active = managementJsonAfter(Instant.now()).get("route_metrics.find { it.id == 'failing-request' }.request_statistics.active");
+        Assertions.assertEquals(0, active);
+    }
+
+    @Test
+    public void aFilterThatFailsOnTheResponseLeavesNothingOfItToTheClient() throws Exception
+    {
+        final String marker = "/failing-response/" + UUID.randomUUID();
+        UPSTREAM_SERVER.stubFor(get(urlPathEqualTo(marker)).willReturn(aResponse().withStatus(200).withHeader("X-Upstream", "yes").withBody("the upstream's")));
+        final Response response = given().when().get(marker).then().statusCode(500).extract().response();
+        Assertions.assertEquals("Internal Server Error", response.asString());
+        Assertions.assertNull(response.header("X-Upstream"));
+
+        final JournalExchange exchange = readBack(marker);
+        Assertions.assertEquals(500, exchange.getStatus());
+        Assertions.assertTrue(exchange.getClientResponseStartLine().contains("500"), exchange.getClientResponseStartLine());
+        Assertions.assertTrue(exchange.getUpstreamResponseStartLine().contains("200"), exchange.getUpstreamResponseStartLine());
+        Assertions.assertNotNull(exchange.getUpstreamResponseHeaders().getFirst("X-Upstream"));
+        Assertions.assertFalse(exchange.isUpstreamResponseRelayed(), "the response body journaled is r7's 500, not the upstream's");
     }
 
     private static JournalExchange readBack(final String marker) throws Exception

@@ -36,6 +36,8 @@ const TRACE_NOT_SUPPORTED: &str = "Not Implemented: TRACE is not supported";
 const NO_UPSTREAM_AVAILABLE: &str = "Service Unavailable: no upstream server is available";
 const NO_ROUTE: &str = "No route found for request";
 const X_CORRELATION_ID: &str = "X-Correlation-Id";
+const UNEXPECTED_ERROR: &str = "Internal Server Error";
+const CONTROL_IN_QUERY_VALUE: &[u8] = b"A query parameter used to rewrite the request has a control character in it";
 const MISSING_QUERY_VALUE: &[u8] = b"Query parameter needed to rewrite the request is missing or ambiguous";
 const INVALID_REDIRECT: &[u8] = b"Redirect target could not be computed for this request";
 const REGEX_BUDGET_EXCEEDED: &str =
@@ -110,6 +112,8 @@ pub struct Exchange {
     upstream_head: Option<(std::time::Duration, u16)>,
     upgraded: bool,
     own_answer: bool,
+    /// An unexpected failure ended the exchange: the response filters do not run on r7's own 500
+    faulted: bool,
     /// Whether this answers a HEAD the upstream gave no length for
     length_unknown: bool,
     /// Tokens left in the client's bucket after the last `RateLimiter` took one
@@ -215,6 +219,7 @@ impl Exchange {
             upstream_head: None,
             upgraded: false,
             own_answer: false,
+            faulted: false,
             length_unknown: false,
             rate_remaining: Vec::new(),
             served_static: false,
@@ -238,7 +243,8 @@ impl Exchange {
             return;
         }
         self.committed = true;
-        for filter in route.response.iter().rev() {
+        let filters: &[_] = if self.faulted { &[] } else { &route.response };
+        for filter in filters.iter().rev() {
             match filter.as_ref() {
                 RtFilter::AddResponseHeader { name, value } => self.response.add(name.as_str(), value.as_str()),
                 RtFilter::SetResponseHeader { name, value } => self.response.set(name, value.as_str()),
@@ -338,6 +344,14 @@ impl Exchange {
         self.status = status;
         self.set_text_plain();
         self.finish(body::full(body.as_bytes().to_vec()))
+    }
+
+    /// `GatewayPipeline.answerFault`: r7's own 500 after an unexpected failure, completed like any
+    /// other answer. No response filter runs, which could make it look like a success.
+    fn fault(&mut self, route: &Arc<Route>) -> Response<RtBody> {
+        self.faulted = true;
+        self.response_route = Some(route.clone());
+        self.send_own(500, UNEXPECTED_ERROR)
     }
 
     /// `refuse`: the connection closes after the answer.
@@ -703,17 +717,6 @@ fn short_circuit(ex: &mut Exchange, route: &Arc<Route>) -> Response<RtBody> {
     ex.finish(body::full(content))
 }
 
-/// An exception nothing in r7 catches: Helidon's own answer, and the connection closes.
-fn unhandled() -> Response<RtBody> {
-    let mut response = Response::new(body::full(&b"Internal Server Error"[..]));
-    *response.status_mut() = http::StatusCode::INTERNAL_SERVER_ERROR;
-    let headers = response.headers_mut();
-    headers.insert(http::header::CONNECTION, http::HeaderValue::from_static("close"));
-    headers.insert(http::header::CONTENT_TYPE, http::HeaderValue::from_static("text/plain"));
-    headers.insert(http::header::VARY, http::HeaderValue::from_static("Accept-Encoding"));
-    response
-}
-
 /// `refuseRegexBudget`: a deliberate refusal, answered as a short-circuit.
 fn refuse_regex_budget(ex: &mut Exchange) {
     ex.short = Some(ShortCircuit::text(500, REGEX_BUDGET_EXCEEDED.as_bytes()));
@@ -1069,13 +1072,11 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
                 sets_query,
             } => match rewrite_path(ex, regexp, parts, *sets_query) {
                 Ok(Rewrite::Unchanged) => {}
-                Ok(Rewrite::Path(path)) => {
-                    if path.chars().any(|c| c < ' ' || c == '\u{7f}') {
-                        // `requireNoControlCharacters` throws, and nothing in r7 catches it
-                        return Next::Done(unhandled());
-                    }
-                    ex.upstream_uri = Some(encode_path(&path));
+                // The path guard refused these in the client's path, so they are a query value's
+                Ok(Rewrite::Path(path)) if path.chars().any(|c| c < ' ' || c == '\u{7f}') => {
+                    ex.short = Some(ShortCircuit::text(400, CONTROL_IN_QUERY_VALUE));
                 }
+                Ok(Rewrite::Path(path)) => ex.upstream_uri = Some(encode_path(&path)),
                 Ok(Rewrite::MissingValue) => ex.short = Some(ShortCircuit::text(400, MISSING_QUERY_VALUE)),
                 Err(OverBudget) => refuse_regex_budget(ex),
             },
@@ -1092,25 +1093,29 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
             return Next::Done(short_circuit(ex, route));
         }
     }
-    ex.response_route = Some(route.clone());
     Next::Done(match &route.upstream {
-        // `IllegalStateException`, which the error handler only logs: Helidon answers for r7
         None => {
-            ex.status = 500;
-            ex.finish(body::empty())
+            eprintln!(
+                "route '{}' has no upstream and no filter answered the request",
+                route.id
+            );
+            ex.fault(route)
         }
-        Some(upstream) => match relay(ex, upstream).await {
-            Ok(response) => response,
-            Err((status, message)) => {
-                // A full local pool means the upstream was never asked; r7's own refusals are not
-                // the upstream's failure either
-                ex.upstream_failed = status >= 500
-                    && message != "Upstream busy"
-                    && message != "WebSocket tunnelling is not supported by this server";
-                ex.own_answer = true;
-                ex.send_own(status, message)
+        Some(upstream) => {
+            ex.response_route = Some(route.clone());
+            match relay(ex, upstream).await {
+                Ok(response) => response,
+                Err((status, message)) => {
+                    // A full local pool means the upstream was never asked; r7's own refusals are
+                    // not the upstream's failure either
+                    ex.upstream_failed = status >= 500
+                        && message != "Upstream busy"
+                        && message != "WebSocket tunnelling is not supported by this server";
+                    ex.own_answer = true;
+                    ex.send_own(status, message)
+                }
             }
-        },
+        }
     })
 }
 
@@ -1143,7 +1148,7 @@ async fn serve_static(
     })
     .await;
     let Ok(answer) = answer else {
-        return unhandled();
+        return ex.fault(route);
     };
     ex.short = Some(ShortCircuit {
         status: 200,

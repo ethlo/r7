@@ -12,6 +12,7 @@ import java.util.regex.PatternSyntaxException;
 
 import com.ethlo.r7.api.MutableQueryParams;
 import com.ethlo.r7.api.ShortInfo;
+import com.ethlo.r7.api.TextValues;
 import com.ethlo.r7.api.UpstreamRequestGatewayExchange;
 import com.ethlo.r7.api.UpstreamRequestGatewayFilter;
 import com.ethlo.r7.doc.Description;
@@ -201,6 +202,7 @@ public final class RewritePathFactory implements GatewayFilterFactory<RewritePat
         private final String replacement;
         private final List<Part> parts;
         private final boolean setsQuery;
+        private final ByteBuffer controlCharacterBody = ByteBuffer.wrap("A query parameter used to rewrite the request has a control character in it".getBytes(StandardCharsets.UTF_8));
         private final ByteBuffer missingValueBody = ByteBuffer.wrap("Query parameter needed to rewrite the request is missing or ambiguous".getBytes(StandardCharsets.UTF_8));
 
         public GF(final Config config)
@@ -270,15 +272,32 @@ public final class RewritePathFactory implements GatewayFilterFactory<RewritePat
             final String rewritten = replaceAll(exchange, matcher, path);
             if (rewritten == null)
             {
-                this.refuse(exchange);
+                refuse(exchange, this.missingValueBody);
                 return;
             }
-            exchange.upstreamRequest().path(rewritten);
+            this.sendTo(exchange, rewritten);
         }
 
-        private void refuse(final UpstreamRequestGatewayExchange exchange)
+        /**
+         * The path guard refused control characters in the client's path, so one in the rewritten
+         * path came from a query value.
+         *
+         * @return false if the request was refused
+         */
+        private boolean sendTo(final UpstreamRequestGatewayExchange exchange, final String path)
         {
-            exchange.shortCircuit(new ShortCircuitGatewayResponse(HttpStatuses.BAD_REQUEST, MediaTypes.TEXT_PLAIN_UTF8, this.missingValueBody.asReadOnlyBuffer()));
+            if (TextValues.firstControlCharacterIndex(path) >= 0)
+            {
+                refuse(exchange, this.controlCharacterBody);
+                return false;
+            }
+            exchange.upstreamRequest().path(path);
+            return true;
+        }
+
+        private static void refuse(final UpstreamRequestGatewayExchange exchange, final ByteBuffer body)
+        {
+            exchange.shortCircuit(new ShortCircuitGatewayResponse(HttpStatuses.BAD_REQUEST, MediaTypes.TEXT_PLAIN_UTF8, body.asReadOnlyBuffer()));
         }
 
         /**
@@ -323,7 +342,7 @@ public final class RewritePathFactory implements GatewayFilterFactory<RewritePat
                     text = ReplacementTemplate.queryValue(exchange.clientRequest().queryParams(), part.query());
                     if (text == null)
                     {
-                        this.refuse(exchange);
+                        refuse(exchange, this.missingValueBody);
                         return;
                     }
                 }
@@ -345,7 +364,10 @@ public final class RewritePathFactory implements GatewayFilterFactory<RewritePat
             }
             query.data(path.substring(matcher.end()));
 
-            exchange.upstreamRequest().path(newPath.toString());
+            if (!this.sendTo(exchange, newPath.toString()))
+            {
+                return;
+            }
             final MutableQueryParams params = exchange.upstreamRequest().queryParams();
             final Set<String> written = new HashSet<>();
             for (final String[] pair : query.pairs())

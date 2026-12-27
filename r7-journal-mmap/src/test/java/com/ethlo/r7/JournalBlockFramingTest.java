@@ -483,6 +483,20 @@ class JournalBlockFramingTest
         }
     }
 
+    @Test
+    void aBodyLargerThanASegmentIsWrittenInPieces() throws IOException
+    {
+        final byte[] body = body((int) (3 * SEGMENT_SIZE), 1);
+        try (R7fJournal journal = journal())
+        {
+            exchange(journal, "large", body);
+        }
+
+        final CollectingSink sink = tail();
+        assertThat(sink.corruptRegions).isEmpty();
+        assertThat(CollectingSink.concat(sink.completed.get("large").getRequestBodyFragments())).isEqualTo(body);
+    }
+
     private R7fJournal journal()
     {
         return new R7fJournal(new R7fJournalProvider(journalDir, 0, SEGMENT_SIZE, false));

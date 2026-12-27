@@ -11,6 +11,7 @@ import com.ethlo.r7.api.CompletedGatewayExchange;
 import com.ethlo.r7.api.CompletedGatewayFilter;
 import com.ethlo.r7.api.GatewayExchange;
 import com.ethlo.r7.api.ShortInfo;
+import com.ethlo.r7.api.StateKey;
 import com.ethlo.r7.server.ServerExchange;
 import com.ethlo.r7.spi.FilterCreationContext;
 import com.ethlo.r7.spi.GatewayFilterFactory;
@@ -102,6 +103,26 @@ public final class SimpleMetricsFactory implements GatewayFilterFactory<SimpleMe
         }
     }
 
+    /**
+     * The instances that counted an exchange as active, last first.
+     */
+    private record Started(GF filter, Started before)
+    {
+        private static final StateKey<Started> KEY = new StateKey<>("simple_metrics.started");
+
+        static boolean contains(final Started head, final GF filter)
+        {
+            for (Started started = head; started != null; started = started.before)
+            {
+                if (started.filter == filter)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     public static final class GF implements ClientRequestGatewayFilter, ClientResponseGatewayFilter, CompletedGatewayFilter, ShortInfo
     {
         private final MetricsRegistry metricsRegistry;
@@ -136,6 +157,7 @@ public final class SimpleMetricsFactory implements GatewayFilterFactory<SimpleMe
             final RouteMetricsBucket bucket = this.bucketFor(exchange);
             bucket.incrementTotalRequests();
             bucket.incrementActiveRequests();
+            exchange.setAttachment(Started.KEY, new Started(this, exchange.getAttachment(Started.KEY)));
         }
 
         @Override
@@ -158,7 +180,11 @@ public final class SimpleMetricsFactory implements GatewayFilterFactory<SimpleMe
         {
             final ServerExchange serverExchange = (ServerExchange) exchange;
             final RouteMetricsBucket bucket = this.bucketFor(exchange);
-            bucket.decrementActiveRequests();
+            // A filter before this one may have ended the request, by refusing it or by failing
+            if (Started.contains(exchange.getAttachment(Started.KEY), this))
+            {
+                bucket.decrementActiveRequests();
+            }
 
             final TrafficMetrics trafficMetrics = serverExchange.trafficMetrics();
             bucket.addTrafficMetrics(
