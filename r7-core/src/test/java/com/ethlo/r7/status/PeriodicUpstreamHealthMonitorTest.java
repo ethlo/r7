@@ -123,6 +123,7 @@ class PeriodicUpstreamHealthMonitorTest
             Thread.sleep(3_000);
             monitor.stop();
             assertThat(accepted.get()).as("one probe per deadline").isEqualTo(2);
+            assertThat(closedByPeer(held.getFirst())).as("the timed-out probe's connection is closed").isTrue();
             acceptor.interrupt();
         }
         finally
@@ -131,6 +132,30 @@ class PeriodicUpstreamHealthMonitorTest
             {
                 socket.close();
             }
+        }
+    }
+
+    private static boolean closedByPeer(final Socket socket)
+    {
+        try
+        {
+            // The probe's request is still unread: read past it to the end
+            socket.setSoTimeout(200);
+            final byte[] buffer = new byte[1024];
+            while (socket.getInputStream().read(buffer) != -1)
+            {
+                // the request
+            }
+            return true;
+        }
+        catch (final java.net.SocketTimeoutException e)
+        {
+            return false;
+        }
+        catch (final java.io.IOException e)
+        {
+            // Reset: closed too
+            return true;
         }
     }
 }

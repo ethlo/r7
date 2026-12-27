@@ -113,9 +113,12 @@ public final class PeriodicUpstreamHealthMonitor implements UpstreamHealthMonito
 
             // The request timeout covers the head only (on JDKs before 26), so the whole probe,
             // body included, gets its own deadline: a target that stalls its body is a failed
-            // probe, not one that holds the target in flight for ever
+            // probe, not one that holds the target in flight for ever. The deadline runs on a
+            // copy, so the exchange itself is still pending when it passes and cancelling it
+            // closes its connection.
             final CompletableFuture<HttpResponse<Void>> probe = this.httpClient.sendAsync(request, HttpResponse.BodyHandlers.discarding());
-            probe.orTimeout(PROBE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+            probe.copy()
+                    .orTimeout(PROBE_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
                     .whenComplete((res, ex) ->
                     {
                         if (ex != null)
