@@ -417,6 +417,21 @@ routes:
       targets:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
 
+  - group: two-limiters
+    match:
+      - PathPrefix: { prefix: /f/two-limiters }
+    filters:
+      - RateLimiter: { capacity: 5, refill_tokens: 1, refill_period: 1h }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+    routes:
+      - id: f-two-limiters
+        match:
+          - PathPrefix: { prefix: /f/two-limiters }
+        filters:
+          - RateLimiter: { capacity: 100, refill_tokens: 1, refill_period: 1h }
+
   - id: f-basic-auth
     match:
       - PathPrefix: { prefix: /f/members }

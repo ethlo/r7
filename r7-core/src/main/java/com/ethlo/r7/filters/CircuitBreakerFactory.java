@@ -131,7 +131,11 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
         final Object owner;
         final Mark next;
         boolean rejected;
-        boolean probe;
+        /**
+         * The half-open phase this exchange was let through to probe; its verdict applies only
+         * while the circuit is still in that phase, not after a later probe replaced it.
+         */
+        GF.Phase probed;
         boolean fellBack;
 
         Mark(final Object owner, final Mark next)
@@ -208,9 +212,10 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
             // this request probes instead, or the circuit would stay half-open for good with
             // nothing left to probe.
             final long since = current.state == State.OPEN ? current.openedAt : current.probeStartedAt;
-            if (now - since >= this.cooldownMillis && this.phase.compareAndSet(current, new Phase(State.HALF_OPEN, current.openedAt, now, 0)))
+            final Phase probing = new Phase(State.HALF_OPEN, current.openedAt, now, 0);
+            if (now - since >= this.cooldownMillis && this.phase.compareAndSet(current, probing))
             {
-                mark(exchange, true).probe = true;
+                mark(exchange, true).probed = probing;
                 return;
             }
             this.rejectRequest(exchange);
@@ -236,24 +241,20 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
                 // The breaker's own refusal says nothing about the upstream.
                 return;
             }
-            final boolean probe = mark != null && mark.probe;
+            final Phase probed = mark != null ? mark.probed : null;
             switch (verdict(mark, exchange.upstreamOutcome(), exchange))
             {
-                case FAILURE -> this.handleFailure(probe);
-                case SUCCESS -> this.handleSuccess(probe);
+                case FAILURE -> this.handleFailure(probed);
+                case SUCCESS -> this.handleSuccess(probed);
                 case NEITHER ->
                 {
                     // A probe that proved nothing must not leave the circuit half-open, where every
                     // request is refused and none is left to probe. The cool-down has passed, so the
                     // next request probes.
-                    if (probe)
+                    if (probed != null)
                     {
                         // Its opening time is kept, so the cool-down has passed
-                        final Phase current = this.phase.get();
-                        if (current.state == State.HALF_OPEN)
-                        {
-                            this.phase.compareAndSet(current, new Phase(State.OPEN, current.openedAt, 0, 0));
-                        }
+                        this.phase.compareAndSet(probed, new Phase(State.OPEN, probed.openedAt, 0, 0));
                     }
                 }
             }
@@ -285,15 +286,22 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
          * step that closes the circuit: no request admitted by the closing can count a failure
          * onto the streak that opened it.
          */
-        private void handleFailure(final boolean probe)
+        private void handleFailure(final Phase probed)
         {
             while (true)
             {
                 final Phase current = this.phase.get();
+                if (probed != null && current != probed)
+                {
+                    // A probe's verdict applies only to the phase it probed: once another probe
+                    // replaced it, or the circuit moved on, it says nothing
+                    return;
+                }
                 final Phase next;
                 if (current.state == State.HALF_OPEN)
                 {
-                    if (!probe)
+                    // Only the probe resolves half-open
+                    if (probed == null)
                     {
                         return;
                     }
@@ -319,14 +327,19 @@ public final class CircuitBreakerFactory implements GatewayFilterFactory<Circuit
             }
         }
 
-        private void handleSuccess(final boolean probe)
+        private void handleSuccess(final Phase probed)
         {
             while (true)
             {
                 final Phase current = this.phase.get();
+                if (probed != null && current != probed)
+                {
+                    return;
+                }
                 if (current.state == State.HALF_OPEN)
                 {
-                    if (probe)
+                    // Only the probe resolves half-open
+                    if (probed != null)
                     {
                         this.phase.compareAndSet(current, Phase.CLOSED);
                     }

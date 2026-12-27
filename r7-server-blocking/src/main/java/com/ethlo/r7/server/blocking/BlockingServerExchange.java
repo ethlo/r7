@@ -659,7 +659,7 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
      * Whether the committed response has a status that carries no body (RFC 9110 §15.3.5,
      * §15.4.5); its body framing headers are removed, since there is no body they could frame.
      */
-    private static boolean forbidsBody(final MutableGatewayResponse response)
+    private boolean forbidsBody(final MutableGatewayResponse response)
     {
         if (response.status() != 204 && response.status() != 304)
         {
@@ -667,6 +667,8 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
         }
         response.headers().remove("Content-Length");
         response.headers().remove("Transfer-Encoding");
+        // Counted again: commit counted the head with the headers just removed
+        this.responseHeaderBytes = headBytes(response);
         return true;
     }
 
