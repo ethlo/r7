@@ -15,6 +15,7 @@ use tokio::time::timeout;
 
 use crate::body::RtBody;
 use crate::headers::Headers;
+use crate::paced::Paced;
 use crate::report::{ComponentStatus, Health};
 
 /// Largest upstream response head, and most header lines in one (Java's `UpstreamOptions`).
@@ -108,13 +109,14 @@ pub struct Target {
     slots: Arc<Semaphore>,
     waiting: AtomicUsize,
     max_queue: usize,
+    failures: Paced,
 }
 
 /// Why a connection could not be had.
 #[derive(Debug)]
 pub enum ConnectError {
     /// Refused, or not made within the connect timeout: the next target may be tried.
-    Failed,
+    Failed(&'static str),
     /// Any other failure, such as a name that does not resolve.
     Other(String),
 }
@@ -134,7 +136,15 @@ impl Target {
             slots: Arc::new(Semaphore::new(max_connections.min(Semaphore::MAX_PERMITS))),
             waiting: AtomicUsize::new(0),
             max_queue,
+            failures: Paced::new(),
         })
+    }
+
+    /// Says why a request to this target failed: the client is only told that it did.
+    pub fn failed(&self, request_id: &str, reason: impl std::fmt::Display) {
+        if let Some(left_out) = self.failures.due() {
+            tracing::warn!("Request {request_id}: {} failed: {reason}{left_out}", self.uri);
+        }
     }
 
     /// A lone target outside any pool, for a one-off request such as a key fetch
@@ -144,7 +154,7 @@ impl Target {
 
     /// A slot for one more request in flight, waiting until `deadline` behind at most
     /// `max_queue` others; `Err` with the reason when there is none.
-    pub async fn acquire_slot(&self, deadline: Instant) -> Result<OwnedSemaphorePermit, String> {
+    pub async fn acquire_slot(&self, deadline: Instant) -> Result<OwnedSemaphorePermit, &'static str> {
         if let Ok(permit) = self.slots.clone().try_acquire_owned() {
             return Ok(permit);
         }
@@ -157,16 +167,13 @@ impl Target {
         }
         let waiting = Waiting(&self.waiting);
         if self.waiting.fetch_add(1, Ordering::SeqCst) + 1 > self.max_queue {
-            return Err(format!("Connection pool full for: {}", self.uri));
+            return Err("max_connections_per_target and max_queue_per_target are used up");
         }
         let result = tokio::time::timeout_at(deadline.into(), self.slots.clone().acquire_owned()).await;
         drop(waiting);
         match result {
             Ok(Ok(permit)) => Ok(permit),
-            _ => Err(format!(
-                "No connection to {} came free within max_request_time",
-                self.uri
-            )),
+            _ => Err("no connection came free within max_request_time"),
         }
     }
 
@@ -204,13 +211,17 @@ impl Target {
         let started = Instant::now();
         let remaining = deadline.saturating_duration_since(started);
         if remaining < Duration::from_millis(1) {
-            return Err(ConnectError::Failed);
+            return Err(ConnectError::Failed(
+                "max_request_time passed before it was connected to",
+            ));
         }
         let limit = options.connect_timeout.min(remaining);
         let host = self.address.host.trim_start_matches('[').trim_end_matches(']');
         let stream = match timeout(limit, TcpStream::connect((host, self.address.port))).await {
-            Err(_) => return Err(ConnectError::Failed),
-            Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => return Err(ConnectError::Failed),
+            Err(_) => return Err(ConnectError::Failed("not connected within the connect timeout")),
+            Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
+                return Err(ConnectError::Failed("connection refused"));
+            }
             Ok(Err(e)) => return Err(ConnectError::Other(e.to_string())),
             Ok(Ok(stream)) => stream,
         };
@@ -220,7 +231,7 @@ impl Target {
         }
         let left = limit.saturating_sub(started.elapsed());
         match timeout(left, crate::tls::handshake(tls, host, stream)).await {
-            Err(_) => Err(ConnectError::Failed),
+            Err(_) => Err(ConnectError::Failed("no TLS handshake within the connect timeout")),
             Ok(Err(e)) => Err(ConnectError::Other(e.to_string())),
             Ok(Ok(stream)) => start(TokioIo::new(stream)).await,
         }
@@ -368,6 +379,7 @@ impl Upstream {
             && let Some(t) = self.all.iter().find(|t| t.uri == uri)
         {
             up.push(t.clone());
+            tracing::info!("{} is up: requests go to it again", t.uri);
         }
     }
 
@@ -376,12 +388,24 @@ impl Upstream {
             up.retain(|t| {
                 let keep = t.uri != uri;
                 if !keep {
+                    tracing::warn!("{} is down: no request goes to it", t.uri);
                     t.close_idle();
                 }
                 keep
             });
         }
     }
+}
+
+/// An error with what caused it, which hyper's own message leaves out.
+pub fn reason(error: &dyn std::error::Error) -> String {
+    let mut reason = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        reason += &format!(": {cause}");
+        source = cause.source();
+    }
+    reason
 }
 
 /// Whether a method may be sent again after the first try reached the upstream.

@@ -20,6 +20,7 @@ use crate::headers::{CONTENT_LENGTH, Headers};
 use crate::matching;
 use crate::matching::{OverBudget, RequestView};
 use crate::metrics::Tunnel;
+use crate::paced::Paced;
 use crate::params;
 use crate::params::Query;
 use crate::paths;
@@ -938,6 +939,7 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
             return refuse_unrouted(rt, ex, 404, NO_ROUTE, UnroutedReason::NoRoute).await;
         }
         Err(OverBudget) => {
+            say_over_budget(format_args!("Request refused before it had a route"));
             return refuse_unrouted(rt, ex, 500, REGEX_BUDGET_EXCEEDED, UnroutedReason::RegexBudget).await;
         }
     };
@@ -1191,7 +1193,15 @@ fn short_circuit(ex: &mut Exchange, route: &Arc<Route>, filter: Option<&'static 
 
 /// `refuseRegexBudget`: a deliberate refusal, answered as a short-circuit.
 fn refuse_regex_budget(ex: &mut Exchange) {
+    say_over_budget(format_args!("Request {} refused", ex.request_id));
     ex.short = Some(ShortCircuit::text(500, REGEX_BUDGET_EXCEEDED.as_bytes()));
+}
+
+fn say_over_budget(refused: std::fmt::Arguments<'_>) {
+    static OVER_BUDGET: Paced = Paced::new();
+    if let Some(left_out) = OVER_BUDGET.due() {
+        tracing::warn!("{refused}: a regular expression took too long on it{left_out}");
+    }
 }
 
 /// Whether the client's request has what a `Require*` filter requires.
@@ -1572,10 +1582,14 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
     }
     Next::Done(match &route.upstream {
         None => {
-            tracing::error!(
-                "route '{}' has no upstream and no filter answered the request",
-                route.id
-            );
+            static UNANSWERED: Paced = Paced::new();
+            if let Some(left_out) = UNANSWERED.due() {
+                tracing::error!(
+                    "Request {}: route '{}' has no upstream and no filter answered the request{left_out}",
+                    ex.request_id,
+                    route.id
+                );
+            }
             ex.fault(route)
         }
         Some(upstream) => match relay(ex, upstream).await {
@@ -1747,6 +1761,8 @@ fn forward_headers(ex: &Exchange, target: &Target, preserve_host: bool, forward_
     )
 }
 
+const NO_HEAD_IN_TIME: &str = "no response head within read_timeout, or max_request_time";
+
 async fn exchange_with(
     ex: &mut Exchange,
     upstream: &Upstream,
@@ -1770,13 +1786,23 @@ async fn exchange_with(
         ]);
         recording.sent = Some((line, headers.clone()));
     }
-    let Ok(permit) = target.acquire_slot(deadline).await else {
-        return Attempt::Failed((503, "Upstream busy"));
+    let permit = match target.acquire_slot(deadline).await {
+        Ok(permit) => permit,
+        Err(reason) => {
+            target.failed(&ex.request_id, reason);
+            return Attempt::Failed((503, "Upstream busy"));
+        }
     };
     let mut conn = match target.acquire(options, deadline).await {
         Ok(conn) => conn,
-        Err(ConnectError::Failed) => return Attempt::ConnectFailed,
-        Err(ConnectError::Other(_)) => return Attempt::Failed((502, "Upstream failed")),
+        Err(ConnectError::Failed(reason)) => {
+            target.failed(&ex.request_id, reason);
+            return Attempt::ConnectFailed;
+        }
+        Err(ConnectError::Other(reason)) => {
+            target.failed(&ex.request_id, reason);
+            return Attempt::Failed((502, "Upstream failed"));
+        }
     };
     let has_body = client_body.is_some();
     let body = client_body.take().unwrap_or_else(body::empty);
@@ -1793,7 +1819,10 @@ async fn exchange_with(
     )
     .await;
     let mut response = match sent {
-        Err(()) => return Attempt::Failed((504, "Upstream timed out")),
+        Err(()) => {
+            target.failed(&ex.request_id, NO_HEAD_IN_TIME);
+            return Attempt::Failed((504, "Upstream timed out"));
+        }
         Ok(Ok(response)) => response,
         Ok(Err(mut error)) => {
             // A pooled connection the upstream had closed: sent again on a new one when it
@@ -1806,6 +1835,9 @@ async fn exchange_with(
                 && (unsent.is_some() || (!has_body && upstream::is_idempotent(ex.method.as_str())))
                 && outcome.get() == ClientFailure::None;
             if !again {
+                if outcome.get() == ClientFailure::None {
+                    target.failed(&ex.request_id, upstream::reason(error.error()));
+                }
                 return Attempt::Failed(failure(outcome, deadline));
             }
             let request = match unsent {
@@ -1825,7 +1857,14 @@ async fn exchange_with(
             };
             conn = match target.connect(options, deadline).await {
                 Ok(conn) => conn,
-                Err(_) => return Attempt::Failed(failure(outcome, deadline)),
+                Err(ConnectError::Failed(reason)) => {
+                    target.failed(&ex.request_id, reason);
+                    return Attempt::Failed(failure(outcome, deadline));
+                }
+                Err(ConnectError::Other(reason)) => {
+                    target.failed(&ex.request_id, reason);
+                    return Attempt::Failed(failure(outcome, deadline));
+                }
             };
             match await_head(
                 conn.sender.send_request(request),
@@ -1836,16 +1875,27 @@ async fn exchange_with(
             )
             .await
             {
-                Err(()) => return Attempt::Failed((504, "Upstream timed out")),
+                Err(()) => {
+                    target.failed(&ex.request_id, NO_HEAD_IN_TIME);
+                    return Attempt::Failed((504, "Upstream timed out"));
+                }
                 Ok(Ok(response)) => response,
-                Ok(Err(_)) => return Attempt::Failed(failure(outcome, deadline)),
+                Ok(Err(error)) => {
+                    if outcome.get() == ClientFailure::None {
+                        target.failed(&ex.request_id, upstream::reason(&error));
+                    }
+                    return Attempt::Failed(failure(outcome, deadline));
+                }
             }
         }
     };
     let status = response.status().as_u16();
     let head = match upstream::response_head(status, std::mem::take(response.headers_mut())) {
         Ok(head) => head,
-        Err(_) => return Attempt::Failed((502, "Upstream failed")),
+        Err(_) => {
+            target.failed(&ex.request_id, "its response head cannot be relayed");
+            return Attempt::Failed((502, "Upstream failed"));
+        }
     };
     ex.upstream_head = Some((ex.proxy_started.map(|s| s.elapsed()).unwrap_or_default(), status));
     if status == 101 {
