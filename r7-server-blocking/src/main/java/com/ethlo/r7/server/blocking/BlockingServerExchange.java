@@ -24,6 +24,7 @@ import com.ethlo.r7.api.MutableGatewayRequest;
 import com.ethlo.r7.api.MutableGatewayResponse;
 import com.ethlo.r7.api.StateKey;
 import com.ethlo.r7.filters.StaticContentFactory;
+import com.ethlo.r7.server.ErrorMessages;
 import com.ethlo.r7.server.GatewayPipeline;
 import com.ethlo.r7.server.RemoteAddressResolver;
 import com.ethlo.r7.server.RequestPaths;
@@ -349,6 +350,11 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
     protected void sendBody(final ByteBuffer body)
     {
         commit();
+        if (isResponseUnrecorded())
+        {
+            sendUnrecorded();
+            return;
+        }
         if (forbidsBody(clientResponse()))
         {
             // A response filter gave r7's own answer a status that carries no body (SetStatus 204)
@@ -448,6 +454,11 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
                 return;
             }
             commit();
+            if (isResponseUnrecorded())
+            {
+                sendUnrecorded();
+                return;
+            }
             writeHead();
             try
             {
@@ -465,6 +476,11 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
             clientResponse().status(status);
             clientResponse().headers().set("Content-Length", Long.toString(length));
             commit();
+            if (isResponseUnrecorded())
+            {
+                sendUnrecorded();
+                return;
+            }
             writeHead();
             if (headOnly)
             {
@@ -675,6 +691,26 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
         return true;
     }
 
+    /**
+     * r7's own answer in place of one that cannot be journaled, whose head is on the client
+     * response already.
+     */
+    private void sendUnrecorded()
+    {
+        writeHead();
+        final byte[] bytes = new byte[ErrorMessages.RESPONSE_UNRECORDED.remaining()];
+        ErrorMessages.RESPONSE_UNRECORDED.duplicate().get(bytes);
+        this.responseBodyBytes += bytes.length;
+        try
+        {
+            send(bytes);
+        }
+        catch (final IOException e)
+        {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     private void writeHead()
     {
         final MutableGatewayResponse response = clientResponse();
@@ -777,6 +813,12 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
         // answers, proxy failures included, commit through sendBody.
         upstreamResponseCommitting();
         commit();
+        if (isResponseUnrecorded())
+        {
+            // The upstream body is still read to its end, as below, and none of it goes out
+            sendUnrecorded();
+            return body ? OutputStream.nullOutputStream() : null;
+        }
         if (body && forbidsBody(clientResponse()))
         {
             // A response filter gave the client a status that carries no body (SetStatus 204):
@@ -855,6 +897,16 @@ public abstract class BlockingServerExchange extends ServerExchange implements T
         // WebSocket and registers what must run when the connection closes.
         upstreamResponseCommitting();
         commit();
+        if (isResponseUnrecorded())
+        {
+            // No switch after all, though the upstream did answer. A response filter may have
+            // counted the WebSocket as open: it hears that it is over.
+            tunnel.close();
+            connectionClosed();
+            upstreamResponseEndRead();
+            sendUnrecorded();
+            return;
+        }
         this.headWritten = true;
         this.tunnel = tunnel;
         try
