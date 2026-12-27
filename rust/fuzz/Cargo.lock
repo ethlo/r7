@@ -982,6 +982,7 @@ dependencies = [
  "r7-journal",
  "r7-journal-fbs",
  "regex",
+ "rustix",
  "signal-hook",
  "uuid",
  "zstd",

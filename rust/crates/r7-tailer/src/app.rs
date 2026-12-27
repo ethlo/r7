@@ -14,6 +14,7 @@ use crate::json::LineOutput;
 use crate::outputs::{LineBodies, LineFiles, Lines, Outputs};
 use crate::reassembly::ReassemblyOptions;
 use crate::rolling::Rollover;
+use crate::stdout::Stdout;
 use crate::tailer::{Stop, Tailer};
 use crate::warc::{WarcOptions, WarcWriter};
 
@@ -37,7 +38,7 @@ pub fn configuration(env: Environment) -> Result<TailerConfig, ConfigError> {
 }
 
 /// Opens the outputs, which finishes files an earlier run left open.
-pub fn outputs(config: &TailerConfig) -> io::Result<Outputs> {
+pub fn outputs(config: &TailerConfig, stop: &Stop) -> io::Result<Outputs> {
     let (warc, json) = (config.warc(), config.json());
     let archive = if warc.enabled() {
         let options = WarcOptions {
@@ -52,7 +53,7 @@ pub fn outputs(config: &TailerConfig) -> io::Result<Outputs> {
     };
     let lines = if json.enabled() {
         let to: Box<dyn LineOutput> = match json.output() {
-            Output::Stdout => Box::new(io::stdout()),
+            Output::Stdout => Box::new(Stdout::new(stop.clone())?),
             Output::File => Box::new(LineFiles::new(rollover(json.files()))?),
         };
         let bodies = match json.bodies() {
@@ -89,7 +90,7 @@ fn remembered(entries: i32) -> NonZeroUsize {
 /// Follows the journal until stopped, then writes the checkpoints and finishes the files. An error
 /// is one of starting or of finishing: any other is told, and what failed is tried again.
 pub fn run(config: &TailerConfig, stop: &Stop) -> io::Result<()> {
-    let outputs = outputs(config)?;
+    let outputs = outputs(config, stop)?;
     let mut tailer = Tailer::open(
         Path::new(config.journal_dir()),
         Path::new(config.checkpoint_dir()),
@@ -108,7 +109,7 @@ pub fn run(config: &TailerConfig, stop: &Stop) -> io::Result<()> {
 fn follow<I: Integrity>(tailer: &mut Tailer<Outputs, I>, config: &TailerConfig, stop: &Stop) {
     while !stop.is_stopped() {
         let mut failing = match tailer.tick() {
-            Ok(tick) => tick.stalled,
+            Ok(tick) => tick.stalled || tick.unsaved,
             Err(e) => {
                 eprintln!("Could not read all of the journal in {}: {e}", config.journal_dir());
                 true

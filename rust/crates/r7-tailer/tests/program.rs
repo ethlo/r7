@@ -194,39 +194,93 @@ fn settings_that_are_wrong_end_the_program_with_what_is_wrong() {
 
 /// Not at the pace the gateway writes, which wakes a tailer that has nothing else to wait for.
 #[test]
-fn a_file_that_cannot_be_finished_is_tried_again_each_interval() {
-    let program = Program::new(
-        "program-finish",
-        "warc:\n  output_dir: warc\n  max_file_age: 20ms\njson:\n  enabled: false\n",
-    );
-    let mut running = command(&program.dir).stderr(Stdio::piped()).spawn().expect("started");
-    let mut told = BufReader::new(running.stderr.take().expect("piped")).lines();
-    program.write(0..1);
-    let warc = program.dir.join("warc");
-    wait_until("a file is begun", || !files(&warc).is_empty());
-    // To be moved, a file needs its directory
-    std::fs::rename(&warc, program.dir.join("away")).expect("moved");
+fn what_fails_is_tried_again_each_interval() {
+    for (name, told) in [
+        ("warc", "Could not finish an output file"),
+        ("checkpoints", "Could not save"),
+    ] {
+        let program = Program::new(
+            &format!("program-retried-{name}"),
+            "warc:\n  output_dir: warc\n  max_file_size: 64KB\njson:\n  enabled: false\n",
+        );
+        let mut running = command(&program.dir).stderr(Stdio::piped()).spawn().expect("started");
+        let stderr = BufReader::new(running.stderr.take().expect("piped"));
+        program.write(0..1);
+        for directory in ["warc", "checkpoints"] {
+            let directory = program.dir.join(directory);
+            wait_until("both directories are in use", || !files(&directory).is_empty());
+        }
+        // The file is still open, and will be full. The checkpoints are written as a segment is
+        // finished. No name can be given to one without its directory
+        std::fs::rename(program.dir.join(name), program.dir.join("away")).expect("moved");
+        let mut state = 1_u64;
+        for id in 0..40 {
+            let mut digits = String::new();
+            while digits.len() < 20_000 {
+                state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                digits += &format!("{state:016x}");
+            }
+            let id = format!("large-{id}");
+            request(&program.journal, &id);
+            body(&program.journal, &id, &digits);
+            end(&program.journal, &id);
+        }
 
-    let begun = Instant::now();
-    let mut id = 0;
-    while begun.elapsed() < Duration::from_millis(600) {
-        id += 1;
-        let id = format!("no-body-{id}");
-        request(&program.journal, &id);
-        end(&program.journal, &id);
-        program.journal.flush().expect("flushed");
-        std::thread::sleep(Duration::from_millis(1));
+        let begun = Instant::now();
+        let mut id = 0;
+        while begun.elapsed() < Duration::from_millis(600) {
+            id += 1;
+            let id = format!("no-body-{id}");
+            request(&program.journal, &id);
+            end(&program.journal, &id);
+            program.journal.flush().expect("flushed");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        running.kill().expect("killed");
+        let intervals = usize::try_from(begun.elapsed().as_millis() / 50).expect("few") + 2;
+        running.wait().expect("waited");
+        let lines = stderr.lines().map(|l| l.expect("read"));
+        let failed = lines.filter(|l| l.starts_with(told)).count();
+        assert!(
+            (1..=intervals).contains(&failed),
+            "{name}: {failed} times in {intervals} intervals"
+        );
     }
-    running.kill().expect("killed");
-    let intervals = usize::try_from(begun.elapsed().as_millis() / 50).expect("few") + 1;
-    running.wait().expect("waited");
-    let failed = told
-        .by_ref()
-        .map(|l| l.expect("read"))
-        .filter(|l| l.starts_with("Could not finish an output file"))
-        .count();
+}
+
+/// A log collector that hangs: the pipe is full, and stays so.
+#[test]
+fn a_reader_that_stopped_reading_does_not_keep_it_from_stopping() {
+    let program = Program::new("program-blocked", "warc:\n  output_dir: warc\njson:\n  bodies: none\n");
+    let mut running = program.start();
+    let mut out = running.stdout.take().expect("piped");
+    program.write(0..1000);
+    // Until no more goes in. Half its size, as a line does not always fit in what is left of a page
+    let mut before = 0;
+    wait_until("the pipe is full", || {
+        std::thread::sleep(Duration::from_millis(50));
+        let waiting = rustix::io::ioctl_fionread(&out).expect("a pipe");
+        waiting > 32 * 1024 && std::mem::replace(&mut before, waiting) == waiting
+    });
+    send(&running, Signal::TERM);
+    assert_eq!(running.wait().expect("waited").code(), Some(143));
+    let archive = files(&program.dir.join("warc"));
     assert!(
-        (1..=intervals).contains(&failed),
-        "{failed} times in {intervals} intervals"
+        archive.iter().all(|f| !f.to_string_lossy().ends_with(".open")),
+        "{archive:?}"
     );
+
+    let mut text = String::new();
+    out.read_to_string(&mut text).expect("read");
+    // Perhaps cut off in a line, which is then written again
+    let whole = text.split_inclusive('\n').filter(|l| l.ends_with('\n'));
+    let mut written: Vec<String> = whole.map(id_of).collect();
+    assert!((1..1000).contains(&written.len()));
+
+    let mut running = program.start();
+    let lines = BufReader::new(running.stdout.take().expect("piped")).lines();
+    written.extend(lines.take(1000 - written.len()).map(|l| id_of(&l.expect("a line"))));
+    assert_eq!(written, ids(0..1000), "from where it stopped, with nothing twice");
+    send(&running, Signal::TERM);
+    assert_eq!(running.wait().expect("waited").code(), Some(143));
 }
