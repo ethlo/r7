@@ -62,8 +62,9 @@ volumes:
    read-only on the gateway, as they were on the reaper. Other mounts, ports, environment variables, the user the image runs
    as (UID 65532) and the signals it stops on stay as they are.
 
-To switch back, change the images again, take `storage.retention` out of `server.yaml`, which the JVM gateway refuses,
-and start the reaper. A journal written by one is read by the other, and the tailers keep their progress in the same
+To switch back, move the settings in `storage.retention` to `reaper.yaml` again, since the JVM gateway refuses them and
+the reaper too deletes after 7 days unless told otherwise. Then change the images and start the reaper.
+A journal written by one is read by the other, and the tailers keep their progress in the same
 checkpoint file, so each carries on where the other stopped. The gateway and the tailer can be switched one at a
 time, in any order.
 
