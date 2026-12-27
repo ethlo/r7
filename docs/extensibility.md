@@ -375,3 +375,98 @@ only the plugin's jars:
 ```
 
 The gateway will boot, the ServiceLoader will scan the plugins directory, and your custom YAML keys (`HasHeader` and `BlockToken`) will be fully operational alongside the native r7 filters.
+
+---
+
+## 5. The Rust Gateway
+
+The Rust gateway, published beside the Java one as `ghcr.io/ethlo/r7-gateway:main-rust`, runs the
+same `routes.yaml` and has the same stages, but a program in Rust loads no code at run time. An
+extension is a crate, compiled into a gateway of your own; the builder image does that without a
+Rust toolchain on your machine.
+
+A filter implements `Filter`, and of its stages those it works in:
+
+| Stage | Method | Can change |
+| --- | --- | --- |
+| Client request | `async fn on_client_request(&self, &mut ClientRequest)` | nothing on the request; it can answer the client itself (`Err(Answer)`), cap the body size, or say who the client is |
+| Upstream request | `async fn on_upstream_request(&self, &mut UpstreamRequest)` | path, query, headers and cookies of the request r7 sends; or answer the client itself |
+| Client response | `fn on_client_response(&self, &mut ClientResponse)` | the status and headers the client gets |
+| Completed | `fn on_completed(&self, &Completed)` | nothing |
+
+```rust title="src/lib.rs"
+use r7::{Answer, ClientRequest, Filter, Gateway};
+use serde::Deserialize;
+
+/// What the builder calls: everything this crate adds
+pub fn register(gateway: &mut Gateway) {
+    gateway.filter::<BlockToken>();
+}
+
+struct BlockToken(BlockTokenConfig);
+
+#[derive(Deserialize)]
+struct BlockTokenConfig {
+    token_header: String,
+    blocked_token: String,
+}
+
+impl Filter for BlockToken {
+    const NAME: &'static str = "BlockToken";
+    type Config = BlockTokenConfig;
+
+    fn new(config: BlockTokenConfig) -> Result<Self, String> {
+        if config.blocked_token.is_empty() {
+            return Err("blocked_token must not be empty".to_owned());
+        }
+        Ok(Self(config))
+    }
+
+    async fn on_client_request(&self, exchange: &mut ClientRequest<'_>) -> Result<(), Answer> {
+        match exchange.request().header(&self.0.token_header) {
+            Some(token) if token == self.0.blocked_token => Err(Answer::text(403, "Access Denied")),
+            _ => Ok(()),
+        }
+    }
+}
+```
+
+The settings are a struct that derives `Deserialize`. A missing setting that is not an `Option`,
+one the struct does not have, and an `Err` from `new` refuse the configuration with the line in
+the file. Declare the crate's dependency on r7 as `r7 = { git = "https://github.com/ethlo/r7" }`;
+the builder uses its own version of r7 for it, whatever the branch or tag.
+
+A condition implements `Predicate`, or `ResponsePredicate` for the journal's `on_response` rules,
+and is registered with `gateway.predicate::<HasHeader>()` or `gateway.response_predicate::<…>()`.
+Values go from one stage or filter to the next in `exchange.attachments()`, by their type. A filter
+declares where it may be used in `LEVELS` and reports its health in `status()`.
+
+The gateway serves many requests on each thread. `await` a call to another service; put work that
+blocks or keeps a core busy in `tokio::task::spawn_blocking`. A filter that panics costs that one
+request, which is answered with 500 and journaled.
+
+### Building the image
+
+List the crates in `plugins.toml`, each as Cargo's `[dependencies]` names one:
+
+```toml title="plugins.toml"
+block-token = { path = "block-token" }
+geo = { git = "https://github.com/you/r7-geo", tag = "1.2.0" }
+```
+
+Beside it, a Dockerfile that builds them into the gateway and puts the result in the published
+image:
+
+```dockerfile title="Dockerfile"
+FROM ghcr.io/ethlo/r7-builder:main-rust AS build
+COPY . /plugins
+RUN r7-build
+
+FROM ghcr.io/ethlo/r7-gateway:main-rust
+COPY --from=build /out/r7 /app/r7
+```
+
+`docker build -t my-gateway .` makes an image that runs as the published one does, with the names
+`BlockToken` and whatever `geo` registers known to `routes.yaml`. Use one version for both images. A
+complete example is in
+[`rust/crates/example-plugin`](https://github.com/ethlo/r7/tree/main/rust/crates/example-plugin).

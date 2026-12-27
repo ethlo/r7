@@ -159,6 +159,8 @@ jobs:
       tailer-arm64: ${{ steps.digests.outputs.tailer-arm64 }}
       reaper-amd64: ${{ steps.digests.outputs.reaper-amd64 }}
       reaper-arm64: ${{ steps.digests.outputs.reaper-arm64 }}
+      builder-amd64: ${{ steps.digests.outputs.builder-amd64 }}
+      builder-arm64: ${{ steps.digests.outputs.builder-arm64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -181,17 +183,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The one build of all three; the pushes below find it in the builder's cache
+      # The one build of them all; the pushes below find it in the builder's cache
       - name: Build
         env:
           VERSION: ${{ needs.build-jvm.outputs.release == 'true' && needs.build-jvm.outputs.image_tag || '' }}
         run: |
-          for image in gateway tailer reaper; do
+          for image in gateway tailer reaper builder; do
             docker buildx build -f Dockerfile.rust --target "$image" ${VERSION:+--build-arg "R7_VERSION=$VERSION"} \
               --load -t "r7-$image:built" .
           done
       - name: Test the images
-        run: docker/test-images.sh r7-gateway:built r7-tailer:built r7-reaper:built
+        run: |
+          docker/test-images.sh r7-gateway:built r7-tailer:built r7-reaper:built
+          docker/test-builder.sh r7-builder:built r7-gateway:built
 
       - name: Push by digest
         id: digests
@@ -200,7 +204,7 @@ jobs:
           VERSION: ${{ needs.build-jvm.outputs.release == 'true' && needs.build-jvm.outputs.image_tag || '' }}
           ARCH: ${{ matrix.arch }}
         run: |
-          for image in gateway tailer reaper; do
+          for image in gateway tailer reaper builder; do
             docker buildx build -f Dockerfile.rust --target "$image" ${VERSION:+--build-arg "R7_VERSION=$VERSION"} \
               --output "type=image,name=$REPOSITORY-$image,push-by-digest=true,name-canonical=true,push=true" \
               --metadata-file "$RUNNER_TEMP/$image.json" .
@@ -225,7 +229,7 @@ jobs:
           TAG: ${{ needs.build-jvm.outputs.image_tag }}-rust
           DIGESTS: ${{ toJSON(needs.build-rust.outputs) }}
         run: |
-          for image in gateway tailer reaper; do
+          for image in gateway tailer reaper builder; do
             amd64="$(jq -er --arg k "$image-amd64" '.[$k]' <<< "$DIGESTS")"
             arm64="$(jq -er --arg k "$image-arm64" '.[$k]' <<< "$DIGESTS")"
             docker buildx imagetools create -t "$REPOSITORY-$image:$TAG" "$REPOSITORY-$image@$amd64" "$REPOSITORY-$image@$arm64"

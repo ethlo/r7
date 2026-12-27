@@ -19,8 +19,9 @@ use crate::runtime::{Route, Runtime};
 
 /// The version, which a release build names.
 pub const VERSION: &str = match option_env!("R7_VERSION") {
-    Some(version) => version,
-    None => concat!(env!("CARGO_PKG_VERSION"), " (dev)"),
+    // An image built without one has it empty
+    Some(version) if !version.is_empty() => version,
+    _ => concat!(env!("CARGO_PKG_VERSION"), " (dev)"),
 };
 
 // --- Health ------------------------------------------------------------------------------------
