@@ -55,7 +55,10 @@ async fn connection(runtime: Arc<Runtime>, stream: TcpStream, peer: SocketAddr, 
         .timer(TokioTimer::new())
         .title_case_headers(true)
         .max_headers(HYPER_MAX_HEADERS.max(settings.max_header_count + 1))
-        .max_buf_size((settings.max_head_bytes as usize).saturating_mul(4).max(64 * 1024));
+        .max_buf_size((settings.max_head_bytes as usize).saturating_mul(4).max(64 * 1024))
+        // With a timer, hyper reads heads under its own 30 s timeout unless told not to: the
+        // watchdog below keeps both of r7's clocks
+        .header_read_timeout(None);
     let activity = Activity::new();
     let rt = runtime.clone();
     let watched = activity.clone();
