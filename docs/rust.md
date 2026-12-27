@@ -127,7 +127,7 @@ linear in its input, whatever the input. Use them only where nothing else does t
 
 They mean what they mean to the JVM gateway, apart from rare corners: `(?i)` and `\b` know letters outside ASCII without
 `(?u)` and `(?U)`, `$` is the very end of the text and not also the place before a last line break, and `\X`, `\N{…}`,
-`\p{java…}` and `\p{In…}` are refused at startup.
+`\p{java…}`, `\p{In…}` and an `&&` with nothing after it are refused at startup.
 
 ### Request parsing
 
