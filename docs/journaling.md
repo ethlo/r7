@@ -650,8 +650,9 @@ With neither `tailers` nor `ttl`, nothing is deleted, and the gateway warns of t
 
 A tailer that has stopped keeps its segments, so the disk fills up until it runs again. The gateway's health turns to `WARN`,
 in `/health`, `/metrics`, the dashboard and the log, once the disk has less room than two more segments for each shard.
-Once it is full, requests that must be journaled are answered with `503`, until the gateway restarts with room again. Alert on `r7_gateway_health`, and give the disk
-room for the longest time a tailer may be down.
+Once it is full, the gateway fails the exchanges it cannot record, with a `503` before the upstream is asked or a `500` when
+only the response was to be journaled ([Paths](config.md#paths)), until it restarts with room again. Alert on
+`r7_gateway_health`, and give the disk room for the longest time a tailer may be down.
 
 The gateway looks every minute, or as often as a `ttl` that is shorter, and at start before it opens the journal, so that a
 restart makes room on a full disk.
