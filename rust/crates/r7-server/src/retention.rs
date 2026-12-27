@@ -99,7 +99,9 @@ impl Retention {
         let mut told = locked(&self.told);
         let mut deleted = 0;
         let (progress, mut problem) = self.progress(&mut told);
-        if let Err(e) = self.delete(now, progress.as_deref(), &mut told, &mut deleted, &mut problem) {
+        // Without either nothing is due, and the directory can be large
+        let any_due = self.ttl.is_some() || progress.is_some();
+        if any_due && let Err(e) = self.delete(now, progress.as_deref(), &mut told, &mut deleted, &mut problem) {
             let unread = format!("Could not read {}: {e}", self.journal_dir.display());
             tracing::error!("{unread}");
             problem = Some(unread);
