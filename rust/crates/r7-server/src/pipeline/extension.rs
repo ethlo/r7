@@ -22,12 +22,12 @@ use super::{Exchange, ShortCircuit};
 pub use crate::breaker::OutcomeKind as UpstreamOutcome;
 use crate::completion::Completion;
 use crate::headers::Headers;
-use crate::journaling::journal_text;
 use crate::matching::RequestView;
 use crate::params;
 use crate::recording::Identity;
 pub use crate::report::{ComponentStatus, Health};
 use crate::rules::ResponseView;
+use crate::upstream;
 
 /// A filter, by the name routes.yaml gives it. One is made for each place that declares it, and
 /// again when the configuration is loaded anew; every request beneath that place shares it.
@@ -51,7 +51,8 @@ pub trait Filter: Send + Sync + Sized + 'static {
     /// with the filter's place in the file. `r7 --validate-only` calls this too.
     fn new(config: Self::Config) -> Result<Self, String>;
 
-    /// The line the management port shows. Never put a secret in it.
+    /// The line the management port shows. Never put a secret in it: of the settings themselves
+    /// only the names are shown.
     fn summary(&self) -> String {
         Self::NAME.to_owned()
     }
@@ -234,6 +235,10 @@ impl Answer {
     }
 
     /// Adds a header, after any of its name.
+    ///
+    /// # Panics
+    /// With a name or value HTTP does not allow, or a header that frames the message, such as
+    /// `Content-Length`, which answers the request with 500.
     pub fn header(mut self, name: &str, value: impl Into<String>) -> Self {
         let value = value.into();
         assert_field(name, &value);
@@ -253,10 +258,20 @@ impl Answer {
     }
 }
 
+/// The fields that say where a message ends and what the connection is: r7's own to write, since
+/// a peer that is told otherwise reads one message as two, or waits for more of it.
+fn assert_not_framing(name: &str) {
+    assert!(
+        !upstream::is_hop_by_hop(name),
+        "the header '{name}' frames the message and is r7's own to set or remove"
+    );
+}
+
 /// Response splitting, or a field silently lost, is what an unchecked value would end in.
 fn assert_field(name: &str, value: &str) {
+    assert_not_framing(name);
     let ok = http::HeaderName::from_bytes(name.as_bytes()).is_ok()
-        && crate::upstream::latin1_bytes(value).is_some_and(|v| http::HeaderValue::from_bytes(&v).is_ok());
+        && upstream::latin1_bytes(value).is_some_and(|v| http::HeaderValue::from_bytes(&v).is_ok());
     // The value can be a secret
     assert!(
         ok,
@@ -297,9 +312,18 @@ macro_rules! common {
             }
 
             /// Sets an attribute of the exchange's journal entry.
+            ///
+            /// # Panics
+            /// With a character outside ISO-8859-1, which the journal has no room for. The
+            /// request is then answered with 500.
             pub fn set_attribute(&mut self, name: &str, value: &str) {
+                assert!(
+                    upstream::latin1_bytes(name).is_some() && upstream::latin1_bytes(value).is_some(),
+                    "the attribute '{}' has a character outside ISO-8859-1",
+                    name.escape_debug()
+                );
                 if let Some(recording) = &mut self.0.recording {
-                    recording.attributes.set(name, journal_text(value));
+                    recording.attributes.set(name, value);
                 }
             }
         }
@@ -311,8 +335,8 @@ pub struct ClientRequest<'a>(pub(super) &'a mut Exchange);
 common!(ClientRequest);
 
 impl ClientRequest<'_> {
-    /// Answers 413 once more of the request's body than this has come, on top of any lower limit
-    /// there is.
+    /// Answers 413 to a request whose body is longer than this, on top of any lower limit there
+    /// is: at once when it says how long it is, else when that much has come.
     pub fn limit_request_body(&mut self, bytes: u64) {
         self.0.body_limit = self.0.body_limit.min(bytes);
     }
@@ -358,7 +382,8 @@ impl UpstreamRequest<'_> {
     /// Replaces every value of the name.
     ///
     /// # Panics
-    /// With a name or value HTTP does not allow, which answers the request with 500.
+    /// With a name or value HTTP does not allow, or a header that frames the message, such as
+    /// `Content-Length`, which answers the request with 500.
     pub fn set_header(&mut self, name: &str, value: &str) {
         assert_field(name, value);
         self.0.headers.set(name, value);
@@ -371,7 +396,10 @@ impl UpstreamRequest<'_> {
         self.0.headers.add(name, value);
     }
 
+    /// # Panics
+    /// With a header that frames the message, as [`set_header`](Self::set_header).
     pub fn remove_header(&mut self, name: &str) {
+        assert_not_framing(name);
         self.0.headers.remove(name);
     }
 
@@ -393,9 +421,16 @@ impl UpstreamRequest<'_> {
     }
 
     /// # Panics
-    /// As [`set_header`](Self::set_header).
+    /// With a name or value that one cookie cannot have, such as a value with a `;` in it. The
+    /// request is then answered with 500.
     pub fn set_cookie(&mut self, name: &str, value: &str) {
-        assert_field("Cookie", &format!("{name}={value}"));
+        assert_field("Cookie", value);
+        // A cookie's name is a token, as a header's is
+        assert!(
+            http::HeaderName::from_bytes(name.as_bytes()).is_ok() && !value.contains(';') && value.trim() == value,
+            "the cookie '{}' has a name or value that would not be read back as one cookie",
+            name.escape_debug()
+        );
         params::set_cookie(&mut self.0.headers, name, value);
     }
 
@@ -414,9 +449,14 @@ impl ClientResponse<'_> {
     }
 
     /// # Panics
-    /// With one that is not from 200 to 599.
+    /// With one that is not from 200 to 599, or when the client is being switched to a WebSocket
+    /// ([`status`](Self::status) is 101): it would get a tunnel after a response that says no.
     pub fn set_status(&mut self, status: u16) {
         assert_final(status);
+        assert!(
+            !self.0.upgraded,
+            "the status of a WebSocket handshake cannot be changed"
+        );
         self.0.status = status;
     }
 
@@ -432,7 +472,8 @@ impl ClientResponse<'_> {
     /// Replaces every value of the name.
     ///
     /// # Panics
-    /// With a name or value HTTP does not allow, which answers the request with 500.
+    /// With a name or value HTTP does not allow, or a header that frames the message, such as
+    /// `Content-Length`, which answers the request with 500.
     pub fn set_header(&mut self, name: &str, value: &str) {
         assert_field(name, value);
         self.0.response.set(name, value);
@@ -445,7 +486,10 @@ impl ClientResponse<'_> {
         self.0.response.add(name, value);
     }
 
+    /// # Panics
+    /// With a header that frames the message, as [`set_header`](Self::set_header).
     pub fn remove_header(&mut self, name: &str) {
+        assert_not_framing(name);
         self.0.response.remove(name);
     }
 }

@@ -932,7 +932,12 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
         return refuse_unrouted(rt, ex, 400, AMBIGUOUS_PATH, UnroutedReason::AmbiguousPath).await;
     }
     ex.remote = Some(rt.settings.resolver.resolve(Some(ex.peer.ip()), &ex.headers));
-    let route = match rt.routes.find(&ex.view()) {
+    // A predicate that is not r7's own can panic. It only reads, so nothing is left half done
+    let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.routes.find(&ex.view())));
+    let Ok(found) = found else {
+        return refuse_unrouted(rt, ex, 500, UNEXPECTED_ERROR, UnroutedReason::Failed).await;
+    };
+    let route = match found {
         Ok(Some(route)) => route,
         Ok(None) => {
             rt.shared.metrics.unrouted_request();
@@ -1116,8 +1121,15 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> Opti
                 }
             }
             RtFilter::Extension(extension) => {
+                let limit = ex.body_limit;
                 if let Err(answer) = extension.on_client_request(&mut ClientRequest(ex)).await {
                     answer.give(ex);
+                } else if ex.body_limit < limit
+                    && let Some(length) = ex.client_headers.first("Content-Length").and_then(java_parse_long)
+                    && u64::try_from(length).is_ok_and(|length| length > ex.body_limit)
+                {
+                    // Known to be too long: refused before anything answers without reading it
+                    ex.short = Some(ShortCircuit::text(413, b"Payload Too Large"));
                 }
             }
             RtFilter::SimpleMetrics(metrics) => {

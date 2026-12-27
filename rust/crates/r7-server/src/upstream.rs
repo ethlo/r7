@@ -570,7 +570,7 @@ pub fn merge_content_length(previous: i64, value: &str) -> Result<i64, String> {
     Ok(merged)
 }
 
-fn is_hop_by_hop(name: &str) -> bool {
+pub(crate) fn is_hop_by_hop(name: &str) -> bool {
     [
         "Connection",
         "Keep-Alive",
