@@ -442,3 +442,15 @@ routes:
     upstream:
       targets:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-jwt
+    match:
+      - PathPrefix: { prefix: /f/jwt }
+    filters:
+      - JwtAuth:
+          issuer: https://auth.example.com/realms/tenant-a
+          jwks_url: https://auth.example.com/realms/tenant-a/protocol/openid-connect/certs
+          audience: billing
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}

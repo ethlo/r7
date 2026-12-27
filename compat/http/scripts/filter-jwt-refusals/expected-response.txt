@@ -1,0 +1,23 @@
+HTTP/1.1 401 Unauthorized\r\n
+Date: <date>\r\n
+Content-Length: 12\r\n
+Content-Type: text/plain; charset=utf-8\r\n
+WWW-Authenticate: Bearer\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+UnauthorizedHTTP/1.1 401 Unauthorized\r\n
+Date: <date>\r\n
+Content-Length: 12\r\n
+Content-Type: text/plain; charset=utf-8\r\n
+WWW-Authenticate: Bearer\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+UnauthorizedHTTP/1.1 401 Unauthorized\r\n
+Date: <date>\r\n
+Connection: close\r\n
+Content-Length: 12\r\n
+Content-Type: text/plain; charset=utf-8\r\n
+WWW-Authenticate: Bearer error="invalid_token"\r\n
+X-Content-Type-Options: nosniff\r\n
+\r\n
+Unauthorized

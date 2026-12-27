@@ -137,6 +137,7 @@ pub enum RtFilter {
     Cors(Box<Cors>),
     RateLimiter(Box<crate::ratelimit::RateLimiter>),
     BasicAuth(Box<crate::basic_auth::BasicAuth>),
+    JwtAuth(Box<crate::jwt::JwtAuth>),
     CircuitBreaker(Box<crate::breaker::CircuitBreaker>),
     RewritePath {
         regexp: Search,
@@ -189,6 +190,39 @@ impl RtFilter {
                     c.realm.as_deref(),
                     c.forward_credentials.unwrap_or(false),
                 )))
+            }
+            "JwtAuth" => {
+                let c = bind::<configs::JwtAuth>(filter)?;
+                let issuers = match c.issuers {
+                    Some(list) => list
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|i| {
+                            let url = configs::jwks_url_of(i.jwks_url.as_deref(), i.issuer.as_deref());
+                            i.issuer.map(|issuer| (issuer, url))
+                        })
+                        .collect(),
+                    None => vec![(
+                        c.issuer.clone().unwrap_or_default(),
+                        configs::jwks_url_of(c.jwks_url.as_deref(), c.issuer.as_deref()),
+                    )],
+                };
+                let username_claim = c
+                    .username_claim
+                    .filter(|claim| !r7_config::validation::is_blank(claim))
+                    .unwrap_or_else(|| "preferred_username".to_owned());
+                RtFilter::JwtAuth(Box::new(crate::jwt::JwtAuth::new(crate::jwt::Settings {
+                    issuers,
+                    audience: c.audience.unwrap_or_default(),
+                    username_claim,
+                    clock_skew_seconds: i64::from(c.clock_skew_seconds.unwrap_or(60)),
+                    jwks_cache_duration: c.jwks_cache_duration.map_or(Duration::from_secs(300), |d| d.0),
+                    forward_credentials: c.forward_credentials.unwrap_or(false),
+                    forward_claims_as_headers: c
+                        .forward_claims_as_headers
+                        .map(|pairs| pairs.0.into_iter().filter_map(|(k, v)| v.map(|v| (k, v))).collect())
+                        .unwrap_or_default(),
+                })))
             }
             "CircuitBreaker" => {
                 let c = bind::<configs::CircuitBreaker>(filter)?;
@@ -354,6 +388,7 @@ impl RtFilter {
                 | RtFilter::RateLimiter(_)
                 | RtFilter::CircuitBreaker(_)
                 | RtFilter::BasicAuth(_)
+                | RtFilter::JwtAuth(_)
                 | RtFilter::TemplateRedirect { .. }
         )
     }
@@ -379,6 +414,7 @@ impl RtFilter {
                 | RtFilter::InjectBasicAuth { .. }
                 | RtFilter::AddCorrelationId { .. }
                 | RtFilter::RewritePath { .. }
+                | RtFilter::JwtAuth(_)
         )
     }
 

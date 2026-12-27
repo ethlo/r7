@@ -9,6 +9,7 @@ pub mod filters;
 pub mod headers;
 pub mod health;
 pub mod ids;
+pub mod jwt;
 pub mod matching;
 pub mod params;
 pub mod paths;

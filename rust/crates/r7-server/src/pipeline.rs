@@ -96,6 +96,8 @@ pub struct Exchange {
     body_limit: u64,
     /// The user an authentication filter accepted
     identity: Option<String>,
+    /// The claims of the token a `JwtAuth` verified, for the headers it forwards
+    jwt_claims: Option<Arc<crate::jwt::Claims>>,
     /// Whether the client's own `Authorization` was checked here and is not forwarded
     authorization_consumed: bool,
     /// What each `CircuitBreaker` did with this exchange, by its filter's address
@@ -201,6 +203,7 @@ impl Exchange {
             close_after: false,
             body_limit: u64::MAX,
             identity: None,
+            jwt_claims: None,
             authorization_consumed: false,
             marks: Vec::new(),
             proxy_started: None,
@@ -588,6 +591,39 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool
                                 ("Content-Type", TEXT_PLAIN_UTF8.to_owned()),
                             ],
                             body: b"Service Unavailable: too many authentication attempts in progress".to_vec(),
+                        });
+                    }
+                }
+            }
+            RtFilter::JwtAuth(auth) => {
+                let values: Vec<String> = ex.client_headers.all("Authorization").map(str::to_owned).collect();
+                let values: Vec<&str> = values.iter().map(String::as_str).collect();
+                match auth.check(&values).await {
+                    crate::jwt::Verdict::Accepted { subject, claims, .. } => {
+                        ex.identity = Some(subject);
+                        ex.jwt_claims = Some(claims);
+                        if !auth.forward_credentials {
+                            ex.authorization_consumed = true;
+                        }
+                    }
+                    crate::jwt::Verdict::Unauthorized(challenge) => {
+                        ex.short = Some(ShortCircuit {
+                            status: 401,
+                            headers: vec![
+                                ("WWW-Authenticate", challenge.to_owned()),
+                                ("Content-Type", TEXT_PLAIN_UTF8.to_owned()),
+                            ],
+                            body: b"Unauthorized".to_vec(),
+                        });
+                    }
+                    crate::jwt::Verdict::Unavailable => {
+                        ex.short = Some(ShortCircuit {
+                            status: 503,
+                            headers: vec![
+                                ("Retry-After", "5".to_owned()),
+                                ("Content-Type", TEXT_PLAIN_UTF8.to_owned()),
+                            ],
+                            body: b"Service Unavailable".to_vec(),
                         });
                     }
                 }
@@ -1004,6 +1040,7 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
             RtFilter::SetRequestCookie { name, value } => params::set_cookie(&mut ex.headers, name, value),
             RtFilter::RemoveRequestCookie { name } => params::remove_cookie(&mut ex.headers, name),
             RtFilter::InjectBasicAuth { header } => ex.headers.set("Authorization", header.as_str()),
+            RtFilter::JwtAuth(auth) => auth.on_upstream_request(&mut ex.headers, ex.jwt_claims.as_deref()),
             RtFilter::AddCorrelationId { trust_incoming } => {
                 let resolved = match ex.headers.first(X_CORRELATION_ID) {
                     Some(incoming) if *trust_incoming => incoming.to_owned(),

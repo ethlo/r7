@@ -37,7 +37,7 @@ fn duration(value: Option<ConfigDuration>) -> String {
 }
 
 /// Java's `TrustedIssuer.jwksUrl`: as set, or the issuer with Keycloak's path after it.
-fn jwks_url_of(jwks_url: Option<&str>, issuer: Option<&str>) -> String {
+pub fn jwks_url_of(jwks_url: Option<&str>, issuer: Option<&str>) -> String {
     match (jwks_url, issuer) {
         (Some(url), _) => url.to_owned(),
         (None, Some(issuer)) => format!("{}{DEFAULT_JWKS_PATH}", issuer.strip_suffix('/').unwrap_or(issuer)),
