@@ -2,8 +2,8 @@
 //! configuration and exits. The management listener comes in a later milestone.
 
 use std::process::ExitCode;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 
 use r7_core::check;
 use r7_server::recording::Journaling;
@@ -81,36 +81,25 @@ fn run() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    eprintln!("r7 gateway listening on {address}");
     let gateway = Gateway::new(runtime);
     let first = listeners.remove(0);
-    let mut others = Vec::new();
-    for (index, listener) in listeners.into_iter().enumerate() {
-        let gateway = gateway.clone();
-        let spawned = std::thread::Builder::new()
-            .name(format!("r7-worker-{}", index + 1))
-            .spawn(move || {
-                if let Err(message) = worker(index + 1, listener, gateway, |_| Ok(())) {
-                    eprintln!("{message}");
-                    std::process::exit(1);
-                }
-            });
-        match spawned {
-            Ok(thread) => others.push(thread),
-            Err(e) => {
-                eprintln!("cannot start a worker: {e}");
-                return ExitCode::from(1);
-            }
-        }
-    }
     // Worker 0 is this thread, and it also watches routes.yaml and waits for the signal to stop
+    let others = Arc::new(Mutex::new(Vec::new()));
     let server = loaded.server.clone();
     let (routes_modified, routes_bytes) = (loaded.routes_modified, loaded.routes_bytes);
     let journal = journaling.journal.clone();
     let signalled = Arc::new(AtomicU8::new(0));
     let signal = signalled.clone();
+    let workers = others.clone();
     let also = move |gateway: &Arc<Gateway>| {
+        // Before anything is served: a signal that nobody waits for ends the process at once,
+        // with exchanges open and the journal unsealed
         stop_on_signals(gateway, &signal)?;
+        for (index, listener) in listeners.into_iter().enumerate() {
+            let thread = spawn_worker(index + 1, listener, gateway.clone())?;
+            workers.lock().unwrap_or_else(|e| e.into_inner()).push(thread);
+        }
+        eprintln!("r7 gateway listening on {address}");
         let env: r7_server::reload::Env =
             Arc::new(|name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned()));
         let routes = r7_core::check::routes_file(&|name| env(name));
@@ -129,6 +118,7 @@ fn run() -> ExitCode {
         eprintln!("{message}");
         return ExitCode::from(1);
     }
+    let others = std::mem::take(&mut *others.lock().unwrap_or_else(|e| e.into_inner()));
     for thread in others {
         let _ = thread.join();
     }
@@ -153,6 +143,23 @@ fn stop_on_signals(gateway: &Arc<Gateway>, signalled: &Arc<AtomicU8>) -> Result<
         });
     }
     Ok(())
+}
+
+/// A worker on a thread of its own; the gateway does not go on without one of them.
+fn spawn_worker(
+    index: usize,
+    listener: std::net::TcpListener,
+    gateway: Arc<Gateway>,
+) -> Result<std::thread::JoinHandle<()>, String> {
+    std::thread::Builder::new()
+        .name(format!("r7-worker-{index}"))
+        .spawn(move || {
+            if let Err(message) = worker(index, listener, gateway, |_| Ok(())) {
+                eprintln!("{message}");
+                std::process::exit(1);
+            }
+        })
+        .map_err(|e| format!("cannot start a worker: {e}"))
 }
 
 /// One worker: a single-threaded runtime serving `listener` until the gateway stops or it fails;

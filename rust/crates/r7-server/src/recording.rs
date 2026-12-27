@@ -36,6 +36,31 @@ const IDENTITY_USERNAME_KEY: &str = "gateway.identity.username";
 pub struct Journaling {
     pub journal: Arc<Journal>,
     pub security: Arc<JournalSecurity>,
+    /// Holds the directory for as long as this lives, or the process.
+    _lock: std::fs::File,
+}
+
+/// Takes the journal's directory for this process alone: recovery would seal or delete the
+/// segments another gateway is writing.
+fn lock(dir: &std::path::Path) -> Result<std::fs::File, String> {
+    use rustix::fs::{FlockOperation, flock};
+    use rustix::io::Errno;
+    let held = std::fs::File::open(dir).map_err(|e| format!("cannot open the journal in {}: {e}", dir.display()))?;
+    match flock(&held, FlockOperation::NonBlockingLockExclusive) {
+        Ok(()) => Ok(held),
+        Err(Errno::WOULDBLOCK) => Err(format!(
+            "another gateway is using the journal in {}: give each its own storage.work_dir",
+            dir.display()
+        )),
+        // A file system without locks, as some network ones are
+        Err(e) => {
+            eprintln!(
+                "r7: the journal in {} cannot be locked ({e}): make sure no other gateway uses it",
+                dir.display()
+            );
+            Ok(held)
+        }
+    }
 }
 
 impl Journaling {
@@ -45,6 +70,7 @@ impl Journaling {
         let dir = PathBuf::from(storage.work_dir(env));
         let failed = |what: &str, e: std::io::Error| format!("cannot {what} the journal in {}: {e}", dir.display());
         r7_journal::segment::create_directories(&dir).map_err(|e| failed("create", e))?;
+        let lock = lock(&dir)?;
         for event in recovery::recover(&dir).map_err(|e| failed("recover", e))? {
             match event {
                 recovery::Event::Recovered {
@@ -76,6 +102,7 @@ impl Journaling {
             .fingerprint_key(env)
             .ok_or("storage.journal_security.fingerprint_key is required")?;
         Ok(Arc::new(Journaling {
+            _lock: lock,
             journal: Arc::new(journal),
             security: Arc::new(JournalSecurity {
                 safe_request_headers: security.safe_request_headers(),
