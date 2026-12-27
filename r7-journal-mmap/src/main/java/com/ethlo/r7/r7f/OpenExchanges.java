@@ -111,11 +111,13 @@ final class OpenExchanges implements JournalEventListener, JournalDecoder.EntryO
     void acceptOnly(final Set<String> requestIds)
     {
         this.only = requestIds;
+        target.rebuilding(true);
     }
 
     void acceptAll()
     {
         this.only = null;
+        target.rebuilding(false);
     }
 
     /**
@@ -329,6 +331,11 @@ final class OpenExchanges implements JournalEventListener, JournalDecoder.EntryO
             target.onEnd(reqId, attributes, clientStartTs, clientEndTs, status,
                     requestHeaderBytes, requestBodyBytes, responseHeaderBytes, responseBodyBytes,
                     proxyStartTs, proxyFirstByteReceivedTs, proxyEndTs, requestChecksum, responseChecksum, requestBodyTruncated, responseBodyTruncated);
+            if (!target.isOpen(reqId))
+            {
+                // Another exchange may use the id before the next checkpoint, and begins later.
+                starts.remove(reqId);
+            }
         }
     }
 }

@@ -39,6 +39,7 @@ public class ExchangeReassembler implements JournalEventListener
     private static final Logger logger = LoggerFactory.getLogger(ExchangeReassembler.class);
 
     private final StringExchangeMap inFlight = new StringExchangeMap(10_000);
+    private boolean rebuilding;
 
     /**
      * Exchanges whose end event arrived and whose delivery the consumer refused, held until
@@ -515,6 +516,10 @@ public class ExchangeReassembler implements JournalEventListener
         }
         catch (final HeaderDeltaCodec.UnreconstructableDeltaException e)
         {
+            if (rebuilding)
+            {
+                return null;
+            }
             // Guarded, because this is an observer and not part of the work. Everywhere else
             // in this class a throw out of a callback means "offer me that entry again", and
             // letting a monitoring integration's failure travel that path would stall the
@@ -621,6 +626,15 @@ public class ExchangeReassembler implements JournalEventListener
     public boolean isOpen(final String reqId)
     {
         return inFlight.get(reqId) != null || awaitingRedelivery.containsKey(reqId);
+    }
+
+    /**
+     * While entries are read again after a restart, headers that cannot be rebuilt are not
+     * reported: they were when first read, or belong to an exchange whose start is not read again.
+     */
+    void rebuilding(final boolean rebuilding)
+    {
+        this.rebuilding = rebuilding;
     }
 
     /**
