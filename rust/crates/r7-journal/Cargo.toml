@@ -12,7 +12,7 @@ publish.workspace = true
 r7-journal-fbs = { path = "../r7-journal-fbs" }
 bytes = "1"
 crc32c = "0.6"
-zstd = { version = "0.13", default-features = false }
+zstd = { version = "0.14", default-features = false }
 rustix = { version = "1", features = ["fs"] }
 
 [lints]
@@ -20,4 +20,4 @@ workspace = true
 
 
 [dev-dependencies]
-zstd = { version = "0.13", default-features = false }
+zstd = { version = "0.14", default-features = false }

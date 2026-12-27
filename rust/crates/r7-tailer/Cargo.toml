@@ -24,7 +24,7 @@ regex = "1.13"
 rustix = { version = "1", features = ["event", "fs", "std"] }
 signal-hook = { workspace = true, features = ["iterator"] }
 uuid = { version = "1.30", features = ["v4"] }
-zstd = { version = "0.13", default-features = false }
+zstd = { version = "0.14", default-features = false }
 
 [dev-dependencies]
 rustix = { version = "1", features = ["pipe", "process"] }
