@@ -1,6 +1,6 @@
 # OWASP ASVS 5.0 Level 2 self-assessment: the Rust gateway
 
-[`asvs-l2.md`](asvs-l2.md) assesses the Java gateway against all 253 requirements of OWASP ASVS 5.0.0, Levels 1 and 2. This file does the same for the Rust gateway, tailer and reaper in [`rust/`](../rust). Scope, assumptions and the meaning of each status are the same, and are not repeated.
+[`asvs-l2.md`](asvs-l2.md) assesses the Java gateway against all 253 requirements of OWASP ASVS 5.0.0, Levels 1 and 2. This file does the same for the Rust gateway and tailer in [`rust/`](../rust), which are one program and one image. Scope, assumptions and the meaning of each status are the same, and are not repeated.
 
 Every row was gone through again for Rust. Those below have evidence of their own. A row that is not here holds as it stands in `asvs-l2.md`, because it rests on what both share: the documentation, the configuration format, the dashboard page, `SECURITY.md`, or r7 having no such feature.
 
@@ -129,7 +129,7 @@ V1.4.1 and V1.4.2 are Met in Rust and Partial in Java. The Partial rows both hav
 
 | ID | L | Requirement | Status | Evidence |
 |---|---|---|---|---|
-| V13.2.2 | 2 | Least-privilege accounts for backend communication | Operator | UID 65532 on distroless images without a shell; journals are 0640 in a 0750 directory (`segment.rs`). |
+| V13.2.2 | 2 | Least-privilege accounts for backend communication | Operator | UID 65532 on a distroless image without a shell; journals are 0640 in a 0750 directory (`segment.rs`). |
 | V13.3.2 | 2 | Least privilege for secrets | Operator | Secrets are masked on the management port as in Java, and so are all settings of a plug-in's filter, by name shown and by value not (`the_management_port_shows_its_summary_and_stages`). They are left out of debug output (`a_snapshot_never_shows_a_secret_in_debug_output`, `the_fingerprint_key_never_shows_in_debug_output`) and configuration errors (`a_sensitive_value_is_never_repeated`). |
 | V13.4.1 | 1 | No source control metadata served | Operator | `hidden_segments_but_not_well_known`. |
 | V13.4.2 | 2 | Debug modes off | Met | No debug endpoints. The log is at `info` unless `R7_LOG` says otherwise, and no level of r7's own holds a header, a query or a body. |
@@ -144,6 +144,7 @@ V1.4.1 and V1.4.2 are Met in Rust and Partial in Java. The Partial rows both hav
 | V14.1.1 | 2 | Sensitive data identified and classified | Partial | The same safe lists (vectors of `safe-headers.json`), and gap 7. |
 | V14.2.1 | 1 | No sensitive data in URLs | Met | Query values are fingerprinted at every level (`query_values_are_redacted_in_both_request_lines_at_every_level`, vectors of `redacted-queries.json`). Log lines carry the request's id, and neither its path nor its query. |
 | V14.2.2 | 2 | Sensitive data not cached in server components | Accepted | The same cache of 1,024 SHA-256 digests in each `BasicAuth`, for 15 minutes after last use. |
+| V14.2.4 | 2 | Controls for sensitive data (retention, logging) | Met | As in Java, with `storage.retention` in place of the reaper: a segment goes once every tailer listed has read it, or after `ttl`, where one is set, whether it was read or not. With neither, the gateway warns at start that nothing is deleted. |
 
 ## V15 Secure Coding and Architecture
 
@@ -153,7 +154,7 @@ V1.4.1 and V1.4.2 are Met in Rust and Partial in Java. The Partial rows both hav
 | V15.1.3 | 2 | Documented resource-demanding functionality | Partial | As in Java (gap 7). |
 | V15.2.1 | 1 | No components past remediation time frames | Partial | OSV-Scanner reads `Cargo.lock` in CI and weekly, and fails on any advisory not accepted; Dependabot proposes updates. The packages of the base images are not scanned (roadmap); they are few, glibc and the certificates among them. |
 | V15.2.2 | 2 | Defences against resource exhaustion | Partial | Limits on connections, on the time and size of a request's head, on bodies, on upstream connections and queues, on bcrypt and on regular expressions; a journal that cannot keep up holds back the requests it records, and one that has failed refuses them. Gap 7 is their documentation. |
-| V15.2.3 | 2 | No extraneous functionality in production | Met | The image holds one program and the C library. |
+| V15.2.3 | 2 | No extraneous functionality in production | Met | The image holds one program and the C library. The gateway's process carries the tailer's code, which only the argument `tail` runs. |
 | V15.3.2 | 2 | Outbound calls do not follow redirects | Met | The proxy never does. The fetch of an identity provider's keys follows at most 5, from `https` to `https` (`redirects_resolve_relative_references_and_stay_on_https`). |
 | V15.3.3 | 2 | Mass assignment | Met | V1.5.2. |
 | V15.3.4 | 2 | Original client IP transferred through trusted fields | Met | `walks_the_chain_from_a_trusted_peer`, scripts `xff-*`. |
@@ -173,7 +174,7 @@ V1.4.1 and V1.4.2 are Met in Rust and Partial in Java. The Partial rows both hav
 | V16.3.3 | 2 | Security control bypass attempts logged | Operator | As in Java. A predicate of a plug-in that fails while a route is sought is journaled under `unrouted` too, with the reason `failed`. |
 | V16.3.4 | 2 | Unexpected errors and control failures logged | Met | A failed request to an upstream is logged with its id, the target and the cause, a target that goes down or comes back, a pattern over its budget, and a panic. Failures of a target, and patterns over their budget, come at most once a second for each, with the number left out, so that an outage does not drown the log (`one_line_a_second_counts_those_left_out`). An unexpected failure or a panic is a defect in r7 or a plug-in, and is logged each time. |
 | V16.4.1 | 2 | Log injection prevented | Met | The journal is binary, with lengths. In the log, what follows a line break inside a message is indented and other control characters are written out (`a_message_cannot_pass_for_another_line`). |
-| V16.4.2 | 2 | Logs protected from access and modification | Operator | V13.2.2 for the journal, and a lock that keeps a second gateway out of its directory (`a_directory_another_gateway_journals_to_is_refused`). |
+| V16.4.2 | 2 | Logs protected from access and modification | Operator | V13.2.2 for the journal, and a lock that keeps a second gateway out of its directory (`a_directory_another_gateway_journals_to_is_refused`). The gateway alone writes the journal and deletes its sealed segments, by `storage.retention` (`rust/crates/r7-server/tests/retention.rs`); the tailer mounts it read-only. |
 | V16.5.1 | 2 | Generic error messages | Met | The same bodies as Java; `a_panic_is_a_500_that_is_on_record` holds a panic to it. |
 | V16.5.2 | 2 | Secure operation when dependencies fail | Met | Scripts `filter-circuit-breaker`, `fallback-when-down`, `upstream-refused`; `keys_that_cannot_be_had_are_503`. |
 | V16.5.3 | 2 | Fail securely, never open | Met | A panic or a pattern over its budget while a request is handled answers 500, and nothing goes upstream. A panic while a response is handled answers 500 in place of what the upstream sent. A completed filter runs once the client has its answer, so its panic is logged and changes nothing. A journal that has stopped answers 503 to what it was to record (`a_stopped_journal_refuses_what_it_cannot_record`). A journal rule that fails decides nothing: the exchange is recorded as the other rules and the route's levels say, with the failure on record under `gateway.journal.rule_error`. |

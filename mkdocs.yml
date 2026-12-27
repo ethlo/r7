@@ -57,6 +57,7 @@ nav:
   - Operate:
       - Where r7 fits: where-r7-fits.md
       - Performance tuning: performance_tuning.md
+      - Rust image: rust.md
       - Benchmarks: benchmarks.md
 
 markdown_extensions:

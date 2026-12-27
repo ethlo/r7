@@ -10,6 +10,8 @@ the same host) and are there to show direction and size, not to promise throughp
 before and after with `benchmark/run.sh` (see [Benchmarks](benchmarks.md)); only the
 passthrough-relative deltas carry over to other hardware.
 
+This page is written for the JVM images. [The Rust image](rust.md#tuning) says which parts hold for that one.
+
 ---
 
 ## Journal storage: `shard_count`, `pre_fault` and where segments live
@@ -117,7 +119,8 @@ ones the kernel can least easily reclaim.
 
 **Never put journals on tmpfs** (`emptyDir: {medium: Memory}`, `--tmpfs`, `/dev/shm`) unless
 something deletes sealed segments as fast as they are written. tmpfs pages cannot be reclaimed
-and count fully against the container's limit, and r7 does not delete its own journals. A
+and count fully against the container's limit, and neither the reaper nor the Rust gateway, which
+look once a minute, keep up with full load. A
 container with journals on tmpfs was OOM-killed within 30 seconds of full load in these tests.
 
 ### Reading the numbers in a container
