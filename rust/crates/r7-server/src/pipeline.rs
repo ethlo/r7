@@ -87,13 +87,15 @@ pub struct Exchange {
     has_body: bool,
     /// The client's side of a switch, when r7's WebSocket upgrader takes the request
     /// (`Http1Connection.handle`).
-    upgrade: Option<OnUpgrade>,
+    upgrade: Option<(OnUpgrade, Option<crate::server::ConnectionSlot>)>,
     peer: SocketAddr,
     remote: Option<RemoteInfo>,
     status: u16,
     response: Headers,
     close_after: bool,
     body_limit: u64,
+    /// How long a WebSocket tunnel may carry nothing either way (`server.idle_timeout`)
+    idle_timeout: std::time::Duration,
     short: Option<ShortCircuit>,
     response_route: Option<Arc<Route>>,
     committed: bool,
@@ -156,7 +158,10 @@ impl Exchange {
         let chunked = headers.contains("Transfer-Encoding");
         let length = headers.first("Content-Length").and_then(java_parse_long).unwrap_or(0);
         let takes_upgrade = headers.first("Upgrade") == Some("websocket") && !chunked && length == 0;
-        let upgrade = takes_upgrade.then(|| hyper::upgrade::on(&mut request));
+        let upgrade = takes_upgrade.then(|| {
+            let slot = request.extensions_mut().remove::<crate::server::ConnectionSlot>();
+            (hyper::upgrade::on(&mut request), slot)
+        });
         Self {
             method,
             raw_path,
@@ -176,6 +181,7 @@ impl Exchange {
             response: Headers::new(),
             close_after: false,
             body_limit: u64::MAX,
+            idle_timeout: std::time::Duration::from_secs(30),
             short: None,
             response_route: None,
             committed: false,
@@ -228,6 +234,10 @@ impl Exchange {
             headers.append(http::header::CONNECTION, http::HeaderValue::from_static("close"));
         }
         for (name, value) in self.response.iter() {
+            // Framing is hyper's: a Transfer-Encoding a filter set would contradict it
+            if name.eq_ignore_ascii_case("Transfer-Encoding") {
+                continue;
+            }
             let name = http::HeaderName::from_bytes(name.as_bytes());
             let value = latin1_bytes(value).and_then(|v| http::HeaderValue::from_bytes(&v).ok());
             if let (Ok(name), Some(value)) = (name, value) {
@@ -365,6 +375,7 @@ pub async fn handle(rt: &Runtime, request: Request<Incoming>, peer: SocketAddr) 
         return refusal(status);
     }
     let mut ex = Exchange::new(request, peer);
+    ex.idle_timeout = rt.settings.idle_timeout;
     if let Some(refused) = within_limits(rt, &mut ex) {
         return refused;
     }
@@ -1068,6 +1079,12 @@ async fn exchange_with(
         drop(upstream_body);
         return Attempt::Done(ex.finish(body::empty()));
     }
+    if status == 205 {
+        // Reset Content carries no content, whatever the upstream sent
+        drop(upstream_body);
+        ex.response.set("Content-Length", "0");
+        return Attempt::Done(ex.finish(body::empty()));
+    }
     if let Some(length) = head.content_length {
         ex.response.set("Content-Length", length.to_string());
     }
@@ -1085,7 +1102,7 @@ fn switch_protocols(
     let Some(upgrade) = ex.headers.first("Upgrade").map(str::to_owned) else {
         return Attempt::Failed((502, "Upstream failed"));
     };
-    let Some(client_side) = ex.upgrade.take() else {
+    let Some((client_side, slot)) = ex.upgrade.take() else {
         return Attempt::Failed((502, "WebSocket tunnelling is not supported by this server"));
     };
     ex.status = 101;
@@ -1095,24 +1112,20 @@ fn switch_protocols(
     ex.response.set("Upgrade", upgrade);
     ex.response.set("Connection", "Upgrade");
     let upstream_side = hyper::upgrade::on(&mut response);
+    let idle = ex.idle_timeout;
     tokio::spawn(async move {
-        let _permit = permit;
+        // Both places count until the tunnel closes: the upstream's and the client's
+        let _held = (permit, slot);
         let (Ok(client), Ok(upstream)) = tokio::join!(client_side, upstream_side) else {
             return;
         };
-        let (mut client_read, mut client_write) = tokio::io::split(TokioIo::new(client));
-        let (mut up_read, mut up_write) = tokio::io::split(TokioIo::new(upstream));
-        let to_client = async {
-            tokio::io::copy(&mut up_read, &mut client_write).await?;
-            tokio::io::AsyncWriteExt::shutdown(&mut client_write).await
-        };
-        let to_upstream = async {
-            tokio::io::copy(&mut client_read, &mut up_write).await?;
-            tokio::io::AsyncWriteExt::shutdown(&mut up_write).await
-        };
+        let activity = crate::watch::Activity::new();
+        let (client_read, client_write) = tokio::io::split(TokioIo::new(client));
+        let (up_read, up_write) = tokio::io::split(TokioIo::new(upstream));
         tokio::select! {
-            _ = to_client => {}
-            _ = to_upstream => {}
+            _ = crate::watch::pump(up_read, client_write, &activity) => {}
+            _ = crate::watch::pump(client_read, up_write, &activity) => {}
+            () = crate::watch::tunnel_idle(&activity, idle) => {}
         }
     });
     Attempt::Done(ex.finish(body::empty()))

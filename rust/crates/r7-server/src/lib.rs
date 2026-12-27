@@ -15,3 +15,4 @@ pub mod sanitize;
 pub mod server;
 pub mod status;
 pub mod upstream;
+pub mod watch;

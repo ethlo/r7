@@ -9,10 +9,16 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::pipeline;
 use crate::runtime::Runtime;
+use crate::watch::{Activity, Expired, Tracked, Watched};
+
+/// A client connection's place under `max_connections`: a WebSocket tunnel keeps it after
+/// hyper lets go of the connection.
+#[derive(Clone)]
+pub struct ConnectionSlot(pub Arc<OwnedSemaphorePermit>);
 
 /// Most headers hyper reads before it refuses a request itself; r7's own `max_header_count`
 /// refusal comes first for any count up to this.
@@ -36,30 +42,52 @@ pub async fn serve(listener: TcpListener, runtime: Arc<Runtime>) -> std::io::Res
             }
         };
         let runtime = runtime.clone();
-        tokio::spawn(async move {
-            connection(runtime, stream, peer).await;
-            drop(permit);
-        });
+        tokio::spawn(connection(runtime, stream, peer, ConnectionSlot(Arc::new(permit))));
     }
 }
 
-async fn connection(runtime: Arc<Runtime>, stream: TcpStream, peer: SocketAddr) {
+async fn connection(runtime: Arc<Runtime>, stream: TcpStream, peer: SocketAddr, slot: ConnectionSlot) {
     let _ = stream.set_nodelay(true);
     let settings = &runtime.settings;
+    let (idle, head) = (settings.idle_timeout, settings.request_parse_timeout);
     let mut builder = http1::Builder::new();
     builder
         .timer(TokioTimer::new())
         .title_case_headers(true)
         .max_headers(HYPER_MAX_HEADERS.max(settings.max_header_count + 1))
-        .max_buf_size((settings.max_head_bytes as usize).saturating_mul(4).max(64 * 1024))
-        .header_read_timeout(settings.request_parse_timeout);
+        .max_buf_size((settings.max_head_bytes as usize).saturating_mul(4).max(64 * 1024));
+    let activity = Activity::new();
     let rt = runtime.clone();
-    let service = service_fn(move |request| {
+    let watched = activity.clone();
+    let service = service_fn(move |mut request: hyper::Request<hyper::body::Incoming>| {
         let rt = rt.clone();
-        async move { Ok::<_, Infallible>(pipeline::handle(&rt, request, peer).await) }
+        let activity = watched.clone();
+        request.extensions_mut().insert(slot.clone());
+        activity.begin();
+        async move {
+            let response = pipeline::handle(&rt, request, peer).await;
+            Ok::<_, Infallible>(response.map(|body| Tracked::wrap(body, activity)))
+        }
     });
-    let _ = builder
-        .serve_connection(TokioIo::new(stream), service)
-        .with_upgrades()
-        .await;
+    let connection = builder
+        .serve_connection(TokioIo::new(Watched::new(stream, activity.clone())), service)
+        .with_upgrades();
+    tokio::pin!(connection);
+    loop {
+        let wait = match activity.check(idle, head) {
+            Ok(wait) => wait,
+            // Idle: nothing is lost by closing. A stalled head: dropped, as Java closes it.
+            Err(Expired::Idle) => {
+                connection.as_mut().graceful_shutdown();
+                let _ = connection.as_mut().await;
+                return;
+            }
+            Err(Expired::Head) => return,
+        };
+        tokio::select! {
+            _ = connection.as_mut() => return,
+            () = tokio::time::sleep(wait) => {}
+            () = activity.head_begun() => {}
+        }
+    }
 }
