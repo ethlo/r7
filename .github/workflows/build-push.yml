@@ -233,10 +233,9 @@ jobs:
             docker buildx imagetools create -t "$name:$TAG" "$name@$amd64" "$name@$arm64"
           done
 
-  # Runs only once all three Java images are pushed, so a release page never names an image that
-  # does not exist
+  # Runs only once every image is pushed, so a release page never names one that does not exist
   github-release:
-    needs: build-jvm
+    needs: [build-jvm, publish-rust]
     if: needs.build-jvm.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -251,4 +250,4 @@ jobs:
           prerelease=""
           case "$TAG" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$TAG" --verify-tag --generate-notes --title "r7 ${TAG#v}" $prerelease \
-            --notes "Images: \`ghcr.io/$GH_REPO-gateway:${TAG#v}\`, \`ghcr.io/$GH_REPO-tailer:${TAG#v}\`, \`ghcr.io/$GH_REPO-reaper:${TAG#v}\`"
+            --notes "Images: \`ghcr.io/$GH_REPO:${TAG#v}\` and \`ghcr.io/$GH_REPO-builder:${TAG#v}\` (Rust); \`ghcr.io/$GH_REPO-gateway:${TAG#v}\`, \`ghcr.io/$GH_REPO-tailer:${TAG#v}\` and \`ghcr.io/$GH_REPO-reaper:${TAG#v}\` (JVM)"
