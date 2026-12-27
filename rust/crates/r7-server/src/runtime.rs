@@ -312,6 +312,7 @@ impl Routes {
                 };
                 let mut upstream = Upstream::new(options, &urls, !force_down).map_err(in_route)?;
                 upstream.health = health;
+                upstream.shows_health = config.health_check.is_some();
                 let shared = Arc::new(upstream);
                 upstreams.insert(key, shared.clone());
                 Some(shared)

@@ -151,6 +151,8 @@ pub struct Exchange {
     matched: Option<Arc<Route>>,
     /// The `SimpleMetrics` that count this exchange as active, by address
     counted: Vec<usize>,
+    /// Whether the completed filters were handed this exchange: they are told of it once
+    completed: bool,
     /// The switch to another protocol, as the route's metrics count it
     tunnels: Vec<Tunnel>,
     /// What became of the client's body, once it was to be read
@@ -276,6 +278,7 @@ impl Exchange {
             idle_timeout: std::time::Duration::from_secs(30),
             short: None,
             response_route: None,
+            completed: false,
             matched: None,
             counted: Vec::new(),
             tunnels: Vec::new(),
@@ -487,6 +490,7 @@ impl Exchange {
             .completed
             .iter()
             .any(|f| matches!(**f, RtFilter::SimpleMetrics(_)));
+        self.completed = true;
         let started = std::mem::take(&mut self.counted);
         let counted = self
             .matched
@@ -770,7 +774,9 @@ fn transfer_encoding_acceptable(headers: &Headers) -> bool {
 impl Drop for Exchange {
     fn drop(&mut self) {
         self.record_request();
-        if self.recording.is_none() && self.counted.is_empty() && self.marks.is_empty() {
+        // Every completed filter is told, also one whose own request phase had not run yet
+        let untold = !self.completed && self.response_route.as_ref().is_some_and(|r| !r.completed.is_empty());
+        if self.recording.is_none() && !untold {
             return;
         }
         self.status = 502;

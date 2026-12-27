@@ -256,6 +256,9 @@ pub struct Upstream {
     next: AtomicUsize,
     /// Active health checks, when `health_check` names no `override`
     pub health: Option<crate::health::HealthSpec>,
+    /// Whether `health_check` is configured, an `override` included: the state of the targets is then
+    /// known, and shown
+    pub shows_health: bool,
 }
 
 impl Upstream {
@@ -271,6 +274,7 @@ impl Upstream {
             up: RwLock::new(up),
             next: AtomicUsize::new(0),
             health: None,
+            shows_health: false,
         })
     }
 
@@ -278,10 +282,10 @@ impl Upstream {
         &self.all
     }
 
-    /// Whether each target is up, by address; none when their health is not checked, since then
-    /// nothing is known of it.
+    /// Whether each target is up, by address; none without a `health_check`, since then nothing
+    /// is known of it.
     pub fn target_states(&self) -> Vec<(&str, bool)> {
-        if self.health.is_none() {
+        if !self.shows_health {
             return Vec::new();
         }
         let up = self.up.read().map(|up| up.clone()).unwrap_or_default();

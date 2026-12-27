@@ -212,6 +212,8 @@ r7_component_health{route="",component="RateLimiter",position="2"} 0
 r7_component_health{route="limited",component="RateLimiter",position="3"} 1
 r7_component_health{route="all-down",component="upstream",position="0"} 2
 r7_component_health{route="half-down",component="upstream",position="0"} 1
+r7_component_health{route="forced-down",component="upstream",position="0"} 2
+r7_component_health{route="forced-up",component="upstream",position="0"} 0
 r7_component_health{route="shared",component="RateLimiter",position="3"} 0
 r7_component_health{route="shared-a",component="CircuitBreaker",position="4"} 2
 r7_component_health{route="proxied",component="CircuitBreaker",position="3"} 0
@@ -225,6 +227,10 @@ r7_component_value{route="all-down",component="upstream",position="0",name="targ
 r7_component_value{route="all-down",component="upstream",position="0",name="targets_down"} 1
 r7_component_value{route="half-down",component="upstream",position="0",name="targets_up"} 1
 r7_component_value{route="half-down",component="upstream",position="0",name="targets_down"} 1
+r7_component_value{route="forced-down",component="upstream",position="0",name="targets_up"} 0
+r7_component_value{route="forced-down",component="upstream",position="0",name="targets_down"} 1
+r7_component_value{route="forced-up",component="upstream",position="0",name="targets_up"} 1
+r7_component_value{route="forced-up",component="upstream",position="0",name="targets_down"} 0
 r7_component_value{route="shared",component="RateLimiter",position="3",name="rejected_requests"} 1
 r7_component_value{route="shared",component="RateLimiter",position="3",name="tracked_clients"} 1
 r7_component_value{route="shared-a",component="CircuitBreaker",position="4",name="consecutive_failures"} 0
