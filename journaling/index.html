@@ -777,6 +777,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="4. Retention: The Reaper">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#in-the-rust-gateway" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        In the Rust gateway
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -952,6 +969,33 @@
     
   
   Performance tuning
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rust/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rust image
 
     
   </span>
@@ -1967,6 +2011,51 @@ checkpoint file, can only keep a segment longer: anything short of "done" leaves
 </span><span id="True-15-24"><a id="__codelineno-15-24" name="__codelineno-15-24" href="#__codelineno-15-24"></a><span class="w">  </span><span class="nt">r7-warc</span><span class="p">:</span>
 </span><span id="True-15-25"><a id="__codelineno-15-25" name="__codelineno-15-25" href="#__codelineno-15-25"></a><span class="w">  </span><span class="nt">r7-tailer-checkpoints</span><span class="p">:</span>
 </span></code></pre></div>
+<h3 id="in-the-rust-gateway">In the Rust gateway</h3>
+<p>The <a href="../rust/">Rust gateway</a> deletes its own segments, and there is no reaper beside it. It keeps a segment until every
+tailer you list has read it, however long that takes:</p>
+<!-- docs-check: skip -->
+<div class="language-yaml highlight"><span class="filename">server.yaml</span><pre><span></span><code><span id="True-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="nt">storage</span><span class="p">:</span>
+</span><span id="True-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="w">  </span><span class="nt">retention</span><span class="p">:</span>
+</span><span id="True-16-3"><a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="w">    </span><span class="nt">tailers</span><span class="p">:</span>
+</span><span id="True-16-4"><a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/checkpoints</span>
+</span></code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tailers</code></td>
+<td>none</td>
+<td>The checkpoint directories of the tailers that must all be done with a segment before it is deleted, as in <code>reaper.yaml</code>. The gateway mounts them read-only and writes nothing there.</td>
+</tr>
+<tr>
+<td><code>min_age</code></td>
+<td><code>1h</code></td>
+<td>How old a segment must be before it is deleted because the tailers are done with it, as in <code>reaper.yaml</code>.</td>
+</tr>
+<tr>
+<td><code>ttl</code></td>
+<td>none</td>
+<td>Deletes a segment once it is older than this, <strong>read or not</strong>. Only with this set does the gateway delete what a tailer has not read, or what recovery quarantined (<code>*.corrupt</code>). With <code>tailers</code> listed, the log has a warning for each one deleted unread.</td>
+</tr>
+</tbody>
+</table>
+<p>With neither <code>tailers</code> nor <code>ttl</code>, nothing is deleted, and the gateway warns of that when it starts.</p>
+<p>A tailer that has stopped keeps its segments, so the disk fills up until it runs again. The gateway's health turns to <code>WARN</code>,
+in <code>/health</code>, <code>/metrics</code>, the dashboard and the log, once the disk has less room than two more segments for each shard.
+Once it is full, the gateway fails the exchanges it cannot record, with a <code>503</code> before the upstream is asked or a <code>500</code> when
+only the response was to be journaled (<a href="../config/#paths">Paths</a>), until it restarts with room again. Alert on
+<code>r7_gateway_health</code>, and give the disk room for the longest time a tailer may be down.</p>
+<p>The gateway looks every minute, or as often as a <code>ttl</code> that is shorter, and at start before it opens the journal, so that a
+restart makes room on a full disk.</p>
+<p>The dashboard shows how many segments it deleted and when it last looked. What it could not do, such as read a
+tailer's checkpoints, is in the log and in <code>journaling.retention.problem</code> of the status JSON.</p>
 <h2 id="5-where-the-data-goes-next">5. Where the data goes next</h2>
 <p>The JSON lines go to any log shipper and on to ClickHouse, Loki or an OpenTelemetry backend; the
 WARC files go to any WARC reader. <a href="../where-r7-fits/">Where r7 fits</a> shows how, with a minimal

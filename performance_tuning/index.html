@@ -16,7 +16,7 @@
         <link rel="prev" href="../where-r7-fits/">
       
       
-        <link rel="next" href="../benchmarks/">
+        <link rel="next" href="../rust/">
       
       
         
@@ -1076,6 +1076,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../rust/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rust image
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../benchmarks/" class="md-nav__link">
         
   
@@ -1131,6 +1158,7 @@ what it costs, and how to check the result on your own hardware.</p>
 the same host) and are there to show direction and size, not to promise throughput. Measure
 before and after with <code>benchmark/run.sh</code> (see <a href="../benchmarks/">Benchmarks</a>); only the
 passthrough-relative deltas carry over to other hardware.</p>
+<p>This page is written for the JVM images. <a href="../rust/#tuning">The Rust image</a> says which parts hold for that one.</p>
 <hr />
 <h2 id="journal-storage-shard_count-pre_fault-and-where-segments-live">Journal storage: <code>shard_count</code>, <code>pre_fault</code> and where segments live</h2>
 <h3 id="symptom">Symptom</h3>
@@ -1299,7 +1327,8 @@ ones the kernel can least easily reclaim.</p>
 </ul>
 <p><strong>Never put journals on tmpfs</strong> (<code>emptyDir: {medium: Memory}</code>, <code>--tmpfs</code>, <code>/dev/shm</code>) unless
 something deletes sealed segments as fast as they are written. tmpfs pages cannot be reclaimed
-and count fully against the container's limit, and r7 does not delete its own journals. A
+and count fully against the container's limit, and neither the reaper nor the Rust gateway, which
+look once a minute, keep up with full load. A
 container with journals on tmpfs was OOM-killed within 30 seconds of full load in these tests.</p>
 <h3 id="reading-the-numbers-in-a-container">Reading the numbers in a container</h3>
 <p>The kernel's per-container memory counters (cgroup v2 <code>memory.stat</code>) break the usage down:</p>
