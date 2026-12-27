@@ -511,8 +511,8 @@ impl FilterConfig for RateLimiter {
             Ok(nanos) => nanos,
         };
         // An empty bucket's refill is its expiry, so it must be a time in nanoseconds
-        // Both positive and capacity within 32 bits: no overflow
-        let refill_periods = (capacity + tokens - 1) / tokens;
+        // ceil(capacity / refill_tokens), both positive, written so it cannot overflow
+        let refill_periods = (capacity - 1) / tokens + 1;
         if refill_periods.checked_mul(nanos).is_none() {
             v.field_error(
                 "capacity",

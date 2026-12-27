@@ -59,14 +59,23 @@ fn listener(addr: SocketAddr, reuse_port: bool) -> std::io::Result<std::net::Tcp
 
 #[cfg(target_os = "linux")]
 fn bind_all(addr: SocketAddr, count: usize) -> std::io::Result<Vec<std::net::TcpListener>> {
-    if addr.port() != 0 {
+    let lock = if addr.port() != 0 {
+        // Two gateways starting at once could both find the port free and then both join one
+        // SO_REUSEPORT group, splitting traffic between them. The first takes a lock named
+        // after the port, held as long as it runs, and the second is refused. Abstract unix
+        // sockets live in the network namespace, as the port does, and go with the process.
+        // Dropped if anything below fails, so a name with several addresses can try the next.
+        let lock = port_lock(addr.port())?;
         // SO_REUSEPORT would join another process's group on the port: a plain bind first
         // finds the port taken. Bound only, never listening, so no client connects to it.
         use socket2::{Domain, Protocol, Socket, Type};
         let probe = Socket::new(Domain::for_address(addr), Type::STREAM, Some(Protocol::TCP))?;
         probe.set_reuse_address(true)?;
         probe.bind(&addr.into())?;
-    }
+        Some(lock)
+    } else {
+        None
+    };
     let first = listener(addr, true)?;
     // Port 0: the others take the port the first was given
     let bound = first.local_addr()?;
@@ -74,7 +83,28 @@ fn bind_all(addr: SocketAddr, count: usize) -> std::io::Result<Vec<std::net::Tcp
     for _ in 1..count {
         all.push(listener(bound, true)?);
     }
+    // Never closed from here on: the port is this process's until it exits
+    std::mem::forget(lock);
     Ok(all)
+}
+
+/// Takes `r7-listen:<port>` for as long as the returned socket is open, or refuses when another
+/// process (or an earlier bind in this one) holds it.
+#[cfg(target_os = "linux")]
+fn port_lock(port: u16) -> std::io::Result<std::os::unix::net::UnixListener> {
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::{SocketAddr as UnixAddr, UnixListener};
+    let name = format!("r7-listen:{port}");
+    UnixListener::bind_addr(&UnixAddr::from_abstract_name(name.as_bytes())?).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AddrInUse {
+            std::io::Error::new(
+                std::io::ErrorKind::AddrInUse,
+                format!("port {port} is being listened on by another r7"),
+            )
+        } else {
+            e
+        }
+    })
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -186,6 +216,32 @@ async fn connection(gateway: Arc<Gateway>, stream: TcpStream, peer: SocketAddr, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_second_gateway_on_the_port_is_refused_even_before_the_first_listens() {
+        // A free port, found and released
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let _first = port_lock(port).expect("the first gateway takes the port");
+        let second = bind(&format!("127.0.0.1:{port}"), 2).expect_err("the second is refused");
+        assert_eq!(second.kind(), std::io::ErrorKind::AddrInUse);
+        assert!(second.to_string().contains("another r7"), "{second}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_failed_attempt_gives_the_port_lock_back() {
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = taken.local_addr().unwrap();
+        // As a name whose first address is taken and whose second is not
+        bind_all(addr, 2).expect_err("the address is taken");
+        let next = SocketAddr::from(([127, 0, 0, 2], addr.port()));
+        assert_eq!(bind_all(next, 2).expect("the next address is free").len(), 2);
+    }
 
     #[test]
     fn every_worker_listens_on_the_one_port_and_a_taken_port_is_refused() {

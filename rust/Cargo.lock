@@ -1004,6 +1004,7 @@ dependencies = [
  "r7-journal",
  "r7-journal-fbs",
  "rcgen",
+ "rustix",
  "rustls",
  "serde",
  "serde_json",

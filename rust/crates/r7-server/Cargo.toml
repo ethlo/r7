@@ -30,6 +30,7 @@ sha2 = "0.11.3"
 aws-lc-rs = "1.20"
 base64 = "0.23"
 url = "2"
+rustix = { version = "1", features = ["fs"] }
 arc-swap = "1"
 socket2 = { version = "0.6", features = ["all"] }
 governor = { version = "0.10", default-features = false, features = ["std"] }
