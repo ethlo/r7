@@ -324,6 +324,11 @@ struct Batching {
     spare: Option<Stage>,
     placed: u64,
     flush_requested: u64,
+    /// True while an entry larger than a stage waits to be placed on its own. Nothing is staged
+    /// meanwhile: it waits for both stages to be empty, and a steady stream of small entries
+    /// would refill one before the other came back, for ever. One such entry at a time, so that
+    /// a stream of large ones does not shut the small ones out either.
+    draining: bool,
     stopping: bool,
     failure: Option<Arc<str>>,
     flush_interval: Duration,
@@ -384,6 +389,7 @@ impl Shard {
                 spare: Some(Stage::new()),
                 placed: 0,
                 flush_requested: 0,
+                draining: false,
                 stopping: false,
                 failure: None,
                 flush_interval: FLUSH_INTERVAL,
@@ -455,6 +461,10 @@ impl Shard {
         let mut state = lock(&batcher.state);
         loop {
             require_open(&state)?;
+            if state.draining {
+                state = batcher.stage_free.wait(state).unwrap_or_else(|p| p.into_inner());
+                continue;
+            }
             let stage = &mut state.filling;
             // Once marked full nobody else gets in, so small entries cannot keep a larger one
             // waiting for ever
@@ -479,6 +489,13 @@ impl Shard {
         let mut plain = Vec::with_capacity(length);
         push_entry(&mut plain, fb, raw);
         let mut state = lock(&batcher.state);
+        while state.draining {
+            require_open(&state)?;
+            state = batcher.stage_free.wait(state).unwrap_or_else(|p| p.into_inner());
+        }
+        // Left set by an early return below: the shard is closed or has failed, and refuses
+        // every later entry anyway
+        state.draining = true;
         loop {
             require_open(&state)?;
             if state.filling.count() == 0 && state.spare.is_some() {
@@ -491,6 +508,9 @@ impl Shard {
             state = batcher.stage_free.wait(state).unwrap_or_else(|p| p.into_inner());
         }
         let placed = lock(&self.inner.writer).place_batch(&mut plain, &[0]);
+        state.draining = false;
+        // Whoever held back for this entry, small or another as large
+        batcher.stage_free.notify_all();
         match placed {
             Ok(taken) => {
                 self.inner.bytes_placed.fetch_add(taken, Ordering::Relaxed);
@@ -638,4 +658,66 @@ fn run_writer(inner: &Inner) {
     drop(state);
     *lock(&batcher.writer_done) = true;
     batcher.writer_done_signal.notify_all();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::thread;
+
+    fn wait_until(what: &str, mut met: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !met() {
+            assert!(Instant::now() < deadline, "{what}");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// An entry larger than a stage waits for both stages to be empty. Small entries that come
+    /// meanwhile must not refill them ahead of it, or it could wait for ever.
+    #[test]
+    fn small_entries_wait_behind_a_large_one() {
+        let dir = std::env::temp_dir().join(format!("r7-journal-large-first-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        crate::segment::create_directories(&dir).expect("temp dir");
+        let shard = Shard::open(&ShardConfig {
+            dir: dir.clone(),
+            shard: 0,
+            segment_size: 1024 * 1024,
+            pre_fault: false,
+            compression_level: 1,
+        })
+        .expect("shard opens");
+        let batcher = shard.inner.batcher.as_ref().expect("compressed");
+        // As while the writer thread is placing the other stage
+        let being_placed = lock(&batcher.state).spare.take().expect("idle");
+
+        let large = shard.clone();
+        let large = thread::spawn(move || large.append(&vec![b'l'; STAGE_SIZE + 1], b""));
+        wait_until("the large entry reserves the stages", || lock(&batcher.state).draining);
+        let small = shard.clone();
+        let small = thread::spawn(move || small.append(b"small", b""));
+        thread::sleep(Duration::from_millis(50));
+        assert!(
+            !small.is_finished(),
+            "the small entry was staged ahead of the large one"
+        );
+        assert_eq!(lock(&batcher.state).filling.count(), 0);
+
+        lock(&batcher.state).spare = Some(being_placed);
+        batcher.stage_free.notify_all();
+        large.join().expect("no panic").expect("large placed");
+        small.join().expect("no panic").expect("small staged");
+        shard.close().expect("closed");
+
+        let segments = crate::sealed_segments(&dir).expect("listed");
+        assert_eq!(segments.len(), 1);
+        let first: Vec<u8> = crate::read_segment(&segments[0])
+            .expect("readable")
+            .records
+            .iter()
+            .flat_map(|r| r.entries.iter().map(|e| e.fb[0]))
+            .collect();
+        assert_eq!(first, b"ls");
+    }
 }
