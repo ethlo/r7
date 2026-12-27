@@ -65,6 +65,7 @@ routes:
           prefix: /failing-request
     filters:
       - Failing: { phase: REQUEST }
+      - SimpleMetrics
     journal:
       request:
         level: HEADERS
