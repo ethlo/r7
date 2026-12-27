@@ -3,6 +3,7 @@
 //! client response before it is committed.
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 
@@ -134,6 +135,7 @@ pub enum RtFilter {
         body: Vec<u8>,
     },
     Cors(Box<Cors>),
+    RateLimiter(Box<crate::ratelimit::RateLimiter>),
     RewritePath {
         regexp: Search,
         parts: Vec<Part>,
@@ -177,6 +179,18 @@ impl RtFilter {
         let query = || bind::<configs::QueryValue>(filter).map(|c| (text(c.name), text(c.value)));
         let cookie = || bind::<configs::CookieValue>(filter).map(|c| (text(c.name), text(c.value)));
         Ok(match filter.name.as_str() {
+            "RateLimiter" => {
+                let c = bind::<configs::RateLimiter>(filter)?;
+                let ttl = c.max_bucket_ttl().unwrap_or(Duration::from_secs(30));
+                RtFilter::RateLimiter(Box::new(crate::ratelimit::RateLimiter::new(
+                    c.capacity.unwrap_or(1),
+                    c.refill_tokens.unwrap_or(1),
+                    c.refill_period.map_or(Duration::from_secs(1), |p| p.0),
+                    c.max_buckets.unwrap_or(10_000),
+                    ttl,
+                    u32::try_from(c.ipv6_prefix_length.unwrap_or(64)).unwrap_or(64),
+                )))
+            }
             "StripPathPrefix" => RtFilter::StripPathPrefix {
                 parts: bind::<configs::StripPathPrefix>(filter)?.parts.unwrap_or(1).max(1) as usize,
             },
@@ -318,6 +332,7 @@ impl RtFilter {
                 | RtFilter::ReturnResponse { .. }
                 | RtFilter::Require { .. }
                 | RtFilter::Cors(_)
+                | RtFilter::RateLimiter(_)
                 | RtFilter::TemplateRedirect { .. }
         )
     }
@@ -352,6 +367,7 @@ impl RtFilter {
                 | RtFilter::SetResponseCookie { .. }
                 | RtFilter::AddCorrelationId { .. }
                 | RtFilter::Cors(_)
+                | RtFilter::RateLimiter(_)
         )
     }
 }

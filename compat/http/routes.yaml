@@ -388,3 +388,12 @@ routes:
       - id: shared-two
         match:
           - PathPrefix: { prefix: /shared/two }
+
+  - id: f-rate-limit
+    match:
+      - PathPrefix: { prefix: /f/limited }
+    filters:
+      - RateLimiter: { capacity: 1, refill_tokens: 1, refill_period: 1h }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}

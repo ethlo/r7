@@ -94,6 +94,10 @@ pub struct Exchange {
     response: Headers,
     close_after: bool,
     body_limit: u64,
+    /// Tokens left in the client's bucket after the last `RateLimiter` took one
+    rate_remaining: Option<i64>,
+    /// The bucket key an authentication filter set for this client (`RATE_LIMIT_KEY`)
+    rate_limit_key: Option<String>,
     /// How long a WebSocket tunnel may carry nothing either way (`server.idle_timeout`)
     idle_timeout: std::time::Duration,
     short: Option<ShortCircuit>,
@@ -181,6 +185,8 @@ impl Exchange {
             response: Headers::new(),
             close_after: false,
             body_limit: u64::MAX,
+            rate_remaining: None,
+            rate_limit_key: None,
             idle_timeout: std::time::Duration::from_secs(30),
             short: None,
             response_route: None,
@@ -212,6 +218,12 @@ impl Exchange {
                     self.response.set(X_CORRELATION_ID, resolved);
                 }
                 RtFilter::Cors(cors) => cors_response(&self.client_headers, &mut self.response, cors),
+                RtFilter::RateLimiter(limiter) => {
+                    if let Some(remaining) = self.rate_remaining {
+                        self.response.set("X-RateLimit-Limit", limiter.capacity.to_string());
+                        self.response.set("X-RateLimit-Remaining", remaining.to_string());
+                    }
+                }
                 _ => {}
             }
         }
@@ -489,6 +501,27 @@ fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> bool {
                 Err(OverBudget) => refuse_regex_budget(ex),
             },
             RtFilter::Cors(cors) => cors_preflight(ex, cors),
+            RtFilter::RateLimiter(limiter) => {
+                let key = match &ex.rate_limit_key {
+                    Some(key) => key.clone(),
+                    None => limiter.client_key(ex.remote.as_ref().and_then(|r| r.address)),
+                };
+                let probe = limiter.try_consume(&key);
+                ex.rate_remaining = Some(probe.remaining);
+                if !probe.consumed {
+                    let wait_seconds = probe.wait_nanos / 1_000_000_000 + 1;
+                    ex.short = Some(ShortCircuit {
+                        status: 429,
+                        headers: vec![
+                            ("Content-Type", TEXT_PLAIN_UTF8.to_owned()),
+                            ("Retry-After", wait_seconds.to_string()),
+                            ("X-RateLimit-Limit", limiter.capacity.to_string()),
+                            ("X-RateLimit-Remaining", "0".to_owned()),
+                        ],
+                        body: b"Rate limit exceeded".to_vec(),
+                    });
+                }
+            }
             RtFilter::TemplateRedirect {
                 source,
                 target,

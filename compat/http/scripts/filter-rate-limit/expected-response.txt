@@ -1,0 +1,18 @@
+HTTP/1.1 200 OK\r\n
+Date: <date>\r\n
+Content-Length: 2\r\n
+Content-Type: text/plain\r\n
+X-RateLimit-Limit: 1\r\n
+X-RateLimit-Remaining: 0\r\n
+\r\n
+okHTTP/1.1 429 Too Many Requests\r\n
+Date: <date>\r\n
+Connection: close\r\n
+Content-Length: 19\r\n
+Content-Type: text/plain; charset=utf-8\r\n
+Retry-After: 3600\r\n
+X-Content-Type-Options: nosniff\r\n
+X-RateLimit-Limit: 1\r\n
+X-RateLimit-Remaining: 0\r\n
+\r\n
+Rate limit exceeded
