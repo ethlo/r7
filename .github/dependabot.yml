@@ -1,5 +1,5 @@
-# Keeps the SHA-pinned GitHub Actions, the Maven dependencies and the container base images
-# current. Pins without updates would trade a moving-tag risk for a stale-version one.
+# Keeps the SHA-pinned GitHub Actions, the Maven and Cargo dependencies and the container base
+# images current. Pins without updates would trade a moving-tag risk for a stale-version one.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -16,6 +16,15 @@ updates:
       interval: weekly
     groups:
       maven-minor-and-patch:
+        update-types: ["minor", "patch"]
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: cargo
+    directories: ["/rust", "/rust/fuzz"]
+    schedule:
+      interval: weekly
+    groups:
+      cargo-minor-and-patch:
         update-types: ["minor", "patch"]
     open-pull-requests-limit: 10
 

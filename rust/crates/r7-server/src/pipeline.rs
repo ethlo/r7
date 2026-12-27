@@ -1863,7 +1863,7 @@ async fn exchange_with(
                 && outcome.get() == ClientFailure::None;
             if !again {
                 if outcome.get() == ClientFailure::None {
-                    target.failed(&ex.request_id, upstream::reason(error.error()));
+                    target.failed(&ex.request_id, upstream::Reason(error.error()));
                 }
                 return Attempt::Failed(failure(outcome, deadline));
             }
@@ -1909,7 +1909,7 @@ async fn exchange_with(
                 Ok(Ok(response)) => response,
                 Ok(Err(error)) => {
                     if outcome.get() == ClientFailure::None {
-                        target.failed(&ex.request_id, upstream::reason(&error));
+                        target.failed(&ex.request_id, upstream::Reason(&error));
                     }
                     return Attempt::Failed(failure(outcome, deadline));
                 }
