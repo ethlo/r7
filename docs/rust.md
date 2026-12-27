@@ -58,8 +58,9 @@ volumes:
     ```
 
 3. Go through [what is different](#what-is-different).
-4. Change the images, and give the tailer the command `tail`. Mounts, ports, environment variables, the user the image runs as
-   (UID 65532) and the signals it stops on stay as they are.
+4. Change the images, and give the tailer the command `tail`. If you list `tailers`, mount their checkpoint directories
+   read-only on the gateway, as they were on the reaper. Other mounts, ports, environment variables, the user the image runs
+   as (UID 65532) and the signals it stops on stay as they are.
 
 To switch back, change the images again, take `storage.retention` out of `server.yaml`, which the JVM gateway refuses,
 and start the reaper. A journal written by one is read by the other, and the tailers keep their progress in the same
@@ -113,8 +114,9 @@ image, which needs no Rust toolchain on your machine: see
 
 ### The journal
 
-Header names are recorded in lower case, and the values of a repeated header stand together, in the order they came.
-Names in HTTP are case-insensitive, but a query on the tailer's output that compares them exactly needs a look.
+The names of headers that clients and upstreams send are recorded in lower case, and those that the gateway or a filter
+adds as they are written, such as `X-Correlation-Id`. The values of a repeated header stand together, in the order they
+came. Names in HTTP are case-insensitive, but a query on the tailer's output that compares them exactly needs a look.
 
 ### Metrics
 
