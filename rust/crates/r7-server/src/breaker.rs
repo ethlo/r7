@@ -149,6 +149,11 @@ impl CircuitBreaker {
         }
         let mut phase = self.phase();
         let probing = phase.state == State::HalfOpen && mark.probe == Some(phase.probe);
+        if mark.probe.is_some() && !probing {
+            // A probe's verdict applies only to the phase it probed: once another probe replaced
+            // it, or the circuit moved on (closed by that probe), it says nothing
+            return;
+        }
         match self.verdict(mark, outcome) {
             Verdict::Failure => match phase.state {
                 // Only the probe resolves half-open
@@ -295,6 +300,48 @@ mod tests {
         b.completed_at(Some(mark(second)), answered(500), 203);
         assert_eq!(b.admit_at(204), Admit::Reject, "the current probe reopened it");
         assert!(matches!(b.admit_at(303), Admit::Probe(_)));
+    }
+
+    #[test]
+    fn a_replaced_probe_finishing_after_the_circuit_closed_has_no_say() {
+        let b = CircuitBreaker::new(1, Duration::from_millis(100), None);
+        b.completed_at(None, answered(500), 0);
+        let Admit::Probe(first) = b.admit_at(100) else {
+            panic!("no probe")
+        };
+        let Admit::Probe(second) = b.admit_at(200) else {
+            panic!("no replacing probe")
+        };
+        let mark = |probe| Mark {
+            probe: Some(probe),
+            ..Mark::default()
+        };
+        b.completed_at(Some(mark(second)), answered(200), 201);
+        b.completed_at(Some(mark(first)), answered(500), 202);
+        assert_eq!(
+            b.admit_at(203),
+            Admit::Pass,
+            "the replaced probe's failure does not reopen it"
+        );
+
+        let b = CircuitBreaker::new(2, Duration::from_millis(100), None);
+        b.completed_at(None, answered(500), 0);
+        b.completed_at(None, answered(500), 0);
+        let Admit::Probe(late) = b.admit_at(100) else {
+            panic!("no probe")
+        };
+        let Admit::Probe(current) = b.admit_at(200) else {
+            panic!("no replacing probe")
+        };
+        b.completed_at(Some(mark(current)), answered(200), 201);
+        b.completed_at(None, answered(500), 202);
+        b.completed_at(Some(mark(late)), answered(200), 203);
+        b.completed_at(None, answered(500), 204);
+        assert_eq!(
+            b.admit_at(205),
+            Admit::Reject,
+            "the failure after recovery was not cleared"
+        );
     }
 
     #[test]
