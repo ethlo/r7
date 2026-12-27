@@ -283,17 +283,19 @@ impl Exchange {
     /// The response as it goes to the client: committed, then written by hyper; the exchange
     /// completes when its body is over.
     fn finish(&mut self, body: RtBody) -> Response<RtBody> {
-        self.commit();
-        if matches!(self.status, 204 | 304) {
-            // A response filter may have given the answer a status that has no length to tell
-            self.response.remove("Content-Length");
-        } else if self.method.eq_ignore_ascii_case("HEAD")
+        if self.method.eq_ignore_ascii_case("HEAD")
             && !self.length_unknown
             && !self.response.contains("Content-Length")
             && let Some(length) = hyper::body::Body::size_hint(&body).exact()
         {
-            // The length a GET would be sent (RFC 9110 §9.3.2); hyper leaves out one of 0
+            // The length a GET would be sent (RFC 9110 §9.3.2); hyper leaves out one of 0.
+            // Before the response filters, which may take it off
             self.response.set("Content-Length", length.to_string());
+        }
+        self.commit();
+        if matches!(self.status, 204 | 304) {
+            // A response filter may have given the answer a status that has no length to tell
+            self.response.remove("Content-Length");
         }
         let body = match self.response_route.clone() {
             Some(route) if !route.completed.is_empty() => crate::completion::Completing::wrap(

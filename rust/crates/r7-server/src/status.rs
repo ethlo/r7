@@ -75,9 +75,9 @@ pub fn reason(code: u16) -> std::borrow::Cow<'static, str> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn reasons_follow_helidon() {
+    fn reasons_are_the_standard_ones() {
         assert_eq!(super::reason(413), "Content Too Large");
-        assert_eq!(super::reason(414), "Request-URI Too Long");
+        assert_eq!(super::reason(414), "URI Too Long");
         assert_eq!(super::reason(299), "299");
     }
 }
