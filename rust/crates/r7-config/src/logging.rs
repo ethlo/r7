@@ -1,10 +1,12 @@
 //! What a running r7 process says of itself: a line on standard error for each message, with its
-//! time in UTC, its level and the part of the program that says it.
+//! time in UTC, its level and the part of the program that says it. A thread of its own writes them
+//! ([`LogQueue`]), so `flush` before the process ends.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{self, Write};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::Duration;
 
 use jiff::Timestamp;
 use tracing_subscriber::filter::{LevelFilter, Targets};
@@ -13,11 +15,14 @@ use tracing_subscriber::fmt::time::FormatTime;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
+use crate::log_queue::LogQueue;
 use crate::paced::Paced;
 
 /// The variable that says what is logged: a level, or levels by part, as in
 /// `info,r7_tailer=debug`.
 pub const VARIABLE: &str = "R7_LOG";
+
+static QUEUE: OnceLock<LogQueue> = OnceLock::new();
 
 struct Utc;
 
@@ -62,8 +67,10 @@ impl<W: Write> Write for Tidy<W> {
 /// Starts the logging of this process. `Err` for levels that cannot be read.
 pub fn start(env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
     let levels = levels(env(VARIABLE).as_deref())?;
+    let queue = LogQueue::start(io::stderr()).map_err(|e| format!("cannot start a thread: {e}"))?;
+    let writer = queue.clone();
     let lines = tracing_subscriber::fmt::layer()
-        .with_writer(|| Tidy(std::io::stderr()))
+        .with_writer(move || Tidy(writer.clone()))
         .with_ansi(false)
         .with_timer(Utc)
         // Nor does a standard error that is gone end the process
@@ -73,6 +80,7 @@ pub fn start(env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
         .with(levels)
         .try_init()
         .map_err(|e| format!("cannot log: {e}"))?;
+    let _ = QUEUE.set(queue);
     // A panic is a line as any other: its message is what the code that panicked made of it. One
     // that every request runs into says so once a second
     static PANICS: Mutex<BTreeMap<(String, u32), Paced>> = Mutex::new(BTreeMap::new());
@@ -95,6 +103,14 @@ pub fn start(env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
         tracing::warn!("logback.xml is not read; set the levels with {VARIABLE}");
     }
     Ok(())
+}
+
+/// Waits for what was logged to be written, before the process ends or writes to standard error
+/// itself. Not for long: a standard error that takes nothing must not keep the process from ending.
+pub fn flush() {
+    if let Some(queue) = QUEUE.get() {
+        queue.flush(Duration::from_secs(2));
+    }
 }
 
 fn levels(value: Option<&str>) -> Result<Targets, String> {
