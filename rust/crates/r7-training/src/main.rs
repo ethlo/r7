@@ -23,6 +23,16 @@ use hyper_util::rt::TokioIo;
 use rustix::process::{Pid, Signal, kill_process};
 use tokio::net::{TcpListener, TcpStream};
 
+/// Killed if something fails before it is asked to stop.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 type Problem = Box<dyn std::error::Error + Send + Sync>;
 
 const CONNECTIONS: usize = 32;
@@ -40,6 +50,7 @@ const PATHS: [(&str, bool); 6] = [
 const PATIENCE: Duration = Duration::from_secs(120);
 
 const BROWSER: &[(&str, &str)] = &[
+    ("Host", "app.example.com"),
     (
         "User-Agent",
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36",
@@ -69,6 +80,7 @@ const BROWSER: &[(&str, &str)] = &[
     ("X-Forwarded-Proto", "https"),
 ];
 const API: &[(&str, &str)] = &[
+    ("Host", "api.example.com"),
     ("User-Agent", "orders-client/2.3"),
     ("Accept", "application/json"),
     ("Accept-Encoding", "gzip"),
@@ -115,11 +127,11 @@ async fn drive(gateway: &str, dir: &Path) -> Result<usize, Problem> {
     std::fs::write(dir.join("server.yaml"), server)?;
     tokio::spawn(serve(upstream));
 
-    let mut running = Command::new(gateway).current_dir(dir).spawn()?;
+    let mut running = Running(Command::new(gateway).current_dir(dir).spawn()?);
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let begun = Instant::now();
     while TcpStream::connect(address).await.is_err() {
-        if running.try_wait()?.is_some() || begun.elapsed() > PATIENCE {
+        if running.0.try_wait()?.is_some() || begun.elapsed() > PATIENCE {
             return Err("the gateway did not start".into());
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -139,7 +151,15 @@ async fn drive(gateway: &str, dir: &Path) -> Result<usize, Problem> {
     let (mut sender, connection) = handshake(TokioIo::new(metrics)).await?;
     tokio::spawn(connection);
     for path in ["/metrics", "/health"] {
-        exchange(&mut sender, Method::GET, path, &[], "", StatusCode::OK).await?;
+        exchange(
+            &mut sender,
+            Method::GET,
+            path,
+            &[("Host", "localhost")],
+            "",
+            StatusCode::OK,
+        )
+        .await?;
     }
     stop(running)?;
     Ok(journaled)
@@ -194,10 +214,7 @@ async fn exchange(
     body: &str,
     expected: StatusCode,
 ) -> Result<(), Problem> {
-    let mut request = Request::builder()
-        .method(method)
-        .uri(path)
-        .header("Host", "api.example.com");
+    let mut request = Request::builder().method(method).uri(path);
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
@@ -280,12 +297,10 @@ fn tail(tailer: &str, dir: &Path, name: &str, outputs: &str, journaled: usize) -
     let settings = format!("journal_dir: journals\ncheckpoint_dir: checkpoints-{name}\n{outputs}");
     let file = format!("{name}.yaml");
     std::fs::write(dir.join(&file), settings)?;
-    let mut running = Command::new(tailer)
-        .current_dir(dir)
-        .env("TAILER_CONFIG", &file)
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let lines = BufReader::new(running.stdout.take().ok_or("no output")?).lines();
+    let mut command = Command::new(tailer);
+    command.current_dir(dir).env("TAILER_CONFIG", &file);
+    let mut running = Running(command.stdout(Stdio::piped()).spawn()?);
+    let lines = BufReader::new(running.0.stdout.take().ok_or("no output")?).lines();
     let mut read = 0;
     for line in lines.take(journaled) {
         line?;
@@ -299,9 +314,9 @@ fn tail(tailer: &str, dir: &Path, name: &str, outputs: &str, journaled: usize) -
 }
 
 /// Asks it to stop, which it must do as asked: a killed process writes no profile.
-fn stop(mut running: Child) -> Result<(), Problem> {
-    kill_process(Pid::from_child(&running), Signal::TERM)?;
-    let status = running.wait()?;
+fn stop(mut running: Running) -> Result<(), Problem> {
+    kill_process(Pid::from_child(&running.0), Signal::TERM)?;
+    let status = running.0.wait()?;
     if status.code() != Some(143) {
         return Err(format!("ended with {status}").into());
     }
