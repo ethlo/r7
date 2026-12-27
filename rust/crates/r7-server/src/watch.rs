@@ -28,8 +28,6 @@ pub struct Activity {
     /// Milliseconds since `opened` of the last sign of life: a response finished, or a tunnel
     /// moved bytes
     last_active: AtomicU64,
-    /// Wakes the watchdog when a head starts, so that its shorter clock runs from then
-    head_begun: tokio::sync::Notify,
 }
 
 /// Why the watchdog ends a connection.
@@ -46,7 +44,6 @@ impl Activity {
             in_flight: AtomicUsize::new(0),
             head_started: AtomicU64::new(0),
             last_active: AtomicU64::new(0),
-            head_begun: tokio::sync::Notify::new(),
         })
     }
 
@@ -58,13 +55,7 @@ impl Activity {
     fn read_some(&self) {
         if self.in_flight.load(Ordering::Acquire) == 0 && self.head_started.load(Ordering::Acquire) == 0 {
             self.head_started.store(self.now() + 1, Ordering::Release);
-            self.head_begun.notify_one();
         }
-    }
-
-    /// Resolves when a request head starts.
-    pub async fn head_begun(&self) {
-        self.head_begun.notified().await;
     }
 
     /// A request head is complete and the pipeline has it.
@@ -84,25 +75,53 @@ impl Activity {
         self.last_active.store(self.now(), Ordering::Release);
     }
 
-    /// Ok(how long to wait before asking again), or why the connection is over.
-    pub fn check(&self, idle: Duration, head: Duration) -> Result<Duration, Expired> {
+    /// Ok(when to ask again), or why the connection is over.
+    pub fn check(&self, idle: Duration, head: Duration) -> Result<Instant, Expired> {
         let now = self.now();
-        let left = |since: u64, limit: Duration| {
-            let limit = u64::try_from(limit.as_millis()).unwrap_or(u64::MAX);
-            limit
-                .checked_sub(now.saturating_sub(since))
-                .filter(|&l| l > 0)
-                .map(Duration::from_millis)
+        let at = |millis: u64| self.opened.checked_add(Duration::from_millis(millis));
+        let until = |since: u64, limit: Duration| {
+            let end = since.saturating_add(u64::try_from(limit.as_millis()).unwrap_or(u64::MAX));
+            // Past the end of time is never
+            (end > now).then(|| at(end).unwrap_or_else(far_future))
         };
         if self.in_flight.load(Ordering::Acquire) > 0 {
-            return Ok(idle);
+            return Ok(at(now).and_then(|now| now.checked_add(idle)).unwrap_or_else(far_future));
         }
         let started = self.head_started.load(Ordering::Acquire);
         if started > 0 {
-            return left(started - 1, head).ok_or(Expired::Head);
+            return until(started - 1, head).ok_or(Expired::Head);
         }
-        left(self.last_active.load(Ordering::Acquire), idle).ok_or(Expired::Idle)
+        until(self.last_active.load(Ordering::Acquire), idle).ok_or(Expired::Idle)
     }
+
+    /// Ready once one of the connection's clocks runs out, `clock` set to when to look again.
+    /// Polled after the connection in the same turn, it sees a head that the connection just
+    /// started reading without being woken for it.
+    pub fn poll_expired(
+        &self,
+        limits: (Duration, Duration),
+        mut clock: Pin<&mut tokio::time::Sleep>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Expired> {
+        loop {
+            let deadline = match self.check(limits.0, limits.1) {
+                Ok(deadline) => tokio::time::Instant::from_std(deadline),
+                Err(expired) => return Poll::Ready(expired),
+            };
+            // A later deadline waits for the one set to pass, and is set then: a request
+            // starting does not move the timer each time
+            if deadline < clock.deadline() || clock.is_elapsed() {
+                clock.as_mut().reset(deadline);
+            }
+            std::task::ready!(clock.as_mut().poll(cx));
+        }
+    }
+}
+
+/// A deadline no connection lives to see (about thirty years on).
+fn far_future() -> Instant {
+    let now = Instant::now();
+    now.checked_add(Duration::from_secs(86_400 * 365 * 30)).unwrap_or(now)
 }
 
 /// The client's socket, telling `Activity` when bytes arrive.
@@ -162,12 +181,12 @@ pub struct Tracked {
 }
 
 impl Tracked {
-    pub fn wrap(inner: RtBody, activity: Arc<Activity>, served: Option<Served>) -> RtBody {
-        RtBody::new(Self {
+    pub fn wrap(inner: RtBody, activity: Arc<Activity>, served: Option<Served>) -> Self {
+        Self {
             inner,
             activity,
             served,
-        })
+        }
     }
 }
 
@@ -252,7 +271,7 @@ where
 pub async fn tunnel_idle(activity: &Activity, idle: Duration) {
     loop {
         match activity.check(idle, idle) {
-            Ok(wait) => tokio::time::sleep(wait).await,
+            Ok(deadline) => tokio::time::sleep_until(deadline.into()).await,
             Err(_) => return,
         }
     }
@@ -266,17 +285,26 @@ mod tests {
     fn idle_and_head_clocks() {
         let a = Activity::new();
         let (idle, head) = (Duration::from_secs(30), Duration::from_secs(2));
-        assert!(a.check(idle, head).unwrap() <= idle);
+        let wait = |a: &Activity| {
+            a.check(idle, head)
+                .map(|at| at.saturating_duration_since(Instant::now()))
+        };
+        assert!(wait(&a).unwrap() <= idle);
         a.read_some();
-        assert!(a.check(idle, head).unwrap() <= head);
+        assert!(wait(&a).unwrap() <= head);
         a.begin();
-        assert_eq!(a.check(idle, head), Ok(idle));
+        let wait_in_flight = wait(&a).unwrap();
+        assert!(wait_in_flight > idle - Duration::from_secs(1) && wait_in_flight <= idle);
         // A body read during the request is no head
         a.read_some();
         a.end();
-        assert!(a.check(idle, head).unwrap() > head);
+        assert!(wait(&a).unwrap() > head);
         assert_eq!(a.check(Duration::ZERO, head), Err(Expired::Idle));
         a.read_some();
         assert_eq!(a.check(idle, Duration::ZERO), Err(Expired::Head));
+        // A limit past the end of time never runs out
+        a.begin();
+        a.end();
+        assert!(a.check(Duration::MAX, head).is_ok());
     }
 }

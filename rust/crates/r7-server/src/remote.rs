@@ -1,8 +1,9 @@
 //! Who sent a request: the socket peer, or, behind a trusted proxy, the first untrusted address
 //! in `X-Forwarded-For` (Java's `RemoteAddressResolver`).
 
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 
+use http::HeaderValue;
 use r7_config::cidr::{CidrRange, parse_literal};
 
 use crate::headers::Headers;
@@ -93,6 +94,24 @@ impl RemoteAddressResolver {
 /// An address as Java's `IpAddresses.format` writes it: dotted quad, or RFC 5952 IPv6.
 pub fn format(address: IpAddr) -> String {
     address.to_canonical().to_string()
+}
+
+/// A connection's peer, and its address as `X-Forwarded-For` names it: written once for the
+/// connection rather than once for each of its requests.
+#[derive(Clone)]
+pub struct Peer {
+    pub address: SocketAddr,
+    pub forwarded: HeaderValue,
+}
+
+impl Peer {
+    pub fn new(address: SocketAddr) -> Peer {
+        Peer {
+            address,
+            // Digits, dots and colons: always a field value
+            forwarded: HeaderValue::try_from(format(address.ip())).unwrap_or(HeaderValue::from_static("unknown")),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -103,8 +103,10 @@ pub enum Violation {
     InvalidUtf8,
 }
 
-fn is_dot_name(segment: &[char]) -> bool {
-    matches!(segment, ['.'] | ['.', '.'])
+/// Whether `units[from..to]` is `.` or `..`.
+fn is_dot_name<C: Copy + Into<char>>(units: &[C], from: usize, to: usize) -> bool {
+    let segment = &units[from..to];
+    !segment.is_empty() && segment.len() <= 2 && segment.iter().all(|&c| c.into() == '.')
 }
 
 fn is_high_byte(high: char, low: char) -> bool {
@@ -121,14 +123,23 @@ fn is_encoded_separator(high: char, low: char) -> bool {
 
 /// The first reason the decoded path is ambiguous, if any (`RequestPathGuard.check`).
 pub fn check(decoded: &str) -> Option<Violation> {
-    let chars: Vec<char> = decoded.chars().collect();
-    let len = chars.len();
+    // A path is nearly always ASCII, where a byte is a character: no list of characters needed
+    if decoded.is_ascii() {
+        check_units(decoded.as_bytes())
+    } else {
+        check_units(&decoded.chars().collect::<Vec<char>>())
+    }
+}
+
+fn check_units<C: Copy + Into<char>>(units: &[C]) -> Option<Violation> {
+    let at = |i: usize| -> char { units[i].into() };
+    let len = units.len();
     let mut segment_start = 0;
     let mut name_end: Option<usize> = None;
     for i in 0..=len {
-        let c = if i < len { chars[i] } else { '/' };
+        let c = if i < len { at(i) } else { '/' };
         if c == '/' {
-            if is_dot_name(&chars[segment_start..name_end.unwrap_or(i)]) {
+            if is_dot_name(units, segment_start, name_end.unwrap_or(i)) {
                 return Some(Violation::DotSegment);
             }
             segment_start = i + 1;
@@ -139,9 +150,9 @@ pub fn check(decoded: &str) -> Option<Violation> {
             return Some(Violation::ControlCharacter);
         } else if c == '\\' {
             return Some(Violation::Backslash);
-        } else if c == '%' && i + 2 < len && is_encoded_separator(chars[i + 1], chars[i + 2]) {
+        } else if c == '%' && i + 2 < len && is_encoded_separator(at(i + 1), at(i + 2)) {
             return Some(Violation::ResidualEncoding);
-        } else if c == '%' && i + 2 < len && is_high_byte(chars[i + 1], chars[i + 2]) {
+        } else if c == '%' && i + 2 < len && is_high_byte(at(i + 1), at(i + 2)) {
             return Some(Violation::InvalidUtf8);
         }
     }

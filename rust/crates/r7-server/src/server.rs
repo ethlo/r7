@@ -187,11 +187,17 @@ async fn connection(gateway: Arc<Gateway>, stream: TcpStream, peer: SocketAddr, 
     // reload (each request takes the routes in service when it comes)
     let limits = gateway.current().settings.limits();
     let stopping = gateway.stopping();
-    serve_connection(stream, limits, stopping, move |mut request: Request<Incoming>| {
+    let peer = crate::remote::Peer::new(peer);
+    serve_connection(stream, limits, stopping, move |request: Request<Incoming>| {
         // Each request runs to its end on the routes in service when it came
         let rt = gateway.current();
-        request.extensions_mut().insert(slot.clone());
-        async move { pipeline::handle(&rt, request, peer).await }
+        // Only a request that asks to switch protocols can take the connection's place with it
+        let slot = request
+            .headers()
+            .contains_key(http::header::UPGRADE)
+            .then(|| slot.clone());
+        let peer = peer.clone();
+        async move { pipeline::handle(&rt, request, peer, slot).await }
     })
     .await;
 }
@@ -233,23 +239,25 @@ pub async fn serve_connection<F>(
     let connection = builder
         .serve_connection(TokioIo::new(Watched::new(stream, activity.clone())), service)
         .with_upgrades();
-    tokio::pin!(connection, stopping);
+    // One timer for the connection's life, moved only when a clock must run out sooner
+    let clock = tokio::time::sleep(limits.idle_timeout);
+    tokio::pin!(connection, stopping, clock);
+    let limits = (limits.idle_timeout, limits.request_parse_timeout);
     let mut stopped = false;
     loop {
-        let wait = match activity.check(limits.idle_timeout, limits.request_parse_timeout) {
-            Ok(wait) => wait,
-            // Idle: nothing is lost by closing. A stalled head: dropped, as Java closes it.
-            Err(Expired::Idle) => {
-                connection.as_mut().graceful_shutdown();
-                let _ = connection.as_mut().await;
-                return;
-            }
-            Err(Expired::Head) => return,
-        };
         tokio::select! {
+            // The clocks after the connection, so that they see what it just read
+            biased;
             _ = connection.as_mut() => return,
-            () = tokio::time::sleep(wait) => {}
-            () = activity.head_begun() => {}
+            expired = std::future::poll_fn(|cx| activity.poll_expired(limits, clock.as_mut(), cx)) => match expired {
+                // Idle: nothing is lost by closing. A stalled head: dropped, as Java closes it.
+                Expired::Idle => {
+                    connection.as_mut().graceful_shutdown();
+                    let _ = connection.as_mut().await;
+                    return;
+                }
+                Expired::Head => return,
+            },
             () = stopping.as_mut(), if !stopped => {
                 stopped = true;
                 connection.as_mut().graceful_shutdown();
