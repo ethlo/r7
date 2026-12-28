@@ -24,6 +24,7 @@ pub enum DeclarationLevel {
 }
 
 impl DeclarationLevel {
+    /// The level in words, as r7's messages name it: "the root", "a group" or "a route".
     pub fn label(self) -> &'static str {
         match self {
             DeclarationLevel::Root => "the root",
