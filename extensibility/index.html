@@ -835,6 +835,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#never-block-a-worker" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Never block a worker
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#building-the-image" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1464,28 +1475,51 @@ the builder uses its own version of r7 for it, whatever the branch or tag.</p>
 and is registered with <code>gateway.predicate::&lt;HasHeader&gt;()</code> or <code>gateway.response_predicate::&lt;…&gt;()</code>.
 Values go from one stage or filter to the next in <code>exchange.attachments()</code>, by their type. A filter
 declares where it may be used in <code>LEVELS</code> and reports its health in <code>status()</code>.</p>
-<p>The gateway serves many requests on each thread. <code>await</code> a call to another service; put work that
-blocks or keeps a core busy in <code>tokio::task::spawn_blocking</code>. A filter that panics costs that one
+<p>A filter that panics costs that one
 request, which is answered with 500 and journaled. A predicate that panics while a route is sought
 does the same, under the <code>unrouted</code> section with the reason <code>failed</code>; in a journal rule it only
 keeps that rule from firing.</p>
+<h3 id="never-block-a-worker">Never block a worker</h3>
+<p>The gateway runs one worker thread per core, and each serves many connections at once. Every stage
+and every predicate runs on that thread, so a call that blocks stalls every connection on it, not
+only its own request.</p>
+<p>These block: <code>std::fs</code> and <code>std::net</code>, <code>std::thread::sleep</code>, a synchronous HTTP or database
+client (<code>reqwest::blocking</code>, <code>postgres</code>), a <code>std::sync::Mutex</code> held across slow work, and work
+that keeps a core busy, such as hashing a password. Waiting at an <code>.await</code> does not block: the
+worker serves other connections until the answer is there.</p>
+<ul>
+<li><code>await</code> an async client, and <code>tokio::fs</code> for files;</li>
+<li>put what has no async form, and long computations, in <code>tokio::task::spawn_blocking</code> and <code>await</code> it.</li>
+</ul>
+<div class="language-rust highlight"><pre><span></span><code><span id="True-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kd">let</span><span class="w"> </span><span class="n">matches</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">tokio</span><span class="p">::</span><span class="n">task</span><span class="p">::</span><span class="n">spawn_blocking</span><span class="p">(</span><span class="k">move</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">bcrypt</span><span class="p">::</span><span class="n">verify</span><span class="p">(</span><span class="n">password</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">hash</span><span class="p">).</span><span class="n">unwrap_or</span><span class="p">(</span><span class="kc">false</span><span class="p">))</span>
+</span><span id="True-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">    </span><span class="p">.</span><span class="k">await</span>
+</span><span id="True-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="w">    </span><span class="p">.</span><span class="n">unwrap_or</span><span class="p">(</span><span class="kc">false</span><span class="p">);</span>
+</span></code></pre></div>
+<p>r7 times each call into an extension, each <code>poll</code> of an <code>async</code> stage on its own. A call that
+holds its thread 10 ms or longer is logged with the extension's name and stage:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="True-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>2026-12-28T06:40:00.123Z  WARN r7_server::held: BlockToken held thread r7-worker-2 for 48 ms in on_client_request: work that blocks belongs in tokio::task::spawn_blocking
+</span></code></pre></div>
+<p>After that, the same extension and stage gets at most one line a minute, counting the calls since
+and the longest. A call that has held its thread for a second and still does is reported while it
+lasts, and again when it ends. Each such call is counted in <code>r7_extension_blocked_total</code>, by
+<code>extension</code> and <code>stage</code>. r7's own filters are not timed.</p>
 <p>The dashboard lists the names of an extension's settings and never their values, since only its
 author knows which are secrets. <code>summary()</code> is the line to show there instead.</p>
 <p>Log with <code>r7::tracing::warn!("…")</code>. <code>R7_LOG</code> sets what is logged: <code>info</code> unless set, or by crate as
 in <code>info,block_token=debug</code>.</p>
 <h3 id="building-the-image">Building the image</h3>
 <p>List the crates in <code>plugins.toml</code>, each as Cargo's <code>[dependencies]</code> names one:</p>
-<div class="language-toml highlight"><span class="filename">plugins.toml</span><pre><span></span><code><span id="True-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">block-token</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"block-token"</span><span class="w"> </span><span class="p">}</span>
-</span><span id="True-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="n">geo</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">git</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://github.com/you/r7-geo"</span><span class="p">,</span><span class="w"> </span><span class="n">tag</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"1.2.0"</span><span class="w"> </span><span class="p">}</span>
+<div class="language-toml highlight"><span class="filename">plugins.toml</span><pre><span></span><code><span id="True-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="n">block-token</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"block-token"</span><span class="w"> </span><span class="p">}</span>
+</span><span id="True-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="n">geo</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">git</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://github.com/you/r7-geo"</span><span class="p">,</span><span class="w"> </span><span class="n">tag</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"1.2.0"</span><span class="w"> </span><span class="p">}</span>
 </span></code></pre></div>
 <p>Beside it, a Dockerfile that builds them into r7 and puts the result in the published
 image:</p>
-<div class="language-dockerfile highlight"><span class="filename">Dockerfile</span><pre><span></span><code><span id="True-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7-builder:main</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">build</span>
-</span><span id="True-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="k">COPY</span><span class="w"> </span>.<span class="w"> </span>/plugins
-</span><span id="True-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="k">RUN</span><span class="w"> </span>r7-build
-</span><span id="True-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>
-</span><span id="True-13-5"><a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7:main</span>
-</span><span id="True-13-6"><a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>build<span class="w"> </span>/out/r7<span class="w"> </span>/app/r7
+<div class="language-dockerfile highlight"><span class="filename">Dockerfile</span><pre><span></span><code><span id="True-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7-builder:main</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">build</span>
+</span><span id="True-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="k">COPY</span><span class="w"> </span>.<span class="w"> </span>/plugins
+</span><span id="True-15-3"><a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="k">RUN</span><span class="w"> </span>r7-build
+</span><span id="True-15-4"><a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a>
+</span><span id="True-15-5"><a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7:main</span>
+</span><span id="True-15-6"><a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>build<span class="w"> </span>/out/r7<span class="w"> </span>/app/r7
 </span></code></pre></div>
 <p><code>docker build -t my-r7 .</code> makes an image that runs as the published one does, <code>tail</code> included, with the names
 <code>BlockToken</code> and whatever <code>geo</code> registers known to <code>routes.yaml</code>. Use one version for both images. A

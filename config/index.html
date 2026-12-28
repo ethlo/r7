@@ -4703,6 +4703,12 @@ and groups by their id and every other list entry by its index. A last line coun
 <td>A number a filter or upstream reports, such as a circuit breaker's <code>rejected_requests</code>.</td>
 </tr>
 <tr>
+<td><code>r7_extension_blocked_total</code></td>
+<td>counter</td>
+<td><code>extension</code>, <code>stage</code></td>
+<td>The Rust gateway only, once there is one: calls into an extension that held their worker thread 10 ms or longer (see <a href="../extensibility/#never-block-a-worker">Never block a worker</a>).</td>
+</tr>
+<tr>
 <td><code>r7_jvm_heap_used_bytes</code>, <code>r7_jvm_heap_max_bytes</code></td>
 <td>gauge</td>
 <td></td>
