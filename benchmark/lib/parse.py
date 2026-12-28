@@ -285,7 +285,7 @@ def memories(d):
         # --restart-per-repeat writes one per JVM: the peaks are the highest of them.
         old = out.get((scenario, level))
         if old:
-            for f in ("peak_rss_kb", "peak_anon_kb"):
+            for f in ("peak_rss_kb", "peak_held_kb"):
                 m[f] = max(m.get(f, 0), old.get(f, 0))
         out[(scenario, level)] = m
     return out
@@ -320,20 +320,32 @@ def startup_memory_section(d):
         out += ["", "From the gateway's exec (container setup not counted) to its first 2xx through a",
                 "route, journal off, fresh journal directory per start."]
     if mem:
-        lines = [[gateway_name(s), s, lv, mb(m.get("idle_anon_kb")), mb(m.get("idle_rss_kb")),
-                  mb(m.get("peak_anon_kb")), mb(m.get("peak_rss_kb"))]
+        lines = [[gateway_name(s), s, lv, mb(m.get("idle_held_kb")), mb(m.get("idle_rss_kb")),
+                  mb(m.get("peak_held_kb")), mb(m.get("peak_rss_kb"))]
                  for (s, lv), m in sorted(mem.items())]
         out += ["", "### Memory", ""] + table(
-            ["gateway", "scenario", "journal", "idle anon MB", "idle RSS MB", "peak anon MB", "peak RSS MB"], lines)
+            ["gateway", "scenario", "journal", "idle held MB", "idle RSS MB", "peak held MB", "peak RSS MB"], lines)
         out += ["", "Idle is 5 s after the gateway is ready, before any load; peak is the highest",
-                "sample (every second) over the scenario's runs, at %s connections. Anon is heap," % env.get(
+                "sample (every second) over the scenario's runs, at %s connections. Held is" % env.get(
                     "threads", "").partition("connections=")[2].split(" ")[0],
-                "stacks and buffers, which the process cannot give back; RSS also counts mapped",
-                "journal pages, which the kernel can drop."]
+                "anonymous plus shared memory (heap, ZGC's included, stacks and buffers), which the",
+                "process cannot give back; RSS also counts mapped journal pages, which the kernel",
+                "can drop."]
     return out
 
 
-def rust_comparison_section(d, agg):
+def comparison_note(sat, fixed, rows):
+    """The detail table's verdict on a pair of rows, for the summary: INVALID if either has
+    invalid runs, capacity if the fixed-rate run asked for more than the configuration
+    saturates at, else ok."""
+    if (sat and sat["errors"]) or (fixed and fixed["errors"]):
+        return "INVALID"
+    if fixed and above_capacity(fixed["meta"], rows):
+        return "capacity"
+    return "ok"
+
+
+def rust_comparison_section(d, agg, rows):
     """Java r7 next to the Rust port, when the run has r7-rust peers: per workload and journal
     level, saturation throughput, latency and CPU at the fixed rate, and memory."""
     if not any(is_peer(a["meta"]) and a["meta"]["scenario"].startswith("peer-r7-rust") for a in agg.values()):
@@ -373,15 +385,19 @@ def rust_comparison_section(d, agg):
                 lines.append([w, lv, name, at_least + fmt((sat or {}).get("rps"), 0),
                               delta((sat or {}).get("rps"), java_rps) if name == "Rust" else "-",
                               fmt((fixed or {}).get("p50_ms"), 2), fmt((fixed or {}).get("p99_ms"), 2),
-                              fmt((fixed or {}).get("cpu_us"), 1), mb(m.get("peak_anon_kb"))])
+                              fmt((fixed or {}).get("cpu_us"), 1), mb(m.get("peak_held_kb")),
+                              comparison_note(sat, fixed, rows)])
     if not lines:
         return []
     out = ["", "### Java and Rust", ""] + table(
         ["workload", "journal", "r7", "max req/s", "vs Java", "p50 ms", "p99 ms", "cpu µs/req",
-         "peak anon MB"], lines)
+         "peak held MB", "note"], lines)
     out += ["", "`max req/s` is wrk's saturation throughput (median of repeats), `≥` where it reached",
             "the backend's limit; p50, p99 and CPU per request are wrk2's at a fixed %s req/s, the" % (rate or "-"),
-            "same load for both. Peak anon is the highest anonymous memory over the scenario."]
+            "same load for both. Peak held is the highest held memory over the scenario (see Memory).",
+            "`note` carries the detail table's `bad` for the fixed-rate run: `capacity` (above what",
+            "that configuration saturates at, so its latency is a queue) or `INVALID`; quote",
+            "neither."]
     java_st, rust_st = st.get("r7"), st.get("r7-rust")
     java_idle, rust_idle = mem.get(("passthrough", "NONE"), {}), mem.get(("peer-r7-rust", "-"), {})
     if java_st or rust_st or java_idle or rust_idle:
@@ -389,9 +405,9 @@ def rust_comparison_section(d, agg):
             ["startup to first answer, median ms",
              fmt(statistics.median(java_st), 1) if java_st else "-",
              fmt(statistics.median(rust_st), 1) if rust_st else "-"],
-            ["idle memory, anon / RSS MB",
-             "%s / %s" % (mb(java_idle.get("idle_anon_kb")), mb(java_idle.get("idle_rss_kb"))),
-             "%s / %s" % (mb(rust_idle.get("idle_anon_kb")), mb(rust_idle.get("idle_rss_kb")))],
+            ["idle memory, held / RSS MB",
+             "%s / %s" % (mb(java_idle.get("idle_held_kb")), mb(java_idle.get("idle_rss_kb"))),
+             "%s / %s" % (mb(rust_idle.get("idle_held_kb")), mb(rust_idle.get("idle_rss_kb")))],
         ])
     return out
 
@@ -497,7 +513,7 @@ def report(d, fmt_kind="md"):
             fmt(a["p999_ms"], 3), fmt(a["max_ms"], 2), bad,
         ])
 
-    rust, extra = rust_comparison_section(d, agg), startup_memory_section(d)
+    rust, extra = rust_comparison_section(d, agg, rows), startup_memory_section(d)
 
     if fmt_kind == "tsv":
         out = []

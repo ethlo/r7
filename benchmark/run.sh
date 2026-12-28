@@ -860,10 +860,10 @@ mem_end() {   # mem_end <scenario> <level>
   kill "$MEM_WATCH_PID" 2>/dev/null || true
   wait "$MEM_WATCH_PID" 2>/dev/null || true
   MEM_WATCH_PID=""
-  local rss anon peaks
-  read -r rss anon <<< "$MEM_IDLE"
+  local rss held peaks
+  read -r rss held <<< "$MEM_IDLE"
   peaks="$(cat "$MEM_FILE" 2>/dev/null || true)"
-  echo "mem_${1}_${2}=idle_rss_kb=${rss:-0} idle_anon_kb=${anon:-0} ${peaks:-peak_rss_kb=0 peak_anon_kb=0}" \
+  echo "mem_${1}_${2}=idle_rss_kb=${rss:-0} idle_held_kb=${held:-0} ${peaks:-peak_rss_kb=0 peak_held_kb=0}" \
     >> "$OUT/environment.txt"
 }
 
@@ -882,13 +882,14 @@ measure_startup() {
   for ((run = 1; run <= STARTUP_RUNS; run++)); do
     rm -f "$armed"
     python3 "$HERE/lib/startup.py" measure "$GW_PORT" /bench/__bench_health "$name" 120 "$armed" \
-      > "$RUNDIR/startup-ms.txt" &
+      > "$RUNDIR/startup-execs.txt" &
     poller=$!
     for _ in {1..500}; do [[ -e "$armed" ]] && break; sleep 0.01; done
     [[ -e "$armed" ]] || die "the startup probe did not start"
     if [[ "$who" == r7 ]]; then start_gateway NONE; else start_peer "$who"; fi
     wait "$poller" || die "no startup time for $who"
-    ms="$(cat "$RUNDIR/startup-ms.txt")"
+    ms="$(python3 "$HERE/lib/startup.py" pick "$RUNDIR/startup-execs.txt" "$(gateway_pid)")" \
+      || die "no startup time for $who"
     ok "  startup $who [$run/$STARTUP_RUNS]: $ms ms"
     runs+=("$ms")
     stop_gateway || die "could not stop $who after a startup run"

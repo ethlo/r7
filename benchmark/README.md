@@ -124,10 +124,11 @@ cpu,alloc,syscalls,jit`). Its header comment explains the method;
 | `sweep` | wrk2 at a ladder of fixed rates against `NONE` and `FULL`: by default 50, 75, 90, 100 and 110% of the wrk throughput this host measured for that level and workload (`passthrough` for `NONE`; `journal` for `FULL` when that scenario ran, otherwise `passthrough`), so the ladder brackets the knee on any core count. `--sweep-percent` changes the ladder, `--sweep-workload` limits the workloads it climbs, and `--sweep-rates` takes a fixed list instead. p99 versus offered load — the curve that actually characterises a gateway. Opt-in; not in the default suite. |
 
 Every gateway run also records its memory, as `mem_<scenario>_<level>` in `environment.txt`
-and in the report's Memory table: resident and anonymous memory of the process tree 5 s after
-it is ready (idle), and the peaks of one-second samples over its runs (`lib/mem.py`).
-Anonymous memory is what the process holds and cannot give back; RSS also counts the
-journal's mapped pages, which the kernel can drop.
+and in the report's Memory table: resident and held memory of the process tree 5 s after it is
+ready (idle), and the peaks of one-second samples over its runs (`lib/mem.py`). Held memory is
+anonymous plus shared memory (`RssAnon` + `RssShmem`, since ZGC maps the Java heap as shared
+memory): what the process cannot give back. RSS also counts the journal's mapped pages, which
+the kernel can drop.
 
 ### Two delta columns, and only one of them is trustworthy
 
