@@ -452,13 +452,45 @@ and is registered with `gateway.predicate::<HasHeader>()` or `gateway.response_p
 Values go from one stage or filter to the next in `exchange.attachments()`, by their type. A filter
 declares where it may be used in `LEVELS` and reports its health in `status()`.
 
-The gateway serves many requests on each thread. `await` a call to another service; put work that
-blocks or keeps a core busy in `tokio::task::spawn_blocking`. `r7` does not re-export tokio: add
-`tokio = { version = "1", features = ["rt"] }` to the crate's dependencies, and the builder compiles
-it against the gateway's own. A filter that panics costs that one
+A filter that panics costs that one
 request, which is answered with 500 and journaled. A predicate that panics while a route is sought
 does the same, under the `unrouted` section with the reason `failed`; in a journal rule it only
 keeps that rule from firing.
+
+### Never block a worker
+
+The gateway runs one worker thread per core, and each serves many connections at once. Every stage
+and every predicate runs on that thread, so a call that blocks stalls every connection on it, not
+only its own request.
+
+These block: `std::fs` and `std::net`, `std::thread::sleep`, a synchronous HTTP or database
+client (`reqwest::blocking`, `postgres`), a `std::sync::Mutex` held across slow work, and work
+that keeps a core busy, such as hashing a password. Waiting at an `.await` does not block: the
+worker serves other connections until the answer is there.
+
+- `await` an async client, and `tokio::fs` for files;
+- put what has no async form, and long computations, in `tokio::task::spawn_blocking` and `await` it.
+
+`r7` does not re-export tokio: add `tokio = { version = "1", features = ["rt"] }` (and `"fs"` for
+`tokio::fs`) to the crate's dependencies, and the builder compiles it against the gateway's own.
+
+```rust
+let matches = tokio::task::spawn_blocking(move || bcrypt::verify(password, &hash).unwrap_or(false))
+    .await
+    .unwrap_or(false);
+```
+
+r7 times each call into an extension, each `poll` of an `async` stage on its own. A call that
+holds its thread 10 ms or longer is logged with the extension's name and stage:
+
+```text
+2026-12-28T06:40:00.123Z  WARN r7_server::held: BlockToken held thread r7-worker-2 for 48 ms in on_client_request: work that blocks belongs in tokio::task::spawn_blocking
+```
+
+After that, the same extension and stage gets at most one line a minute, counting the calls since
+and the longest. A call that has held its thread for a second and still does is reported while it
+lasts, and again when it ends. Each such call is counted in `r7_extension_blocked_total`, by
+`extension` and `stage`. r7's own filters are not timed.
 
 The dashboard lists the names of an extension's settings and never their values, since only its
 author knows which are secrets. `summary()` is the line to show there instead.

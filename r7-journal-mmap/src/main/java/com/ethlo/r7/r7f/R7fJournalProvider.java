@@ -38,7 +38,7 @@ public class R7fJournalProvider implements AutoCloseable
     public static final long MIN_SEGMENT_SIZE = 64L * 1024L;
 
     /**
-     * Segments are cut into blocks (FORMAT.md 3.1), so a segment's size must be a whole number
+     * Segments are cut into blocks (design/journal-format.md 3.1), so a segment's size must be a whole number
      * of them. Public for the same reason as {@link #MIN_SEGMENT_SIZE}.
      */
     public static final long SEGMENT_SIZE_MULTIPLE = R7fConstants.DEFAULT_BLOCK_SIZE;
@@ -49,7 +49,7 @@ public class R7fJournalProvider implements AutoCloseable
      * reason as {@link #MIN_SEGMENT_SIZE}.
      */
     /**
-     * zstd levels the journal accepts (FORMAT.md 4.4). Above 19 zstd needs far more memory per
+     * zstd levels the journal accepts (design/journal-format.md 4.4). Above 19 zstd needs far more memory per
      * context for little gain on records this small. Public for configuration validation.
      */
     public static final int MIN_COMPRESSION_LEVEL = 1;
@@ -175,7 +175,7 @@ public class R7fJournalProvider implements AutoCloseable
     }
 
     /**
-     * @param compressionLevel zstd level for the journal's segments (FORMAT.md 4.4), or 0 for
+     * @param compressionLevel zstd level for the journal's segments (design/journal-format.md 4.4), or 0 for
      *                         none. Where zstd's native library cannot be loaded the journal is
      *                         written uncompressed, with a warning, rather than not at all.
      */

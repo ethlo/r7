@@ -12,7 +12,7 @@ fn the_generated_code_matches_the_schema() {
         .arg("--rust")
         .arg("-o")
         .arg(&out)
-        .arg(root.join("r7-journal-mmap/src/main/flatbuffers/journal.fbs"))
+        .arg(root.join("rust/crates/r7-journal-fbs/journal.fbs"))
         .status()
         .expect("bin/flatc runs");
     assert!(status.success());
