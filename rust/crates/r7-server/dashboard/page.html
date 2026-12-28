@@ -122,6 +122,8 @@ h2 small { font-weight: 400; color: var(--faint); font-size: 0.85rem; }
 a.kpi:hover { background: var(--raise); }
 .kpi .label { color: var(--dim); font-size: 0.85rem; }
 .kpi .value { font: 500 1.65rem/1.25 var(--mono); color: var(--bright); font-variant-numeric: tabular-nums; white-space: nowrap; margin-top: 0.15rem; }
+.kpi .value.warn { color: var(--warn); }
+.kpi .value.err { color: var(--err); }
 .kpi .value small { font-size: 0.55em; color: var(--dim); font-weight: 400; margin-left: 0.15em; }
 .kpi .sub { color: var(--faint); font-size: 0.8rem; margin-top: 0.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -409,20 +411,22 @@ footer b { font: 400 0.8rem var(--mono); color: var(--dim); }
         };
     }
 
-    // The gateway's sparkline is the sum of every route's; routes share one interval when they
-    // share the root SimpleMetrics, which is the common setup.
+    // The gateway's sparkline is the sum of every route's. Routes share one window when they
+    // share the root SimpleMetrics, which is the common setup; when they don't, the chart sums
+    // the routes on the window most of them have, and the current rate still counts every route.
     function combinedSpark(metrics) {
-        const first = metrics.find(m => m.sparkline_data?.success?.length);
-        if (!first) return null;
-        const n = first.sparkline_data.success.length;
-        const out = {metadata: first.sparkline_data.metadata};
+        const sparks = metrics.map(m => m.sparkline_data).filter(s => s?.success?.length);
+        if (!sparks.length) return null;
+        const counts = new Map();
+        for (const s of sparks) counts.set(s.success.length, (counts.get(s.success.length) || 0) + 1);
+        const n = [...counts].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+        const out = {metadata: sparks.find(s => s.success.length === n).metadata};
         CLASSES.forEach(k => { out[k] = new Array(n).fill(0); out[`${k}_rate`] = 0; });
-        for (const m of metrics) {
-            const s = m.sparkline_data;
-            if (!s || s.success.length !== n) continue;
+        for (const s of sparks) {
             for (const k of CLASSES) {
-                for (let i = 0; i < n; i++) out[k][i] += (s[k] || [])[i] || 0;
                 out[`${k}_rate`] += s[`${k}_rate`] || 0;
+                if (s.success.length !== n) continue;
+                for (let i = 0; i < n; i++) out[k][i] += (s[k] || [])[i] || 0;
             }
         }
         return out;
@@ -646,6 +650,8 @@ footer b { font: 400 0.8rem var(--mono); color: var(--dim); }
 
     let view = viewFromHash();
     let shellKey = null;
+    // Set by the last poll: a redraw from the data before it (a tab, a resize) must not read as live
+    let offline = false;
     const liveCache = {};
 
     window.addEventListener('hashchange', () => {
@@ -700,7 +706,9 @@ footer b { font: 400 0.8rem var(--mono); color: var(--dim); }
         const stale = now - lastRenderedChangeAt > STALE_AFTER_MS;
         const health = data.health || {health: 'OK', problems: []};
         const problems = health.problems || [];
-        if (stale) {
+        if (offline) {
+            // update() has said so, and cleared the problems
+        } else if (stale) {
             setHealth('STALE', `No new data since ${localTime(lastRenderedAt)}: the gateway's housekeeping has stalled`);
             setLive('stale', 'Stale', `Last rendered ${localTime(lastRenderedAt)}`);
         } else {
@@ -709,7 +717,7 @@ footer b { font: 400 0.8rem var(--mono); color: var(--dim); }
                 : 'Every filter, upstream and the journal report OK');
             setLive('on', 'Live', `Rendered ${localTime(data.rendered_at)}`);
         }
-        document.body.classList.remove('offline');
+        document.body.classList.toggle('offline', offline);
 
         const sys = data.system || {};
         const src = data.route_source || {};
@@ -727,7 +735,7 @@ footer b { font: 400 0.8rem var(--mono); color: var(--dim); }
             if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
         });
 
-        renderProblems(data, stale ? [] : problems);
+        if (!offline) renderProblems(data, stale ? [] : problems);
     }
 
     function renderProblems(data, problems) {
@@ -1241,7 +1249,7 @@ footer b { font: 400 0.8rem var(--mono); color: var(--dim); }
                     ${kv('Version', esc(data.route_version || 'unversioned'))}
                     ${kv('Digest', data.route_source_digest ? `<span title="sha256:${esc(data.route_source_digest)}">sha256:${esc(data.route_source_digest.slice(0, 16))}…</span>` : '--')}
                     ${kv('Loaded', esc(localTime(src.loaded_at)))}
-                    ${kv('Last edit', src.rejected_at ? `<span class="warn">rejected ${esc(ago(src.rejected_at))}</span>` : '<span class="ok">loaded</span>')}
+                    ${kv('Last edit', '<span id="c-edit"></span>')}
                     ${kv('server.yaml', sys.configuration_file ? `<span title="${esc(sys.configuration_file)}">${esc(sys.configuration_file)}</span>` : '<span class="faint">none: built-in defaults</span>')}
                 </div>
                 <p class="note">routes.yaml is reloaded when it changes. server.yaml is read once at startup, so what follows is the file as it was when the gateway started.</p>
@@ -1251,7 +1259,11 @@ footer b { font: 400 0.8rem var(--mono); color: var(--dim); }
                 <label><input type="checkbox" id="changed-only"${document.body.classList.contains('changed-only') ? ' checked' : ''}> Changed only</label>
             </div>
             <div class="masonry">${sections}</div>`;
-        return {key: 'config|' + configRevision(data), shell, live: () => ({})};
+        // A rejected edit changes only rejected_at, not the revision the shell is keyed on
+        const live = () => ({
+            'c-edit': src.rejected_at ? `<span class="warn">rejected ${esc(ago(src.rejected_at))}</span>` : '<span class="ok">loaded</span>'
+        });
+        return {key: 'config|' + configRevision(data), shell, live};
     }
 
     const VIEWS = {overview, route: routeView, system: systemView, config: configView};
@@ -1264,9 +1276,11 @@ footer b { font: 400 0.8rem var(--mono); color: var(--dim); }
         try {
             const res = await fetch(window.location.pathname, {headers: {'Accept': 'application/json'}});
             window.currentData = await res.json();
+            offline = false;
             render();
         } catch (e) {
             console.error(e);
+            offline = true;
             setLive('off', 'Offline', 'The gateway did not answer');
             setHealth('UNKNOWN', 'The gateway did not answer');
             document.body.classList.add('offline');
