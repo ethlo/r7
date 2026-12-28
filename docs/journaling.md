@@ -572,6 +572,8 @@ tailer's checkpoints, is in the log and in `journaling.retention.problem` of the
 services:
   r7-api:
     image: ghcr.io/ethlo/r7:1.0.0-beta.3
+    environment:
+      R7_FINGERPRINT_KEY: ${R7_FINGERPRINT_KEY:?set it in .env}
     volumes:
       - ./config:/app/config:ro                 # routes.yaml, and server.yaml with storage.retention
       - r7-journals:/journals:rw                # the only container that writes or deletes there

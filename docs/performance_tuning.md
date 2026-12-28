@@ -20,12 +20,15 @@ The journal is split into `shard_count` shards (by default one per CPU, rounded 
 of two, from 2 to 16). Each request goes to one shard, chosen by its request id. Each shard
 writes into one segment file at a time, `shard_size` bytes (200 MB by default), with ordinary
 positioned writes through the page cache: segments are not memory-mapped, so a write never
-waits on a page fault. Encoding happens on the request's worker; placing a batch in the segment
-is done by the shard's own writer thread.
+waits on a page fault. Encoding happens on the request's worker. With compression (the
+default), the shard's own writer thread compresses and places each batch; with
+`compression: none`, the request's worker places its entry itself.
 
 What can still hold a shard up is the disk. On a disk, once enough journal pages are dirty, the
-kernel makes the writer wait for the disk to catch up. That builds up as dirty pages accumulate,
-so a journal that outruns its disk shows as a slowdown that grows over a run. When two full
+kernel makes the writing thread wait for the disk to catch up. That builds up as dirty pages
+accumulate, so a journal that outruns its disk shows as a slowdown that grows over a run. With
+`compression: none` the thread that waits is a request worker, and every connection on it waits
+too. When two full
 stages wait for the writer, the shard holds new entries back until it catches up (see
 [Journal compression](#journal-compression-compression-and-compression_level)).
 
@@ -33,7 +36,7 @@ stages wait for the writer, the shard holds new entries back until it catches up
 
 | Setting | Effect | Cost |
 |---|---|---|
-| `storage.shard_count` | More writer threads, so more of the compression and writing runs in parallel. Must be a power of two. | More segment files open at once, and one writer thread per shard. |
+| `storage.shard_count` | With compression, more writer threads, so more of the compression and writing runs in parallel. Must be a power of two. | More segment files open at once, and with compression one writer thread per shard. |
 | `storage.pre_fault` | Allocates each segment's disk blocks when it is created, off the request path, so a full disk shows when a segment is made rather than halfway through one. | Each segment takes its full `shard_size` on disk at once rather than as it is written. |
 | `storage.shard_size` | Larger segments rotate less often. | A segment is deleted whole, so retention frees disk in steps of this size. |
 | Journal medium | Where `work_dir` lives: a disk-backed volume or tmpfs. | tmpfs is memory that cannot be reclaimed. See below. |
@@ -92,9 +95,11 @@ of the CPU of compressing them one at a time.
 
 - **A tailer sees an entry when its batch is placed:** at low traffic, 10 ms after the write
   plus the time to compress and place the batch; sooner as traffic fills the stage.
-- **A crash loses what is staged,** up to about 128 KB of entries per shard, since up to two
-  full stages wait for the writer besides the one being filled; the last 10 ms of them at low
-  traffic. A graceful shutdown places them first.
+- **A crash loses what is staged,** usually up to about 128 KB of entries per shard: the stage
+  being filled and up to two full ones waiting for the writer. An entry larger than a stage, and
+  the records that end an exchange, are not held back by that limit, so a writer stalled on its
+  disk can have more waiting. At low traffic it is the last 10 ms of entries. A graceful
+  shutdown places them first.
 - **Damage costs a batch,** about 32 KB of entries before compression, where uncompressed it
   costs the rest of a 32 KB block.
 - **One writer thread per shard,** busy in proportion to the bytes journaled. It also

@@ -145,8 +145,10 @@ journal directory: median 49 ms, from 33 to 53 ms. Container setup is not counte
 | Peak under load, journal off | 40 | 48 |
 | Peak under load, `METADATA` | 54 | 62 |
 
-Held is anonymous plus shared memory, which the process cannot give back; RSS also counts mapped
-journal pages, which the kernel can drop. Peak is the highest one-second sample over the
+Held is anonymous plus shared memory, which the process cannot give back; RSS is the process's
+resident memory. Neither counts the journal's page cache: r7 writes its segments rather than
+mapping them, and that cache counts against a container's memory limit apart from both (see
+[Performance tuning](performance_tuning.md#reading-the-numbers-in-a-container)). Peak is the highest one-second sample over the
 scenario's runs, at 200 connections.
 
 ## Reproduce
