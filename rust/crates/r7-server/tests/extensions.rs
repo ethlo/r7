@@ -622,7 +622,8 @@ fn a_call_that_holds_the_worker_is_counted_by_name_and_stage() {
         count("Teapot", "test"),
     );
     for stage in ["client request", "predicate"] {
-        let answer = gateway.send("/orders", &format!("X-Key: key-of-acme\r\nX-Block: {stage}\r\n"));
+        // A path of its own: other tests look for what they sent by theirs
+        let answer = gateway.send("/held", &format!("X-Key: key-of-acme\r\nX-Block: {stage}\r\n"));
         assert!(answer.starts_with("http/1.1 200 "), "{stage}: {answer}");
     }
     let answer = gateway.send("/tea?upstream=block", "X-Key: key-of-acme\r\n");
