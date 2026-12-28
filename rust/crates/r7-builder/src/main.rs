@@ -6,6 +6,9 @@
 //! compiled dependencies of the published image, and only what a plug-in adds is new. Where a
 //! plug-in needs a newer version of something, it says which.
 //!
+//! `r7-build new <name>` writes a folder to start from: a plug-in crate with a filter and a test,
+//! `plugins.toml`, a Dockerfile, a route and the rules in AGENTS.md.
+//!
 //! `r7-build test` runs the tests of each plug-in that `plugins.toml` names by `path`, against
 //! this same r7: a plug-in's `r7::testing` is the gateway the image is built from.
 
@@ -26,13 +29,14 @@ const NAME: &str = "r7-with-plugins";
 /// The beginning of the name of a plug-in's place in the workspace while its tests run
 const TESTED: &str = "tested-plugin-";
 
-const USAGE: &str = "Usage: r7-build [test]\n  builds /out/r7 with the plug-ins of /plugins/plugins.toml\n  test  runs the tests of the plug-ins listed by path instead\n";
+const USAGE: &str = "Usage: r7-build [test | new <name>]\n  builds /out/r7 with the plug-ins of /plugins/plugins.toml\n  test        runs the tests of the plug-ins listed by path instead\n  new <name>  writes a plug-in to start from into /plugins, a crate named <name>\n";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let done = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [] => run(),
         ["test"] => test(),
+        ["new", name] => new(name, Path::new(PLUGINS)),
         _ => {
             eprint!("{USAGE}");
             return ExitCode::from(2);
@@ -82,6 +86,81 @@ fn run() -> Result<(), String> {
         .and_then(|()| std::fs::copy(built, &out))
         .map_err(|e| format!("cannot write {}: {e}", out.display()))?;
     println!("{} has: {}", out.display(), generated.names.join(", "));
+    Ok(())
+}
+
+/// The files of `r7-build new`, by where they go; `plugin/` is the crate's directory.
+const TEMPLATE: [(&str, &str); 9] = [
+    ("AGENTS.md", include_str!("../template/AGENTS.md")),
+    ("CLAUDE.md", include_str!("../template/CLAUDE.md")),
+    ("plugins.toml", include_str!("../template/plugins.toml")),
+    ("Dockerfile", include_str!("../template/Dockerfile")),
+    (".dockerignore", include_str!("../template/dockerignore")),
+    ("config/routes.yaml", include_str!("../template/config/routes.yaml")),
+    ("plugin/Cargo.toml", include_str!("../template/plugin/Cargo.toml")),
+    ("plugin/src/lib.rs", include_str!("../template/plugin/src/lib.rs")),
+    (
+        "plugin/tests/filter.rs",
+        include_str!("../template/plugin/tests/filter.rs"),
+    ),
+];
+
+/// Writes the template into `directory` for a crate named `name`, changing no file there.
+fn new(name: &str, directory: &Path) -> Result<(), String> {
+    let starts = name.chars().next().is_some_and(|c| c.is_ascii_lowercase());
+    let valid = name
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if !starts || !valid || name.ends_with('-') || name.contains("--") {
+        return Err(format!(
+            "'{name}' cannot name a plug-in crate: lower-case letters, digits and single dashes, from a letter, as tenant-gate"
+        ));
+    }
+    if name == "r7" {
+        return Err("r7 is the gateway itself, not a plug-in".to_owned());
+    }
+    // tenant-gate: the crate tenant_gate, the filter TenantGate
+    let filter: String = name
+        .split('-')
+        .map(|part| {
+            let mut chars = part.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_ascii_uppercase().to_string() + chars.as_str()
+            })
+        })
+        .collect();
+    // The images this builder is published with: a release's version, else main
+    let tag = std::env::var("R7_VERSION")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "main".to_owned());
+    let files: Vec<_> = TEMPLATE
+        .iter()
+        .map(|(path, text)| {
+            let path = directory.join(path.replacen("plugin/", &format!("{name}/"), 1));
+            let text = text
+                .replace("{{name}}", name)
+                .replace("{{crate}}", &name.replace('-', "_"))
+                .replace("{{filter}}", &filter)
+                .replace("{{tag}}", &tag);
+            (path, text)
+        })
+        .collect();
+    if let Some((there, _)) = files.iter().find(|(path, _)| path.exists()) {
+        return Err(format!(
+            "{} is there already: start in an empty folder",
+            there.display()
+        ));
+    }
+    for (path, text) in &files {
+        let parent = path.parent().unwrap_or(directory);
+        std::fs::create_dir_all(parent)
+            .and_then(|()| std::fs::write(path, text))
+            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    }
+    println!(
+        "Wrote the plug-in {name} with the filter {filter}. Next:\n  docker build --target test .\n  docker build -t my-r7 .\nAGENTS.md has the rules and the rest of the commands."
+    );
     Ok(())
 }
 
@@ -289,6 +368,37 @@ mod tests {
         assert_eq!(of("r7", "path"), Some("../r7"));
         let own = of("plugin_1", "path").expect("a path");
         assert_eq!(Path::new(own), example.canonicalize().expect("there"));
+    }
+
+    #[test]
+    fn a_new_plugin_is_written_once_with_its_names() {
+        let dir = std::env::temp_dir().join(format!("r7-build-new-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        new("tenant-gate", &dir).expect("written");
+        let lib = std::fs::read_to_string(dir.join("tenant-gate/src/lib.rs")).expect("there");
+        assert!(lib.contains("pub struct TenantGate {") && lib.contains("const NAME: &'static str = \"TenantGate\";"));
+        let test = std::fs::read_to_string(dir.join("tenant-gate/tests/filter.rs")).expect("there");
+        assert!(test.contains("use tenant_gate::TenantGate;"));
+        let plugins = std::fs::read_to_string(dir.join("plugins.toml")).expect("there");
+        assert!(plugins.contains("tenant-gate = { path = \"tenant-gate\" }"));
+        assert!(dir.join(".dockerignore").is_file() && dir.join("AGENTS.md").is_file());
+        let all = TEMPLATE
+            .iter()
+            .map(|(path, _)| path.replacen("plugin/", "tenant-gate/", 1));
+        for path in all {
+            let text = std::fs::read_to_string(dir.join(&path)).expect("there");
+            assert!(!text.contains("{{"), "{path} has a placeholder left");
+        }
+        let again = new("tenant-gate", &dir).expect_err("files are there");
+        assert!(again.contains("is there already"), "{again}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_name_that_cannot_be_a_crate_is_refused() {
+        for name in ["", "Tenant", "1gate", "tenant_gate", "gate-", "a--b", "r7"] {
+            assert!(new(name, Path::new("/nonexistent")).is_err(), "{name}");
+        }
     }
 
     #[test]

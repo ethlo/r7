@@ -1,0 +1,11 @@
+routes:
+  - id: hello
+    match:
+      - PathPrefix:
+          prefix: /
+    filters:
+      - {{filter}}:
+          header_name: X-Example
+      - ReturnResponse:
+          status: 200
+          body: hello

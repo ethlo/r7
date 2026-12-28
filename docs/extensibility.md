@@ -385,6 +385,16 @@ same `routes.yaml` and has the same stages, but a program in Rust loads no code 
 extension is a crate, compiled into a gateway of your own; the builder image does that without a
 Rust toolchain on your machine.
 
+Start in an empty folder: the builder image writes a plug-in crate with a filter and its tests,
+`plugins.toml`, a Dockerfile, a route to try it on, and an `AGENTS.md` with the rules below for you
+and your coding agent.
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/plugins" ghcr.io/ethlo/r7-builder:main r7-build new tenant-gate
+docker build --target test .    # its tests
+docker build -t my-r7 .          # the image
+```
+
 Every type and method is in the [reference of the `r7` crate](https://r7.ethlo.com/rust/api/r7/),
 built from the source on each change. A filter implements `Filter`, and of its stages those it works in:
 
