@@ -467,9 +467,9 @@ mod tests {
         let mut answers = String::new();
         client.read_to_string(&mut answers).expect("read");
         // The POST's head echoed, then HEAD's answer with a length and no body
-        assert_eq!(answers.matches("HTTP/1.1 200 OK").count(), 2, "{answers}");
+        assert_eq!(answers.matches("HTTP/1.1 200 OK").count(), 2, "{answers:?}");
         let head_length = format!("Content-Length: {}\r\n\r\n", head.len());
-        assert!(answers.ends_with(&head_length), "{answers}");
-        assert!(!answers.contains("abc"), "{answers}");
+        assert!(answers.ends_with(&head_length), "{answers:?}");
+        assert!(!answers.contains("abc"), "{answers:?}");
     }
 }
