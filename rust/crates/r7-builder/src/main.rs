@@ -154,6 +154,12 @@ fn new(name: &str, directory: &Path) -> Result<(), String> {
     if name == "r7" {
         return Err("r7 is the gateway itself, not a plug-in".to_owned());
     }
+    // The workspace a plug-in is tested in has r7's own crates by these names
+    if name.starts_with("r7-") {
+        return Err(format!(
+            "{name}: r7- names r7's own crates; name the plug-in for what it does"
+        ));
+    }
     // The folders beside the crate's own
     if name == "config" {
         return Err("config is the folder of routes.yaml: name the plug-in for what it does".to_owned());
@@ -547,6 +553,8 @@ mod tests {
             "gate-",
             "a--b",
             "r7",
+            "r7-core",
+            "r7-builder",
             "config",
             "type",
             "filter",
