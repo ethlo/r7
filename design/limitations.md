@@ -12,8 +12,6 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
 - **The management port is unauthenticated.** It binds to 127.0.0.1 by default. The container
   images bind it to all interfaces so that a published port works, and keeping it off untrusted
   networks is the operator's job (`docs/config.md`, "Management configuration").
-- **No native image of the JVM gateway** ([`native-image.md`](native-image.md)). The gateway in
-  `rust/` is a native program.
 - **No HTTP/2 in the Rust gateway.** `http.enable_http2: true` is refused.
 - **Regular expressions in the Rust gateway** are read as `java.util.regex` reads them, apart from
   rare corners: `(?i)` and `\b` know letters outside ASCII without `(?u)` and `(?U)`, `$` is the

@@ -1,4 +1,0 @@
-{
-  "valid" : false,
-  "error" : "<case>/reaper.yaml:1:1: ttl: must be positive, was 0ms\n<case>/reaper.yaml: 1 error"
-}

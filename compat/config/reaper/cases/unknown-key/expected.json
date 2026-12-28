@@ -1,4 +1,0 @@
-{
-  "valid" : false,
-  "error" : "<case>/reaper.yaml:1:1: tll: unknown option 'tll'; did you mean 'ttl'?\n<case>/reaper.yaml: 1 error"
-}

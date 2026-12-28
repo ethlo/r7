@@ -15,7 +15,6 @@ WORKDIR /src/rust
 COPY rust/rust-toolchain.toml ./
 RUN rustup toolchain install && rustup component add llvm-tools
 COPY rust ./
-COPY r7-server/src/main/resources/dashboard /src/r7-server/src/main/resources/dashboard
 RUN cargo fetch --locked
 
 # Profile-guided optimisation: r7 is built to count what it does, run as gateway and
