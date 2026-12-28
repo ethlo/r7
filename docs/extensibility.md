@@ -414,10 +414,10 @@ pub fn register(gateway: &mut Gateway) {
     gateway.filter::<BlockToken>();
 }
 
-struct BlockToken(BlockTokenConfig);
+pub struct BlockToken(BlockTokenConfig);
 
 #[derive(Deserialize)]
-struct BlockTokenConfig {
+pub struct BlockTokenConfig {
     token_header: String,
     blocked_token: String,
 }
@@ -533,7 +533,7 @@ fn the_blocked_token_is_refused() {
         TestGateway::upstream()
     );
     let gateway = TestGateway::new().filter::<my_plugin::BlockToken>().start(&routes).expect("routes.yaml");
-    let request = r7::http::Request::get("/").header("X-Key", "stolen").body(Vec::new()).unwrap();
+    let request = r7::http::Request::get("/").header("Host", "app.example.com").header("X-Key", "stolen").body(Vec::new()).unwrap();
     assert_eq!(gateway.request(request).status(), 403);
 }
 ```
@@ -544,7 +544,8 @@ got, which shows what `on_upstream_request` changed, and `journal()` stops the g
 its record as the tailer's JSON lines. A test binary registers one set of filters and predicates,
 as the gateway does. Run the tests against the r7 the builder compiles with a `test` stage, as the
 example's Dockerfile has it: `docker build --target test --output type=cacheonly .` runs `r7-build test`, which tests each
-plug-in that `plugins.toml` lists by `path`.
+plug-in that `plugins.toml` lists by `path`. Each joins r7's workspace for its run, so a plug-in
+there is one crate, without a `[workspace]` of its own.
 
 ### Building the image
 
