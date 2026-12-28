@@ -3,8 +3,18 @@
 </div></details><details class="toggle method-toggle" open><summary><section id="method.route" class="method"><h4 class="code-header">pub fn <a href="#method.route" class="fn">route</a>(&amp;self) -&gt; &amp;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a></h4></section></summary><div class="docblock"><p>The id of the route the request matched.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.request_id" class="method"><h4 class="code-header">pub fn <a href="#method.request_id" class="fn">request_id</a>(&amp;self) -&gt; &amp;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a></h4></section></summary><div class="docblock"><p>The exchange’s id, as the journal has it.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.attachments" class="method"><h4 class="code-header">pub fn <a href="#method.attachments" class="fn">attachments</a>(&amp;mut self) -&gt; &amp;mut Extensions</h4></section></summary><div class="docblock"><p>What filters hand to later ones, by its type, such as the user one of them
-authenticated. Nothing of it is sent or journaled.</p>
-</div></details><details class="toggle method-toggle" open><summary><section id="method.set_attribute" class="method"><h4 class="code-header">pub fn <a href="#method.set_attribute" class="fn">set_attribute</a>(&amp;mut self, name: &amp;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a>, value: &amp;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a>)</h4></section></summary><div class="docblock"><p>Sets an attribute of the exchange’s journal entry.</p>
+authenticated. Nothing of it is sent or journaled. It is an
+[<code>http::Extensions</code>]: a value inserted in <code>on_client_request</code> is there in
+<code>on_upstream_request</code>, the response stage and <a href="struct.Completed.html#method.attachments" title="method r7::Completed::attachments"><code>Completed::attachments</code></a>.</p>
+
+<div class="example-wrap ignore"><a href="#" class="tooltip" title="This example is not tested">ⓘ</a><pre class="rust rust-example-rendered"><code><span class="attr">#[derive(Clone)]
+</span><span class="kw">struct </span>Tenant(String);
+<span class="comment">// on_client_request
+</span>exchange.attachments().insert(Tenant(<span class="string">"tenant-a"</span>.to_owned()));
+<span class="comment">// on_upstream_request
+</span><span class="kw">if let </span><span class="prelude-val">Some</span>(Tenant(name)) = exchange.attachments().get::&lt;Tenant&gt;().cloned() {
+    exchange.set_header(<span class="string">"X-Tenant"</span>, <span class="kw-2">&amp;</span>name);
+}</code></pre></div></div></details><details class="toggle method-toggle" open><summary><section id="method.set_attribute" class="method"><h4 class="code-header">pub fn <a href="#method.set_attribute" class="fn">set_attribute</a>(&amp;mut self, name: &amp;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a>, value: &amp;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a>)</h4></section></summary><div class="docblock"><p>Sets an attribute of the exchange’s journal entry.</p>
 <h5 id="panics"><a class="doc-anchor" href="#panics">§</a>Panics</h5>
 <p>With a character outside ISO-8859-1, which the journal has no room for. The
 request is then answered with 500.</p>
