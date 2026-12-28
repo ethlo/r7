@@ -2,9 +2,11 @@ name: Build and test
 
 on:
   pull_request:
+    branches:
+      - java
   push:
     branches:
-      - main
+      - java
 
 # Nothing by default: each job grants only the permissions it needs.
 permissions:

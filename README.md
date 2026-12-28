@@ -1,5 +1,9 @@
 ![Status](https://img.shields.io/badge/status-pre--release-orange)
 
+> **Archived.** This branch holds the Java implementation of r7 as of v1.0.0-beta.3, its last
+> release (images `ghcr.io/ethlo/r7-gateway`, `r7-tailer` and `r7-reaper` at `1.0.0-beta.3`).
+> It is not maintained. r7 is now written in Rust, on [`main`](https://github.com/ethlo/r7).
+
 # r7: the gateway that remembers every request
 
 When someone asks what a client actually sent you, r7 has the answer. It routes traffic to your
