@@ -1295,11 +1295,12 @@ The management endpoint is read-only (`GET`/`HEAD`; anything else gets `405`) an
 
 What the dashboard shows beyond the configuration itself:
 
+* **Traffic** per route over the `SimpleMetrics` window: the answers of each `interval`, by status class from `1xx` to `5xx`, so redirects and the `101` that opens a WebSocket count as traffic too.
 * **Response time** per route as p50/p95/p99 over the `SimpleMetrics` window (`period`, default 2 minutes), alongside the lifetime average. Percentiles come from a fixed histogram with four buckets per power of two and are reported as the bucket's upper bound, so they read at most 25% high; the window starts empty after a restart.
 * **Reload status** of `routes.yaml`: when the running routes were loaded, and when the most recent edit was rejected. A rejected edit leaves the previous routes running; the dashboard says so but not why, since validation messages can quote configured values - the reason is in the gateway log.
 * **Upstream target health** for routes with a `health_check`, from the moment routes are loaded (see [Health Check](#health-check-health_check)); a hot reload resets it.
 * **Requests no route matched**, which are answered `404` and are not part of any route's figures.
-* **`server.yaml` as in effect**, with every value that differs from the built-in default marked.
+* **`server.yaml` as in effect**, with every value that differs from the built-in default marked and its default beside it.
 * **Gateway health** in the header: the worst status any component reports, with each component that is not `OK` listed under it and linked to its route. This is the roll-up `/health` and `/ready` carry. The header shows `STALE` once the data has stopped changing for 10 seconds.
 * **Component status**: what a route's filters and its upstream report about themselves, as `OK`, `WARN` or `ERROR`. A route with a component in `WARN` or `ERROR` says so in the route list, and the route's page shows each filter's status with its detail and values. `CircuitBreaker` is `ERROR` while open and `WARN` while half-open; `RateLimiter` is `WARN` once it tracks `max_buckets` clients, since it then evicts buckets early and the limit holds less tightly; a health-checked upstream is `WARN` while some of its targets are down and `ERROR` while all are. A custom filter can report its own (`status()`, see [Writing a plug-in](extensibility.md#writing-a-plug-in)).
 

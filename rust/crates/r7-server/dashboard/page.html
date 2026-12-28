@@ -1,2156 +1,1319 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>r7 gateway</title>
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%230E1013'/%3E%3Cpath d='M8 22H29V31H18V52H8Z' fill='%23fff'/%3E%3Cpath d='M33 12H57V21L45 52H34L46 21H33Z' fill='%23FF5A1F'/%3E%3C/svg%3E">    <style>
-    /* ==========================================================================
-       1. THEMING & VARIABLES
-       ========================================================================== */
-    :root {
-        --base-size: 14px;
-        --bg: #0a0a0b;
-        --fg: #e4e4e7;
-        --accent: #FF5A1F;
-        --dim: #a1a1aa;
-        --brighter: #efeef1;
-        --border: #27272a;
-        --border-subtle: rgba(255, 255, 255, 0.05);
-        --border-dotted: rgba(128, 128, 128, 0.3);
-        --row-hover: #18181b;
-        --panel: #111112;
-        --card-bg: #131315;
-    }
-
-    /* ==========================================================================
-       2. GLOBAL & BASE STYLES
-       ========================================================================== */
-    html {
-        font-size: var(--base-size);
-    }
-
-    body {
-        font-family: 'JetBrains Mono', 'Roboto Mono', monospace;
-        background: var(--bg);
-        color: var(--fg);
-        margin: 0;
-        padding: 2.5rem;
-        font-size: 1rem;
-        font-weight: 400;
-        -webkit-font-smoothing: antialiased;
-    }
-
-    pre {
-        background: #09090b;
-        padding: 1rem;
-        color: var(--fg);
-        font-size: 0.8rem;
-        border: 1px solid var(--border);
-        overflow-x: auto;
-        border-radius: 6px;
-    }
-
-    h1 {
-        margin: 0;
-        font-size: 1.2rem;
-        font-weight: 500;
-        letter-spacing: 2px;
-    }
-
-    h1 span {
-        color: var(--accent);
-    }
-
-    /* ==========================================================================
-       3. LAYOUT COMPONENTS
-       ========================================================================== */
-    .container {
-        max-width: 1200px;
-        margin: 0 auto;
-    }
-
-    header {
-        border-bottom: 1px solid var(--border);
-        padding-bottom: 1.5rem;
-        margin-bottom: 2rem;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-    }
-
-    .app-footer {
-        margin-top: 3rem;
-        padding-top: 1.5rem;
-        border-top: 1px solid var(--border);
-        text-align: right;
-        font-size: 0.65rem;
-        color: var(--dim);
-        letter-spacing: 2px;
-        text-transform: uppercase;
-    }
-
-    /* ==========================================================================
-       4. TYPOGRAPHY & UTILITIES
-       ========================================================================== */
-    .sub {
-        font-size: 0.85rem;
-        color: var(--dim);
-        margin-top: 4px;
-    }
-
-    .sum {
-        font-size: 0.85rem;
-        color: var(--brighter);
-        margin-top: 4px;
-    }
-
-    .sys-vitals {
-        color: var(--dim);
-        font-size: 0.9rem;
-        margin-top: 0.5rem;
-    }
-
-    .sys-info {
-        font-size: 0.9rem;
-        color: var(--dim);
-    }
-
-    #sys-version {
-        color: var(--fg);
-        font-weight: 500;
-    }
-
-    .text-muted {
-        opacity: 1;
-    }
-
-    .text-dim {
-        opacity: 0.7;
-    }
-
-    .text-truncate {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .text-nowrap {
-        white-space: nowrap;
-    }
-
-    .text-right {
-        text-align: right;
-    }
-
-    .spacer-sm {
-        height: 6px;
-    }
-
-    .status-indicator {
-        margin-right: 6px;
-    }
-
-    /* Status Colors */
-    .text-warn {
-        color: #ff9800;
-        font-weight: 300;
-    }
-
-    .text-err {
-        color: #ee4444;
-        font-weight: 300;
-    }
-
-    .text-http {
-        color: #00d4ff;
-        font-weight: 300;
-    }
-
-    .text-ws {
-        color: #00ff88;
-        font-weight: 300;
-    }
-
-    .text-4xx {
-        color: rgba(200, 152, 0, 0.7);
-        font-weight: 300;
-    }
-
-    .text-5xx {
-        color: rgba(238, 100, 100, 0.7);
-        font-weight: 300;
-    }
-
-    .text-3xx {
-        color: rgba(50, 150, 255, 0.7);
-        font-weight: 300;
-    }
-
-    .text-2xx {
-        color: rgba(0, 200, 100, 0.7);
-        font-weight: 300;
-    }
-
-    /* ==========================================================================
-       5. TABLE STYLES
-       ========================================================================== */
-    table {
-        width: 100%;
-        border-collapse: collapse;
-    }
-
-    th {
-        text-align: left;
-        font-size: 0.90rem;
-        color: var(--dim);
-        padding: 0.8rem 1rem;
-        border-bottom: 1px solid var(--border);
-        font-weight: 400;
-    }
-
-    td {
-        padding: 0.8rem;
-        border-bottom: 1px solid var(--border);
-        vertical-align: top;
-    }
-
-    th, td {
-        border-right: 1px solid var(--border-subtle);
-    }
-
-    th:last-child, td:last-child {
-        border-right: none;
-    }
-
-    tr.clickable-row {
-        cursor: pointer;
-        transition: background 0.15s ease;
-    }
-
-    tr.clickable-row:hover td {
-        background: var(--row-hover);
-    }
-
-    tr.clickable-row:hover td:first-child {
-        box-shadow: inset 3px 0 0 var(--accent);
-    }
-
-    tr.total-row td {
-        background: var(--card-bg);
-        border-bottom: 1px solid var(--dim);
-        padding-top: 0.8rem;
-        padding-bottom: 0.8rem;
-    }
-
-    .col-route {
-        width: 250px;
-        min-width: 250px;
-        max-width: 250px;
-        padding-right: 15px;
-    }
-
-    /* ==========================================================================
-       6. METRICS UI (Dotted Leaders)
-       ========================================================================== */
-    .metric-row {
-        display: flex;
-        align-items: flex-end;
-        line-height: 1.1;
-        margin: 0;
-        padding-bottom: 2px;
-    }
-
-    .metric-label {
-        opacity: 1;
-    }
-
-    .metric-leader {
-        flex-grow: 1;
-        border-bottom: 1px dotted var(--border-dotted);
-        margin: 0 0.5rem;
-        position: relative;
-        top: -4px;
-    }
-
-    .metric-value {
-        white-space: nowrap;
-    }
-
-    /*
-    ==========================================================================
-    7. VIEW SLIDER (In-Place Transition)
-    ========================================================================== */
-    #view-slider {
-        position: relative;
-        width: 100%;
-        min-height: 400px;
-    }
-
-    .slide-pane {
-        width: 100%;
-        transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease;
-    }
-
-    /* Default State: Table is active, Details are hidden */
-    #pane-table {
-        position: relative;
-        transform: translateX(0);
-        opacity: 1;
-        pointer-events: auto;
-    }
-
-    #pane-details {
-        position: absolute;
-        top: 0;
-        left: 0;
-        transform: translateX(40px);
-        opacity: 0;
-        pointer-events: none;
-    }
-
-    /* Active State: Details are active, Table is hidden */
-    #view-slider.show-details-view #pane-table {
-        position: absolute;
-        top: 0;
-        left: 0;
-        transform: translateX(-40px);
-        opacity: 0;
-        pointer-events: none;
-    }
-
-    #view-slider.show-details-view #pane-details {
-        position: relative;
-        transform: translateX(0);
-        opacity: 1;
-        pointer-events: auto;
-    }
-
-    /* Masonry Grid inside the details pane */
-    #details-live, #details-content {
-        column-width: 360px;
-        column-gap: 1.5rem;
-        padding-bottom: 2rem;
-    }
-
-    /* Prevent column breaks inside cards */
-    .panel-section {
-        background: var(--card-bg);
-        border: 1px solid var(--border);
-        padding: 1.2rem;
-        margin-bottom: 1.5rem;
-        break-inside: avoid;
-        page-break-inside: avoid;
-        overflow: hidden;
-    }
-
-    .panel-header-container {
-        column-span: all;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        border-bottom: 1px solid rgba(128, 128, 128, 0.15);
-        padding-bottom: 0.75rem;
-        margin-bottom: 1.5rem;
-    }
-
-    .panel-title {
-        font-size: 1.05em;
-        font-weight: 500;
-        color: var(--fg);
-        margin: 0;
-        letter-spacing: 1px;
-        display: flex;
-        align-items: baseline;
-        gap: 8px;
-    }
-
-    .panel-subtitle {
-        font-size: 0.9em;
-        color: var(--dim);
-        word-break: break-all;
-        line-height: 1.2;
-    }
-
-    .panel-section-title {
-        font-size: 0.85em;
-        text-transform: uppercase;
-        letter-spacing: 1px;
-        color: var(--brighter);
-        border-bottom: 1px solid rgba(128, 128, 128, 0.3);
-        padding-bottom: 8px;
-        margin-bottom: 16px;
-    }
-
-    /* Convert the close button to a subtle text link */
-    .panel-close-btn {
-        background: transparent;
-        border: none;
-        color: var(--dim);
-        font-family: inherit;
-        font-size: 0.8rem;
-        padding: 4px 8px;
-        cursor: pointer;
-        transition: color 0.2s ease;
-        text-transform: uppercase;
-        letter-spacing: 1px;
-        display: flex;
-        align-items: center;
-        gap: 6px;
-    }
-
-    .panel-close-btn:hover {
-        color: var(--fg);
-        background: transparent;
-    }
-
-    .panel-close-icon {
-        font-size: 1.2em;
-        line-height: 0;
-        position: relative;
-        top: -1px;
-    }
-
-    /* ==========================================================================
-       8. JOURNALING & BADGES
-       ========================================================================== */
-    .pill-group {
-        display: flex;
-        gap: 4px;
-        flex-wrap: wrap;
-        margin-bottom: 8px;
-        font-size: 0.85em
-    }
-
-    .journal-tag {
-        padding: 2px 6px;
-        border-radius: 4px;
-        font-size: 0.85em;
-        background: rgba(128, 128, 128, 0.1);
-        opacity: 0.5;
-        border: 1px solid rgba(128, 128, 128, 0.2);
-        letter-spacing: 1px;
-        transition: all 0.2s ease;
-    }
-
-    [class*="journal-active-"] {
-        opacity: 1;
-        border-color: currentColor;
-    }
-
-    .journal-active-none {
-        color: var(--dim);
-        border-color: var(--dim);
-        background: rgba(161, 161, 170, 0.1);
-    }
-
-    .journal-active-metadata {
-        color: #2dd4bf;
-        border-color: #2dd4bf;
-        background: rgba(45, 212, 191, 0.1);
-    }
-
-    .journal-active-headers {
-        color: #3b82f6;
-        border-color: #3b82f6;
-        background: rgba(59, 130, 246, 0.1);
-    }
-
-    .journal-active-full {
-        color: #a855f7;
-        border-color: #a855f7;
-        background: rgba(168, 85, 247, 0.1);
-    }
-
-    .j-badge {
-        font-weight: 900;
-        display: inline-block;
-        min-width: 14px;
-        text-align: center;
-    }
-
-    .sys-btn {
-        background: transparent;
-        border: 1px solid var(--border);
-        color: var(--dim);
-        padding: 6px 12px;
-        font-family: inherit;
-        font-size: 0.8rem;
-        letter-spacing: 1px;
-        cursor: pointer;
-        border-radius: 4px;
-        transition: all 0.2s ease;
-    }
-
-    .sys-btn:hover {
-        background: var(--card-bg);
-        color: var(--fg);
-        border-color: rgba(128, 128, 128, 0.4);
-    }
-
-    /* ==========================================================================
-       9. OPERATOR SIGNALS
-       ========================================================================== */
-    .banner-warn {
-        display: none;
-        border: 1px solid #ff9800;
-        background: rgba(255, 152, 0, 0.08);
-        color: #ffb74d;
-        padding: 0.8rem 1rem;
-        margin: -1rem 0 1.5rem;
-        font-size: 0.85rem;
-        line-height: 1.5;
-    }
-
-    .banner-warn.visible {
-        display: block;
-    }
-
-    /* The gateway in one word, and the components that make it less than OK */
-    #gateway-health {
-        font-size: 0.85rem;
-        padding: 3px 10px;
-    }
-
-    .health-problems {
-        display: none;
-        margin: -1rem 0 1.5rem;
-        font-size: 0.85rem;
-        line-height: 1.7;
-    }
-
-    .health-problems.visible {
-        display: block;
-    }
-
-    .health-problems a {
-        color: var(--fg);
-        cursor: pointer;
-    }
-
-    .group-heading {
-        column-span: all;
-        font-size: 0.75rem;
-        letter-spacing: 2px;
-        color: var(--dim);
-        margin: 0.5rem 0 1rem;
-    }
-
-    .route-order {
-        color: var(--dim);
-        font-weight: 300;
-        margin-right: 4px;
-    }
-
-    .tag {
-        font-size: 0.7rem;
-        letter-spacing: 1px;
-        padding: 1px 5px;
-        border-radius: 3px;
-        border: 1px solid rgba(128, 128, 128, 0.35);
-        color: var(--dim);
-        vertical-align: middle;
-    }
-
-    .tag-up {
-        color: #2ecc71;
-        border-color: rgba(46, 204, 113, 0.5);
-    }
-
-    .tag-down {
-        color: #ee4444;
-        border-color: rgba(238, 68, 68, 0.6);
-    }
-
-    .tag-warn {
-        color: #ff9800;
-        border-color: rgba(255, 152, 0, 0.6);
-    }
-
-    .filter-item {
-        padding-left: 12px;
-        margin: 6px 0;
-    }
-
-    .filter-name {
-        color: #ccc;
-        font-weight: 300;
-        padding: 2px 6px;
-        border-radius: 4px;
-        display: inline-block;
-    }
-
-    .filter-summary {
-        color: var(--dim);
-        font-size: 0.85em;
-        margin-left: 6px;
-        word-break: break-word;
-    }
-
-    .filter-args {
-        margin: 4px 0 0 6px;
-        font-size: 0.8em;
-        color: var(--dim);
-    }
-
-    .filter-args summary {
-        cursor: pointer;
-        letter-spacing: 1px;
-    }
-
-    .filter-args pre {
-        margin: 4px 0 0;
-        padding: 0.5rem;
-        font-size: 0.95em;
-    }
-
-    .cfg-default {
-        color: var(--dim);
-    }
-
-    .cfg-changed {
-        color: var(--brighter);
-        box-shadow: inset 2px 0 0 var(--accent);
-        padding-left: 6px;
-    }
-
-    .muted-note {
-        font-size: 0.8rem;
-        color: var(--dim);
-        line-height: 1.5;
-        margin-top: 8px;
-    }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>r7 gateway</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%230E1013'/%3E%3Cpath d='M8 22H29V31H18V52H8Z' fill='%23fff'/%3E%3Cpath d='M33 12H57V21L45 52H34L46 21H33Z' fill='%23FF5A1F'/%3E%3C/svg%3E">
+<style>
+/* r7 design tokens: the docs site (docs/stylesheets/custom.css), this page and the config editor
+   share these values. They are copied by hand, so change all three together. */
+:root {
+    --ink: #0a0a0b;
+    --panel: #111112;
+    --raise: #18181b;
+    --border: #27272a;
+    --line: #1f1f22;
+    --text: #e4e4e7;
+    --bright: #fafafa;
+    --dim: #a1a1aa;
+    --faint: #71717a;
+    --orange: #FF5A1F;
+    --ok: #22c55e;
+    --warn: #f5a524;
+    --err: #ef4444;
+    --c1: #22d3ee;
+    --c2: #d4d4d8;
+    --c3: #60a5fa;
+    --c4: #eab308;
+    --c5: #ef4444;
+    --j-metadata: #2dd4bf;
+    --j-headers: #60a5fa;
+    --j-full: #c084fc;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    color-scheme: dark;
+}
+
+* { box-sizing: border-box; min-width: 0; }
+html { font-size: 14px; }
+body {
+    margin: 0;
+    background: var(--ink);
+    color: var(--text);
+    font: 1rem/1.5 var(--sans);
+    -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; }
+code, pre, .mono, .num { font-family: var(--mono); }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dim { color: var(--dim); }
+.faint { color: var(--faint); }
+.ok { color: var(--ok); }
+.warn { color: var(--warn); }
+.err { color: var(--err); }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 0 1.5rem; }
+
+/* Header */
+.top { position: sticky; top: 0; z-index: 5; background: rgba(10, 10, 11, 0.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+.top .wrap { display: flex; align-items: center; gap: 1.5rem; height: 56px; }
+.brand { display: flex; align-items: center; gap: 0.55rem; text-decoration: none; }
+/* The mark from docs/assets/r7.svg, inline: the page loads nothing else */
+.brand .logo { width: 30px; height: 30px; display: block; }
+.brand .name { font: 0.85rem var(--mono); color: var(--dim); letter-spacing: 1px; }
+.tabs { display: flex; gap: 0.25rem; }
+.tabs a { text-decoration: none; color: var(--dim); padding: 0.4rem 0.75rem; border-radius: 6px; font-size: 0.95rem; }
+.tabs a:hover { color: var(--text); background: var(--raise); }
+.tabs a[aria-current="page"] { color: var(--bright); background: var(--raise); }
+.status { margin-left: auto; display: flex; align-items: center; gap: 1rem; }
+.live { display: flex; align-items: center; gap: 0.45rem; font-size: 0.85rem; color: var(--dim); }
+.live i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.live.on i { background: var(--ok); box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.15); }
+.live.stale i { background: var(--warn); }
+.live.off i { background: var(--err); }
+.meta { color: var(--faint); font-size: 0.85rem; padding: 0.9rem 0 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
+.meta b { color: var(--dim); font-weight: 400; font-family: var(--mono); }
+
+/* Pills, dots, chips */
+.pill { display: inline-flex; align-items: center; gap: 0.4rem; font: 600 0.75rem/1 var(--mono); letter-spacing: 0.5px; padding: 0.35rem 0.6rem; border-radius: 999px; border: 1px solid var(--border); color: var(--dim); white-space: nowrap; }
+.pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pill.ok { color: var(--ok); border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.06); }
+.pill.warn { color: var(--warn); border-color: rgba(245, 165, 36, 0.4); background: rgba(245, 165, 36, 0.07); }
+.pill.err { color: var(--err); border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.08); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--border); flex: none; }
+.dot.ok { background: var(--ok); }
+.dot.warn { background: var(--warn); }
+.dot.err { background: var(--err); }
+.dot.hollow { background: none; border: 1.5px solid var(--faint); }
+.chip { display: inline-block; font: 0.75rem/1.4 var(--mono); padding: 0 0.4rem; border-radius: 4px; border: 1px solid var(--border); color: var(--dim); white-space: nowrap; }
+.jl { display: inline-block; font: 600 0.72rem/1.5 var(--mono); width: 1.5em; text-align: center; border-radius: 3px; color: var(--faint); background: var(--raise); }
+.jl.metadata { color: var(--j-metadata); background: rgba(45, 212, 191, 0.1); }
+.jl.headers { color: var(--j-headers); background: rgba(96, 165, 250, 0.1); }
+.jl.full { color: var(--j-full); background: rgba(192, 132, 252, 0.12); }
+
+/* Problems */
+.alerts { margin-top: 1rem; border: 1px solid var(--border); border-left: 3px solid var(--warn); background: var(--panel); border-radius: 8px; }
+.alerts.has-err { border-left-color: var(--err); }
+.alerts:empty { display: none; }
+.alert { display: grid; grid-template-columns: 5rem minmax(0, 11rem) minmax(0, 1fr); gap: 0.4rem 1rem; align-items: baseline; padding: 0.6rem 1rem; border-top: 1px solid var(--line); }
+.alert:first-child { border-top: 0; }
+.alert .where { font-family: var(--mono); font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alert .where a { text-decoration: none; border-bottom: 1px dotted var(--faint); }
+.alert .what { color: var(--dim); }
+.alert .what b { color: var(--text); font-weight: 500; }
+
+/* Sections and cards */
+main { padding: 1.25rem 0 3rem; transition: opacity 0.3s; }
+body.offline main { opacity: 0.45; }
+h1 { font: 600 1.6rem/1.2 var(--mono); margin: 0; color: var(--bright); word-break: break-all; }
+h2 { font-size: 0.95rem; font-weight: 600; margin: 0 0 0.75rem; color: var(--bright); display: flex; align-items: baseline; gap: 0.6rem; }
+h2 small { font-weight: 400; color: var(--faint); font-size: 0.85rem; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 1.1rem 1.2rem; }
+.grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); align-items: start; margin-top: 1rem; }
+.stack > * + * { margin-top: 1rem; }
+.masonry { columns: 380px; column-gap: 1rem; margin-top: 1rem; }
+.masonry > .card { break-inside: avoid; margin-bottom: 1rem; }
+.note { color: var(--faint); font-size: 0.85rem; margin: 0.75rem 0 0; }
+.banner { margin-top: 1rem; padding: 0.7rem 1rem; border-radius: 8px; border: 1px solid rgba(245, 165, 36, 0.4); background: rgba(245, 165, 36, 0.06); color: #fcd9a0; }
+
+/* Key figures */
+.kpis { display: grid; gap: 1px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); background: var(--border); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-top: 1rem; }
+.kpi { background: var(--panel); padding: 0.9rem 1.1rem; text-decoration: none; display: block; }
+a.kpi:hover { background: var(--raise); }
+.kpi .label { color: var(--dim); font-size: 0.85rem; }
+.kpi .value { font: 500 1.65rem/1.25 var(--mono); color: var(--bright); font-variant-numeric: tabular-nums; white-space: nowrap; margin-top: 0.15rem; }
+.kpi .value.warn { color: var(--warn); }
+.kpi .value.err { color: var(--err); }
+.kpi .value small { font-size: 0.55em; color: var(--dim); font-weight: 400; margin-left: 0.15em; }
+.kpi .sub { color: var(--faint); font-size: 0.8rem; margin-top: 0.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Charts */
+.chart { position: relative; height: 190px; margin-top: 0.25rem; }
+.chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.chart .tip { position: absolute; top: 0; pointer-events: none; background: var(--raise); border: 1px solid var(--border); border-radius: 6px; padding: 0.4rem 0.6rem; font: 0.8rem/1.5 var(--mono); white-space: nowrap; display: none; z-index: 2; }
+.chart .cross { position: absolute; top: 0; bottom: 18px; width: 1px; background: rgba(255, 255, 255, 0.25); pointer-events: none; display: none; }
+.legend { margin-left: auto; display: flex; gap: 0.9rem; font-size: 0.8rem; color: var(--dim); font-weight: 400; }
+.legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 0.35rem; }
+.legend i.dash { background: repeating-linear-gradient(90deg, var(--orange) 0 3px, transparent 3px 5px); }
+
+/* Route table */
+.routes { width: 100%; border-collapse: collapse; }
+.routes th { text-align: left; font-weight: 400; font-size: 0.8rem; color: var(--faint); padding: 0 0.75rem 0.6rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.routes td { padding: 0.65rem 0.75rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.routes .r { text-align: right; }
+.routes tbody tr.route { cursor: pointer; }
+.routes tbody tr.route:hover td { background: var(--raise); }
+.routes tbody tr.route:hover td:first-child { box-shadow: inset 2px 0 0 var(--orange); }
+.routes tr.group td { padding: 1rem 0.75rem 0.4rem; border-bottom: 1px solid var(--line); color: var(--faint); font-size: 0.85rem; }
+.routes tr.group b { color: var(--dim); font: 500 0.85rem var(--mono); margin-right: 0.6rem; }
+.routes tr.in-group td:first-child { padding-left: 1.5rem; }
+.rname { display: flex; align-items: center; gap: 0.6rem; }
+.rname .id { font-family: var(--mono); color: var(--bright); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rname .ord { font: 0.8rem var(--mono); color: var(--faint); }
+.rmatch { color: var(--faint); font-size: 0.82rem; margin-left: 1.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 22rem; }
+.spark { display: block; width: 140px; height: 30px; }
+.targets { display: inline-flex; gap: 3px; vertical-align: middle; margin-right: 0.4rem; }
+.unmeasured { color: var(--faint); font-size: 0.85rem; }
+@media (max-width: 1100px) { .routes .opt { display: none; } }
+@media (max-width: 760px) { .routes .opt2 { display: none; } .wrap { padding: 0 1rem; } .tabs a { padding: 0.4rem 0.5rem; } .brand .name { display: none; } }
+
+/* Key/value rows */
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); }
+.kv > div { padding: 0.32rem 0; border-bottom: 1px solid var(--line); }
+.kv .k { white-space: nowrap; padding-right: 1.5rem; }
+.kv > div:nth-last-child(-n+2) { border-bottom: 0; }
+.kv .k { color: var(--dim); }
+.kv .v { font-family: var(--mono); text-align: right; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kv .sep { grid-column: 1 / -1; padding: 0.9rem 0 0.2rem; border: 0; color: var(--faint); font-size: 0.8rem; }
+.kv .changed { color: var(--bright); }
+.kv .k.changed::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--orange); margin-right: 0.5rem; vertical-align: middle; }
+.kv .def { display: block; color: var(--faint); font: 0.78rem var(--mono); margin-left: 1rem; }
+body.changed-only .kv .same { display: none; }
+
+/* Bars */
+.bars { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.35rem 0.75rem; align-items: center; }
+.bars .code { font-family: var(--mono); }
+.bars .track { height: 6px; background: var(--raise); border-radius: 3px; overflow: hidden; }
+.bars .fill { height: 100%; background: var(--c2); border-radius: 3px; }
+.bars .fill.c3 { background: #60a5fa; }
+.bars .fill.c4 { background: var(--c4); }
+.bars .fill.c5 { background: var(--c5); }
+.bars .n { font-family: var(--mono); color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
+.meter { height: 6px; background: var(--raise); border-radius: 3px; overflow: hidden; margin: 0.35rem 0 0.2rem; }
+.meter > div { height: 100%; background: var(--c2); }
+
+/* Request path */
+.lane { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 0.75rem; padding: 0.55rem 0; border-top: 1px solid var(--line); align-items: baseline; }
+.lane:first-of-type { border-top: 0; }
+.lane .when { color: var(--dim); font-size: 0.85rem; }
+.lane .when span { font-family: var(--mono); color: var(--faint); margin-right: 0.4rem; }
+.steps { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.step { display: inline-flex; align-items: center; gap: 0.4rem; font: 0.85rem/1.6 var(--mono); padding: 0.1rem 0.55rem; border-radius: 5px; background: var(--raise); border: 1px solid var(--border); white-space: nowrap; }
+.step small { color: var(--faint); font-size: 0.8em; }
+.lane.upstream .step { border-color: rgba(255, 90, 31, 0.35); background: rgba(255, 90, 31, 0.05); }
+.filters { list-style: none; margin: 0; padding: 0; counter-reset: f; }
+.filters li { padding: 0.6rem 0; border-top: 1px solid var(--line); }
+.filters li:first-child { border-top: 0; padding-top: 0; }
+.filters .head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.filters .head::before { counter-increment: f; content: counter(f); font: 0.8rem var(--mono); color: var(--faint); width: 1.4rem; }
+.filters .fname { font-family: var(--mono); color: var(--bright); }
+.filters .desc { color: var(--dim); font-size: 0.88rem; margin: 0.15rem 0 0 1.9rem; word-break: break-word; }
+.filters details { margin: 0.3rem 0 0 1.9rem; }
+summary { cursor: pointer; color: var(--dim); font-size: 0.85rem; }
+summary:hover { color: var(--text); }
+pre { background: var(--ink); border: 1px solid var(--border); border-radius: 6px; padding: 0.6rem 0.75rem; font-size: 0.82rem; overflow-x: auto; margin: 0.4rem 0 0; color: var(--text); }
+
+/* Match tree and journal */
+.tree { font: 0.88rem/1.7 var(--mono); }
+.tree .node { padding-left: 1rem; border-left: 1px solid var(--border); margin-left: 0.3rem; }
+.tree .name { color: var(--bright); }
+.tree .arg { color: var(--dim); margin-left: 0.5rem; }
+.levels { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; font: 0.78rem/1 var(--mono); }
+.levels span { padding: 0.35rem 0.55rem; color: var(--faint); border-left: 1px solid var(--border); }
+.levels span:first-child { border-left: 0; }
+.levels span.on.none { color: var(--text); background: var(--raise); }
+.levels span.on.metadata { color: var(--j-metadata); background: rgba(45, 212, 191, 0.1); }
+.levels span.on.headers { color: var(--j-headers); background: rgba(96, 165, 250, 0.1); }
+.levels span.on.full { color: var(--j-full); background: rgba(192, 132, 252, 0.12); }
+.jrow { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.6rem; }
+.jrow .lbl { width: 5.5rem; color: var(--dim); }
+.rule { padding: 0.5rem 0; border-top: 1px solid var(--line); font-size: 0.88rem; }
+.rule code { color: var(--dim); font-size: 0.82rem; word-break: break-all; }
+
+/* Detail header */
+.crumbs { color: var(--faint); font-size: 0.9rem; margin-bottom: 0.5rem; }
+.crumbs a { text-decoration: none; color: var(--dim); }
+.crumbs a:hover { color: var(--text); }
+.title { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.title .ord { font: 1.1rem var(--mono); color: var(--faint); }
+.subtitle { color: var(--dim); margin-top: 0.35rem; font-size: 0.92rem; }
+.toolbar { display: flex; align-items: center; gap: 1rem; margin-top: 1rem; color: var(--dim); font-size: 0.9rem; }
+.toolbar label { display: inline-flex; align-items: center; gap: 0.45rem; cursor: pointer; }
+.toolbar input { accent-color: var(--orange); width: 16px; height: 16px; }
+
+footer { border-top: 1px solid var(--border); color: var(--faint); font-size: 0.8rem; padding: 1.25rem 0 2rem; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; }
+footer b { font: 400 0.8rem var(--mono); color: var(--dim); }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
-
-<div class="container" id="main-container">
-    <header>
-        <div>
-            <h1>r<span>7</span> GATEWAY</h1>
-            <div class="sys-vitals" id="sys-vitals">UPTIME: -- | SYS: -- | ROUTES: -- | DISK: --</div>
+<header class="top">
+    <div class="wrap">
+        <a class="brand" href="#" title="r7 gateway"><svg class="logo" viewBox="0 0 64 64" role="img" aria-label="r7"><path d="M8 22H29V31H18V52H8Z" fill="#FFFFFF"/><path d="M33 12H57V21L45 52H34L46 21H33Z" fill="#FF5A1F"/></svg><span class="name">gateway</span></a>
+        <nav class="tabs">
+            <a href="#" data-tab="overview">Overview</a>
+            <a href="#/system" data-tab="system">System</a>
+            <a href="#/config" data-tab="config">Configuration</a>
+        </nav>
+        <div class="status">
+            <span class="pill" id="health" title="The worst any filter, upstream or the journal reports">--</span>
+            <span class="live" id="live"><i></i><span>Connecting</span></span>
         </div>
-        <div style="display: flex; gap: 20px; align-items: center;">
-            <span class="tag" id="gateway-health" title="The worst any filter or upstream reports">--</span>
-            <button class="sys-btn" data-action="config">CONFIG</button>
-            <div class="sys-info" id="last-update">CONNECTING...</div>
-        </div>
-    </header>
-
-    <div class="health-problems" id="health-problems"></div>
-    <div class="banner-warn" id="reload-banner"></div>
-
-    <div id="view-slider">
-
-        <div id="pane-table" class="slide-pane">
-            <table id="route-table">
-                <thead>
-                <tr>
-                    <th class="col-route">ROUTE</th>
-                    <th class="col-active">STATUS</th>
-                    <th class="col-totals">TOTALS</th>
-                    <th class="col-ingress">INGRESS / EGRESS</th>
-                    <th class="col-journal">JOURNAL</th>
-                </tr>
-                </thead>
-                <tbody id="view"></tbody>
-            </table>
-        </div>
-
-        <div id="pane-details" class="slide-pane">
-            <!-- Live figures are redrawn every poll; configuration only when the view opens or the
-                 config changes, so it can be selected, copied and expanded without being wiped. -->
-            <div id="details-live"></div>
-            <div id="details-content"></div>
-        </div>
-
     </div>
+</header>
 
-    <footer class="app-footer">
-        r7 GATEWAY // SYS: <span id="sys-version">--</span> // ROUTES: <span id="routes-version">--</span>
-    </footer>
+<div class="wrap">
+    <div class="meta" id="meta"></div>
+    <div class="alerts" id="alerts"></div>
+    <main id="main"></main>
 </div>
 
+<footer>
+    <div class="wrap">
+        <span>r7 <b id="f-version">--</b></span>
+        <span>routes.yaml <b id="f-routes">--</b></span>
+        <span>Refreshes every 2 s from this port's status JSON</span>
+    </div>
+</footer>
+
 <script>
-    const FRACTION_DIGITS = 2;
+{
+    // Everything below builds HTML strings from what the gateway reports: route ids, predicate and
+    // filter summaries, upstream URLs, configuration values. Those come from routes.yaml and
+    // server.yaml, and may be written by people other than those viewing this page, so every such
+    // value goes through esc() before it becomes markup or an attribute. Numbers and the page's
+    // own markup do not need it. Secrets reach this page already masked as ****** by the gateway.
+    const esc = (value) => String(value ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/`/g, '&#96;');
+
+    const $ = (id) => document.getElementById(id);
     const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const HEALTH_CLASS = {OK: 'ok', WARN: 'warn', ERROR: 'err', STALE: 'warn', UNKNOWN: 'err'};
+    const RANK = {OK: 0, WARN: 1, ERROR: 2};
+    const LEVELS = ['NONE', 'METADATA', 'HEADERS', 'FULL'];
+    // The server renders every 2 s; a rendered_at that stops moving means its housekeeping has
+    // stalled, which /health reports as DOWN. Compared with the last change seen rather than the
+    // browser's clock, which need not agree with the gateway's.
+    const STALE_AFTER_MS = 10000;
+    // Without SimpleMetrics in its chain (root, group or route) a route's figures stand still:
+    // zeros, or whatever was counted before it was removed. Either would read as "no traffic".
+    const NOT_MEASURED = 'Not measured: add the SimpleMetrics filter to this route, its group or the root filters.';
 
-    let previousGcTime = null;
-    let lastGcDelta = 0;
-    let lastGcChangeAt = null;
+    // ---------------------------------------------------------------------------------------
+    // Formatting
+    // ---------------------------------------------------------------------------------------
+    const unitIndex = (b) => (!b ? 0 : Math.min(Math.floor(Math.log(b) / Math.log(1024)), UNITS.length - 1));
 
-    // Renders a recency-based GC activity indicator instead of an instantaneous "ms/s" rate,
-    // which reads as permanently "+0 ms/s" (and therefore looks broken/frozen) with modern
-    // low-pause collectors like ZGC that rarely accumulate measurable collection time between
-    // polls. Ticks every second the details panel is open, so it visibly stays "live" even
-    // when no new collection has happened.
-    function formatGcActivity() {
-        if (lastGcChangeAt == null) return '<span class="text-dim">NO GC YET</span>';
-        const secsAgo = Math.max(0, Math.round((performance.now() - lastGcChangeAt) / 1000));
-        const cls = lastGcDelta > 200 ? 'text-err' : (lastGcDelta > 50 ? 'text-warn' : 'text-dim');
-        return `<span class="${cls}">+${lastGcDelta} ms, ${secsAgo}s AGO</span>`;
+    function bytes(b) {
+        if (!b) return '0 B';
+        const i = unitIndex(b);
+        const v = b / Math.pow(1024, i);
+        return (i === 0 ? v : v.toFixed(v < 10 ? 2 : v < 100 ? 1 : 0)) + ' ' + UNITS[i];
     }
 
-    function getUnitIndex(b) {
-        if (b === 0 || b == null) return 0;
-        return Math.min(Math.floor(Math.log(b) / Math.log(1024)), UNITS.length - 1);
+    function compact(n) {
+        if (!n) return '0';
+        if (n < 10000) return Math.round(n).toLocaleString();
+        return new Intl.NumberFormat(undefined, {notation: 'compact', maximumFractionDigits: 1}).format(n);
     }
 
-    function formatBytes(b, forceUnitIndex = -1) {
-        const i = forceUnitIndex >= 0 ? forceUnitIndex : getUnitIndex(b);
-        if (b === 0 || b == null) {
-            return forceUnitIndex >= 0 ? '0.00 ' + UNITS[i] : '0 B';
-        }
-        return (b / Math.pow(1024, i)).toFixed(FRACTION_DIGITS) + ' ' + UNITS[i];
+    function rate(perSec) {
+        if (!perSec) return '0';
+        if (perSec < 10) return perSec.toFixed(1);
+        return compact(Math.round(perSec));
     }
 
-    function getPressureClass(used, max) {
-        if (!max || max <= 0) return '';
-        const ratio = used / max;
-        if (ratio >= 0.90) return 'text-err';
-        if (ratio >= 0.80) return 'text-warn';
-        return '';
+    // Durations arrive as a config file writes them: a whole number and one unit ("30s",
+    // "1500ms", "2m"), in ns when finer than a millisecond (an average latency).
+    const DURATION_UNIT_MS = {ns: 1e-6, us: 1e-3, ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000};
+
+    function durationMs(text) {
+        const m = typeof text === 'string' && text.match(/^(-?\d+)(ns|us|ms|s|m|h|d)$/);
+        return m ? Number(m[1]) * DURATION_UNIT_MS[m[2]] : 0;
     }
 
-    function formatCompact(num) {
-        if (num === 0 || num == null) return '0';
-        return new Intl.NumberFormat(window.locale, {
-            notation: 'compact',
-            minimumFractionDigits: 1,
-            maximumFractionDigits: 1
-        }).format(num);
-    }
-
-    function formatUptime(text) {
-        const ms = text ? parseDurationMs(text) : -1;
+    function uptime(text) {
+        const ms = durationMs(text);
         // Uptime is measured on the wall clock, which can be set back
-        if (ms < 0) return "--";
-        const totalSeconds = Math.floor(ms / 1000);
-        const days = Math.floor(totalSeconds / 86400);
-        const h = String(Math.floor((totalSeconds % 86400) / 3600)).padStart(2, '0');
-        const m = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, '0');
-        const s = String(totalSeconds % 60).padStart(2, '0');
-
-        return `${days > 0 ? days + 'd ' : ''}${h}:${m}:${s}`;
+        if (ms < 0 || !text) return '--';
+        const s = Math.floor(ms / 1000);
+        const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+        if (d > 0) return `${d}d ${h}h`;
+        if (h > 0) return `${h}h ${m}m`;
+        return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
     }
 
-    // Durations arrive as a config file writes them: a whole number and one unit ("30s", "1500ms",
-    // "2m"), in ns when finer than a millisecond (an average latency).
-    const DURATION_UNIT_MS = {ns: 1e-6, ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000};
-
-    function parseDurationMs(text) {
-        if (typeof text !== 'string') return 0;
-        const match = text.match(/^(-?\d+)(ns|ms|s|m|h|d)$/);
-        if (match) return Number(match[1]) * DURATION_UNIT_MS[match[2]];
-        // ISO-8601, as a gateway before this page's version writes it: a page left open across
-        // a rollback keeps working
-        // (Java writes a negative one with signed parts, PT-5S or PT-1M-30S)
-        const iso = text.match(/^(-)?PT(?:(-?[\d.]+)H)?(?:(-?[\d.]+)M)?(?:(-?[\d.]+)S)?$/);
-        if (!iso) return 0;
-        const ms = (parseFloat(iso[2] || '0') * 3600 + parseFloat(iso[3] || '0') * 60 + parseFloat(iso[4] || '0')) * 1000;
-        return iso[1] ? -ms : ms;
-    }
-
-    // A configured size as the file spells it; a plain number of bytes, as a gateway before this
-    // page's version writes it, is formatted. Escaped either way, as any value put into HTML.
-    function formatSize(size) {
-        return esc(typeof size === 'number' ? formatBytes(size) : size);
-    }
-
-    // A configured duration is shown as the file spells it, escaped as any value put into HTML.
-    function formatDuration(text) {
-        return text ? esc(text) : '--';
-    }
-
-    // Latency percentiles arrive in microseconds as histogram bucket upper bounds - accurate to
-    // within 25% - so they are shown to two significant figures, not as false precision.
-    function formatMicros(us) {
+    // Latency percentiles arrive in microseconds as histogram bucket upper bounds, accurate to
+    // within 25%, so they are shown to two significant figures, not as false precision.
+    function micros(us) {
         if (!us) return '--';
-        if (us < 1000) return `${us}µs`;
+        if (us < 1000) return `${us} µs`;
         if (us < 1000000) {
             const ms = us / 1000;
-            return (ms < 10 ? ms.toFixed(1) : Math.round(ms)) + 'ms';
+            return (ms < 10 ? ms.toFixed(1) : Math.round(ms)) + ' ms';
         }
-        return (us / 1000000).toFixed(1) + 's';
+        return (us / 1000000).toFixed(1) + ' s';
     }
 
-    function latencyClass(us) {
-        if (us >= 1000000) return 'text-err';
-        if (us >= 250000) return 'text-warn';
-        return '';
+    const latencyClass = (us) => (us >= 1000000 ? 'err' : us >= 250000 ? 'warn' : '');
+
+    function millis(ms) {
+        if (!ms) return '0 ms';
+        return ms < 10 ? ms.toFixed(2) + ' ms' : ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(2) + ' s';
     }
 
-    function parseTimestamp(iso) {
-        if (!iso || iso === "1970-01-01T00:00:00Z") return 0;
-        return new Date(iso).getTime();
-    }
+    const timestamp = (iso) => (!iso || iso === '1970-01-01T00:00:00Z' ? 0 : new Date(iso).getTime());
 
-    function timeAgo(ts) {
-        const time = typeof ts === 'string' ? parseTimestamp(ts) : ts;
-        if (!time || time === 0) return 'NEVER';
-        const diff = Math.floor((Date.now() - time) / 1000);
-        if (diff < 2) return 'NOW';
-        if (diff < 60) return `${diff}s AGO`;
-
-        const m = Math.floor(diff / 60);
-        if (m < 60) return `${m}m AGO`;
-
+    function ago(ts) {
+        const t = typeof ts === 'string' ? timestamp(ts) : ts;
+        if (!t) return 'never';
+        const s = Math.floor((Date.now() - t) / 1000);
+        if (s < 2) return 'now';
+        if (s < 60) return `${s}s ago`;
+        const m = Math.floor(s / 60);
+        if (m < 60) return `${m}m ago`;
         const h = Math.floor(m / 60);
-        if (h < 24) return `${h}h AGO`;
-
-        return `${Math.floor(h / 24)}d AGO`;
+        return h < 24 ? `${h}h ago` : `${Math.floor(h / 24)}d ago`;
     }
 
-    function sumStatuses(statusObj, min, max) {
-        if (!statusObj) return 0;
+    const localTime = (iso) => (iso ? new Date(iso).toLocaleString() : '--');
+
+    function pct(part, total) {
+        if (!total) return '--';
+        const p = (part / total) * 100;
+        if (p === 0) return '0%';
+        return p < 0.1 ? '<0.1%' : p < 10 ? p.toFixed(1) + '%' : Math.round(p) + '%';
+    }
+
+    const errorClass = (part, total) => (!total || !part ? '' : part / total >= 0.05 ? 'err' : 'warn');
+
+    function sumStatuses(statuses, min, max) {
         let sum = 0;
-        for (const [code, count] of Object.entries(statusObj)) {
+        for (const [code, count] of Object.entries(statuses || {})) {
             const c = parseInt(code, 10);
             if (c >= min && c <= max) sum += count;
         }
         return sum;
     }
 
-    // The sparkline window ("the last 2m") is what "currently" means on this page: lifetime
-    // totals are persisted across restarts and stop moving once they are large.
-    function windowSeconds(sparkline) {
-        const meta = sparkline?.metadata;
-        if (!meta) return 0;
-        return meta.capacity * (parseDurationMs(meta.interval) / 1000);
-    }
+    // ---------------------------------------------------------------------------------------
+    // The window: what "now" means on this page. Lifetime totals are kept across restarts and
+    // stop moving once they are large; the window (answers per interval, by status class) does
+    // not.
+    // ---------------------------------------------------------------------------------------
+    const CLASSES = ['informational', 'success', 'redirection', 'client_error', 'server_error'];
 
-    function windowLabel(sparkline) {
-        const secs = windowSeconds(sparkline);
-        if (!secs) return '--';
-        return secs >= 60 && secs % 60 === 0 ? `${secs / 60}m` : `${Math.round(secs)}s`;
-    }
-
-    // The sparkline only buckets 2xx, 4xx and 5xx (see SparklineRingBuffer), so window
-    // percentages are shares of those - 1xx/3xx are not part of the denominator.
-    function windowStats(sparkline) {
-        const sum = (arr) => (arr || []).reduce((a, v) => a + (v || 0), 0);
-        const s2 = sum(sparkline?.success);
-        const s4 = sum(sparkline?.client_error);
-        const s5 = sum(sparkline?.server_error);
-        const total = s2 + s4 + s5;
-        const secs = windowSeconds(sparkline);
+    function windowOf(spark) {
+        const meta = spark?.metadata;
+        const intervalS = meta ? durationMs(meta.interval) / 1000 : 0;
+        const seconds = meta ? meta.capacity * intervalS : 0;
+        const sum = (a) => (a || []).reduce((x, v) => x + (v || 0), 0);
+        const [s1, s2, s3, s4, s5] = CLASSES.map(k => sum(spark?.[k]));
+        const total = s1 + s2 + s3 + s4 + s5;
+        const label = !seconds ? '--' : seconds >= 60 && seconds % 60 === 0 ? `${seconds / 60}m` : `${Math.round(seconds)}s`;
         return {
-            total, s2, s4, s5,
-            pct4: total > 0 ? (s4 / total) * 100 : 0,
-            pct5: total > 0 ? (s5 / total) * 100 : 0,
-            avgRps: secs > 0 ? total / secs : 0
+            s1, s2, s3, s4, s5, total, seconds, intervalS, label,
+            perSec: seconds ? total / seconds : 0,
+            nowPerSec: spark ? CLASSES.reduce((a, k) => a + (spark[`${k}_rate`] || 0), 0) : 0
         };
     }
 
-    function formatPct(pct, total) {
-        if (!total) return '--';
-        if (pct === 0) return '0%';
-        return pct < 0.1 ? '<0.1%' : pct.toFixed(1) + '%';
+    // The gateway's sparkline is the sum of every route's, a route removed by a reload included
+    // until its window has passed. Routes share one window when they share the root
+    // SimpleMetrics, which is the common setup; when they don't, the chart sums the routes on
+    // the window (buckets and interval) most of them have, and the current rate counts every route.
+    function combinedSpark(metrics) {
+        const sparks = metrics.map(m => m.sparkline_data).filter(s => s?.success?.length);
+        if (!sparks.length) return null;
+        const shape = (s) => `${s.success.length}|${s.metadata?.interval}`;
+        const counts = new Map();
+        for (const s of sparks) counts.set(shape(s), (counts.get(shape(s)) || 0) + 1);
+        const common = [...counts].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+        const first = sparks.find(s => shape(s) === common);
+        const n = first.success.length;
+        const out = {metadata: first.metadata};
+        CLASSES.forEach(k => { out[k] = new Array(n).fill(0); out[`${k}_rate`] = 0; });
+        for (const s of sparks) {
+            for (const k of CLASSES) {
+                out[`${k}_rate`] += s[`${k}_rate`] || 0;
+                if (shape(s) !== common) continue;
+                for (let i = 0; i < n; i++) out[k][i] += (s[k] || [])[i] || 0;
+            }
+        }
+        return out;
     }
 
-    function errorPctClass(pct) {
-        if (pct >= 5) return 'text-err';
-        if (pct > 0) return 'text-warn';
-        return '';
+    // ---------------------------------------------------------------------------------------
+    // Charts: inline SVG, the answers of each interval stacked by class, p99 on its own scale
+    // ---------------------------------------------------------------------------------------
+    // Bottom to top: 2xx, then 1xx and 3xx, then the errors, so trouble sits on top
+    const BANDS = [
+        ['success', 'rgba(212,212,216,0.12)'],
+        ['informational', 'rgba(34,211,238,0.45)'],
+        ['redirection', 'rgba(96,165,250,0.45)'],
+        ['client_error', 'rgba(234,179,8,0.55)'],
+        ['server_error', 'rgba(239,68,68,0.55)']
+    ];
+
+    // A window of one bucket (period equal to interval) draws as a level band across the chart
+    const widen = (spark) => Object.fromEntries(Object.entries(spark)
+        .map(([k, v]) => [k, Array.isArray(v) && v.length === 1 ? [v[0], v[0]] : v]));
+
+    function stackedPaths(spark, w, h, top = 0) {
+        if ((spark.success || []).length === 1) spark = widen(spark);
+        const n = (spark.success || []).length;
+        if (n < 2) return {paths: '', max: 0};
+        const series = BANDS.map(([k]) => Array.from({length: n}, (_, i) => (spark[k] || [])[i] || 0));
+        const totals = Array.from({length: n}, (_, i) => series.reduce((a, s) => a + s[i], 0));
+        const max = Math.max(...totals);
+        if (!max) return {paths: '', max: 0};
+        const scale = (max * 1.1);
+        const x = (i) => (i / (n - 1)) * w;
+        const y = (v) => top + (h - top) - (v / scale) * (h - top);
+        const line = (vals) => {
+            let d = `M${x(0)},${y(vals[0]).toFixed(1)}`;
+            for (let i = 1; i < n; i++) d += `L${x(i).toFixed(1)},${y(vals[i]).toFixed(1)}`;
+            return d;
+        };
+        const band = (lo, hi, fill) => {
+            let d = line(hi);
+            for (let i = n - 1; i >= 0; i--) d += `L${x(i).toFixed(1)},${y(lo[i]).toFixed(1)}`;
+            return `<path d="${d}Z" fill="${fill}"/>`;
+        };
+        // A band for each class that has any answers, one line along the top: the total
+        let lo = new Array(n).fill(0), paths = '';
+        series.forEach((s, b) => {
+            if (b > 0 && !s.some(v => v)) return;
+            const hi = lo.map((v, i) => v + s[i]);
+            paths += band(lo, hi, BANDS[b][1]);
+            lo = hi;
+        });
+        paths += `<path d="${line(lo)}" fill="none" stroke="rgba(228,228,231,0.8)" stroke-width="1.25" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+        return {paths, max};
     }
 
-    const mRow = (label, primaryValue, isSum = false, valueClass = '', secondaryValue = null) => {
-        const valContainer = secondaryValue !== null
-            ? `<div style="display: flex; justify-content: flex-end; gap: 1.25rem; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap;">
-                 <span class="${valueClass}">${primaryValue}</span>
-                 <span class="${valueClass}">${secondaryValue}</span>
-               </div>`
-            : `<div style="display: block; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap;">
-                 <span class="${valueClass}">${primaryValue}</span>
-               </div>`;
+    function sparkSvg(spark) {
+        const w = 140, h = 30;
+        const {paths} = spark ? stackedPaths(spark, w, h, 2) : {paths: ''};
+        const base = `<line x1="0" y1="${h - 0.5}" x2="${w}" y2="${h - 0.5}" stroke="#27272a"/>`;
+        return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${base}${paths}</svg>`;
+    }
 
-        return `
-    <div class="${isSum ? 'sum' : 'sub'} metric-row" style="display: flex; align-items: baseline;">
-        <span class="metric-label">${label}</span>
-        <span class="metric-leader"></span>
-        <div class="metric-value">
-            ${valContainer}
-        </div>
-    </div>`;
+    const charts = {};
+
+    function chartHtml(id, spark, latency, emptyText = 'No requests in this window') {
+        const el = $(id);
+        const w = Math.max(200, el ? el.clientWidth : 800);
+        const h = 190, axis = 18, ch = h - axis;
+        const win = windowOf(spark);
+        if (spark?.success?.length === 1) {
+            spark = widen(spark);
+            if (latency?.length === 1) latency = [latency[0], latency[0]];
+        }
+        charts[id] = {spark, latency, w};
+        let svg = '';
+        for (let i = 1; i <= 3; i++) {
+            const y = (ch / 4) * i;
+            svg += `<line x1="0" y1="${y}" x2="${w}" y2="${y}" stroke="#1f1f22"/>`;
+        }
+        svg += `<line x1="0" y1="${ch + 0.5}" x2="${w}" y2="${ch + 0.5}" stroke="#27272a"/>`;
+        const label = (x, y, text, anchor = 'start', fill = '#71717a') =>
+            `<text x="${x}" y="${y}" fill="${fill}" font-size="11" font-family="ui-monospace, Menlo, monospace" text-anchor="${anchor}">${text}</text>`;
+        svg += label(0, h - 3, `−${win.label}`) + label(w, h - 3, 'now', 'end');
+        const {paths, max} = spark ? stackedPaths(spark, w, ch, 14) : {paths: '', max: 0};
+        if (!max) {
+            svg += label(w / 2, ch / 2, emptyText, 'middle');
+        } else {
+            svg += paths;
+            const peakY = 14 + (ch - 14) - (max / (max * 1.1)) * (ch - 14);
+            svg += `<line x1="0" y1="${peakY}" x2="${w}" y2="${peakY}" stroke="rgba(255,255,255,0.12)" stroke-dasharray="3 4"/>`;
+            svg += label(0, 11, `peak ${rate(max / (win.intervalS || 1))} req/s`, 'start', '#a1a1aa');
+        }
+        // p99 shares the time axis with the request rate, which is what makes "it got slow
+        // when traffic spiked" visible at a glance. Its own scale, labelled on the right.
+        const n = spark?.success?.length || 0;
+        if (latency && latency.length === n && n > 1) {
+            const lmax = Math.max(...latency);
+            if (lmax > 0) {
+                let d = '', drawing = false;
+                latency.forEach((v, i) => {
+                    if (!v) { drawing = false; return; }
+                    const x = (i / (n - 1)) * w, y = 14 + (ch - 14) - (v / (lmax * 1.1)) * (ch - 14);
+                    d += `${drawing ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`;
+                    drawing = true;
+                });
+                svg += `<path d="${d}" fill="none" stroke="#FF5A1F" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+                svg += label(w, 11, `p99 peak ${micros(lmax)}`, 'end', '#FF5A1F');
+            }
+        }
+        return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${svg}</svg><div class="cross"></div><div class="tip"></div>`;
+    }
+
+    let hover = null; // {id, x}
+
+    function showTip() {
+        if (!hover) return;
+        const el = $(hover.id), c = charts[hover.id];
+        if (!el || !c || !c.spark) return;
+        const tip = el.querySelector('.tip'), cross = el.querySelector('.cross');
+        const n = c.spark.success.length;
+        const rect = el.getBoundingClientRect();
+        const i = Math.max(0, Math.min(n - 1, Math.round((hover.x / rect.width) * (n - 1))));
+        const iv = durationMs(c.spark.metadata?.interval) / 1000 || 1;
+        const secsAgo = Math.round((n - 1 - i) * iv);
+        const r = (v) => rate((v || 0) / iv);
+        const at = (k) => (c.spark[k] || [])[i] || 0;
+        let html = `<div class="dim">${secsAgo ? `${secsAgo}s ago` : 'now'}</div>`;
+        if (c.spark.informational?.some(v => v)) html += `<div class="${at('informational') ? '' : 'faint'}">1xx ${r(at('informational'))}/s</div>`;
+        html += `<div>2xx ${r(at('success'))}/s</div>`
+            + `<div class="${at('redirection') ? '' : 'faint'}">3xx ${r(at('redirection'))}/s</div>`
+            + `<div class="${at('client_error') ? 'warn' : 'faint'}">4xx ${r(at('client_error'))}/s</div>`
+            + `<div class="${at('server_error') ? 'err' : 'faint'}">5xx ${r(at('server_error'))}/s</div>`;
+        if (c.latency && c.latency.length === n) html += `<div style="color:#FF5A1F">p99 ${micros(c.latency[i])}</div>`;
+        tip.innerHTML = html;
+        const x = (i / (n - 1)) * rect.width;
+        cross.style.left = `${x}px`;
+        cross.style.display = tip.style.display = 'block';
+        const tw = tip.offsetWidth;
+        tip.style.left = `${Math.min(Math.max(0, x + 12), rect.width - tw)}px`;
+        if (x + 12 + tw > rect.width) tip.style.left = `${Math.max(0, x - tw - 12)}px`;
+    }
+
+    document.addEventListener('mousemove', (e) => {
+        const el = e.target.closest('.chart');
+        if (!el) {
+            if (hover) {
+                const old = $(hover.id);
+                old?.querySelectorAll('.tip, .cross').forEach(t => t.style.display = 'none');
+                hover = null;
+            }
+            return;
+        }
+        hover = {id: el.id, x: e.clientX - el.getBoundingClientRect().left};
+        showTip();
+    });
+
+    // ---------------------------------------------------------------------------------------
+    // Reading the configuration
+    // ---------------------------------------------------------------------------------------
+    function nodesOf(config) {
+        const out = [];
+        for (let n = config.filter_nodes; n; n = n.child) out.push(n);
+        return out;
+    }
+
+    const isMeasured = (config) => nodesOf(config).some(n => n.name === 'SimpleMetrics');
+
+    // The worst any filter or the upstream of a route reports, or null when none reports
+    function worst(config) {
+        let w = null, count = 0;
+        for (const n of nodesOf(config)) {
+            if (!n.status) continue;
+            const h = n.status.health;
+            if (!w || RANK[h] > RANK[w]) { w = h; count = 0; }
+            if (h === w) count++;
+        }
+        return w ? {health: w, count} : null;
+    }
+
+    // A summary repeats the filter's or predicate's name; shown beside the name, it does not
+    function argText(name, summary) {
+        let s = summary || '';
+        if (s.startsWith(name + ': ')) return s.slice(name.length + 2);
+        if (s.startsWith(name)) return s.slice(name.length).replace(/^[\s:]+/, '');
+        return s === name ? '' : s;
+    }
+
+    function matchLeaves(node, out = []) {
+        if (!node) return out;
+        if (node.children?.length) node.children.forEach(c => matchLeaves(c, out));
+        else out.push(node);
+        return out;
+    }
+
+    function matchLine(config) {
+        const m = config.match;
+        if (!m || m.name === 'false') return 'Fallback only: match is empty';
+        const isTree = (n) => n.children?.length && !['and', 'AndPredicate'].includes(n.name);
+        if (isTree(m) || (m.children || []).some(isTree)) return argText(m.name, m.summary) || m.name;
+        return matchLeaves(m).map(l => argText(l.name, l.summary) || l.name).join(' · ');
+    }
+
+    function targetsHealth(data, config) {
+        const u = config.upstream;
+        if (!u) return null;
+        const states = data.upstream_health?.[config.id] || {};
+        return u.targets.map(t => ({
+            url: t,
+            state: !u.health_check ? 'always' : !(t in states) ? 'unchecked' : states[t] ? 'up' : 'down'
+        }));
+    }
+
+    const TARGET_DOT = {up: 'dot ok', down: 'dot err', always: 'dot hollow', unchecked: 'dot'};
+    const TARGET_TEXT = {up: 'up', down: 'down', always: 'no health check: always in rotation', unchecked: 'not checked yet'};
+
+    const jl = (level) => {
+        const l = (level || 'NONE').toUpperCase();
+        return `<span class="jl ${esc(l.toLowerCase())}" title="${esc(l)}">${esc(l.charAt(0))}</span>`;
     };
 
-    // Everything below builds HTML strings from what the gateway reports - route ids, predicate
-    // and filter summaries, upstream URLs, override keys. Those come from routes.yaml, and may be
-    // written by people other than those viewing this page, so every such value goes through esc()
-    // before it becomes markup or an attribute. Numbers and the page's own markup do not need it.
-    const esc = (value) => String(value ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;')
-        .replace(/`/g, '&#96;');
-
-    const jBadge = (lvl) => {
-        const l = esc((lvl || 'NONE').toUpperCase());
-        return `<span class="journal-active-${l.toLowerCase()} j-badge">${l.charAt(0)}</span>`;
-    };
-
-    function formatPrimitive(val) {
-        if (typeof val === 'boolean') return val ? '<span class="text-2xx">TRUE</span>' : '<span class="text-dim">FALSE</span>';
-        if (val == null) return '--';
-        return esc(val);
-    }
-
-    const panelHeader = (kind, title) => `
-        <div class="panel-header-container">
-            <div class="panel-title">
-                <span style="color: var(--dim); font-weight: 300;">${kind} //</span> ${title}
-            </div>
-            <button class="panel-close-btn" data-action="close">
-                <span class="panel-close-icon">←</span> BACK
-            </button>
-        </div>`;
-
-    // ==========================================================================
+    // ---------------------------------------------------------------------------------------
     // Navigation: the open view lives in the URL hash, so a reload keeps it, the browser's back
     // button closes it, and a link to one route can be handed to a colleague.
-    // ==========================================================================
-    const slider = document.getElementById('view-slider');
-    const liveEl = document.getElementById('details-live');
-    const staticEl = document.getElementById('details-content');
-    let currentView = null;   // {kind: 'route'|'system'|'config', id}
-    let staticKey = null;     // what the configuration part was last rendered for
-
+    // No inline handlers: the Content-Security-Policy allows this page's one script by hash.
+    // ---------------------------------------------------------------------------------------
     function viewFromHash() {
         const m = location.hash.match(/^#\/(route|system|config)(?:\/(.*))?$/);
-        if (!m) return null;
+        if (!m) return {kind: 'overview'};
         return {kind: m[1], id: m[2] != null ? decodeURIComponent(m[2]) : null};
     }
 
-    function openView(kind, id) {
-        location.hash = id != null ? `#/${kind}/${encodeURIComponent(id)}` : `#/${kind}`;
-    }
+    let view = viewFromHash();
+    let shellKey = null;
+    // Set by the last poll: a redraw from the data before it (a tab, a resize) must not read as live
+    let offline = false;
+    const liveCache = {};
 
-    function closeDetails() {
-        if (location.hash) {
-            history.pushState(null, '', location.pathname + location.search);
-        }
-        applyView();
-    }
-
-    function applyView() {
+    window.addEventListener('hashchange', () => {
         const next = viewFromHash();
-        const changed = JSON.stringify(next) !== JSON.stringify(currentView);
-        currentView = next;
-        if (!next) {
-            slider.classList.remove('show-details-view');
-            staticKey = null;
-            return;
-        }
-        if (changed) {
-            staticKey = null;
-            window.scrollTo({top: 0, behavior: 'smooth'});
-        }
-        slider.classList.add('show-details-view');
-        renderDetails();
-    }
+        if (JSON.stringify(next) !== JSON.stringify(view)) window.scrollTo(0, 0);
+        view = next;
+        render();
+    });
 
-    window.addEventListener('hashchange', applyView);
-    window.addEventListener('popstate', applyView);
-
-    // Route rows carry their id as data, not inside an inline onclick: an id is config text, and
-    // inside a JavaScript string literal in an attribute a quote in it would end the string.
-    // No inline handlers at all, static ones included: the Content-Security-Policy allows this
-    // page's one script block by hash, and inline handlers would need 'unsafe-inline'.
-    const actions = {config: () => openView('config'), close: closeDetails, system: () => openView('system')};
-    document.addEventListener('click', (event) => {
-        const action = event.target.closest('[data-action]');
-        if (action && actions[action.dataset.action]) {
-            actions[action.dataset.action]();
-            return;
-        }
-        const row = event.target.closest('[data-route-id]');
-        if (row) {
-            event.preventDefault();
-            openView('route', row.dataset.routeId);
+    document.addEventListener('click', (e) => {
+        const row = e.target.closest('[data-route-id]');
+        if (row && !e.target.closest('a')) {
+            location.hash = `#/route/${encodeURIComponent(row.dataset.routeId)}`;
         }
     });
 
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && slider.classList.contains('show-details-view')) {
-            closeDetails();
-        }
+        if (e.key === 'Escape' && view.kind !== 'overview') location.hash = '';
     });
 
-    function renderDetails() {
-        const data = window.currentData;
-        if (!data || !currentView) return;
+    document.addEventListener('change', (e) => {
+        if (e.target.id === 'changed-only') document.body.classList.toggle('changed-only', e.target.checked);
+    });
 
-        let view;
-        if (currentView.kind === 'route') view = routeView(currentView.id);
-        else if (currentView.kind === 'system') view = systemView();
-        else view = configView();
-        if (!view) return;
+    const routeLink = (id) => `<a href="#/route/${esc(encodeURIComponent(id))}">${esc(id)}</a>`;
 
-        const scrollPos = window.scrollY;
-        liveEl.innerHTML = view.live;
-        if (view.staticKey !== staticKey) {
-            staticEl.innerHTML = view.static || '';
-            staticKey = view.staticKey;
-        }
-        if (view.afterRender) view.afterRender();
-        window.scrollTo(0, scrollPos);
+    // ---------------------------------------------------------------------------------------
+    // Header, problems and gateway health: the same roll-up /health and /ready report
+    // ---------------------------------------------------------------------------------------
+    let lastRenderedAt = null, lastRenderedChangeAt = 0;
+
+    function setHealth(health, title) {
+        const el = $('health');
+        el.className = `pill ${HEALTH_CLASS[health] || 'err'}`;
+        el.textContent = health;
+        el.title = title;
     }
 
-    // Changes whenever routes.yaml is reloaded, which is when configuration panels must redraw.
-    function configRevision(data) {
-        return `${data.route_version}|${data.route_source_digest}|${data.route_source?.loaded_at}`;
+    function setLive(state, text, title) {
+        const el = $('live');
+        el.className = `live ${state}`;
+        el.lastChild.textContent = text;
+        el.title = title || '';
     }
 
-    // ==========================================================================
-    // Reload status
-    // ==========================================================================
-    function renderReloadBanner(data) {
-        const banner = document.getElementById('reload-banner');
-        const src = data.route_source;
-        if (!src || !src.rejected_at) {
-            banner.classList.remove('visible');
-            return;
-        }
-        banner.innerHTML = `
-            <strong>ROUTES.YAML CHANGE REJECTED</strong> ${esc(timeAgo(src.rejected_at))} -
-            the file was edited but did not load, so the gateway is still running version
-            <strong>${esc(data.route_version || 'unversioned')}</strong>, loaded ${esc(new Date(src.loaded_at).toLocaleString())}.
-            What is shown below is what is running, not what is on disk. The reason is in the gateway log.`;
-        banner.classList.add('visible');
-    }
-
-    // ==========================================================================
-    // Gateway health: the same roll-up /health and /ready report
-    // ==========================================================================
-    // The server renders every 2s; a rendered_at that stops moving means its housekeeping has
-    // stalled, which /health reports as DOWN. Compared with the last change seen rather than the
-    // browser's clock, which need not agree with the gateway's.
-    const STALE_AFTER_MS = 10000;
-    let lastRenderedAt = null;
-    let lastRenderedChangeAt = 0;
-
-    function setHealthBadge(health, title) {
-        const badge = document.getElementById('gateway-health');
-        badge.className = `tag ${HEALTH_TAG_CLASS[health] || 'tag-down'}`;
-        badge.textContent = health;
-        badge.title = title;
-    }
-
-    function renderGatewayHealth(data) {
-        const list = document.getElementById('health-problems');
+    function renderHeader(data) {
         const now = performance.now();
         if (data.rendered_at !== lastRenderedAt) {
             lastRenderedAt = data.rendered_at;
             lastRenderedChangeAt = now;
         }
-        if (now - lastRenderedChangeAt > STALE_AFTER_MS) {
-            setHealthBadge('STALE', `No new data since ${new Date(lastRenderedAt).toLocaleString()}: the gateway's housekeeping has stalled`);
-            list.classList.remove('visible');
-            return;
-        }
+        const stale = now - lastRenderedChangeAt > STALE_AFTER_MS;
         const health = data.health || {health: 'OK', problems: []};
         const problems = health.problems || [];
-        setHealthBadge(health.health, problems.length
-            ? `${problems.length} component${problems.length === 1 ? '' : 's'} not OK`
-            : 'Every filter and upstream reports OK');
-        // A rejected routes.yaml has its own banner below. It is the one problem with neither a
-        // route nor a position: a root filter has a position, so a custom filter that happens
-        // to be named routes.yaml is still listed.
-        const shown = problems.filter(p => !(p.route == null && p.position == null && p.component === 'routes.yaml'));
-        if (!shown.length) {
-            list.classList.remove('visible');
-            return;
+        if (offline) {
+            // update() has said so, and cleared the problems
+        } else if (stale) {
+            setHealth('STALE', `No new data since ${localTime(lastRenderedAt)}: the gateway's housekeeping has stalled`);
+            setLive('stale', 'Stale', `Last rendered ${localTime(lastRenderedAt)}`);
+        } else {
+            setHealth(health.health, problems.length
+                ? `${problems.length} component${problems.length === 1 ? '' : 's'} not OK`
+                : 'Every filter, upstream and the journal report OK');
+            setLive('on', 'Live', `Rendered ${localTime(data.rendered_at)}`);
         }
-        list.innerHTML = shown.map(p => {
+        document.body.classList.toggle('offline', offline);
+
+        const sys = data.system || {};
+        const src = data.route_source || {};
+        $('meta').innerHTML = [
+            `Up <b>${esc(uptime(sys.uptime))}</b>`,
+            `routes.yaml <b>${esc(data.route_version || 'unversioned')}</b>, loaded ${esc(ago(src.loaded_at))}`,
+            `${(data.route_configs || []).length} routes`,
+            `r7 <b>${esc(sys.version || '--')}</b>`
+        ].map(s => `<span>${s}</span>`).join('');
+        $('f-version').textContent = sys.version || '--';
+        $('f-routes').textContent = data.route_version || 'unversioned';
+
+        document.querySelectorAll('.tabs a').forEach(a => {
+            const on = a.dataset.tab === (view.kind === 'route' ? 'overview' : view.kind);
+            if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+        });
+
+        if (!offline) renderProblems(data, stale ? [] : problems);
+    }
+
+    function renderProblems(data, problems) {
+        const el = $('alerts');
+        const ids = new Set((data.route_configs || []).map(r => r.id));
+        const src = data.route_source || {};
+        const rows = problems.map(p => {
+            const cls = HEALTH_CLASS[p.health] || '';
+            // A rejected routes.yaml is the one problem with neither a route nor a position: a
+            // root filter has a position, so a custom filter named routes.yaml is still listed.
+            if (p.route == null && p.position == null && p.component === 'routes.yaml') {
+                return `<div class="alert"><span class="pill ${cls}">${esc(p.health)}</span><span class="where">routes.yaml</span>
+                    <span class="what"><b>Change rejected ${esc(ago(src.rejected_at))}.</b> The file was edited but did not load,
+                    so the gateway still runs version <b>${esc(data.route_version || 'unversioned')}</b>, loaded ${esc(localTime(src.loaded_at))}.
+                    This page shows what is running, not what is on disk. The reason is in the gateway log.</span></div>`;
+            }
             // A group's filter is reported under the group's id, which has no page of its own
-            const isRoute = p.route != null && (data.route_configs || []).some(r => r.id === p.route);
-            const where = isRoute
-                ? `<a href="#/route/${esc(encodeURIComponent(p.route))}" data-route-id="${esc(p.route)}">${esc(p.route)}</a>`
-                : p.route != null ? `<span class="text-dim">group ${esc(p.route)}</span>` : '<span class="text-dim">root</span>';
-            const component = p.position ? `${esc(p.component)} (#${esc(p.position)})` : esc(p.component);
-            return `<div><span class="tag ${HEALTH_TAG_CLASS[p.health] || ''}">${esc(p.health)}</span> ${where} / ${component}${p.detail ? ` <span class="text-dim">- ${esc(p.detail)}</span>` : ''}</div>`;
+            const where = p.route != null
+                ? (ids.has(p.route) ? routeLink(p.route) : `group ${esc(p.route)}`)
+                : (p.position != null ? 'root' : 'gateway');
+            const component = p.position ? `${esc(p.component)} <span class="faint">#${esc(p.position)}</span>` : esc(p.component);
+            return `<div class="alert"><span class="pill ${cls}">${esc(p.health)}</span><span class="where">${where}</span>
+                <span class="what"><b>${component}</b>${p.detail ? `: ${esc(p.detail)}` : ''}</span></div>`;
+        });
+        el.className = `alerts${problems.some(p => p.health === 'ERROR') ? ' has-err' : ''}`;
+        el.innerHTML = rows.join('');
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Rendering: a view is a shell, drawn when the view or the configuration changes, and live
+    // parts filled in on every poll. Configuration stays put between polls, so it can be
+    // selected, copied and expanded without being wiped.
+    // ---------------------------------------------------------------------------------------
+    const configRevision = (data) => `${data.route_version}|${data.route_source_digest}|${data.route_source?.loaded_at}`;
+
+    function render() {
+        const data = window.currentData;
+        if (!data) return;
+        renderHeader(data);
+        const v = (VIEWS[view.kind] || VIEWS.overview)(data, view.id);
+        const main = $('main');
+        if (v.key !== shellKey) {
+            main.innerHTML = v.shell();
+            shellKey = v.key;
+            for (const k in liveCache) delete liveCache[k];
+        }
+        const parts = v.live();
+        for (const [id, html] of Object.entries(parts)) {
+            const el = $(id);
+            if (el && liveCache[id] !== html) {
+                el.innerHTML = html;
+                liveCache[id] = html;
+            }
+        }
+        showTip();
+    }
+
+    const kpi = (label, value, sub, cls = '', href = null) => {
+        const body = `<div class="label">${label}</div><div class="value ${cls}">${value}</div><div class="sub">${sub}</div>`;
+        return href ? `<a class="kpi" href="${href}">${body}</a>` : `<div class="kpi">${body}</div>`;
+    };
+
+    const kv = (k, v, cls = '') => `<div class="k ${cls}">${k}</div><div class="v ${cls}">${v}</div>`;
+    const sep = (text) => `<div class="sep">${text}</div>`;
+
+    // ---------------------------------------------------------------------------------------
+    // Overview
+    // ---------------------------------------------------------------------------------------
+    function overview(data) {
+        const configs = data.route_configs || [];
+        const metrics = data.route_metrics || [];
+        const byId = Object.fromEntries(metrics.map(m => [m.id, m]));
+        const anyMeasured = configs.some(isMeasured);
+
+        const shell = () => `
+            <div class="kpis" id="o-kpis"></div>
+            <div class="card" style="margin-top: 1rem;">
+                <h2>Traffic <small id="o-window"></small>
+                    <span class="legend"><span><i style="background: var(--c1)"></i>1xx</span><span><i style="background: var(--c2)"></i>2xx</span><span><i style="background: var(--c3)"></i>3xx</span><span><i style="background: var(--c4)"></i>4xx</span><span><i style="background: var(--c5)"></i>5xx</span></span>
+                </h2>
+                <div class="chart" id="o-chart"></div>
+                ${anyMeasured ? '' : `<p class="note">No route has the SimpleMetrics filter, so there is no route traffic to show. The System tab has the raw socket figures.</p>`}
+            </div>
+            <div class="card" style="margin-top: 1rem; padding-bottom: 0.4rem; overflow-x: auto;">
+                <h2>Routes <small>in the order they are tried; the first that matches takes the request</small></h2>
+                <table class="routes">
+                    <thead><tr>
+                        <th>Route</th><th class="opt2" id="o-wl">Last --</th><th class="r">Req/s</th><th class="r">5xx</th>
+                        <th class="r opt2">p50 / p99</th><th class="r opt">Total</th><th>Upstream</th>
+                        <th class="opt" title="Journal level, request / response">Journal</th><th class="r opt">Last active</th>
+                    </tr></thead>
+                    <tbody id="o-routes"></tbody>
+                </table>
+            </div>`;
+
+        const live = () => {
+            const spark = combinedSpark(metrics);
+            const win = windowOf(spark);
+            const conn = data.connector_statistics || {};
+            const mem = data.system?.memory;
+            const journalWritten = metrics.reduce((a, m) => a + (m.traffic_flow?.journal_storage_bytes || 0), 0);
+            const free = data.journaling?.available_space;
+            const unrouted = data.unrouted_requests || 0;
+
+            const kpis = [
+                anyMeasured ? kpi('Requests', `${rate(win.nowPerSec)}<small>/s</small>`, `${compact(win.total)} in the last ${win.label}`) : kpi('Requests', '--', 'not measured'),
+                anyMeasured ? kpi('Server errors', pct(win.s5, win.total), `5xx, last ${win.label} · 4xx ${pct(win.s4, win.total)}`, errorClass(win.s5, win.total)) : kpi('Server errors', '--', 'not measured'),
+                kpi('Connections', compact(conn.active_connections || 0), `${compact(conn.active_requests || 0)} requests in flight`, '', '#/system'),
+                kpi('No route', compact(unrouted), 'answered 404 since start', unrouted ? 'warn' : '', '#/system'),
+                kpi('Journal disk', free != null ? bytes(free) : '--', `free · ${bytes(journalWritten)} written`, '', '#/system'),
+                kpi('Memory', mem ? bytes(mem.resident) : '--', mem ? `resident · ${compact(mem.open_fds)} open files` : '', '', '#/system')
+            ].join('');
+
+            let rows = '', group = null;
+            configs.forEach((c) => {
+                if (c.group && c.group !== group) {
+                    const members = configs.filter(r => r.group === c.group);
+                    const gf = nodesOf(c).filter(n => n.level === 'group').map(n => esc(n.name)).join(', ');
+                    rows += `<tr class="group"><td colspan="9"><b>${esc(c.group)}</b>group of ${members.length} route${members.length === 1 ? '' : 's'}${gf ? ` · ${gf}` : ''}</td></tr>`;
+                }
+                group = c.group;
+                rows += routeRow(data, c, byId[c.id]);
+            });
+
+            return {
+                'o-kpis': kpis,
+                'o-window': `last ${win.label}, all routes`,
+                'o-chart': chartHtml('o-chart', spark, null, anyMeasured ? undefined : 'Not measured'),
+                'o-wl': `Last ${win.label}`,
+                'o-routes': rows
+            };
+        };
+        return {key: 'overview|' + configRevision(data), shell, live};
+    }
+
+    function routeRow(data, c, m) {
+        const measured = isMeasured(c);
+        const w = worst(c);
+        const dot = w ? `<span class="dot ${HEALTH_CLASS[w.health]}" title="${w.health === 'OK' ? 'Every component reports OK' : `${w.count} ${w.health}`}"></span>` : '<span class="dot" title="No component reports a status"></span>';
+        const s = m?.request_statistics || {};
+        const win = windowOf(m?.sparkline_data);
+        const lat = m?.latency;
+        const targets = targetsHealth(data, c);
+        const down = targets ? targets.filter(t => t.state === 'down').length : 0;
+        const upstream = !targets
+            ? `<span class="faint" title="Answered by the route's filters">none</span>`
+            : `<span class="targets">${targets.map(t => `<span class="${TARGET_DOT[t.state]}" title="${esc(t.url)}: ${TARGET_TEXT[t.state]}"></span>`).join('')}</span>`
+              + `<span class="num ${down ? (down === targets.length ? 'err' : 'warn') : 'dim'}">${targets.length - down}/${targets.length}</span>`;
+        const metricsCells = measured
+            ? `<td class="opt2">${sparkSvg(m?.sparkline_data)}</td>
+               <td class="r num">${rate(win.nowPerSec)}</td>
+               <td class="r num ${errorClass(win.s5, win.total)}">${pct(win.s5, win.total)}</td>
+               <td class="r num opt2">${lat?.window_samples ? `<span class="dim">${micros(lat.p50_micros)}</span> / <span class="${latencyClass(lat.p99_micros)}">${micros(lat.p99_micros)}</span>` : '<span class="faint">--</span>'}</td>
+               <td class="r num opt dim">${compact(s.total || 0)}</td>`
+            // The same cells as a measured row, so the columns line up when narrow screens hide some
+            : `<td class="opt2">${sparkSvg(null)}</td>
+               <td colspan="2" class="unmeasured" title="${NOT_MEASURED}">Not measured</td>
+               <td class="opt2"></td><td class="opt"></td>`;
+        return `<tr class="route${c.group ? ' in-group' : ''}" data-route-id="${esc(c.id)}">
+            <td><div class="rname">${dot}<span class="id" title="${esc(c.id)}">${esc(c.id)}</span><span class="ord">#${c.order}</span></div>
+                <div class="rmatch" title="${esc(matchLine(c))}">${esc(matchLine(c))}</div></td>
+            ${metricsCells}
+            <td class="num">${upstream}</td>
+            <td class="opt">${jl(c.journal?.request_level)} ${jl(c.journal?.response_level)}</td>
+            <td class="r opt dim">${measured ? esc(ago(s.last_active)) : ''}</td>
+        </tr>`;
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Route
+    // ---------------------------------------------------------------------------------------
+    const ZERO = {
+        request_statistics: {total: 0, websocket_total: 0, active: 0, websocket_active: 0, last_active: null, client_statuses: {}, upstream_statuses: {}, upstream: 0},
+        traffic_flow: {ingress: {total_bytes: 0, header_bytes: 0, body_bytes: 0}, egress: {total_bytes: 0, header_bytes: 0, body_bytes: 0}, journal_storage_bytes: 0},
+        performance_telemetry: {average_latency: '0ms'}
+    };
+
+    function routeView(data, id) {
+        const configs = data.route_configs || [];
+        const c = configs.find(r => r.id === id);
+        if (!c) {
+            return {
+                key: 'missing|' + id + '|' + configRevision(data),
+                shell: () => `<div class="crumbs"><a href="#">Overview</a> / ${esc(id)}</div>
+                    <div class="banner">This route is not in the running configuration: renamed or removed in routes.yaml?</div>`,
+                live: () => ({})
+            };
+        }
+        const measured = isMeasured(c);
+        const nodes = nodesOf(c);
+        const own = c.filters || [];
+        // The chain ends at the upstream, which runs in no filter stage
+        const upstreamNode = nodes.find(n => n.name === 'upstream' && !n.child
+            && !n.on_client_request && !n.on_upstream_request && !n.on_client_response && !n.on_completed);
+        // The route's own filters come with their (masked) arguments, in declaration order
+        let ownIndex = 0;
+        const filters = nodes.filter(n => n !== upstreamNode).map((n, i) => {
+            let args;
+            if (n.level === 'route') {
+                if (own[ownIndex] && own[ownIndex].name === n.name) args = own[ownIndex].args;
+                ownIndex++;
+            }
+            return {n, i, args};
+        });
+
+        const shell = () => `
+            <div class="crumbs"><a href="#">Overview</a> / route</div>
+            <div class="title"><span class="ord">#${c.order}</span><h1>${esc(c.id)}</h1>
+                ${c.group ? `<span class="chip" title="Group">${esc(c.group)}</span>` : ''}<span id="r-health"></span></div>
+            <div class="subtitle">${esc(matchLine(c))} · tried ${c.order} of ${configs.length}</div>
+            ${measured ? '' : `<div class="banner">${NOT_MEASURED} Until it is, the figures below do not change.</div>`}
+            <div class="kpis" id="r-kpis"></div>
+            <div class="card" style="margin-top: 1rem;">
+                <h2>Traffic and response time <small id="r-window"></small>
+                    <span class="legend"><span><i style="background: var(--c1)"></i>1xx</span><span><i style="background: var(--c2)"></i>2xx</span><span><i style="background: var(--c3)"></i>3xx</span><span><i style="background: var(--c4)"></i>4xx</span><span><i style="background: var(--c5)"></i>5xx</span><span><i class="dash"></i>p99</span></span>
+                </h2>
+                <div class="chart" id="r-chart"></div>
+            </div>
+            <div class="grid">
+                <div class="stack">
+                    <div class="card"><h2>Request path <small>what runs, in order</small></h2><div id="r-path"></div></div>
+                    <div class="card"><h2>Filters <small>as declared</small></h2>${filtersHtml(filters)}</div>
+                    <div class="card"><h2>Matching</h2>${treeHtml(c.match, true)}</div>
+                </div>
+                <div class="stack">
+                    <div class="card"><h2>Responses <small>since the figures began</small></h2><div id="r-responses"></div></div>
+                    <div class="card"><h2>Upstream</h2>${upstreamHtml(c)}</div>
+                    <div class="card"><h2>Journal</h2>${journalHtml(c.journal)}</div>
+                    <div class="card"><h2>Lifetime <small>kept across restarts</small></h2><div class="kv" id="r-lifetime"></div></div>
+                </div>
+            </div>`;
+
+        const live = () => {
+            const m = (data.route_metrics || []).find(r => r.id === id) || ZERO;
+            const s = m.request_statistics, t = m.traffic_flow, lat = m.latency;
+            const win = windowOf(m.sparkline_data);
+            const w = worst(c);
+            const parts = {
+                'r-health': w ? `<span class="pill ${HEALTH_CLASS[w.health]}">${esc(w.health)}</span>` : '',
+                'r-kpis': [
+                    kpi('Requests', `${rate(win.nowPerSec)}<small>/s</small>`, `${compact(win.total)} in the last ${win.label}`),
+                    kpi('Client errors', pct(win.s4, win.total), `4xx, last ${win.label}`, win.s4 ? 'warn' : ''),
+                    kpi('Server errors', pct(win.s5, win.total), `5xx, last ${win.label}`, errorClass(win.s5, win.total)),
+                    kpi('p50', micros(lat?.p50_micros), `p95 ${micros(lat?.p95_micros)}`, latencyClass(lat?.p50_micros)),
+                    kpi('p99', micros(lat?.p99_micros), 'response time, last ' + win.label, latencyClass(lat?.p99_micros)),
+                    kpi('In flight', compact((s.active || 0) + (s.websocket_active || 0)), `${s.active || 0} HTTP · ${s.websocket_active || 0} WebSocket`)
+                ].join(''),
+                'r-window': `last ${win.label}`,
+                'r-chart': chartHtml('r-chart', m.sparkline_data, lat?.p99_series_micros, measured ? undefined : 'Not measured'),
+                'r-path': pathHtml(data, c, filters, upstreamNode),
+                'r-responses': responsesHtml(s),
+                'r-lifetime': [
+                    kv('Requests', compact(s.total || 0)),
+                    kv('WebSocket sessions', compact(s.websocket_total || 0)),
+                    kv('Average response time', millis(durationMs(m.performance_telemetry?.average_latency))),
+                    kv('Last active', esc(ago(s.last_active))),
+                    sep('Bytes in, from clients'),
+                    kv('Headers', bytes(t.ingress.header_bytes)), kv('Body', bytes(t.ingress.body_bytes)),
+                    sep('Bytes out, to clients'),
+                    kv('Headers', bytes(t.egress.header_bytes)), kv('Body', bytes(t.egress.body_bytes)),
+                    sep('Journal'),
+                    kv('Written', bytes(t.journal_storage_bytes))
+                ].join('')
+            };
+            // Statuses that change while the configuration stays put
+            filters.forEach(f => { parts[`r-st-${f.i}`] = statusHtml(f.n.status); });
+            (c.upstream?.targets || []).forEach((t, i) => {
+                const th = targetsHealth(data, c)[i];
+                parts[`r-tg-${i}`] = `<span class="${TARGET_DOT[th.state]}"></span> <span class="${th.state === 'down' ? 'err' : 'dim'}">${TARGET_TEXT[th.state]}</span>`;
+            });
+            (c.journal?.rules || []).forEach((r, i) => { parts[`r-re-${i}`] = ruleErrors(r.rule_errors); });
+            return parts;
+        };
+        return {key: 'route|' + id + '|' + configRevision(data), shell, live};
+    }
+
+    const LEVEL_NOTE = {
+        root: 'Declared at the root of routes.yaml: one instance for the gateway',
+        group: 'Declared on the route\'s group: one instance for the group\'s routes'
+    };
+    const levelTag = (level) => LEVEL_NOTE[level] ? `<small title="${LEVEL_NOTE[level]}">${level}</small>` : '';
+    const statusDot = (status) => status ? `<span class="dot ${HEALTH_CLASS[status.health] || ''}" title="${esc(status.health)}${status.detail ? ': ' + esc(status.detail) : ''}"></span>` : '';
+
+    function pathHtml(data, c, filters, upstreamNode) {
+        const lanes = [
+            ['↓', 'Client request', filters.filter(f => f.n.on_client_request)],
+            ['↓', 'Upstream request', filters.filter(f => f.n.on_upstream_request)],
+            null,
+            ['↑', 'Client response', filters.filter(f => f.n.on_client_response).reverse()],
+            ['↑', 'Completed', filters.filter(f => f.n.on_completed).reverse()]
+        ];
+        const step = (f) => `<span class="step">${statusDot(f.n.status)}${esc(f.n.name)}${levelTag(f.n.level)}</span>`;
+        return lanes.map(l => {
+            if (!l) {
+                const targets = targetsHealth(data, c);
+                const body = targets
+                    ? targets.map(t => `<span class="step"><span class="${TARGET_DOT[t.state]}" title="${TARGET_TEXT[t.state]}"></span>${esc(t.url)}</span>`).join('')
+                    : `<span class="dim">None: the route's filters answer the request</span>`;
+                return `<div class="lane upstream"><div class="when"><span>◆</span>Upstream</div><div class="steps">${body}</div></div>`;
+            }
+            const [icon, when, items] = l;
+            if (!items.length) return '';
+            return `<div class="lane"><div class="when"><span>${icon}</span>${when}</div><div class="steps">${items.map(step).join('')}</div></div>`;
         }).join('');
-        list.classList.add('visible');
     }
 
-    // ==========================================================================
-    // Configuration view: server.yaml
-    // ==========================================================================
-    const humanKey = (k) => esc(String(k).replace(/_/g, ' ').toUpperCase());
-
-    // Paths and URLs are longer than a panel is wide; the full value stays in the tooltip.
-    const longText = (text, maxWidth = '220px') =>
-        `<span class="text-truncate" style="display: inline-block; max-width: ${maxWidth}; vertical-align: bottom;" title="${esc(text)}">${esc(text)}</span>`;
-
-    // Leaf values as server.yaml would spell them: sizes, durations, lists. Numbers are left
-    // unformatted - a port or a thread count with a thousands separator is not what the file says.
-    function formatConfigValue(val) {
-        if (val == null) return '<span class="text-dim">--</span>';
-        if (typeof val === 'boolean') return formatPrimitive(val);
-        if (typeof val === 'number') return esc(String(val));
-        if (typeof val === 'string') {
-            return val.length > 28 ? longText(val) : esc(val);
-        }
-        if (Array.isArray(val)) {
-            return val.length === 0 ? '<span class="text-dim">NONE</span>' : val.map(esc).join(', ');
-        }
-        return esc(JSON.stringify(val));
+    function statusHtml(status) {
+        if (!status) return '';
+        const values = Object.entries(status.values || {}).map(([k, v]) => `${esc(k.replace(/_/g, ' '))} ${esc(v)}`).join(' · ');
+        return `<span class="pill ${HEALTH_CLASS[status.health] || ''}">${esc(status.health)}</span>`
+            + `<span class="dim" style="font-size: 0.85rem;">${[status.detail ? esc(status.detail) : '', values].filter(Boolean).join(' · ')}</span>`;
     }
 
+    function filtersHtml(filters) {
+        if (!filters.length) return '<div class="dim">No filters.</div>';
+        return `<ol class="filters">${filters.map(f => {
+            const desc = argText(f.n.name, f.n.summary);
+            const hasArgs = f.args && typeof f.args === 'object' && Object.keys(f.args).length > 0;
+            return `<li><div class="head"><span class="fname">${esc(f.n.name)}</span>${f.n.level !== 'route' ? `<span class="chip" title="${LEVEL_NOTE[f.n.level] || ''}">${esc(f.n.level)}</span>` : ''}<span id="r-st-${f.i}" style="display: contents;"></span></div>
+                ${desc ? `<div class="desc">${esc(desc)}</div>` : ''}
+                ${hasArgs ? `<details><summary>Configuration</summary><pre>${esc(JSON.stringify(f.args, null, 2))}</pre></details>` : ''}</li>`;
+        }).join('')}</ol><p class="note">Secrets, and header values outside the journal's safe-header list, are shown masked.</p>`;
+    }
+
+    function treeHtml(node, root) {
+        if (!node || node.name === 'false') return '<div class="dim">Matches nothing on its own (<code>match: []</code>): reachable only as another route\'s fallback.</div>';
+        // The implicit "and" of a route's match list is not worth a level of its own
+        if (root && (node.name === 'and' || node.name === 'AndPredicate') && node.children?.length) {
+            return `<div class="tree">${node.children.map(n => treeHtml(n, false)).join('')}</div>`;
+        }
+        const arg = argText(node.name, node.summary);
+        const inner = (node.children || []).map(n => treeHtml(n, false)).join('');
+        const html = `<div><span class="name">${esc(node.name)}</span>${arg ? `<span class="arg">${esc(arg)}</span>` : ''}${inner ? `<div class="node">${inner}</div>` : ''}</div>`;
+        return root ? `<div class="tree">${html}</div>` : html;
+    }
+
+    function upstreamHtml(c) {
+        const u = c.upstream;
+        if (!u) return '<div class="dim">None. Requests are answered by the route\'s filters: static content, fixed responses, redirects.</div>';
+        const hc = u.health_check;
+        const dur = (d) => (d ? esc(d) : '--');
+        return `<div class="kv">
+            ${u.targets.map((t, i) => kv(`<span class="mono" style="color: var(--text)" title="${esc(t)}">${esc(t)}</span>`, `<span id="r-tg-${i}"></span>`)).join('')}
+            ${sep('Settings')}
+            ${kv('Read timeout', dur(u.read_timeout))}
+            ${kv('Connect timeout', dur(u.connect_timeout))}
+            ${kv('Host header', u.preserve_host ? 'the client\'s (preserved)' : 'the target\'s')}
+            ${hc ? kv('Health check', `GET ${esc(hc.path)} every ${dur(hc.interval)}`) + kv('Down after / up after', `${esc(hc.fall)} / ${esc(hc.rise)} probes`)
+                + (hc.override && hc.override !== 'NONE' ? kv('Override', `<span class="warn">${esc(hc.override)}</span>`) : '')
+                : kv('Health check', '<span class="faint">none</span>')}
+            ${kv('Fallback route', u.fallback_route_id ? routeLink(u.fallback_route_id) : '<span class="faint">none</span>')}
+        </div>`;
+    }
+
+    function responsesHtml(s) {
+        const bars = (statuses) => {
+            const entries = Object.entries(statuses || {}).sort((a, b) => a[0].localeCompare(b[0]));
+            if (!entries.length) return '<div class="faint">None recorded.</div>';
+            const total = entries.reduce((a, [, n]) => a + n, 0);
+            const max = Math.max(...entries.map(([, n]) => n));
+            return `<div class="bars">${entries.map(([code, n]) => {
+                const cls = code >= '500' ? 'c5' : code >= '400' ? 'c4' : code >= '300' ? 'c3' : '';
+                return `<span class="code ${cls === 'c5' ? 'err' : cls === 'c4' ? 'warn' : ''}">${esc(code)}</span>
+                    <div class="track"><div class="fill ${cls}" style="width: ${Math.max(1, (n / max) * 100).toFixed(1)}%"></div></div>
+                    <span class="n">${compact(n)} <span class="faint">${pct(n, total)}</span></span>`;
+            }).join('')}</div>`;
+        };
+        return `<div class="dim" style="margin-bottom: 0.4rem;">To clients</div>${bars(s.client_statuses)}
+            <div class="dim" style="margin: 1rem 0 0.4rem;">From the upstream <span class="faint">· ${compact(s.upstream || 0)} proxied</span></div>${bars(s.upstream_statuses)}`;
+    }
+
+    // A rule's failures since the configuration was loaded, counted on every route it applies
+    // to, whether or not the exchange was journaled
+    const ruleErrors = (n) => n > 0
+        ? `<span class="err" title="Times this rule could not be evaluated and did not fire, since the configuration was loaded">${n.toLocaleString()} rule error${n === 1 ? '' : 's'}</span>`
+        : '';
+
+    function journalHtml(j, idPrefix = 'r-re-') {
+        if (!j) return '<div class="dim">Not journaled.</div>';
+        const levels = (active) => `<span class="levels">${LEVELS.map(l => `<span class="${l.toLowerCase()}${l === (active || 'NONE') ? ' on' : ''}">${l}</span>`).join('')}</span>`;
+        const cap = (size) => (size == null ? '' : `<span class="dim">body capped at ${esc(size)}</span>`);
+        const rules = (j.rules || []).map((r, i) => {
+            const sets = [];
+            if (r.request) sets.push(`request ${jl(r.request)} ${esc(r.request)}`);
+            if (r.request_truncate_body_at != null) sets.push(`request body capped at ${esc(r.request_truncate_body_at)}`);
+            if (r.response) sets.push(`response ${jl(r.response)} ${esc(r.response)}`);
+            if (r.response_truncate_body_at != null) sets.push(`response body capped at ${esc(r.response_truncate_body_at)}`);
+            // Rules that take precedence for a key when they match: earlier rules of the stage,
+            // and on_response rules over on_request ones. Only "may": whether one condition
+            // covers another cannot be decided, and the journal says per exchange which fired.
+            const over = Object.entries(r.may_be_overridden_by || {});
+            return `<div class="rule"><div><span class="chip">${esc(r.stage)}</span> ${sets.join(', ')} <span id="${idPrefix}${i}"></span></div>
+                <code title="${esc(r.path)}">${esc(r.label)}</code>
+                ${over.length ? `<div class="faint" style="font-size: 0.85rem;" title="Rules that take precedence for this key when they match">may be overridden for ${over.map(([k, l]) => `${esc(k)} by ${l.map(esc).join(', ')}`).join('; ')}</div>` : ''}</div>`;
+        }).join('');
+        return `<div class="jrow"><span class="lbl">Request</span>${levels(j.request_level)}${cap(j.request_truncate_body_at)}</div>
+            <div class="jrow"><span class="lbl">Response</span>${levels(j.response_level)}${cap(j.response_truncate_body_at)}</div>
+            ${rules ? `<div class="dim" style="margin-top: 0.8rem;">Rules</div>${rules}` : ''}`;
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // System: the socket level, before any routing, and the process and its journal
+    // ---------------------------------------------------------------------------------------
+    function systemView(data) {
+        const shell = () => `
+            <div class="kpis" id="s-kpis"></div>
+            <div class="grid">
+                <div class="card"><h2>Requests <small>since the gateway started</small></h2><div class="kv" id="s-requests"></div>
+                    <p class="note">Counted at the socket, before routing. Requests no route matched are answered 404 and are in no route's figures; a steady stream of them usually means clients on a path that no longer exists, or scanners.</p></div>
+                <div class="card"><h2>Process</h2><div id="s-process"></div></div>
+                <div class="card"><h2>Journal</h2><div id="s-journal"></div></div>
+                <div class="card"><h2>Unrouted requests <small>how they are journaled</small></h2>
+                    ${data.unrouted_journal
+                        ? `<p class="note" style="margin: 0 0 0.75rem;">Requests refused before routing: no route, TRACE, an ambiguous path, a bad Transfer-Encoding, the regex budget. Not inherited from the root journal.</p>${journalHtml(data.unrouted_journal, 's-re-')}`
+                        : '<div class="dim">No unrouted section: requests refused before routing are not journaled.</div>'}</div>
+            </div>`;
+
+        const live = () => {
+            const st = data.connector_statistics || {};
+            const mem = data.system?.memory;
+            const j = data.journaling || {};
+            const ret = j.retention;
+            const unrouted = data.unrouted_requests || 0;
+            const avg = st.request_count ? st.processing_time_nanos / st.request_count / 1e6 : 0;
+            const fdShare = mem && mem.max_fds ? mem.open_fds / mem.max_fds : 0;
+            const parts = {
+                's-kpis': [
+                    kpi('Connections', compact(st.active_connections || 0), `peak ${compact(st.max_active_connections || 0)}`),
+                    kpi('In flight', compact(st.active_requests || 0), `peak ${compact(st.max_active_requests || 0)} requests`),
+                    kpi('Processed', compact(st.request_count || 0), 'requests since start'),
+                    kpi('No route', compact(unrouted), 'answered 404', unrouted ? 'warn' : ''),
+                    kpi('Parser errors', compact(st.error_count || 0), 'dropped before routing', st.error_count ? 'warn' : '')
+                ].join(''),
+                's-requests': [
+                    kv('Received', bytes(st.bytes_received)),
+                    kv('Sent', bytes(st.bytes_sent)),
+                    kv('Average processing', millis(avg)),
+                    kv('Longest processing', millis((st.max_processing_time_nanos || 0) / 1e6))
+                ].join(''),
+                's-process': mem ? `<div class="kv">${kv('Resident memory', bytes(mem.resident))}${kv('Open files', `${compact(mem.open_fds)} <span class="faint">of ${mem.max_fds > 0 ? compact(mem.max_fds) : '--'}</span>`, fdShare >= 0.9 ? 'err' : fdShare >= 0.8 ? 'warn' : '')}</div>
+                    ${mem.max_fds > 0 ? `<div class="meter"><div style="width: ${Math.max(0.5, fdShare * 100).toFixed(1)}%; ${fdShare >= 0.8 ? 'background: var(--warn)' : ''}"></div></div>` : ''}
+                    <div class="kv" style="margin-top: 0.6rem;">${kv('Started', esc(localTime(data.system.started_at)))}${kv('Uptime', esc(uptime(data.system.uptime)))}</div>`
+                    : '<div class="faint">Pending.</div>',
+                's-journal': `<div class="kv">
+                    ${kv('Disk free', j.available_space != null ? bytes(j.available_space) : '--')}
+                    ${(j.shards || []).map(sh => kv(`Shard ${esc(sh.shard)}`, sh.failure
+                        ? `<span class="err" title="${esc(sh.failure)}">stopped: ${esc(sh.failure)}</span>`
+                        : `${bytes(sh.bytes_placed)} <span class="faint">placed</span>`, sh.failure ? 'err' : '')).join('')}
+                    ${ret ? sep('Retention') + kv('Last sweep', esc(ret.last_sweep ? ago(ret.last_sweep) : 'not yet'))
+                        + kv('Segments deleted', compact(ret.segments_deleted || 0))
+                        + (ret.problem ? kv('Problem', `<span class="warn" title="${esc(ret.problem)}">${esc(ret.problem)}</span>`) : '') : ''}
+                    </div>`
+            };
+            (data.unrouted_journal?.rules || []).forEach((r, i) => { parts[`s-re-${i}`] = ruleErrors(r.rule_errors); });
+            return parts;
+        };
+        return {key: 'system|' + configRevision(data), shell, live};
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Configuration: the sources, and server.yaml as the gateway runs it
+    // ---------------------------------------------------------------------------------------
+    const humanKey = (k) => esc(String(k).replace(/_/g, ' ').replace(/\bttl\b/, 'TTL').replace(/\bhttp2\b/, 'HTTP/2').replace(/^./, c => c.toUpperCase()));
     const isNested = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
-    // Rendered from whatever ServerConfig serializes to, rather than a hand-kept list of fields,
-    // so an option added to server.yaml shows up here without anyone remembering to add it.
-    // Values that differ from ServerConfig.standard() are marked: "what did we change" is the
-    // usual question, and the answer is otherwise a diff against docs/config.md.
-    function configRows(obj, defaults, depth) {
+    // Leaf values as server.yaml would spell them. Numbers are left unformatted: a port or a
+    // thread count with a thousands separator is not what the file says.
+    function configValue(v) {
+        if (v == null) return '<span class="faint">--</span>';
+        if (typeof v === 'boolean') return v ? 'true' : '<span class="faint">false</span>';
+        if (Array.isArray(v)) return v.length ? v.map(esc).join(', ') : '<span class="faint">none</span>';
+        if (typeof v === 'object') return esc(JSON.stringify(v));
+        return `<span title="${esc(v)}">${esc(v)}</span>`;
+    }
+
+    // Rendered from whatever the server configuration serializes to, rather than a hand-kept
+    // list of fields, so an option added to server.yaml shows up here without anyone remembering
+    // to add it. Values that differ from the built-in defaults are marked, with the default:
+    // "what did we change" is the usual question.
+    function configRows(obj, defaults, depth, counter) {
         let html = '';
         for (const [key, val] of Object.entries(obj || {})) {
             const def = defaults ? defaults[key] : undefined;
             if (isNested(val)) {
-                html += `<div class="panel-subtitle" style="margin-top: 12px; margin-bottom: 4px; padding-left: ${depth * 8}px;">${humanKey(key)}</div>`;
-                html += configRows(val, def, depth + 1);
+                html += `<div class="sep" style="padding-left: ${depth * 0.75}rem;">${humanKey(key)}</div>`;
+                html += configRows(val, def, depth + 1, counter);
                 continue;
             }
             const changed = defaults !== undefined && JSON.stringify(val) !== JSON.stringify(def);
-            const cls = changed ? 'cfg-changed' : '';
-            const title = changed ? ` title="default: ${esc(def === undefined ? 'n/a' : JSON.stringify(def))}"` : '';
-            html += `<div${title} style="padding-left: ${depth * 8}px;">${mRow(humanKey(key), formatConfigValue(val), false, cls)}</div>`;
+            if (changed) counter.n++;
+            const cls = changed ? 'changed' : 'same';
+            const defText = changed ? `<span class="def">default ${def === undefined ? 'n/a' : def === null ? 'none' : configValue(def)}</span>` : '';
+            html += `<div class="k ${cls}" style="padding-left: ${depth * 0.75}rem;">${humanKey(key)}${defText}</div><div class="v ${cls}">${configValue(val)}</div>`;
         }
         return html;
     }
 
-    function configView() {
-        const data = window.currentData;
-        const sys = data.system;
+    function configView(data) {
+        const sys = data.system || {};
         const cfg = sys.configuration || {};
         const defaults = sys.configuration_defaults;
-        const mem = sys.memory || null;
-        // The gateway in Rust has no heap or collector to report
-        const onJvm = mem && mem.heap_used !== undefined;
         const src = data.route_source || {};
+        const counter = {n: 0};
+        const sections = Object.entries(cfg).map(([key, val]) => {
+            const body = isNested(val) ? configRows(val, defaults ? defaults[key] : undefined, 0, counter) : kv(humanKey(key), configValue(val));
+            return `<div class="card"><h2>${esc(key)}</h2><div class="kv">${body}</div></div>`;
+        }).join('');
 
-        // Beside the JVM gateway the reaper deletes them
-        const retention = data.journaling?.retention;
-
-        const live = `
-        ${panelHeader('SYSTEM', 'CONFIGURATION')}
-
-        <div class="panel-section">
-            <div class="panel-section-title">Environment</div>
-            ${mRow('VERSION', esc(sys.version), true)}
-            ${mRow('STARTED AT', new Date(sys.started_at).toLocaleString(), false)}
-            ${mRow('UPTIME', formatUptime(sys.uptime), false)}
-            ${mRow('ROUTES LOADED', timeAgo(src.loaded_at), false)}
-            ${mRow('LAST RELOAD', src.rejected_at ? `<span class="text-warn">REJECTED ${timeAgo(src.rejected_at)}</span>` : '<span class="text-2xx">OK</span>', false)}
-        </div>
-
-        <div class="panel-section">
-            <div class="panel-section-title">Resource Pressure</div>
-            ${mem ? `
-                ${onJvm ? `
-                ${mRow('HEAP MEMORY',
-            `<span class="${getPressureClass(mem.heap_used, mem.heap_max)}">${formatBytes(mem.heap_used)}</span>`,
-            true, '', formatBytes(mem.heap_max) + ' MAX')}
-                ${mRow('DIRECT MEMORY (NIO)',
-            formatBytes(mem.direct_used),
-            false, '', mem.direct_max > 0 ? formatBytes(mem.direct_max) + ' MAX' : 'UNLIMITED')}
-                ` : mRow('RESIDENT MEMORY', formatBytes(mem.resident), true)}
-                ${mRow('FILE DESCRIPTORS',
-            `<span class="${getPressureClass(mem.open_fds, mem.max_fds)}">${mem.open_fds.toLocaleString()}</span>`,
-            false, '', mem.max_fds > 0 ? mem.max_fds.toLocaleString() + ' MAX' : '--')}
-                ${onJvm ? mRow('TOTAL GC TIME', mem.gc_time_ms.toLocaleString() + ' ms', false, '', formatGcActivity()) : ''}
-                ${mRow('JOURNAL DISK FREE', data.journaling?.available_space != null ? formatBytes(data.journaling.available_space) : '--', false)}
-                ${retention ? mRow('SEGMENTS DELETED',
-            `<span title="${esc(retention.problem ?? '')}">${retention.segments_deleted.toLocaleString()}</span>`,
-            false, retention.problem ? 'text-warn' : '', retention.last_sweep ? timeAgo(retention.last_sweep) : '--') : ''}
-            ` : `<div class="sub text-dim" style="padding: 4px;">Resource data pending...</div>`}
-        </div>`;
-
-        let sections = '';
-        for (const [key, val] of Object.entries(cfg)) {
-            const body = isNested(val)
-                ? configRows(val, defaults ? defaults[key] : undefined, 0)
-                : mRow(humanKey(key), formatConfigValue(val), false);
-            sections += `<div class="panel-section"><div class="panel-section-title">${humanKey(key)}</div>${body}</div>`;
-        }
-
-        const stat = `
-        <div class="group-heading">CONFIGURATION FILES</div>
-        <div class="panel-section" style="column-span: all;">
-            <div class="panel-section-title">Sources</div>
-            ${mRow('ROUTES', `<span class="text-dim">${longText(src.file || '--', '60vw')}</span>`, true)}
-            ${mRow('ROUTES VERSION', esc(data.route_version || 'unversioned'), false)}
-            ${mRow('ROUTES SOURCE DIGEST', data.route_source_digest ? `<span class="text-dim">sha256:${longText(data.route_source_digest, '60vw')}</span>` : '--', true)}
-            ${mRow('ROUTES LOADED AT', src.loaded_at ? esc(new Date(src.loaded_at).toLocaleString()) : '--', false)}
-            ${mRow('SERVER', sys.configuration_file ? `<span class="text-dim">${longText(sys.configuration_file, '60vw')}</span>` : '<span class="text-dim">NONE - BUILT-IN DEFAULTS</span>', true)}
-            <div class="muted-note">
-                routes.yaml is reloaded when it changes; server.yaml is read once at startup, so what is shown
-                below is the file as it was when the gateway started. Values that differ from the built-in
-                defaults are <span class="cfg-changed">marked</span>; hover one to see its default.
+        const shell = () => `
+            <div class="card" style="margin-top: 0.25rem;">
+                <h2>Sources</h2>
+                <div class="kv">
+                    ${kv('routes.yaml', `<span title="${esc(src.file)}">${esc(src.file || '--')}</span>`)}
+                    ${kv('Version', esc(data.route_version || 'unversioned'))}
+                    ${kv('Digest', data.route_source_digest ? `<span title="sha256:${esc(data.route_source_digest)}">sha256:${esc(data.route_source_digest.slice(0, 16))}…</span>` : '--')}
+                    ${kv('Loaded', esc(localTime(src.loaded_at)))}
+                    ${kv('Last edit', '<span id="c-edit"></span>')}
+                    ${kv('server.yaml', sys.configuration_file ? `<span title="${esc(sys.configuration_file)}">${esc(sys.configuration_file)}</span>` : '<span class="faint">none: built-in defaults</span>')}
+                </div>
+                <p class="note">routes.yaml is reloaded when it changes. server.yaml is read once at startup, so what follows is the file as it was when the gateway started.</p>
             </div>
-        </div>
-        <div class="group-heading">SERVER.YAML (EFFECTIVE)</div>
-        ${sections}`;
-
-        return {live, static: stat, staticKey: 'config|' + configRevision(data)};
-    }
-
-    // ==========================================================================
-    // Charts
-    // ==========================================================================
-
-    // Weighted Moving Average smoothing kernel (1-2-1)
-    function smoothArray(arr, isEnabled) {
-        if (!isEnabled || arr.length < 3) return arr;
-        const res = new Array(arr.length);
-        res[0] = arr[0];
-        for (let i = 1; i < arr.length - 1; i++) {
-            res[i] = (arr[i-1] + arr[i]*2 + arr[i+1]) / 4;
-        }
-        res[arr.length - 1] = arr[arr.length - 1];
-        return res;
-    }
-
-    function drawStackedSparkline(canvas, data, options = { showYAxis: false, smooth: true, latency: null }) {
-        const ctx = canvas.getContext('2d');
-        const dpr = window.devicePixelRatio || 1;
-        const rect = canvas.getBoundingClientRect();
-
-        if (canvas.width !== rect.width * dpr) {
-            canvas.width = rect.width * dpr;
-            canvas.height = rect.height * dpr;
-            canvas.style.width = `${rect.width}px`;
-            canvas.style.height = `${rect.height}px`;
-        }
-
-        const logicalWidth = rect.width;
-        const logicalHeight = rect.height;
-        const labelHeight = 18;
-        const chartHeight = logicalHeight - labelHeight;
-
-        ctx.save();
-        ctx.scale(dpr, dpr);
-        ctx.clearRect(0, 0, logicalWidth, logicalHeight);
-
-        const metadata = data.metadata;
-
-        // Apply WMA smoothing to eliminate sampling jitter
-        const successData = smoothArray(data?.success || [], options.smooth);
-        const clientData = smoothArray(data?.client_error || [], options.smooth);
-        const serverData = smoothArray(data?.server_error || [], options.smooth);
-
-        const capacity = metadata.capacity;
-
-        let maxValue = 0;
-        [successData, clientData, serverData].forEach(arr => {
-            arr.forEach(v => { if (v > maxValue) maxValue = v; });
-        });
-
-        // Determine state
-        const isSystemSilent = maxValue === 0;
-        const displayMax = maxValue * 1.1; // 10% Headroom
-
-        // 1. Grid and Labels
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-        ctx.lineWidth = 1;
-        for (let i = 0; i <= 4; i++) {
-            const y = (chartHeight / 4) * i;
-            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(logicalWidth, y); ctx.stroke();
-            const x = (logicalWidth / 4) * i;
-            ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, chartHeight); ctx.stroke();
-        }
-
-        ctx.font = '600 11px ui-monospace, "Roboto Mono", monospace';
-        const intervalSec = (parseDurationMs(metadata.interval) / 1000) || 1;
-
-        // Draw the explicit Y Axis labels if requested (For the Detail Graph)
-        if (options.showYAxis && maxValue > 0) {
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'top';
-
-            // Peak requests per second based on the highest point
-            const maxRps = (maxValue / intervalSec).toFixed(1);
-            ctx.fillText(`PEAK: ${maxRps} req/s`, 4, 4);
-
-            // Draw a subtle dashed ceiling line at the exact peak value
-            ctx.beginPath();
-            const yLine = chartHeight - ((maxValue / displayMax) * chartHeight);
-            ctx.moveTo(0, yLine);
-            ctx.lineTo(logicalWidth, yLine);
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
-            ctx.setLineDash([4, 4]);
-            ctx.stroke();
-            ctx.setLineDash([]); // reset for next strokes
-        }
-
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.7)'; // 0.7 Opacity
-        const timeVal = (capacity * intervalSec) >= 60 ? `${Math.round((capacity * intervalSec) / 60)}m` : `${capacity * intervalSec}s`;
-        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText(`-${timeVal}`, 2, logicalHeight - 5);
-        ctx.textAlign = 'right'; ctx.fillText('now', logicalWidth - 2, logicalHeight - 5);
-
-        if (isSystemSilent) {
-            ctx.textAlign = 'center';
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
-            ctx.fillText('AWAITING TELEMETRY', logicalWidth / 2, (chartHeight / 2) + 5);
-            ctx.restore();
-            return;
-        }
-
-        // 2. Drawing Logic
-        const stepX = logicalWidth / (capacity - 1);
-
-        const renderPath = (dataArray, color, isSuccess = false) => {
-            if (!dataArray.length) return;
-
-            // Create Path
-            const linePath = new Path2D();
-            let isDrawing = false;
-
-            for (let i = 0; i < dataArray.length; i++) {
-                const val = Number(dataArray[i]) || 0;
-                const x = i * stepX;
-                const y = chartHeight - ((val / displayMax) * chartHeight);
-
-                if (val > 0) {
-                    if (!isDrawing) {
-                        linePath.moveTo(x, y);
-                        isDrawing = true;
-                    } else {
-                        linePath.lineTo(x, y);
-                    }
-                } else {
-                    isDrawing = false;
-                }
-            }
-
-            // Draw the Fill for Success only
-            if (isSuccess) {
-                const fillPath = new Path2D(linePath);
-                // Close the path to the bottom
-                fillPath.lineTo(logicalWidth, chartHeight);
-                fillPath.lineTo(0, chartHeight);
-                fillPath.closePath();
-
-                const grad = ctx.createLinearGradient(0, 0, 0, chartHeight);
-                grad.addColorStop(0, 'rgba(46, 204, 113, 0.15)');
-                grad.addColorStop(1, 'rgba(46, 204, 113, 0)');
-                ctx.fillStyle = grad;
-                ctx.fill(fillPath);
-            }
-
-            // Draw the Line
-            ctx.strokeStyle = color;
-            ctx.lineWidth = 2;
-            ctx.stroke(linePath);
-        };
-
-        renderPath(successData, '#2ecc71', true);
-        renderPath(clientData, '#f39c12', true);
-        renderPath(serverData, '#e74c3c', true);
-
-        // p99 on its own scale (right-hand label): request rate and response time share the time
-        // axis, which is what makes "it got slow when traffic spiked" visible at a glance.
-        const latency = options.latency;
-        if (latency && latency.length === capacity) {
-            const maxLatency = Math.max(...latency);
-            if (maxLatency > 0) {
-                const latencyMax = maxLatency * 1.1;
-                const path = new Path2D();
-                let drawing = false;
-                for (let i = 0; i < latency.length; i++) {
-                    const v = latency[i];
-                    if (!v) { drawing = false; continue; }
-                    const x = i * stepX;
-                    const y = chartHeight - (v / latencyMax) * chartHeight;
-                    if (!drawing) { path.moveTo(x, y); drawing = true; } else { path.lineTo(x, y); }
-                }
-                ctx.strokeStyle = 'rgba(192, 132, 252, 0.9)';
-                ctx.lineWidth = 1.5;
-                ctx.setLineDash([3, 3]);
-                ctx.stroke(path);
-                ctx.setLineDash([]);
-                ctx.fillStyle = 'rgba(192, 132, 252, 0.9)';
-                ctx.textAlign = 'right';
-                ctx.textBaseline = 'top';
-                ctx.fillText(`p99 PEAK: ${formatMicros(maxLatency)}`, logicalWidth - 4, 4);
-            }
-        }
-
-        ctx.restore();
-    }
-
-    // ==========================================================================
-    // Route view
-    // ==========================================================================
-    function buildMatchTree(node, isRoot = false) {
-        if (!node) return '<div class="sub text-dim">No predicates: this route matches nothing on its own (reachable only as a fallback).</div>';
-
-        // Silently unwrap the implicit root conjunction of a route's match list
-        const isAnd = node.name === 'AndPredicate' || node.name === 'and';
-        if (isRoot && isAnd && node.children && node.children.length > 0) {
-            return node.children.map(child => buildMatchTree(child, false)).join('');
-        }
-
-        let displayText = node.summary || node.name;
-        if (displayText.startsWith(node.name + ': ')) {
-            displayText = displayText.substring(node.name.length + 2);
-        } else if (displayText === node.name) {
-            displayText = '';
-        }
-
-        let html = `
-    <div style="margin-left: 8px; padding-left: 16px; border-left: 2px solid rgba(128,128,128,0.2); margin-top: 6px; position: relative;">
-        <div style="position: absolute; left: 0; top: 10px; width: 12px; border-top: 2px solid rgba(128,128,128,0.2);"></div>
-        <div style="display: flex; align-items: center; gap: 8px;">
-            <span style="font-weight: 300; font-size: 0.8rem; background: rgba(0, 168, 255, 0.08); padding: 2px 6px; border-radius: 4px;">${esc(node.name)}</span>
-            ${displayText ? `<span class="text-dim text-truncate" title="${esc(displayText)}">${esc(displayText)}</span>` : ''}
-        </div>`;
-
-        if (node.children && node.children.length > 0) {
-            node.children.forEach(child => {
-                html += buildMatchTree(child, false);
-            });
-        }
-        html += `</div>`;
-        return html;
-    }
-
-    // Flattens the onion the backend sends into the route's filters in declaration order, each
-    // with its phases, and pairs the route's own filters with their (masked) arguments.
-    function flattenFilters(config) {
-        const nodes = [];
-        let curr = config.filter_nodes;
-        while (curr) {
-            if (curr.on_client_request || curr.on_upstream_request || curr.on_client_response || curr.on_completed || curr.child) {
-                nodes.push(curr);
-            }
-            curr = curr.child;
-        }
-        const own = config.filters || [];
-        let ownIndex = 0;
-        return nodes.map(n => {
-            const ownFilter = n.level === 'route';
-            const args = ownFilter && own[ownIndex] && own[ownIndex].name === n.name ? own[ownIndex].args : undefined;
-            if (ownFilter) ownIndex++;
-            let summary = n.summary || '';
-            if (summary.startsWith(n.name + ': ')) summary = summary.substring(n.name.length + 2);
-            else if (summary.startsWith(n.name)) summary = summary.substring(n.name.length).trim();
-            return {name: n.name, level: n.level, summary, args, status: n.status, node: n};
-        });
-    }
-
-    // A root or group filter is one instance shared by every route beneath where it is declared
-    const LEVEL_TAGS = {
-        root: ' <span class="tag" title="Declared at the root of routes.yaml: one instance for the gateway">ROOT</span>',
-        group: ' <span class="tag" title="Declared on the route\'s group: one instance for the group\'s routes">GROUP</span>'
-    };
-    const globalTag = (f) => LEVEL_TAGS[f.level] || '';
-
-    // What a filter or the upstream reports about itself (StatusReporting): OK, WARN or ERROR
-    const HEALTH_TAG_CLASS = {OK: 'tag-up', WARN: 'tag-warn', ERROR: 'tag-down'};
-    const healthStatusTag = (status) => status
-        ? ` <span class="tag ${HEALTH_TAG_CLASS[status.health] || ''}"${status.detail ? ` title="${esc(status.detail)}"` : ''}>${esc(status.health)}</span>`
-        : '';
-    // Only what needs attention, where the whole pipeline is shown at once
-    const problemTag = (status) => status && status.health !== 'OK' ? healthStatusTag(status) : '';
-
-    // The worst status any filter or the upstream of a route reports, or null when none reports
-    function worstStatus(config) {
-        const rank = {OK: 0, WARN: 1, ERROR: 2};
-        let worst = null;
-        let count = 0;
-        for (let n = config.filter_nodes; n; n = n.child) {
-            if (!n.status) continue;
-            if (!worst || rank[n.status.health] > rank[worst]) {
-                worst = n.status.health;
-                count = 0;
-            }
-            if (n.status.health === worst) count++;
-        }
-        return worst ? {health: worst, count} : null;
-    }
-
-    function buildPipelinePhasesHtml(config, filters) {
-        const phases = {clientReq: [], upstreamReq: [], clientRes: [], completed: []};
-        filters.forEach(f => {
-            if (f.node.on_client_request) phases.clientReq.push(f);
-            if (f.node.on_upstream_request) phases.upstreamReq.push(f);
-            if (f.node.on_client_response) phases.clientRes.unshift(f);
-            if (f.node.on_completed) phases.completed.unshift(f);
-        });
-
-        const renderPhase = (title, items, icon, bgColor) => {
-            if (items.length === 0) return '';
-            let html = `<div style="margin-bottom: 16px;">`;
-            html += `<div class="sub text-dim" style="border-bottom: 1px solid rgba(128,128,128,0.2); margin-bottom: 8px; padding-bottom: 4px; font-weight: 300; font-size: 0.8em; letter-spacing: 0.5px;">${icon} ${title}</div>`;
-            items.forEach(f => {
-                html += `<div class="filter-item"><span class="filter-name" style="background: ${bgColor};">${esc(f.name)}</span>${globalTag(f)}${problemTag(f.status)}</div>`;
-            });
-            html += `</div>`;
-            return html;
-        };
-
-        const upstream = config.upstream;
-        const target = upstream
-            ? upstream.targets.map(t => `<div class="filter-item"><span style="font-weight: 600; background: rgba(232, 65, 24, 0.08); padding: 2px 6px; border-radius: 4px; display: inline-block;">${esc(t)}</span></div>`).join('')
-            : `<div class="filter-item text-dim" style="font-size: 0.85em;">No upstream: the response comes from this route's filters.</div>`;
-
-        let html = '<div style="font-family: monospace; font-size: 0.9em; padding: 12px; background: rgba(0,0,0,0.1); border-radius: 6px;">';
-        html += renderPhase('CLIENT REQUEST', phases.clientReq, '↓', 'rgba(162, 155, 254, 0.08)');
-        html += renderPhase('UPSTREAM REQUEST', phases.upstreamReq, '↓', 'rgba(116, 185, 255, 0.08)');
-        html += `<div style="margin-bottom: 16px;">
-            <div class="sub text-dim" style="border-bottom: 1px solid rgba(128,128,128,0.2); margin-bottom: 8px; padding-bottom: 4px; font-weight: 600; font-size: 0.8em; letter-spacing: 0.5px;">◆ TARGET</div>
-            ${target}
-        </div>`;
-        html += renderPhase('CLIENT RESPONSE', phases.clientRes, '↑', 'rgba(253, 203, 110, 0.08)');
-        html += renderPhase('COMPLETED', phases.completed, '↑', 'rgba(0, 184, 148, 0.08)');
-        html += '</div>';
-        return html;
-    }
-
-    function buildFilterConfigHtml(filters) {
-        if (filters.length === 0) return '<div class="sub text-dim">No filters.</div>';
-        return filters.map((f, i) => {
-            const hasArgs = f.args && typeof f.args === 'object' && Object.keys(f.args).length > 0;
-            return `
-            <div style="margin-bottom: 10px;">
-                <div><span class="route-order">${i + 1}.</span><span class="filter-name" style="background: rgba(128,128,128,0.1);">${esc(f.name)}</span>${globalTag(f)}${healthStatusTag(f.status)}</div>
-                ${f.summary ? `<div class="filter-summary" style="margin: 2px 0 0 22px;">${esc(f.summary)}</div>` : ''}
-                ${f.status ? statusDetailHtml(f.status) : ''}
-                ${hasArgs ? `<details class="filter-args" style="margin-left: 22px;"><summary>CONFIG</summary><pre>${esc(JSON.stringify(f.args, null, 2))}</pre></details>` : ''}
-            </div>`;
-        }).join('') + `<div class="muted-note">Secrets and header values outside the journal's safe-header list are shown masked or as fingerprints.</div>`;
-    }
-
-    function statusDetailHtml(status) {
-        const values = Object.entries(status.values || {}).map(([k, v]) => `${esc(k)}=${esc(v)}`).join(', ');
-        const line = [status.detail ? esc(status.detail) : '', values].filter(Boolean).join(' · ');
-        return line ? `<div class="filter-summary" style="margin: 2px 0 0 22px;">${line}</div>` : '';
-    }
-
-    function healthTag(routeId, target) {
-        const states = window.currentData?.upstream_health?.[routeId];
-        // Absent only when a reload landed between the configuration and health snapshots.
-        if (!states || !(target in states)) return '<span class="tag">UNCHECKED</span>';
-        return states[target] ? '<span class="tag tag-up">UP</span>' : '<span class="tag tag-down">DOWN</span>';
-    }
-
-    function buildUpstreamHtml(config) {
-        const u = config.upstream;
-        if (!u) {
-            return `<div class="sub text-dim">None. Requests are answered by the route's filters (static content, fixed responses, redirects).</div>`;
-        }
-        const hc = u.health_check;
-        const targets = u.targets.map(t => `
-            <div class="sub metric-row" style="display: flex; align-items: baseline;">
-                <span class="metric-label text-truncate" title="${esc(t)}">${esc(t)}</span>
-                <span class="metric-leader"></span>
-                <span data-health-target="${esc(t)}">${hc ? healthTag(config.id, t) : '<span class="tag" title="No health_check: always in rotation">ALWAYS ON</span>'}</span>
-            </div>`).join('');
-        return `
-            ${mRow('TARGETS', u.targets.length, true)}
-            ${targets}
-            <div class="spacer-sm"></div>
-            ${mRow('READ TIMEOUT', formatDuration(u.read_timeout), false)}
-            ${mRow('CONNECT TIMEOUT', formatDuration(u.connect_timeout), false)}
-            ${mRow('HOST HEADER', u.preserve_host ? 'CLIENT\'S (PRESERVED)' : 'TARGET\'S', false)}
-            ${hc ? `
-                ${mRow('HEALTH CHECK', `GET ${esc(hc.path)} every ${formatDuration(hc.interval)}`, false)}
-                ${mRow('DOWN AFTER / UP AFTER', `${hc.fall} / ${hc.rise} probes`, false)}
-                ${hc.override && hc.override !== 'NONE' ? mRow('OVERRIDE', `<span class="text-warn">${esc(hc.override)}</span>`, false) : ''}
-            ` : mRow('HEALTH CHECK', '<span class="text-dim">NONE</span>', false)}
-            ${mRow('FALLBACK ROUTE', u.fallback_route_id
-            ? `<a href="#/route/${encodeURIComponent(u.fallback_route_id)}" style="color: var(--fg);">${esc(u.fallback_route_id)}</a>`
-            : '<span class="text-dim">NONE</span>', false)}`;
-    }
-
-    // A rule's failures since the configuration was loaded, counted on every route it applies to,
-    // whether or not the exchange was journaled.
-    function ruleErrorsHtml(count) {
-        return count > 0
-            ? `<span class="text-err" title="times this rule could not be evaluated and did not fire, since the configuration was loaded">${count.toLocaleString()} rule ${count === 1 ? 'error' : 'errors'}</span>`
-            : '';
-    }
-
-    // The counts change while the configuration panel stays put, so only they are refreshed.
-    function refreshRuleErrors(journal) {
-        const rules = journal?.rules || [];
-        document.querySelectorAll('[data-rule-errors]').forEach(el => {
-            const rule = rules.find(r => `${r.stage}|${r.path}` === el.dataset.ruleErrors);
-            const html = ruleErrorsHtml(rule ? rule.rule_errors : 0);
-            if (el.innerHTML !== html) el.innerHTML = html;
-        });
-    }
-
-    // Health changes while the configuration panels stay put, so only the tags are refreshed.
-    function refreshHealthTags(routeId) {
-        document.querySelectorAll('[data-health-target]').forEach(el => {
-            const html = healthTag(routeId, el.dataset.healthTarget);
-            if (el.innerHTML !== html) el.innerHTML = html;
-        });
-    }
-
-    function buildJournalHtml(config, storageBytes) {
-        const buildPills = (activeLevel) => {
-            const levels = ['NONE', 'METADATA', 'HEADERS', 'FULL'];
-            return `<div class="pill-group">` +
-                levels.map(lvl => {
-                    const activeClass = lvl === activeLevel ? ` journal-active-${lvl.toLowerCase()}` : '';
-                    return `<span class="journal-tag${activeClass}">${lvl}</span>`;
-                }).join('') + `</div>`;
-        };
-
-        const buildCap = (size) => size == null ? ''
-            : `<div class="sub text-dim" style="margin-top: 4px;">body capped at ${formatSize(size)} at FULL</div>`;
-
-        // Rules that take precedence for a key when they match: earlier rules of the stage, and
-        // on_response rules over on_request ones. Only "may": whether one condition
-        // covers another cannot be decided, and the journal says per exchange which rule fired.
-        const buildMayBeOverridden = (byKey) => {
-            const entries = Object.entries(byKey || {});
-            if (entries.length === 0) return '';
-            const text = entries.map(([key, labels]) => `${esc(key)} by ${labels.map(esc).join(', ')}`).join('; ');
-            return `<span style="font-size: 0.85em;" title="rules that take precedence for this key when they match: earlier rules of its stage, and for on_request every on_response rule naming it">may be overridden for ${text}</span>`;
-        };
-
-        const buildRules = (rules) => {
-            if (!rules || rules.length === 0) return '';
-            let html = '<div class="panel-subtitle" style="margin-top: 12px; margin-bottom: 4px;">RULES:</div>';
-            html += '<div style="padding-left: 8px; border-left: 2px solid rgba(128,128,128,0.2);">';
-            rules.forEach(rule => {
-                const sets = [];
-                if (rule.request) sets.push(`request ${jBadge(rule.request)} ${esc(rule.request)}`);
-                if (rule.request_truncate_body_at != null) sets.push(`request body capped at ${formatSize(rule.request_truncate_body_at)}`);
-                if (rule.response) sets.push(`response ${jBadge(rule.response)} ${esc(rule.response)}`);
-                if (rule.response_truncate_body_at != null) sets.push(`response body capped at ${formatSize(rule.response_truncate_body_at)}`);
-                html += `<div class="sub text-dim" style="display: flex; align-items: center; gap: 6px; margin-top: 4px; flex-wrap: wrap;" title="${esc(rule.path)}">
-                <span style="font-size: 0.85em;">${esc(rule.stage)}</span>
-                <span style="font-size: 0.85em;">${esc(rule.label)}</span>
-                <span style="font-size: 0.85em;">${sets.join(', ')}</span>
-                <span style="font-size: 0.85em;" data-rule-errors="${esc(rule.stage)}|${esc(rule.path)}">${ruleErrorsHtml(rule.rule_errors)}</span>
-                ${buildMayBeOverridden(rule.may_be_overridden_by)}
-            </div>`;
-            });
-            html += '</div>';
-            return html;
-        };
-
-        return `
-            <div class="panel-subtitle" style="margin-bottom: 4px;">REQUEST:</div>
-            ${buildPills(config.journal?.request_level || 'NONE')}
-            ${buildCap(config.journal?.request_truncate_body_at)}
-            <div class="panel-subtitle" style="margin-top: 12px; margin-bottom: 4px;">RESPONSE:</div>
-            ${buildPills(config.journal?.response_level || 'NONE')}
-            ${buildCap(config.journal?.response_truncate_body_at)}
-            ${buildRules(config.journal?.rules)}`;
-    }
-
-    function routeView(routeId) {
-        const data = window.currentData;
-        const config = window.currentConfigs[routeId];
-        if (!config) {
-            return {
-                live: `${panelHeader('ROUTE', esc(routeId))}<div class="panel-section"><div class="sub text-warn">This route is not in the running configuration (renamed or removed in routes.yaml?).</div></div>`,
-                static: '', staticKey: 'missing|' + routeId
-            };
-        }
-
-        const metrics = window.currentMetrics[routeId] || ZERO_METRICS;
-        const t = metrics.traffic_flow;
-        const s = metrics.request_statistics;
-        const p = metrics.performance_telemetry;
-        const lat = metrics.latency;
-        const spark = metrics.sparkline_data;
-        const win = windowStats(spark);
-        const wl = windowLabel(spark);
-        const routeCount = (data.route_configs || []).length;
-
-        const st2xx = sumStatuses(s.client_statuses, 200, 299);
-        const st3xx = sumStatuses(s.client_statuses, 300, 399);
-        const err4xx = sumStatuses(s.client_statuses, 400, 499);
-        const err5xx = sumStatuses(s.client_statuses, 500, 599);
-        const wsActive = s.websocket_active || 0;
-        const uRoute = getUnitIndex(Math.max(t.ingress.total_bytes, t.egress.total_bytes, t.journal_storage_bytes));
-
-        const generateStatusRows = (statusMap) => {
-            if (!statusMap || Object.keys(statusMap).length === 0) {
-                return `<div class="sub text-muted" style="padding: 4px 4px;">No statuses recorded.</div>`;
-            }
-            return Object.entries(statusMap).map(([code, count]) => {
-                const codeNum = parseInt(code, 10);
-                const colorClass = codeNum >= 500 ? 'text-err' : (codeNum >= 400 ? 'text-warn' : '');
-                return mRow(`HTTP ${esc(code)}`, count.toLocaleString(), false, colorClass);
-            }).join('');
-        };
-
-        const measured = isMeasured(config);
-        const live = `
-        ${panelHeader('ROUTE', `<span class="route-order">#${config.order}</span>${esc(routeId)}`)}
-        ${measured ? '' : `<div class="panel-section" style="column-span: all;"><div class="sub text-warn">${NOT_MEASURED} Until it is, the figures below do not change.</div></div>`}
-
-        <div class="group-heading">PERFORMANCE · LAST ${wl}</div>
-
-        <div class="panel-section" style="column-span: all; padding-bottom: 0.5rem;">
-            <div class="panel-section-title" style="margin-bottom: 12px; border: none; padding-bottom: 0; display: flex; justify-content: space-between; align-items: flex-end;">
-                <span>TRAFFIC &amp; RESPONSE TIME</span>
-                <span class="text-dim" style="font-size: 0.8em; letter-spacing: 0;">
-                    <span style="color: #2ecc71;">━</span> 2xx
-                    <span style="color: #f39c12;">━</span> 4xx
-                    <span style="color: #e74c3c;">━</span> 5xx
-                    <span style="color: #c084fc;">┅</span> p99
-                </span>
+            <div class="toolbar">
+                <span>${counter.n} value${counter.n === 1 ? '' : 's'} differ from the built-in defaults, marked <span class="dot" style="background: var(--orange); width: 6px; height: 6px;"></span></span>
+                <label><input type="checkbox" id="changed-only"${document.body.classList.contains('changed-only') ? ' checked' : ''}> Changed only</label>
             </div>
-            <div style="width: 100%; height: 180px; position: relative; margin-bottom: 1rem;">
-                <canvas id="detail-canvas" style="width: 100%; height: 100%; display: block;"></canvas>
-            </div>
-        </div>
-
-        <div class="panel-section">
-            <div class="panel-section-title">Now (last ${wl})</div>
-            ${mRow('REQUESTS', win.total.toLocaleString(), true, '', win.avgRps.toFixed(1) + PER_SEC)}
-            ${mRow('4xx', formatPct(win.pct4, win.total), false, win.pct4 > 0 ? 'text-warn' : '')}
-            ${mRow('5xx', formatPct(win.pct5, win.total), false, errorPctClass(win.pct5))}
-            <div class="spacer-sm"></div>
-            ${mRow('P50 RESPONSE TIME', formatMicros(lat?.p50_micros), false, latencyClass(lat?.p50_micros))}
-            ${mRow('P95 RESPONSE TIME', formatMicros(lat?.p95_micros), false, latencyClass(lat?.p95_micros))}
-            ${mRow('P99 RESPONSE TIME', formatMicros(lat?.p99_micros), false, latencyClass(lat?.p99_micros))}
-            <div class="spacer-sm"></div>
-            ${mRow('HTTP ACTIVE', s.active, false, s.active > 0 ? 'text-http' : '')}
-            ${mRow('WEBSOCKET ACTIVE', wsActive, false, wsActive > 0 ? 'text-ws' : '')}
-            ${mRow('LAST ACTIVE', timeAgo(s.last_active), false)}
-        </div>
-
-        <div class="panel-section">
-            <div class="panel-section-title">Lifetime</div>
-            ${mRow('HTTP TOTAL', s.total.toLocaleString(), true)}
-            ${mRow('WEBSOCKET TOTAL', (s.websocket_total || 0).toLocaleString(), false)}
-            ${mRow('2xx SUCCESS', st2xx.toLocaleString(), false)}
-            ${mRow('3xx REDIRECT', st3xx.toLocaleString(), false)}
-            ${mRow('4xx ERROR', err4xx.toLocaleString(), false, err4xx > 0 ? 'text-warn' : '')}
-            ${mRow('5xx ERROR', err5xx.toLocaleString(), false, err5xx > 0 ? 'text-err' : '')}
-            ${mRow('AVERAGE RESPONSE TIME', parseDurationMs(p.average_latency).toFixed(FRACTION_DIGITS) + 'ms', false)}
-            <div class="muted-note">Kept across restarts.</div>
-        </div>
-
-        <div class="panel-section">
-            <div class="panel-section-title">Client Responses</div>
-            ${generateStatusRows(s.client_statuses)}
-        </div>
-
-        <div class="panel-section">
-            <div class="panel-section-title">Upstream Responses</div>
-            ${mRow('PROXIED', (s.upstream || 0).toLocaleString(), true)}
-            ${generateStatusRows(s.upstream_statuses)}
-        </div>
-
-        <div class="panel-section">
-            <div class="panel-section-title">Traffic</div>
-            ${mRow('INGRESS TOTAL', formatBytes(t.ingress.total_bytes, uRoute), true)}
-            ${mRow('INGRESS HEADERS', formatBytes(t.ingress.header_bytes, uRoute), false)}
-            ${mRow('INGRESS BODY', formatBytes(t.ingress.body_bytes, uRoute), false)}
-            <div class="spacer-sm"></div>
-            ${mRow('EGRESS TOTAL', formatBytes(t.egress.total_bytes, uRoute), true)}
-            ${mRow('EGRESS HEADERS', formatBytes(t.egress.header_bytes, uRoute), false)}
-            ${mRow('EGRESS BODY', formatBytes(t.egress.body_bytes, uRoute), false)}
-            <div class="spacer-sm"></div>
-            ${mRow('JOURNAL WRITTEN', formatBytes(t.journal_storage_bytes, uRoute), true)}
-        </div>`;
-
-        const filters = flattenFilters(config);
-        const stat = `
-        <div class="group-heading">CONFIGURATION · ROUTES.YAML ${esc(data.route_version || '')}</div>
-
-        <div class="panel-section">
-            <div class="panel-section-title">Matching</div>
-            <div class="sub" style="margin-bottom: 8px;">Tried <strong>#${config.order}</strong> of ${routeCount}; the first route that matches takes the request.</div>
-            ${buildMatchTree(config.match, true)}
-        </div>
-
-        <div class="panel-section">
-            <div class="panel-section-title">Upstream</div>
-            ${buildUpstreamHtml(config)}
-        </div>
-
-        <div class="panel-section">
-            <div class="panel-section-title">Execution Order</div>
-            ${buildPipelinePhasesHtml(config, filters)}
-        </div>
-
-        <div class="panel-section">
-            <div class="panel-section-title">Filters</div>
-            ${buildFilterConfigHtml(filters)}
-        </div>
-
-        <div class="panel-section">
-            <div class="panel-section-title">Journaling</div>
-            ${buildJournalHtml(config)}
-        </div>`;
-
-        return {
-            live,
-            static: stat,
-            staticKey: 'route|' + routeId + '|' + configRevision(data),
-            afterRender: () => {
-                refreshHealthTags(routeId);
-                refreshRuleErrors(window.currentConfigs[routeId]?.journal);
-                const canvas = document.getElementById('detail-canvas');
-                if (canvas && spark) {
-                    drawStackedSparkline(canvas, spark, {showYAxis: true, smooth: true, latency: lat?.p99_series_micros});
-                }
-            }
-        };
+            <div class="masonry">${sections}</div>`;
+        // A rejected edit changes only rejected_at, not the revision the shell is keyed on
+        const live = () => ({
+            'c-edit': src.rejected_at ? `<span class="warn">rejected ${esc(ago(src.rejected_at))}</span>` : '<span class="ok">loaded</span>'
+        });
+        return {key: 'config|' + configRevision(data), shell, live};
     }
 
-    const view = document.getElementById('view');
-    const vitals = document.getElementById('sys-vitals');
-    const timeEl = document.getElementById('last-update');
+    const VIEWS = {overview, route: routeView, system: systemView, config: configView};
 
-    const PER_SEC = '/s';
-    const ZERO_METRICS = {
-        request_statistics: {
-            total: 0, websocket_total: 0, active: 0, websocket_active: 0,
-            last_active: "1970-01-01T00:00:00Z", client_statuses: {}, upstream_statuses: {}, upstream: 0
-        },
-        traffic_flow: {
-            ingress: {total_bytes: 0, header_bytes: 0, body_bytes: 0},
-            egress: {total_bytes: 0, header_bytes: 0, body_bytes: 0},
-            journal_storage_bytes: 0
-        },
-        performance_telemetry: {average_latency: "0ms"}
-    };
-
-    // Without SimpleMetrics in its chain (root, group or route) a route's figures stand still:
-    // zeros, or whatever was counted before it was removed. Either would read as "no traffic".
-    const NOT_MEASURED = 'Not measured: add the SimpleMetrics filter to this route, its group or the root filters.';
-
-    function isMeasured(config) {
-        for (let node = config.filter_nodes; node; node = node.child) {
-            if (node.name === 'SimpleMetrics') return true;
-        }
-        return false;
-    }
-
-    // ==========================================================================
-    // System (socket-level) view
-    // ==========================================================================
-    function systemView() {
-        const data = window.currentData;
-
-        const stats = data.connector_statistics || {
-            request_count: 0, bytes_sent: 0, bytes_received: 0, error_count: 0,
-            processing_time_nanos: 0, max_processing_time_nanos: 0,
-            active_connections: 0, max_active_connections: 0,
-            active_requests: 0, max_active_requests: 0
-        };
-
-        const avgProcessingNanos = stats.request_count > 0 ? (stats.processing_time_nanos / stats.request_count) : 0;
-        const uTotal = getUnitIndex(Math.max(stats.bytes_received, stats.bytes_sent));
-        const unrouted = data.unrouted_requests || 0;
-
-        const live = `
-        ${panelHeader('SYSTEM', 'RAW TRAFFIC')}
-
-        <div class="panel-section">
-            <div class="panel-section-title">Raw Socket Traffic</div>
-            ${mRow('REQUESTS PROCESSED', stats.request_count.toLocaleString(), true)}
-            ${mRow('NO ROUTE MATCHED (404)', unrouted.toLocaleString(), false, unrouted > 0 ? 'text-warn' : '')}
-            ${mRow('PARSER ERRORS (Dropped)', stats.error_count.toLocaleString(), false, stats.error_count > 0 ? 'text-warn' : '')}
-            ${mRow('BYTES RECEIVED', formatBytes(stats.bytes_received, uTotal), false)}
-            ${mRow('BYTES SENT', formatBytes(stats.bytes_sent, uTotal), false)}
-        </div>
-
-        <div class="panel-section">
-            <div class="panel-section-title">Concurrency</div>
-            ${mRow('ACTIVE CONNECTIONS', stats.active_connections.toLocaleString(), true, stats.active_connections > 0 ? 'text-http' : '')}
-            ${mRow('PEAK CONNECTIONS', stats.max_active_connections.toLocaleString(), false)}
-            ${mRow('ACTIVE REQUESTS', stats.active_requests.toLocaleString(), false)}
-            ${mRow('PEAK REQUESTS', stats.max_active_requests.toLocaleString(), false)}
-        </div>
-
-        <div class="panel-section">
-            <div class="panel-section-title">Global Latency (Socket Level)</div>
-            ${mRow('AVERAGE PROCESSING', (avgProcessingNanos / 1000000).toFixed(FRACTION_DIGITS) + 'ms', true)}
-            ${mRow('MAXIMUM PROCESSING', (stats.max_processing_time_nanos / 1000000).toFixed(FRACTION_DIGITS) + 'ms', false)}
-        </div>
-
-        <div class="panel-section">
-            <div class="panel-section-title">Diagnostic Info</div>
-            <div class="sub text-dim">
-                These metrics represent the raw physical truth at the TCP/NIO layer, before any routing, filtering, or application logic occurs.
-                They count from gateway start; route figures are kept across restarts.
-                Requests no route matched are answered 404 and are not part of any route's figures; a steady stream of them
-                usually means clients on a path that no longer exists, or scanners.
-            </div>
-        </div>`;
-
-        // Requests refused before routing are journaled only under an unrouted section, which
-        // does not inherit the root journal.
-        const stat = `
-        <div class="panel-section">
-            <div class="panel-section-title">Unrouted Journaling</div>
-            ${data.unrouted_journal
-            ? `<div class="sub text-dim" style="margin-bottom: 8px;">Requests refused before routing (no route, TRACE, an ambiguous path, a bad Transfer-Encoding, the regex budget). Not inherited from the root journal.</div>
-               ${buildJournalHtml({journal: data.unrouted_journal})}`
-            : '<div class="sub text-dim">No unrouted section: requests refused before routing are not journaled.</div>'}
-        </div>`;
-
-        return {
-            live,
-            static: stat,
-            staticKey: 'system|' + configRevision(data),
-            afterRender: () => refreshRuleErrors(data.unrouted_journal)
-        };
-    }
-
-    // ==========================================================================
-    // Overview table
-    // ==========================================================================
-    function renderTable(data) {
-        if (!data.route_configs) return;
-
-        const totals = (data.route_metrics || []).reduce((acc, r) => ({
-            total: acc.total + (r.request_statistics.total || 0),
-            st_2xx: acc.st_2xx + sumStatuses(r.request_statistics.client_statuses, 200, 299),
-            err_4xx: acc.err_4xx + sumStatuses(r.request_statistics.client_statuses, 400, 499),
-            err_5xx: acc.err_5xx + sumStatuses(r.request_statistics.client_statuses, 500, 599),
-            active: acc.active + (r.request_statistics.active || 0),
-            last_active: Math.max(acc.last_active, parseTimestamp(r.request_statistics.last_active)),
-            in_h: acc.in_h + r.traffic_flow.ingress.header_bytes,
-            in_b: acc.in_b + r.traffic_flow.ingress.body_bytes,
-            in_t: acc.in_t + r.traffic_flow.ingress.total_bytes,
-            out_h: acc.out_h + r.traffic_flow.egress.header_bytes,
-            out_b: acc.out_b + r.traffic_flow.egress.body_bytes,
-            out_t: acc.out_t + r.traffic_flow.egress.total_bytes,
-            journal: acc.journal + r.traffic_flow.journal_storage_bytes
-        }), {
-            total: 0, st_2xx: 0, err_4xx: 0, err_5xx: 0, active: 0, last_active: 0,
-            in_h: 0, in_b: 0, in_t: 0, out_h: 0, out_b: 0, out_t: 0, journal: 0
-        });
-
-        const uTotal = getUnitIndex(Math.max(totals.in_t, totals.out_t, totals.journal));
-
-        const t2xxStyle = 'text-2xx';
-        const t4xxStyle = totals.err_4xx > 0 ? 'text-4xx' : '';
-        const t5xxStyle = totals.err_5xx > 0 ? 'text-5xx' : '';
-
-        let sys2xxRps = 0, sys4xxRps = 0, sys5xxRps = 0;
-        data.route_configs.forEach(c => {
-            const r = window.currentMetrics[c.id];
-            if (r && r.sparkline_data) {
-                sys2xxRps += r.sparkline_data.success_rate;
-                sys4xxRps += r.sparkline_data.client_error_rate;
-                sys5xxRps += r.sparkline_data.server_error_rate;
-            }
-        });
-        const sysRpsTotal = sys2xxRps + sys4xxRps + sys5xxRps;
-
-        // The combined sparkline sums every route's buffer; routes share one interval only when
-        // they share the global SimpleMetrics, which is the common setup.
-        const firstRouteWithSparkline = (data.route_metrics || []).find(m => m.sparkline_data);
-        const bufferSize = firstRouteWithSparkline ? firstRouteWithSparkline.sparkline_data.success.length : 0;
-        const sysSparkline = {metadata: null, success: [], client_error: [], server_error: []};
-        if (bufferSize > 0) {
-            sysSparkline.metadata = firstRouteWithSparkline.sparkline_data.metadata;
-            for (let i = 0; i < bufferSize; i++) {
-                sysSparkline.success[i] = 0;
-                sysSparkline.client_error[i] = 0;
-                sysSparkline.server_error[i] = 0;
-            }
-            (data.route_metrics || []).forEach(m => {
-                if (m.sparkline_data && m.sparkline_data.success.length === bufferSize) {
-                    for (let i = 0; i < bufferSize; i++) {
-                        sysSparkline.success[i] += (m.sparkline_data.success[i] || 0);
-                        sysSparkline.client_error[i] += (m.sparkline_data.client_error[i] || 0);
-                        sysSparkline.server_error[i] += (m.sparkline_data.server_error[i] || 0);
-                    }
-                }
-            });
-        }
-        const sysWin = windowStats(sysSparkline);
-        const unrouted = data.unrouted_requests || 0;
-        const anyMeasured = data.route_configs.some(isMeasured);
-
-        let html = '';
-
-        html += `
-        <tr class="total-row clickable-row" data-action="system">
-            <td class="col-route">
-                ${mRow('SYSTEM TOTALS', '', true)}
-                ${mRow('LAST ACTIVE', timeAgo(totals.last_active), false)}
-                ${mRow('ACTIVE REQUESTS', totals.active, false, totals.active > 0 ? 'text-http' : '')}
-                ${mRow(`5xx (${windowLabel(sysSparkline)})`, formatPct(sysWin.pct5, sysWin.total), false, errorPctClass(sysWin.pct5))}
-                ${mRow('NO ROUTE (404)', formatCompact(unrouted), false, unrouted > 0 ? 'text-warn' : '')}
-            </td>
-            <td class="col-active">
-                <canvas id="canvas___SYSTEM__" width="200" height="60" style="margin-top: 8px;"></canvas>
-            </td>
-            ${anyMeasured ? `<td class="col-totals">
-                ${mRow('SUM', formatCompact(totals.total), true, '', formatCompact(Math.round(sysRpsTotal)) + PER_SEC)}
-                ${mRow('2xx', formatCompact(totals.st_2xx), false, t2xxStyle, formatCompact(Math.round(sys2xxRps)) + PER_SEC)}
-                ${mRow('4xx', formatCompact(totals.err_4xx), false, t4xxStyle, formatCompact(Math.round(sys4xxRps)) + PER_SEC)}
-                ${mRow('5xx', formatCompact(totals.err_5xx), false, t5xxStyle, formatCompact(Math.round(sys5xxRps)) + PER_SEC)}
-            </td>
-            <td class="col-ingress">
-                ${mRow('SUM', formatBytes(totals.in_t, uTotal), true, '', formatBytes(totals.out_t, uTotal))}
-                ${mRow('HDR', formatBytes(totals.in_h, uTotal), false, '', formatBytes(totals.out_h, uTotal))}
-                ${mRow('BDY', formatBytes(totals.in_b, uTotal), false, '', formatBytes(totals.out_b, uTotal))}
-            </td>` : `<td class="col-totals" colspan="2"><div class="sub text-dim" style="padding: 4px;">No route has the SimpleMetrics filter, so there are no route figures to add up. Open this row for the raw socket traffic.</div></td>`}
-            <td class="col-journal">
-                ${mRow('SIZE', anyMeasured ? formatBytes(totals.journal, uTotal) : '--', true)}
-            </td>
-        </tr>`;
-
-        data.route_configs.forEach((config, index) => {
-            const measured = isMeasured(config);
-            const r = window.currentMetrics[config.id] || ZERO_METRICS;
-
-            const t = r.traffic_flow;
-            const s = r.request_statistics;
-            const lat = r.latency;
-            const win = windowStats(r.sparkline_data);
-
-            const st2xx = sumStatuses(s.client_statuses, 200, 299);
-            const err4xx = sumStatuses(s.client_statuses, 400, 499);
-            const err5xx = sumStatuses(s.client_statuses, 500, 599);
-
-            const uRoute = getUnitIndex(Math.max(t.ingress.total_bytes, t.egress.total_bytes, t.journal_storage_bytes));
-
-            const r2xxRps = r.sparkline_data ? r.sparkline_data.success_rate : 0;
-            const r4xxRps = r.sparkline_data ? r.sparkline_data.client_error_rate : 0;
-            const r5xxRps = r.sparkline_data ? r.sparkline_data.server_error_rate : 0;
-            const rRpsTotal = r2xxRps + r4xxRps + r5xxRps;
-
-            // Any target a health check has taken out of rotation is worth seeing without clicking in
-            const health = data.upstream_health?.[config.id] || {};
-            const down = Object.values(health).filter(up => !up).length;
-            const healthRow = config.upstream
-                ? mRow('UPSTREAM', down > 0
-                    ? `<span class="text-err">${down}/${config.upstream.targets.length} DOWN</span>`
-                    : `${config.upstream.targets.length} TARGET${config.upstream.targets.length === 1 ? '' : 'S'}`, false)
-                : mRow('UPSTREAM', '<span class="text-dim">NONE</span>', false);
-
-            // A component reporting trouble (an open circuit breaker, all targets down) shows here
-            const worst = worstStatus(config);
-            const statusRow = !worst ? '' : mRow('STATUS', worst.health === 'OK'
-                ? 'OK'
-                : `<span class="${worst.health === 'ERROR' ? 'text-err' : 'text-warn'}">${worst.count} ${worst.health}</span>`, false);
-
-            html += `
-        <tr class="clickable-row" data-route-id="${esc(config.id)}">
-            <td class="col-route">
-                ${mRow(`<span class="route-order">#${config.order}</span>`, `<span title="${esc(config.id)}">${esc(config.id)}</span>`, true)}
-                ${mRow('LAST ACTIVE', timeAgo(s.last_active), false)}
-                ${mRow('ACTIVE REQUESTS', s.active, false, s.active > 0 ? 'text-http' : '')}
-                ${mRow('P50 / P99', lat?.window_samples ? `${formatMicros(lat.p50_micros)} / <span class="${latencyClass(lat.p99_micros)}">${formatMicros(lat.p99_micros)}</span>` : '--', false)}
-                ${mRow(`5xx (${windowLabel(r.sparkline_data)})`, formatPct(win.pct5, win.total), false, errorPctClass(win.pct5))}
-                ${healthRow}
-                ${statusRow}
-            </td>
-            <td class="col-active">
-               <canvas id="canvas_${index}" width="200" height="60" style="margin-top: 8px;"></canvas>
-            </td>
-            ${measured ? `<td class="col-totals">
-                ${mRow('SUM', formatCompact(s.total), true, '', formatCompact(Math.round(rRpsTotal)) + PER_SEC)}
-                ${mRow('2xx', formatCompact(st2xx), false, t2xxStyle, formatCompact(Math.round(r2xxRps)) + PER_SEC)}
-                ${mRow('4xx', formatCompact(err4xx), false, err4xx > 0 ? 'text-4xx' : '', formatCompact(Math.round(r4xxRps)) + PER_SEC)}
-                ${mRow('5xx', formatCompact(err5xx), false, err5xx > 0 ? 'text-5xx' : '', formatCompact(Math.round(r5xxRps)) + PER_SEC)}
-            </td>
-            <td class="col-ingress">
-                ${mRow('SUM', formatBytes(t.ingress.total_bytes, uRoute), true, '', formatBytes(t.egress.total_bytes, uRoute))}
-                ${mRow('HDR', formatBytes(t.ingress.header_bytes, uRoute), false, '', formatBytes(t.egress.header_bytes, uRoute))}
-                ${mRow('BDY', formatBytes(t.ingress.body_bytes, uRoute), false, '', formatBytes(t.egress.body_bytes, uRoute))}
-            </td>` : `<td class="col-totals" colspan="2"><div class="sub text-dim" style="padding: 4px;">${NOT_MEASURED}</div></td>`}
-            <td class="col-journal">
-                ${mRow('SIZE', measured ? formatBytes(t.journal_storage_bytes, uRoute) : '--', true)}
-                ${mRow('REQUEST', jBadge(config.journal?.request_level), false)}
-                ${mRow('RESPONSE', jBadge(config.journal?.response_level), false)}
-            </td>
-        </tr>`;
-        });
-
-        view.innerHTML = html;
-
-        const sysCanvas = document.getElementById('canvas___SYSTEM__');
-        if (sysCanvas && sysSparkline.metadata) drawStackedSparkline(sysCanvas, sysSparkline, {showYAxis: false, smooth: true});
-
-        data.route_configs.forEach((config, index) => {
-            const canvas = document.getElementById(`canvas_${index}`);
-            const metrics = window.currentMetrics[config.id];
-            if (canvas && metrics && metrics.sparkline_data) {
-                drawStackedSparkline(canvas, metrics.sparkline_data, {showYAxis: false, smooth: true});
-            }
-        });
-    }
-
+    // ---------------------------------------------------------------------------------------
+    // Polling. The management port renders its data every 2 s; polling faster only fetches the
+    // same bytes.
+    // ---------------------------------------------------------------------------------------
     async function update() {
         try {
             const res = await fetch(window.location.pathname, {headers: {'Accept': 'application/json'}});
-            const data = await res.json();
-
-            window.currentData = data;
-
-            const sys = data.system;
-            const mem = sys.memory || null;
-            const now = performance.now();
-
-            if (mem && mem.gc_time_ms !== undefined) {
-                if (previousGcTime !== null)
-                {
-                    const gcDelta = mem.gc_time_ms - previousGcTime;
-                    if (gcDelta > 0) {
-                        lastGcDelta = gcDelta;
-                        lastGcChangeAt = now;
-                    }
-                }
-                previousGcTime = mem.gc_time_ms;
-            }
-
-            const disk = data.journaling?.available_space ? formatBytes(data.journaling.available_space) : '--';
-            const activeConns = data.connector_statistics?.active_connections || 0;
-            const routesVer = data.route_version || 'Unversioned';
-            const loadedAgo = data.route_source?.loaded_at ? ` (LOADED ${timeAgo(data.route_source.loaded_at)})` : '';
-
-            vitals.innerText = `UPTIME: ${formatUptime(sys.uptime)} | ROUTES: ${routesVer}${loadedAgo} | DISK: ${disk} FREE | CONNECTIONS: ${activeConns}`;
-
-            document.getElementById('sys-version').innerText = sys.version || 'Unknown';
-            document.getElementById('routes-version').innerText = routesVer;
-
-            timeEl.innerHTML = `<span class="status-indicator" style="color: #00aa00;">●</span>ONLINE`;
-
-            window.currentConfigs = {};
-            (data.route_configs || []).forEach(c => window.currentConfigs[c.id] = c);
-
-            window.currentMetrics = {};
-            (data.route_metrics || []).forEach(m => window.currentMetrics[m.id] = m);
-
-            // Bulletproof scroll retention for the entire redraw tick
-            const currentGlobalScroll = window.scrollY;
-
-            renderGatewayHealth(data);
-            renderReloadBanner(data);
-            renderTable(data);
-            if (currentView) renderDetails();
-
-            window.scrollTo(0, currentGlobalScroll);
-
+            window.currentData = await res.json();
+            offline = false;
+            render();
         } catch (e) {
-            console.error(e)
-            timeEl.innerHTML = `<span class="status-indicator" style="color: #ff4444;">●</span>OFFLINE`;
-            setHealthBadge('UNKNOWN', 'The gateway did not answer');
+            console.error(e);
+            offline = true;
+            setLive('off', 'Offline', 'The gateway did not answer');
+            setHealth('UNKNOWN', 'The gateway did not answer');
+            document.body.classList.add('offline');
             // The last problems seen would read as the reason for this, which they need not be
-            document.getElementById('health-problems').classList.remove('visible');
+            $('alerts').innerHTML = '';
         }
     }
 
-    currentView = viewFromHash();
-    if (currentView) slider.classList.add('show-details-view');
-    // The management port renders its data every 2s; polling faster only fetches the same bytes
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => { for (const k in liveCache) delete liveCache[k]; render(); }, 100);
+    });
+
     setInterval(update, 2000);
     update();
+}
 </script>
 </body>
 </html>

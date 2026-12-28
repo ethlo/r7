@@ -180,7 +180,8 @@ impl Bucket {
     /// Closes the current interval of the window.
     pub fn tick(&self) {
         let class = |class| self.shards().map(|s| s.client.sum_class(class)).sum();
-        self.window().tick([class(2), class(4), class(5)], &self.latencies());
+        self.window()
+            .tick(std::array::from_fn(|i| class(i + 1)), &self.latencies());
     }
 
     /// Continues from what an earlier process counted. What was under way in it is not.
@@ -394,10 +395,11 @@ fn percentile_micros(counts: &Counts, percent: u64) -> u64 {
 /// What happened in each of the last intervals, oldest at `head`.
 struct Window {
     head: usize,
-    /// Answers with a 2xx, a 4xx and a 5xx status
-    answers: Vec<[u64; 3]>,
+    /// Answers by status class, 1xx to 5xx. Every class counts: a redirect-only route, or the
+    /// 101 that opens a WebSocket, would otherwise read as no traffic at all.
+    answers: Vec<[u64; CLASSES]>,
     /// The totals at the last tick; none before the first, which only sets them
-    last_answers: Option<[u64; 3]>,
+    last_answers: Option<[u64; CLASSES]>,
     latencies: Vec<Counts>,
     last_latencies: Counts,
 }
@@ -406,14 +408,14 @@ impl Window {
     fn new(capacity: usize) -> Self {
         Self {
             head: 0,
-            answers: vec![[0; 3]; capacity],
+            answers: vec![[0; CLASSES]; capacity],
             last_answers: None,
             latencies: vec![[0; LATENCY_BUCKETS]; capacity],
             last_latencies: [0; LATENCY_BUCKETS],
         }
     }
 
-    fn tick(&mut self, answers: [u64; 3], latencies: &Counts) {
+    fn tick(&mut self, answers: [u64; CLASSES], latencies: &Counts) {
         let last = self.last_answers.replace(answers).unwrap_or(answers);
         self.answers[self.head] = std::array::from_fn(|i| answers[i] - last[i]);
         self.latencies[self.head] = std::array::from_fn(|i| latencies[i] - self.last_latencies[i]);
@@ -422,13 +424,21 @@ impl Window {
     }
 
     /// Continues an earlier process's window, unless another capacity has been configured since.
+    /// A class the earlier process did not keep (1xx and 3xx before they were counted) starts
+    /// at zero.
     fn restore(&mut self, sparkline: &Sparkline) {
         let capacity = self.answers.len();
-        let kinds = [&sparkline.success, &sparkline.client_error, &sparkline.server_error];
-        if sparkline.metadata.capacity == capacity && kinds.iter().all(|k| k.len() == capacity) {
-            self.answers = (0..capacity).map(|i| kinds.map(|k| k[i])).collect();
-            self.head = 0;
+        if sparkline.metadata.capacity != capacity {
+            return;
         }
+        let kinds = sparkline.classes();
+        if kinds.iter().any(|k| !k.is_empty() && k.len() != capacity) {
+            return;
+        }
+        self.answers = (0..capacity)
+            .map(|i| kinds.map(|k| k.get(i).copied().unwrap_or(0)))
+            .collect();
+        self.head = 0;
     }
 
     fn oldest_first<'a, T>(&self, ring: &'a [T]) -> impl Iterator<Item = &'a T> {
@@ -443,16 +453,22 @@ impl Window {
             let latest = counts.last().copied().unwrap_or(0);
             ((latest as f64 / seconds).round() as u64, counts)
         };
-        let (success_rate, success) = kind(0);
-        let (client_error_rate, client_error) = kind(1);
-        let (server_error_rate, server_error) = kind(2);
+        let (informational_rate, informational) = kind(0);
+        let (success_rate, success) = kind(1);
+        let (redirection_rate, redirection) = kind(2);
+        let (client_error_rate, client_error) = kind(3);
+        let (server_error_rate, server_error) = kind(4);
         Sparkline {
             metadata: SparklineMetadata {
                 capacity: self.answers.len(),
                 interval: duration(interval),
             },
+            informational_rate,
+            informational,
             success_rate,
             success,
+            redirection_rate,
+            redirection,
             client_error_rate,
             client_error,
             server_error_rate,
@@ -532,12 +548,29 @@ pub struct Performance {
 #[serde(default)]
 pub struct Sparkline {
     pub metadata: SparklineMetadata,
+    pub informational_rate: u64,
+    pub informational: Vec<u64>,
     pub success_rate: u64,
     pub success: Vec<u64>,
+    pub redirection_rate: u64,
+    pub redirection: Vec<u64>,
     pub client_error_rate: u64,
     pub client_error: Vec<u64>,
     pub server_error_rate: u64,
     pub server_error: Vec<u64>,
+}
+
+impl Sparkline {
+    /// The counts of each status class, 1xx to 5xx.
+    fn classes(&self) -> [&Vec<u64>; CLASSES] {
+        [
+            &self.informational,
+            &self.success,
+            &self.redirection,
+            &self.client_error,
+            &self.server_error,
+        ]
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -808,6 +841,47 @@ mod tests {
         let refused = Registry::open(&dir).err().expect("refused");
         assert!(refused.contains("telemetry.json: "), "{refused}");
         std::fs::remove_dir_all(&dir).expect("removes");
+    }
+
+    #[test]
+    fn the_window_counts_every_status_class() {
+        let bucket = Bucket::new(3, Duration::from_secs(1));
+        // The first tick only sets where the window starts
+        bucket.tick();
+        for client in [101, 200, 302, 304, 404, 503] {
+            bucket.ended(&Ended {
+                client,
+                ..Ended::default()
+            });
+        }
+        bucket.tick();
+        let window = bucket.entry("a", format_duration).sparkline_data;
+        let last = |counts: &Vec<u64>| counts.last().copied();
+        assert_eq!(last(&window.informational), Some(1), "{window:?}");
+        assert_eq!(last(&window.success), Some(1), "{window:?}");
+        assert_eq!(last(&window.redirection), Some(2), "{window:?}");
+        assert_eq!(last(&window.client_error), Some(1), "{window:?}");
+        assert_eq!(last(&window.server_error), Some(1), "{window:?}");
+        assert_eq!((window.informational_rate, window.redirection_rate), (1, 2));
+    }
+
+    #[test]
+    fn a_window_saved_before_1xx_and_3xx_were_counted_still_restores() {
+        let bucket = Bucket::new(2, Duration::from_secs(1));
+        bucket.window().restore(&Sparkline {
+            metadata: SparklineMetadata {
+                capacity: 2,
+                interval: "1s".into(),
+            },
+            success: vec![4, 5],
+            client_error: vec![0, 1],
+            server_error: vec![1, 0],
+            ..Sparkline::default()
+        });
+        let window = bucket.entry("a", format_duration).sparkline_data;
+        assert_eq!(window.success, [4, 5]);
+        assert_eq!(window.informational, [0, 0]);
+        assert_eq!(window.redirection, [0, 0]);
     }
 
     #[tokio::test]

@@ -29,7 +29,7 @@ const RENDER_INTERVAL: Duration = Duration::from_secs(2);
 /// stalled as well.
 const STALE_AFTER: Duration = Duration::from_secs(10);
 
-/// The page is shared with the Java gateway, and reads the same JSON.
+/// The dashboard: one file that reads the status JSON this port serves.
 const PAGE: &str = include_str!("../dashboard/page.html");
 
 const PROMETHEUS_TEXT: &str = "text/plain; version=0.0.4; charset=utf-8";
