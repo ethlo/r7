@@ -30,15 +30,20 @@ pub const VERSION: &str = match option_env!("R7_VERSION") {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum Health {
+    /// Working as it should.
     Ok,
+    /// Working, with something an operator should look at, such as a circuit half open.
     Warn,
+    /// Not working: the gateway's `/ready` answers 503 while any part reports this.
     Error,
 }
 
 /// What a filter or an upstream reports of itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ComponentStatus {
+    /// How it is.
     pub health: Health,
+    /// One line on why, for the dashboard. Never a secret.
     pub detail: Option<String>,
     /// Each by its name
     #[serde(serialize_with = "as_object")]

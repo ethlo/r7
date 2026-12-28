@@ -385,7 +385,8 @@ same `routes.yaml` and has the same stages, but a program in Rust loads no code 
 extension is a crate, compiled into a gateway of your own; the builder image does that without a
 Rust toolchain on your machine.
 
-A filter implements `Filter`, and of its stages those it works in:
+Every type and method is in the [reference of the `r7` crate](https://r7.ethlo.com/rust/api/r7/),
+built from the source on each change. A filter implements `Filter`, and of its stages those it works in:
 
 | Stage | Method | Can change |
 | --- | --- | --- |
