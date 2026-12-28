@@ -901,21 +901,27 @@ impl FilterConfig for BasicAuth {
                 v.invalid_text(&property, Some(username), "duplicate username");
             }
         }
-        let realm = self.realm.as_deref().filter(|r| !is_blank(r)).unwrap_or(DEFAULT_REALM);
-        if let Some((index, c)) = realm
-            .chars()
-            .enumerate()
-            .find(|(_, c)| *c > MAX_STORABLE || *c == '\u{7F}' || (*c < ' ' && *c != '\t'))
-        {
-            v.invalid_text(
-                "realm",
-                Some(realm),
-                &format!(
-                    "character U+{:04X} at index {index} cannot appear in an HTTP challenge; use printable ISO-8859-1 text",
-                    u32::from(c)
-                ),
-            );
-        }
+        validate_realm(v, self.realm.as_deref());
+    }
+}
+
+/// A Basic challenge's realm, as `BasicAuth` and `ClientCredentials` send it: blank is the
+/// default, and every character must fit a header value.
+fn validate_realm(v: &mut Validation, realm: Option<&str>) {
+    let realm = realm.filter(|r| !is_blank(r)).unwrap_or(DEFAULT_REALM);
+    if let Some((index, c)) = realm
+        .chars()
+        .enumerate()
+        .find(|(_, c)| *c > MAX_STORABLE || *c == '\u{7F}' || (*c < ' ' && *c != '\t'))
+    {
+        v.invalid_text(
+            "realm",
+            Some(realm),
+            &format!(
+                "character U+{:04X} at index {index} cannot appear in an HTTP challenge; use printable ISO-8859-1 text",
+                u32::from(c)
+            ),
+        );
     }
 }
 
@@ -1086,6 +1092,113 @@ impl JwtAuth {
             }
         }
     }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ClientCredentials {
+    pub token_url: Option<String>,
+    pub jwks_url: Option<String>,
+    pub issuer: Option<String>,
+    pub audience: Option<String>,
+    pub scope: Option<String>,
+    pub realm: Option<String>,
+    pub max_concurrent_exchanges: Option<i32>,
+}
+
+pub const DEFAULT_MAX_CONCURRENT_EXCHANGES: i32 = 16;
+const MAX_MAX_CONCURRENT_EXCHANGES: i32 = 1024;
+
+impl ClientCredentials {
+    /// The keys the returned token is verified against: as set, or the issuer's Keycloak path.
+    pub fn keys_url(&self) -> String {
+        jwks_url_of(self.jwks_url.as_deref(), self.issuer.as_deref())
+    }
+}
+
+impl FilterConfig for ClientCredentials {
+    fn summary(&self, name: &str) -> String {
+        format!("{name}: {}", without_query(text(&self.token_url)))
+    }
+
+    fn validate(&self, v: &mut Validation) {
+        v.not_blank("token_url", self.token_url.as_deref());
+        v.not_blank("issuer", self.issuer.as_deref());
+        v.not_blank("audience", self.audience.as_deref());
+        if let Some(url) = self.token_url.as_deref().filter(|u| !is_blank(u)) {
+            // Checked first and alone, since every other check quotes the URL: the client's own
+            // secret is sent to it, and one written into it would show in the message
+            if url.contains('@') {
+                v.invalid_text(
+                    "token_url",
+                    Some(REDACTED),
+                    "Must not contain '@': credentials in the URL would show in diagnostics",
+                );
+            } else if url.contains(['?', '#']) {
+                // Refused rather than masked: a token endpoint takes its parameters in the body,
+                // and a key in the query would show wherever the URL is shown
+                v.invalid_text(
+                    "token_url",
+                    Some(REDACTED),
+                    "Must not have a query or fragment: the grant's parameters go in the request body",
+                );
+            } else {
+                validate_http_url(v, "token_url", url);
+            }
+        }
+        match self.jwks_url.as_deref() {
+            Some(url) => {
+                v.not_blank("jwks_url", Some(url));
+                if !is_blank(url) {
+                    validate_http_url(v, "jwks_url", url);
+                }
+            }
+            None => {
+                if let Some(issuer) = self.issuer.as_deref().filter(|i| !is_blank(i))
+                    && !is_derivable_issuer(issuer)
+                {
+                    v.invalid_text(
+                        "issuer",
+                        Some(&uri::redacted(issuer)),
+                        "Must be an https URL (http only for a loopback host) with a host and no user info, query or fragment for jwks_url to be derived from it; otherwise set jwks_url",
+                    );
+                }
+            }
+        }
+        if let Some(scope) = self.scope.as_deref()
+            && !is_scope(scope)
+        {
+            v.invalid_text(
+                "scope",
+                Some(scope),
+                "Must be scope names separated by single spaces, without quotes or backslashes",
+            );
+        }
+        validate_realm(v, self.realm.as_deref());
+        if let Some(max) = self.max_concurrent_exchanges
+            && !(1..=MAX_MAX_CONCURRENT_EXCHANGES).contains(&max)
+        {
+            v.invalid_value(
+                "max_concurrent_exchanges",
+                Some(&max.to_string()),
+                &format!("Must be between 1 and {MAX_MAX_CONCURRENT_EXCHANGES}"),
+            );
+        }
+    }
+}
+
+/// RFC 6749 §3.3: scope tokens of `%x21 / %x23-5B / %x5D-7E`, separated by single spaces.
+fn is_scope(scope: &str) -> bool {
+    let token = |t: &str| {
+        !t.is_empty()
+            && t.bytes()
+                .all(|b| b == 0x21 || (0x23..=0x5B).contains(&b) || (0x5D..=0x7E).contains(&b))
+    };
+    scope.split(' ').all(token)
+}
+
+/// A URL as a summary or a log line shows it: without its query, which could carry a key.
+pub fn without_query(url: &str) -> &str {
+    url.split_once(['?', '#']).map_or(url, |(before, _)| before)
 }
 
 fn is_secure_scheme(scheme: &str, host: &str) -> bool {

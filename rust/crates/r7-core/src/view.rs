@@ -248,7 +248,7 @@ fn stages(name: &str) -> [bool; 4] {
         "AddCorrelationId" => [false, true, true, false],
         "RateLimiter" | "Cors" => [true, false, true, false],
         "CircuitBreaker" => [true, false, false, true],
-        "JwtAuth" => [true, true, false, false],
+        "JwtAuth" | "ClientCredentials" => [true, true, false, false],
         "AddRequestHeader"
         | "SetRequestHeader"
         | "RemoveRequestHeader"

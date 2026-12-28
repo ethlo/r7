@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:11:5: routes.docs-example.filters[0].ClientCredentials.token_url: 'token_url' is required\n<case>/routes.yaml:11:5: routes.docs-example.filters[0].ClientCredentials.issuer: 'issuer' is required\n<case>/routes.yaml:11:5: routes.docs-example.filters[0].ClientCredentials.audience: 'audience' is required\n<case>/routes.yaml: 3 errors\n"
+}

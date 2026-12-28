@@ -129,6 +129,8 @@ pub struct Exchange {
     identity: Option<Identity>,
     /// The claims of the token a `JwtAuth` verified, for the headers it forwards
     jwt_claims: Option<Arc<crate::jwt::Claims>>,
+    /// The access token a `ClientCredentials` exchanged the client's credentials for
+    access_token: Option<Arc<str>>,
     /// Whether the client's own `Authorization` was checked here and is not forwarded
     authorization_consumed: bool,
     /// What each `CircuitBreaker` did with this exchange, by its filter's address
@@ -307,6 +309,7 @@ impl Exchange {
             body_limit: u64::MAX,
             identity: None,
             jwt_claims: None,
+            access_token: None,
             authorization_consumed: false,
             marks: Vec::new(),
             proxy_started: None,
@@ -1136,6 +1139,43 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> Opti
                     }
                 }
             }
+            RtFilter::ClientCredentials(auth) => {
+                let values: Vec<String> = ex.client_headers.all("Authorization").map(str::to_owned).collect();
+                let values: Vec<&str> = values.iter().map(String::as_str).collect();
+                match auth.check(&values).await {
+                    crate::client_credentials::Verdict::Accepted(token) => {
+                        ex.identity = Some(Identity {
+                            scheme: crate::client_credentials::IDENTITY_SCHEME,
+                            issuer: token.issuer,
+                            subject: token.subject,
+                            username: Some(token.username),
+                        });
+                        ex.access_token = Some(token.value);
+                        // The client's secret is never forwarded: the token replaces it
+                        ex.authorization_consumed = true;
+                    }
+                    crate::client_credentials::Verdict::Unauthorized => {
+                        ex.short = Some(ShortCircuit {
+                            status: 401,
+                            headers: vec![
+                                ("WWW-Authenticate", auth.challenge.clone()),
+                                ("Content-Type", TEXT_PLAIN_UTF8.to_owned()),
+                            ],
+                            body: b"Unauthorized".to_vec(),
+                        });
+                    }
+                    crate::client_credentials::Verdict::Unavailable => {
+                        ex.short = Some(ShortCircuit {
+                            status: 503,
+                            headers: vec![
+                                ("Retry-After", "1".to_owned()),
+                                ("Content-Type", TEXT_PLAIN_UTF8.to_owned()),
+                            ],
+                            body: b"Service Unavailable".to_vec(),
+                        });
+                    }
+                }
+            }
             RtFilter::Extension(extension) => {
                 let limit = ex.body_limit;
                 let answer = extension.on_client_request(&mut ClientRequest(ex)).await.err();
@@ -1569,6 +1609,13 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
             RtFilter::RemoveRequestCookie { name } => params::remove_cookie(&mut ex.headers, name),
             RtFilter::InjectBasicAuth { header } => ex.headers.set("Authorization", header.as_str()),
             RtFilter::JwtAuth(auth) => auth.on_upstream_request(&mut ex.headers, ex.jwt_claims.as_deref()),
+            // The client's own Authorization is already gone (it was consumed), so this sets the
+            // only one the upstream sees
+            RtFilter::ClientCredentials(_) => {
+                if let Some(token) = &ex.access_token {
+                    ex.headers.set("Authorization", format!("Bearer {token}").as_str());
+                }
+            }
             RtFilter::Extension(extension) => {
                 if let Err(answer) = extension.on_upstream_request(&mut UpstreamRequest(ex)).await {
                     answer.give(ex);

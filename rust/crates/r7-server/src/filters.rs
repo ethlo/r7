@@ -152,6 +152,7 @@ pub enum RtFilter {
     RateLimiter(Box<crate::ratelimit::RateLimiter>),
     BasicAuth(Box<crate::basic_auth::BasicAuth>),
     JwtAuth(Box<crate::jwt::JwtAuth>),
+    ClientCredentials(Box<crate::client_credentials::ClientCredentials>),
     StaticContent(Arc<crate::static_files::StaticContent>),
     CircuitBreaker(Box<crate::breaker::CircuitBreaker>),
     RewritePath {
@@ -253,6 +254,25 @@ impl RtFilter {
                         .map(|pairs| pairs.0.into_iter().filter_map(|(k, v)| v.map(|v| (k, v))).collect())
                         .unwrap_or_default(),
                 })))
+            }
+            "ClientCredentials" => {
+                let c = bind::<configs::ClientCredentials>(filter)?;
+                let jwks_url = c.keys_url();
+                let max = c
+                    .max_concurrent_exchanges
+                    .unwrap_or(configs::DEFAULT_MAX_CONCURRENT_EXCHANGES);
+                RtFilter::ClientCredentials(Box::new(crate::client_credentials::ClientCredentials::new(
+                    crate::client_credentials::Settings {
+                        token_url: c.token_url.unwrap_or_default(),
+                        issuer: c.issuer.unwrap_or_default(),
+                        audience: c.audience.unwrap_or_default(),
+                        scope: c.scope,
+                        realm: c.realm,
+                        max_concurrent_exchanges: usize::try_from(max).unwrap_or(1),
+                        response_timeout: crate::client_credentials::RESPONSE_TIMEOUT,
+                    },
+                    jwks_url,
+                )))
             }
             "CircuitBreaker" => {
                 let c = bind::<configs::CircuitBreaker>(filter)?;
@@ -430,6 +450,7 @@ impl RtFilter {
             RtFilter::BasicAuth(_) => "BasicAuth",
             RtFilter::StaticContent(_) => "StaticContent",
             RtFilter::JwtAuth(_) => "JwtAuth",
+            RtFilter::ClientCredentials(_) => "ClientCredentials",
             RtFilter::CircuitBreaker(_) => "CircuitBreaker",
             RtFilter::RateLimiter(_) => "RateLimiter",
             RtFilter::SimpleMetrics(_) => "SimpleMetrics",
@@ -478,6 +499,7 @@ impl RtFilter {
                 | RtFilter::CircuitBreaker(_)
                 | RtFilter::BasicAuth(_)
                 | RtFilter::JwtAuth(_)
+                | RtFilter::ClientCredentials(_)
                 | RtFilter::TemplateRedirect { .. }
                 | RtFilter::SimpleMetrics(_)
         )
@@ -509,6 +531,7 @@ impl RtFilter {
                 | RtFilter::AddCorrelationId { .. }
                 | RtFilter::RewritePath { .. }
                 | RtFilter::JwtAuth(_)
+                | RtFilter::ClientCredentials(_)
                 | RtFilter::StaticContent(_)
         )
     }

@@ -339,10 +339,12 @@ struct Header {
     crit: bool,
 }
 
-enum Refusal {
-    /// `401` with `Bearer error="invalid_token"`
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// Not a valid token from a trusted issuer: `JwtAuth` answers `401` with
+    /// `Bearer error="invalid_token"`
     Invalid,
-    /// `503`: the issuer's keys cannot be had
+    /// The issuer's keys cannot be had: `JwtAuth` answers `503`
     Unavailable,
 }
 
@@ -366,6 +368,11 @@ impl Claims {
     pub fn subject(&self) -> &str {
         &self.subject
     }
+
+    /// `exp` in milliseconds since the epoch; every verified token has one
+    pub fn expires_at_millis(&self) -> Option<i64> {
+        epoch_millis(self.json.get("exp"))
+    }
 }
 
 pub enum Verdict {
@@ -380,11 +387,17 @@ pub enum Verdict {
     Unavailable,
 }
 
-pub struct JwtAuth {
+/// The token checks `JwtAuth` and `ClientCredentials` share: the issuer picks the keys, then the
+/// type, the algorithm, the signature and the claims, as nimbus's `DefaultJWTProcessor` runs them.
+pub struct Verifier {
     issuers: HashMap<String, Arc<KeySource>>,
     audience: String,
-    username_claim: String,
     clock_skew_seconds: i64,
+}
+
+pub struct JwtAuth {
+    verifier: Verifier,
+    username_claim: String,
     pub forward_credentials: bool,
     forward: Vec<(String, String)>,
     managed: HashSet<String>,
@@ -395,7 +408,7 @@ pub struct JwtAuth {
 impl std::fmt::Debug for JwtAuth {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("JwtAuth")
-            .field("issuers", &self.issuers.len())
+            .field("issuers", &self.verifier.issuers.len())
             .finish_non_exhaustive()
     }
 }
@@ -432,10 +445,8 @@ impl JwtAuth {
             .map(|(_, header)| canonical_header_name(header))
             .collect();
         Self {
-            issuers,
-            audience: settings.audience,
+            verifier: Verifier::new(issuers, settings.audience, settings.clock_skew_seconds),
             username_claim: settings.username_claim,
-            clock_skew_seconds: settings.clock_skew_seconds,
             forward_credentials: settings.forward_credentials,
             forward: settings.forward_claims_as_headers,
             managed,
@@ -456,7 +467,7 @@ impl JwtAuth {
             return Verdict::Unauthorized(CHALLENGE);
         }
         let token = java_trim(&value[BEARER.len()..]);
-        match self.verify(token).await {
+        match self.verifier.verify(token).await {
             Ok(claims) => {
                 let username = claims
                     .string(&self.username_claim)
@@ -472,8 +483,19 @@ impl JwtAuth {
             Err(Refusal::Unavailable) => Verdict::Unavailable,
         }
     }
+}
 
-    async fn verify(&self, token: &str) -> Result<Claims, Refusal> {
+impl Verifier {
+    pub fn new(issuers: HashMap<String, Arc<KeySource>>, audience: String, clock_skew_seconds: i64) -> Self {
+        Self {
+            issuers,
+            audience,
+            clock_skew_seconds,
+        }
+    }
+
+    /// The claims of `token`, once it passed every check
+    pub async fn verify(&self, token: &str) -> Result<Claims, Refusal> {
         // SignedJWT.parse, then the issuer picks the keys, before anything is verified
         let parsed = Parsed::of(token).ok_or(Refusal::Invalid)?;
         let issuer = match parsed.claims.get("iss") {
@@ -543,7 +565,9 @@ impl JwtAuth {
         }
         Ok(())
     }
+}
 
+impl JwtAuth {
     /// The upstream request stage: every spelling of a forwarded header is removed, then each
     /// listed claim that is a string is set, unless it cannot be a header value
     pub fn on_upstream_request(&self, headers: &mut crate::headers::Headers, claims: Option<&Claims>) {

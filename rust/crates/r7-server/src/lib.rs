@@ -4,6 +4,7 @@
 pub mod basic_auth;
 pub mod body;
 pub mod breaker;
+pub mod client_credentials;
 pub mod completion;
 pub mod filters;
 pub mod headers;
