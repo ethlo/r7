@@ -9,5 +9,9 @@ publish = false
 r7 = { git = "https://github.com/ethlo/r7" }
 serde = { version = "1", features = ["derive"] }
 
+[dev-dependencies]
+# The gateway in the test's process: r7::testing
+r7 = { git = "https://github.com/ethlo/r7", features = ["testing"] }
+
 [lints.rust]
 unsafe_code = "forbid"

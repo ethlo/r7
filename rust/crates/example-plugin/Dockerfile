@@ -1,7 +1,13 @@
 # An r7 image with the plug-ins of plugins.toml:
 #   docker build -t my-r7 .
+# Their tests, against the same r7:
+#   docker build --target test .
 ARG BUILDER=ghcr.io/ethlo/r7-builder:main
 ARG R7=ghcr.io/ethlo/r7:main
+
+FROM ${BUILDER} AS test
+COPY . /plugins
+RUN r7-build test
 
 FROM ${BUILDER} AS build
 COPY . /plugins

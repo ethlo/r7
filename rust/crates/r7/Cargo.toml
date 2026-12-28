@@ -19,6 +19,15 @@ tokio = { version = "1.55", features = ["net", "rt", "signal"] }
 # A gateway allocates and frees per request on every core: glibc malloc cost it a third of
 # its CPU in the benchmark
 mimalloc = { version = "3.7", default-features = false }
+# For `testing`: a client for the gateway under test
+bytes = { version = "1", optional = true }
+http-body-util = { version = "0.1", optional = true }
+hyper = { version = "1", features = ["client", "http1"], optional = true }
+hyper-util = { version = "0.1", features = ["tokio"], optional = true }
+
+[features]
+# r7::testing, for a plug-in's tests: the gateway in the test's process
+testing = ["dep:bytes", "dep:http-body-util", "dep:hyper", "dep:hyper-util", "tokio/time"]
 
 [dev-dependencies]
 r7-journal = { path = "../r7-journal" }

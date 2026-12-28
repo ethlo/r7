@@ -5,6 +5,9 @@
 //! builds that. So r7 and what it is made of keep the versions, the release profile and the
 //! compiled dependencies of the published image, and only what a plug-in adds is new. Where a
 //! plug-in needs a newer version of something, it says which.
+//!
+//! `r7-build test` runs the tests of each plug-in that `plugins.toml` names by `path`, against
+//! this same r7: a plug-in's `r7::testing` is the gateway the image is built from.
 
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -20,9 +23,22 @@ const WORKSPACE: &str = "/src/rust";
 const OUT: &str = "/out";
 /// The generated crate
 const NAME: &str = "r7-with-plugins";
+/// The beginning of the name of a plug-in's place in the workspace while its tests run
+const TESTED: &str = "tested-plugin-";
+
+const USAGE: &str = "Usage: r7-build [test]\n  builds /out/r7 with the plug-ins of /plugins/plugins.toml\n  test  runs the tests of the plug-ins listed by path instead\n";
 
 fn main() -> ExitCode {
-    match run() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let done = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => run(),
+        ["test"] => test(),
+        _ => {
+            eprint!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("r7-build: {message}");
@@ -67,6 +83,103 @@ fn run() -> Result<(), String> {
         .map_err(|e| format!("cannot write {}: {e}", out.display()))?;
     println!("{} has: {}", out.display(), generated.names.join(", "));
     Ok(())
+}
+
+/// Runs `cargo test` for each plug-in listed by path. Each becomes a member of r7's workspace for
+/// it, so its dev-dependencies resolve there, and its `r7` is this one by the workspace's patch.
+fn test() -> Result<(), String> {
+    let plugins = Path::new(PLUGINS);
+    let file = plugins.join(FILE);
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    let local = local(&text, plugins).map_err(|e| format!("{}: {e}", file.display()))?;
+    if local.is_empty() {
+        return Err(format!(
+            "{} lists no plug-in by path, and one from git is tested where it lives",
+            file.display()
+        ));
+    }
+    for (at, plugin) in local.iter().enumerate() {
+        // A member by the workspace's crates/* glob; its own directory, so relative paths in its
+        // tests start where they do on the author's machine
+        let member = Path::new(WORKSPACE).join("crates").join(format!("{TESTED}{at}"));
+        let _ = std::fs::remove_file(&member);
+        std::os::unix::fs::symlink(&plugin.path, &member)
+            .map_err(|e| format!("cannot link {}: {e}", member.display()))?;
+    }
+    // One run for each, with the features plugins.toml gives it, as the image is built with
+    let mut failed = Vec::new();
+    for plugin in &local {
+        let mut args = vec!["test".to_owned(), "-p".to_owned(), plugin.package.clone()];
+        args.extend(plugin.features.iter().cloned());
+        let status = Command::new("cargo")
+            .current_dir(WORKSPACE)
+            .args(&args)
+            // The profile of the image's release build, which a test build has no use for
+            .env_remove("RUSTFLAGS")
+            .status()
+            .map_err(|e| format!("cannot run cargo: {e}"))?;
+        if !status.success() {
+            failed.push(plugin.package.as_str());
+        }
+    }
+    if !failed.is_empty() {
+        return Err(format!(
+            "the tests of {} failed; the messages above say which",
+            failed.join(", ")
+        ));
+    }
+    Ok(())
+}
+
+/// A plug-in listed by path.
+#[derive(Debug, PartialEq)]
+struct Local {
+    package: String,
+    path: std::path::PathBuf,
+    /// Cargo's flags for the features plugins.toml gives it
+    features: Vec<String>,
+}
+
+/// The plug-ins of `text` listed by path.
+fn local(text: &str, directory: &Path) -> Result<Vec<Local>, String> {
+    let plugins: Table = text.parse().map_err(|e| format!("{e}"))?;
+    let mut local = Vec::new();
+    for (name, plugin) in plugins {
+        let Value::Table(mut plugin) = plugin else { continue };
+        if plugin.get("path").is_none() {
+            continue;
+        }
+        absolute(&name, &mut plugin, directory)?;
+        let path = std::path::PathBuf::from(plugin.get("path").and_then(Value::as_str).unwrap_or_default());
+        let manifest = std::fs::read_to_string(path.join("Cargo.toml"))
+            .map_err(|e| format!("cannot read the Cargo.toml of {name}: {e}"))?;
+        let manifest: Table = manifest.parse().map_err(|e| format!("the Cargo.toml of {name}: {e}"))?;
+        let package = manifest
+            .get("package")
+            .and_then(|p| p.get("name"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("the Cargo.toml of {name} names no package"))?;
+        let mut features = Vec::new();
+        if plugin.get("default-features").and_then(Value::as_bool) == Some(false) {
+            features.push("--no-default-features".to_owned());
+        }
+        let listed: Vec<_> = plugin
+            .get("features")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        if !listed.is_empty() {
+            features.extend(["--features".to_owned(), listed.join(",")]);
+        }
+        local.push(Local {
+            package: package.to_owned(),
+            path,
+            features,
+        });
+    }
+    Ok(local)
 }
 
 /// Runs Cargo in r7's workspace; what it says on standard error is for whoever builds the image.
@@ -217,6 +330,21 @@ mod tests {
         assert_eq!(of("r7", "path"), Some("../r7"));
         let own = of("plugin_1", "path").expect("a path");
         assert_eq!(Path::new(own), example.canonicalize().expect("there"));
+    }
+
+    #[test]
+    fn only_plugins_by_path_are_tested() {
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../example-plugin");
+        let text = "geo-ip = { git = 'https://example.com/geo', tag = '1.2' }\nown = { path = '.', default-features = false, features = ['a', 'b'] }\nthird = '1'\n";
+        let local = local(text, &example).expect("one by path");
+        let expected = Local {
+            package: "example-plugin".to_owned(),
+            path: example.canonicalize().expect("there"),
+            features: ["--no-default-features", "--features", "a,b"]
+                .map(str::to_owned)
+                .to_vec(),
+        };
+        assert_eq!(local, vec![expected]);
     }
 
     #[test]
