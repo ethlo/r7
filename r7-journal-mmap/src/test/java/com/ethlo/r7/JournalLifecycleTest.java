@@ -291,7 +291,7 @@ class JournalLifecycleTest
      * <p>
      * The pre-allocated tail stays: nothing shrinks a file another process may have mapped,
      * and since the seal record says where the entries stop, nothing needs the file's size
-     * to agree. What the reader must not do is mistake that tail for a hole — FORMAT.md §6
+     * to agree. What the reader must not do is mistake that tail for a hole — design/journal-format.md §6
      * has it treat zeroes inside a sealed segment as pages that never reached the device,
      * and Data End is the only thing keeping the two apart. So the assertion that matters
      * here is the last one: the reader sees an intact segment, not a damaged one.

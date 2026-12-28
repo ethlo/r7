@@ -39,7 +39,7 @@ import com.ethlo.r7.util.FastGatewayAttributes;
 import com.ethlo.r7.util.MutableFastGatewayHeaders;
 
 /**
- * Codec 2 (FORMAT.md 4.4): entries staged by request threads and placed by a writer thread,
+ * Codec 2 (design/journal-format.md 4.4): entries staged by request threads and placed by a writer thread,
  * a batch at a time, each batch one zstd frame committed by one magic. What it must keep from
  * the uncompressed format: nothing visible before its magic, damage bounded, Sequences that
  * prove loss, and readers able to resume inside a batch. Entry fields here come from
