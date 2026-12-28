@@ -286,7 +286,7 @@ fn cargo(args: &[&str], stdout: Stdio) -> Result<(), String> {
     Ok(())
 }
 
-/// Every crate of the workspace's Cargo.lock, with its version.
+/// Every crate of the workspace's Cargo.lock that comes from a registry or git, with its version.
 fn locked() -> Result<BTreeSet<String>, String> {
     let file = Path::new(WORKSPACE).join("Cargo.lock");
     let text = std::fs::read_to_string(&file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
@@ -296,8 +296,11 @@ fn locked() -> Result<BTreeSet<String>, String> {
 fn crates(lock: &str) -> Result<BTreeSet<String>, String> {
     let lock: Table = lock.parse().map_err(|e| format!("{e}"))?;
     let packages = lock.get("package").and_then(Value::as_array);
+    // The workspace's own crates have no source. The builder removes example-plugin, which would
+    // otherwise be reported as given up on every build
     let named = |package: &Value| {
         let text = |key| package.get(key).and_then(Value::as_str);
+        text("source")?;
         Some(format!("{} {}", text("name")?, text("version")?))
     };
     Ok(packages.into_iter().flatten().filter_map(named).collect())
@@ -483,10 +486,12 @@ mod tests {
 
     #[test]
     fn the_versions_of_a_lock_file_are_read() {
-        let lock =
-            "version = 4\n[[package]]\nname = 'a'\nversion = '1.0.0'\n[[package]]\nname = 'a'\nversion = '2.0.0'\n";
+        let registry = "source = 'registry+https://github.com/rust-lang/crates.io-index'";
+        let lock = format!(
+            "version = 4\n[[package]]\nname = 'a'\nversion = '1.0.0'\n{registry}\n[[package]]\nname = 'a'\nversion = '2.0.0'\n{registry}\n[[package]]\nname = 'example-plugin'\nversion = '0.1.0'\n"
+        );
         let expected = ["a 1.0.0", "a 2.0.0"].map(str::to_owned);
-        assert_eq!(crates(lock), Ok(BTreeSet::from(expected)));
+        assert_eq!(crates(&lock), Ok(BTreeSet::from(expected)));
     }
 
     #[test]
