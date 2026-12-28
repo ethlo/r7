@@ -95,7 +95,7 @@ Configuration values support environment variable injection using the `${VAR_NAM
 
 ### Header Case Sensitivity
 
-In strict accordance with RFC 7230, **all HTTP header evaluations in r7 are case-insensitive**. This applies to predicate matching (`RequestHeader`), filter mutations (`SetRequestHeader`), and CORS validations. It also holds for the headers a journal consumer reads back through `R7Tailer`: a lookup for `content-type` finds a header journaled as `Content-Type`, while iteration still shows each name as it was written. Folding is ASCII-only and does not depend on the JVM's default locale.
+In strict accordance with RFC 7230, **all HTTP header evaluations in r7 are case-insensitive**. This applies to predicate matching (`RequestHeader`), filter mutations (`SetRequestHeader`), and CORS validations. Folding is ASCII-only and does not depend on the locale.
 
 ---
 
@@ -231,9 +231,9 @@ A `fallback` on a group or at the root is inherited by every route beneath it, t
 
 Predicates decide whether a request matches a route, and whether a [journal rule](#journal-rules-on_request-on_response) fires.
 
-* **Regex Semantics:** All regex predicates and `RequireMatch*` filters use standard Java Regex syntax and must match the **whole value**, as if anchored with `^` and `$`: `user` does not match `superuser`. Use `.*user.*` to match anywhere in the value. Matching is **case-sensitive** unless the inline flag `(?i)` is used.
+* **Regex Semantics:** All regex predicates and `RequireMatch*` filters use Java regular expression syntax (`java.util.regex`, with the corners listed in [Known limitations](https://github.com/ethlo/r7/blob/main/design/limitations.md)) and must match the **whole value**, as if anchored with `^` and `$`: `user` does not match `superuser`. Use `.*user.*` to match anywhere in the value. Matching is **case-sensitive** unless the inline flag `(?i)` is used.
 * **Repeated Values:** When a query parameter, header or cookie occurs more than once, a value check (`QueryParameter`, `MatchQueryParameter`, `RequestHeader`, `MatchRequestHeader`, `Cookie`, `MatchCookie`, and the `RequireMatch*` filters) passes only if **every** occurrence passes. Upstream frameworks disagree about which occurrence wins (the first, the last, or all of them combined), so `?role=user&role=admin` must not satisfy a check on `role` that the upstream then reads as `admin`. A header value that is a comma-separated list on one line is matched as one value. Presence checks (`Has*`, `Require*` without a pattern) are unaffected.
-* **Regex Cost:** Every match of a configured pattern against request data (predicates, `RequireMatch*`, `RewritePath`, `TemplateRedirect`) is limited to one million character reads, which a runaway match exhausts in a few milliseconds. Java's regex engine backtracks, and patterns with repeated groups around `.*` (`^(.*a){12}$`), several `.*` in a row, or backreferences can take seconds per request on a crafted input; a match that exceeds the limit answers the request with `500` instead of keeping a core busy. In a filter this is an ordinary refusal: response filters still run and the exchange is journaled. A normal, linear pattern never comes close; if requests fail this way, rewrite the pattern.
+* **Regex Cost:** A pattern without look-around, back-references and atomic or possessive groups runs in time linear in its input, whatever it is matched against. Any other is given up on once one match has stepped back 250,000 times, a few milliseconds of work, and a match that exceeds the limit answers the request with `500` instead of keeping a core busy. In a filter this is an ordinary refusal: response filters still run and the exchange is journaled. A normal, linear pattern never comes close; if requests fail this way, rewrite the pattern.
 * **Exact or Regex:** `Path`, `PathPrefix`, `Host`, `RequestHeader`, `QueryParameter` and `Cookie` compare values literally; their `Match*` siblings take a regex. A literal value that looks like a regex (`/api/.*`, `^Bearer .+$`, `[a-f0-9]{32}`), or a path or host with Spring Cloud Gateway wildcards or templates (`/api/**`, `/users/{id}`, `*.example.com`), is logged as a warning when the routes load, with its path and line, because it would only match a client that sends those exact characters.
 * **The client's request:** A request predicate tests the request as the client sent it, wherever it is used: in a route's `match` and in journal rules alike, so a `RewritePath` or `SetRequestHeader` never changes what it matches. It takes no `leg`; only [response predicates](#response-matching) do, and one written on a request predicate is refused: `[routes.x.match[0].PathPrefix.leg] PathPrefix tests the request as the client sent it and has no leg; leg applies to response predicates.`
 * **Empty Matches:** An empty match block (`match: []`) never evaluates to true. This behavior is intentional to prevent accidental catch-all routes caused by omitted predicates. It is the standard pattern for defining fallback-only routes. Only that list form is fallback-only: any other empty condition, at the top of a match or inside it (`match: {}`, `match: { or: [] }`, `match: { and: [] }`, `- {}`, `not: {}`), is refused at startup.
@@ -1229,13 +1229,13 @@ r7 reads `routes.yaml` and `server.yaml` from the directory you start it in; `R7
 A `routes.yaml` rendered in CI is proven only by the loader that will run it: a JSON Schema cannot see a duplicate route id, a fallback loop or a filter's cross-field rules. `--validate-only` loads `routes.yaml` and `server.yaml` as a start does, from the same paths, with the same `${VAR}` interpolation and checks, and builds every route, filter and predicate. Then it exits, without binding a port, creating the journal directory or contacting an upstream:
 
 ```bash
-java -jar r7-helidon-1.0-SNAPSHOT.jar --validate-only
+r7 --validate-only
 ```
 
 ```bash
 docker run --rm --env-file .env \
   -v "$PWD/routes.yaml:/app/config/routes.yaml:ro" \
-  ghcr.io/ethlo/r7-gateway:1.0.0-beta.2 --validate-only
+  ghcr.io/ethlo/r7:1.0.0-beta.3 --validate-only
 ```
 
 A valid configuration prints one line on stdout and exits `0`:
@@ -1270,7 +1270,7 @@ Defines the gateway's listening interface and port, and how many connections it 
 
 None of the three can be turned off: a listener without them lets a client hold file descriptors until the gateway stops accepting traffic.
 
-Each connection runs on a virtual thread of its own, and so does every request on it: a filter that blocks (`BasicAuth`'s bcrypt, a lookup) parks its thread and holds up nothing else.
+Each connection stays on the worker thread that accepted it, one per core, and each worker serves many connections. r7's own slow work, such as `BasicAuth`'s bcrypt, runs off those threads, so it holds up nothing else.
 
 ### Management Configuration (`management`)
 
@@ -1301,7 +1301,7 @@ What the dashboard shows beyond the configuration itself:
 * **Requests no route matched**, which are answered `404` and are not part of any route's figures.
 * **`server.yaml` as in effect**, with every value that differs from the built-in default marked.
 * **Gateway health** in the header: the worst status any component reports, with each component that is not `OK` listed under it and linked to its route. This is the roll-up `/health` and `/ready` carry. The header shows `STALE` once the data has stopped changing for 10 seconds.
-* **Component status**: what a route's filters and its upstream report about themselves, as `OK`, `WARN` or `ERROR`. A route with a component in `WARN` or `ERROR` says so in the route list, and the route's page shows each filter's status with its detail and values. `CircuitBreaker` is `ERROR` while open and `WARN` while half-open; `RateLimiter` is `WARN` once it tracks `max_buckets` clients, since it then evicts buckets early and the limit holds less tightly; a health-checked upstream is `WARN` while some of its targets are down and `ERROR` while all are. A custom filter can report its own (see [Reporting a filter's status](extensibility.md#reporting-a-filters-status)).
+* **Component status**: what a route's filters and its upstream report about themselves, as `OK`, `WARN` or `ERROR`. A route with a component in `WARN` or `ERROR` says so in the route list, and the route's page shows each filter's status with its detail and values. `CircuitBreaker` is `ERROR` while open and `WARN` while half-open; `RateLimiter` is `WARN` once it tracks `max_buckets` clients, since it then evicts buckets early and the limit holds less tightly; a health-checked upstream is `WARN` while some of its targets are down and `ERROR` while all are. A custom filter can report its own (`status()`, see [Writing a plug-in](extensibility.md#writing-a-plug-in)).
 
 #### Paths
 
@@ -1336,7 +1336,7 @@ While the snapshot is fresh, both paths answer with the gateway's health, so one
 | `r7_connections_active` | gauge | | Open client connections to the gateway port. |
 | `r7_journal_available_bytes` | gauge | | Free space for journals in `work_dir`. |
 | `r7_journal_bytes_total` | counter | `shard` | Bytes the journal placed in its segments, after compression. |
-| `r7_journal_segments_deleted_total` | counter | | The Rust gateway only: segments `storage.retention` deleted since it started. |
+| `r7_journal_segments_deleted_total` | counter | | Segments `storage.retention` deleted since the gateway started. |
 | `r7_route_requests_total` | counter | `route`, `code` | Responses sent to clients. |
 | `r7_route_upstream_responses_total` | counter | `route`, `code` | Responses received from upstreams. A proxied request no upstream answered is not counted here; its `502`, `503` or `504` is r7's, in `r7_route_requests_total`. |
 | `r7_route_active_requests` | gauge | `route` | Requests in progress. |
@@ -1345,10 +1345,8 @@ While the snapshot is fresh, both paths answer with the gateway's health, so one
 | `r7_route_request_duration_seconds` | histogram | `route` | Time from request to response. Bucket bounds are powers of two from 256µs to about 16.8s. |
 | `r7_component_health` | gauge | `route`, `component`, `position` | A filter's or upstream's status: `0` OK, `1` WARN, `2` ERROR. |
 | `r7_component_value` | gauge | `route`, `component`, `position`, `name` | A number a filter or upstream reports, such as a circuit breaker's `rejected_requests`. |
-| `r7_extension_blocked_total` | counter | `extension`, `stage` | The Rust gateway only, once there is one: calls into an extension that held their worker thread 10 ms or longer (see [Never block a worker](extensibility.md#never-block-a-worker)). |
-| `r7_jvm_heap_used_bytes`, `r7_jvm_heap_max_bytes` | gauge | | Heap in use, and its limit. |
-| `r7_jvm_direct_used_bytes` | gauge | | Direct buffer memory in use. |
-| `r7_jvm_gc_seconds_total` | counter | | Time spent in garbage collection. |
+| `r7_extension_blocked_total` | counter | `extension`, `stage` | Once there is one: calls into an extension that held their worker thread 10 ms or longer (see [Never block a worker](extensibility.md#never-block-a-worker)). |
+| `r7_process_resident_bytes` | gauge | | The process's resident memory. |
 | `r7_process_open_fds`, `r7_process_max_fds` | gauge | | Open file descriptors, and the limit. |
 
 The `route_*` metrics cover routes with the `SimpleMetrics` filter. Their counts, other than the duration histogram, are saved in `work_dir` and carry on across restarts, like the dashboard's. `component` is the filter's name, or `upstream`; `position` is the filter's place in the route's pipeline, root filters first, and `0` for the upstream, so two filters of one kind on a route stay apart. A root filter is one instance in front of every route, so it is reported once, without a `route` label; a group's filter is reported once, with the group's id as `route`.
@@ -1359,7 +1357,7 @@ Configures the HTTP server layer, including protocol support and request parsing
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `enable_http2` | Boolean | Enables HTTP/2. Defaults to `false`. The listener is plaintext, so this means h2c (prior knowledge or `Upgrade: h2c`): enable it only if clients actually need HTTP/2 to the gateway (for example gRPC behind an L4 load balancer), since it adds a second protocol parser to the attack surface. Upstream connections are unaffected: they stay HTTP/1.1, and a request that HTTP/1.1 cannot express as sent - a header with a line break, a body longer or shorter than its `Content-Length` - is answered `400` rather than forwarded. |
+| `enable_http2` | Boolean | Must be `false`, the default: r7 speaks HTTP/1.1 to clients and upstreams, and `true` is refused at startup. A TLS-terminating proxy in front of r7 can speak HTTP/2 to clients. |
 | `request_parse_timeout` | Duration | The timeout (e.g., `2s`) for parsing an incoming HTTP request. At most `24d` (2147483647 ms). |
 
 ### Limits Configuration (`limits`)
@@ -1397,7 +1395,7 @@ Configures r7's upstream client, an HTTP/1.1 client with a keep-alive pool per t
 | `max_request_time` | Duration | The longest a proxied exchange may take to get the upstream's response head, waiting for a connection and sending the request body included, before it is answered `504`. The response body is not bounded by it: it is relayed for as long as it keeps arriving, each wait bounded by the upstream's `read` timeout. Defaults to `60s`; at most `24d` (2147483647 ms). |
 | `ttl` | Duration | How long an idle pooled connection is kept (e.g., `30s`): below the upstream's own keep-alive timeout, since a request that fails on a connection the upstream already closed is retried only when it is idempotent. At most `24d` (2147483647 ms). |
 
-Response framing is checked strictly: conflicting `Content-Length`s, folded headers, malformed chunks and transfer codings other than `chunked` are answered `502`, and the connection is not reused. A target that refuses the connection is skipped for the next. `https` targets are verified against the JVM's trust store, host name included. A WebSocket handshake the upstream accepts (`101`) becomes a tunnel that carries bytes both ways until either side closes; see `idle_timeout` above.
+Response framing is checked strictly: conflicting `Content-Length`s, folded headers, malformed chunks and transfer codings other than `chunked` are answered `502`, and the connection is not reused. A target that refuses the connection is skipped for the next. `https` targets are verified, host name included, against the Mozilla root certificates built into r7, or against those `SSL_CERT_FILE` and `SSL_CERT_DIR` name instead. A WebSocket handshake the upstream accepts (`101`) becomes a tunnel that carries bytes both ways until either side closes; see `idle_timeout` above.
 
 ### Storage & Journaling (`storage`)
 
@@ -1411,7 +1409,7 @@ Configures the disk-backed storage mechanism used for high-speed request and res
 | `pre_fault` | Boolean | Touch every page of each segment before the writer gets it. Defaults to `false`, and best left so on Linux 5.14 and later. See [Performance tuning](performance_tuning.md#journal-storage-shard_count-pre_fault-and-where-segments-live). |
 | `compression` | String | `zstd` (the default) or `none`. Where zstd's native library cannot be loaded, the journal is written uncompressed and a warning is logged. See [Performance tuning](performance_tuning.md#journal-compression-compression-and-compression_level). |
 | `compression_level` | Integer | zstd level, `1` to `19`. Defaults to `1`. Ignored when `compression` is `none`. |
-| `retention` | Object | The Rust gateway only: when it deletes journal segments. Unless set, it deletes none. See [Retention](journaling.md#in-the-rust-gateway). |
+| `retention` | Object | When the gateway deletes journal segments. Unless set, it deletes none. See [Retention](journaling.md#4-retention). |
 | `journal_security` | Object | Which header and query parameter values are journaled in plain text, and the fingerprint key. See below. |
 
 #### Journal Redaction (`storage.journal_security`)

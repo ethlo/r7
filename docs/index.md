@@ -10,10 +10,10 @@ while the client waits. One `routes.yaml`, checked before it serves a single req
 
 - **[Every exchange on record.](journaling.md)** Headers or full bodies, chosen per route, with
   secrets stored as fingerprints.
-- **[Performance you can measure.](benchmarks.md#against-other-gateways)** 2.3–2.9× the throughput
-  of Spring Cloud Gateway on the same cores, and one command reproduces it.
-- **[Extensions in plain Java.](extensibility.md)** Each stage of a request has its own interface,
-  so a filter can only change what is valid at that point.
+- **[Performance you can measure.](benchmarks.md#against-other-gateways)** Tail latency
+  within 0.3 ms of nginx at 20,000 requests per second, on two cores.
+- **[Extensions in plain Rust.](extensibility.md)** Each stage of a request has its own method,
+  so a filter can only change what is valid at that point, and it compiles into your own image.
 - **[Configuration you can trust.](config.md)** Strictly validated before it serves, and a
   bad edit is rejected while your routes keep running.
 
@@ -51,7 +51,7 @@ docker run --rm -p 8888:8888 -p 127.0.0.1:18888:18888 \
   --env-file .env \
   -v "$PWD/routes.yaml:/app/config/routes.yaml:ro" \
   -v r7-journals:/journals \
-  ghcr.io/ethlo/r7-gateway:1.0.0-beta.2
+  ghcr.io/ethlo/r7:1.0.0-beta.3
 ```
 
 Requests to `http://localhost:8888/api/...` now reach your service on port 3000, and every one of
@@ -86,8 +86,8 @@ journal:
       response: { level: FULL }   # keep the whole response whenever one fails
 ```
 
-Entries are written to memory-mapped files on local disk; nothing goes over the network while
-the client waits. A separate tailer turns them into standard formats: JSON lines that the
+Entries are written to files on local disk; nothing goes over the network while
+the client waits. A tailer, the same binary started as `r7 tail`, turns them into standard formats: JSON lines that the
 OpenTelemetry Collector, Vector, Fluent Bit or Promtail read as they are, and WARC, the archive
 format pywb and other replay tools read. Secret header and query values stay out by default: a
 value whose name is not on an allow-list is stored as a keyed fingerprint, so you can see that two
@@ -129,78 +129,78 @@ r7 also refuses requests that the gateway and your service would read differentl
 
 ### Batteries included
 
-Most routes need no code. r7 ships with 32 filters and 15 predicates, configured in YAML and
+Most routes need no code. r7 ships with 33 filters and 15 predicates, configured in YAML and
 validated at startup like everything else:
 
 - **Matching:** path, prefix and regex paths, host, method, client address, headers, query
   parameters and cookies, combined with `and`, `or` and `not`.
 - **Rewriting:** add, set and remove headers, cookies and query parameters; strip a prefix,
   rewrite a path, redirect, add a correlation id.
-- **Guarding:** required headers, parameters and cookies, basic auth, CORS and request size
-  limits.
+- **Guarding:** required headers, parameters and cookies, JWT and basic auth, CORS and request
+  size limits.
 - **Traffic:** rate limiting, circuit breaking and upstream fallback.
 - **Answering directly:** a fixed response or static content, without calling an upstream.
 
 [Every filter and predicate](config.md#5-predicates)
 
-### Extensions in plain Java
+### Extensions in plain Rust
 
-When the built-in filters are not enough, you write a filter as a Java class and drop the jar
-on the classpath. Each stage of a request has its own interface, and each hands the filter only
-what it may change at that point:
+When the built-in filters are not enough, you write a filter as a Rust crate, and the builder
+image compiles it into a gateway of your own, without a Rust toolchain on your machine. Each stage
+of a request has its own method, and each hands the filter only what it may change at that point:
 
 | Stage | Can read | Can change |
 | --- | --- | --- |
 | Client request | the request as the client sent it | nothing on the request; it can answer the client itself or cap the body size |
-| Upstream request | the client's request | the request r7 sends upstream: path, query, headers, cookies, method |
+| Upstream request | the client's request | the request r7 sends upstream: path, query, headers, cookies |
 | Client response | the client's request, the upstream request and response | the status and headers the client gets |
 | Completed | the whole exchange, once the response has been sent | nothing that was sent |
 
-A filter that drops a query parameter before the request goes upstream is a settings record and
-one method:
+A filter that turns away one token is a settings struct and one method:
 
-```java
-// The settings, validated when the routes load
-public record Config(@Description("The name of the query parameter to remove.") String name)
-        implements ValidatableConfig
-{
-    @Override
-    public void validate(final ValidationResult result)
-    {
-        new ValidatorUtils(result).required("name", name);
-    }
+```rust
+pub struct BlockToken(BlockTokenConfig);
+
+// The settings, read from the route's YAML
+#[derive(Deserialize)]
+pub struct BlockTokenConfig {
+    token_header: String,
+    blocked_token: String,
 }
 
-// The filter, created from those settings
-final class RemoveQueryParameter implements UpstreamRequestGatewayFilter
-{
-    private final String paramName;
+impl Filter for BlockToken {
+    const NAME: &'static str = "BlockToken";
+    type Config = BlockTokenConfig;
 
-    RemoveQueryParameter(final Config config)
-    {
-        this.paramName = config.name();
+    fn new(config: BlockTokenConfig) -> Result<Self, String> {
+        if config.blocked_token.is_empty() {
+            return Err("blocked_token must not be empty".to_owned());
+        }
+        Ok(Self(config))
     }
 
-    @Override
-    public void onUpstreamRequest(final UpstreamRequestGatewayExchange exchange)
-    {
-        exchange.upstreamRequest().queryParams().remove(paramName);
+    async fn on_client_request(&self, exchange: &mut ClientRequest<'_>) -> Result<(), Answer> {
+        match exchange.request().header(&self.0.token_header) {
+            Some(token) if token == self.0.blocked_token => Err(Answer::text(403, "Access Denied")),
+            _ => Ok(()),
+        }
     }
 }
 ```
 
-The factory that names the filter and creates it from its settings, and its `@AutoService`
-registration, are in
-[`RemoveQueryParameterFactory`](https://github.com/ethlo/r7/blob/main/r7-core/src/main/java/com/ethlo/r7/filters/RemoveQueryParameterFactory.java).
+One command starts a plug-in with its tests, and two build and test the image:
 
-The compiler enforces this: no filter can change the request as the client sent it, so the
-journal's record of it is what arrived. A filter's settings are a Java record that validates
-itself, so a mistake in a plugin's YAML is reported at startup like one in a built-in filter.
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/plugins" ghcr.io/ethlo/r7-builder:1.0.0-beta.3 r7-build new tenant-gate
+docker build --target test --output type=cacheonly .
+docker build -t my-r7 .
+```
 
-In the gateway, every request runs start to finish on one virtual thread, the upstream call
-included. There is no reactive chain, no callbacks and no handoff to a worker pool, so a filter
-is straight-line code: it can call a database or another service directly, and a stack trace
-points at the line that failed.
+The compiler enforces the stages: no filter can change the request as the client sent it, so the
+journal's record of it is what arrived. A missing or unknown setting, or an `Err` from `new`, is
+reported at startup with its line in `routes.yaml`, like a mistake in a built-in filter. Tests
+run the real gateway in the test's process and send it requests, and every type is in the
+[API reference](https://r7.ethlo.com/rust/api/r7/).
 
 [Write a filter or predicate](extensibility.md)
 
@@ -208,9 +208,9 @@ points at the line that failed.
 
 ## Fast, with the record on
 
-On two gateway cores at 20,000 req/s, an API GET has a p99 of 4.4 ms without the journal and
-4.3 ms with it recording every exchange. On the same cores, r7 sustains 2.3 to 2.9 times the
-throughput of Spring Cloud Gateway, which cannot hold 20,000 req/s at all. Every result file is
+On two gateway cores at 20,000 req/s, an API GET has a p99 of 2.5 ms without the journal and
+2.6 ms with it recording every exchange, next to 2.4 ms for nginx as a reverse proxy on the same
+cores. It starts in about 50 ms and holds under 60 MB of memory at full load. Every result file is
 published, and `sudo benchmark/bench.sh` repeats the run on your own hardware.
 
 [Benchmarks and method](benchmarks.md)
@@ -224,16 +224,18 @@ published, and `sudo benchmark/bench.sh` repeats the run on your own hardware.
 - You want that record from the gateway itself, not from a mirror, a tap or a script you
   maintain.
 - Your team should be able to tell what the gateway does from one file, read top to bottom.
-- You extend the gateway in Java and want plain, blocking code instead of a reactive API.
+- You want to extend the gateway in a compiled language, with the same checks as the built-in
+  filters, instead of a scripting runtime.
 
 ## Use something else when
 
 - **You want TLS and certificates handled by the gateway.** r7 does not terminate TLS. Put
   Caddy, nginx or your cloud load balancer in front; r7 runs behind it.
 - **You want to script the gateway, or pick from a plugin marketplace.** Envoy, Kong and nginx
-  with Lua do that. r7 has no embedded scripting language; custom behaviour is a Java filter.
-- **You need HTTP/3, or mTLS towards your upstreams.** r7 speaks HTTP/1.1 to upstreams and has
-  no client certificates. The full list is in
+  with Lua do that. r7 has no embedded scripting language; custom behaviour is a Rust filter, compiled in.
+- **You need HTTP/2 or HTTP/3 to the gateway, or mTLS towards your upstreams.** r7 speaks
+  HTTP/1.1 on both sides, which the proxy in front of it translates, and has no client
+  certificates. The full list is in
   [Known limitations](https://github.com/ethlo/r7/blob/main/design/limitations.md).
 
 ---
@@ -253,17 +255,16 @@ graph LR
     R7 --> Dash[Live dashboard]
 ```
 
-- **Runtime:** Java 27, on Helidon Níma with one virtual thread per connection. Each request,
-  the upstream call included, runs on that thread in a single synchronous flow: nothing crosses
-  threads, and there are no reactive pipelines or worker pools in the request path.
+- **Runtime:** one native binary in a distroless image, written in Rust on hyper and tokio. It
+  runs one worker thread per core, each with its own listening socket and event loop; a
+  connection stays on the worker that accepted it, and its requests run there start to finish,
+  the upstream call included.
 - **Streaming:** request and response bodies are streamed through, not buffered or modified, which
   keeps memory use predictable under load.
-- **Journal:** an append-only binary format (r7f) in memory-mapped segments. It is crash-consistent
-  at segment level: after an abrupt kill, a partially written entry at the tail is discarded on
-  recovery and every complete entry is kept. Writing it costs CPU at full load, mostly for
-  compression; [Performance tuning](performance_tuning.md) has the measurements.
-- **Hot path:** routing and filtering are written to keep allocation per request low; a test in the
-  build holds it to a budget.
-- **Extensibility:** filters and predicates are discovered through the JVM `ServiceLoader`.
+- **Journal:** an append-only binary format (r7f) in segment files on local disk. It is crash-consistent at segment level: after an abrupt kill, a partially written entry
+  at the tail is discarded on recovery and every complete entry is kept.
+- **One program:** the gateway, the tailer (`r7 tail`) and journal retention are the same binary,
+  so one image and one version cover all of them.
+- **Extensibility:** plug-ins are crates compiled into the binary; nothing is loaded at run time.
 
 [Performance tuning](performance_tuning.md) · [Licensing](licensing.md)
