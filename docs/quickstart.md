@@ -23,7 +23,7 @@ Create `docker-compose.yaml`:
 ```yaml title="docker-compose.yaml"
 services:
   r7:
-    image: ghcr.io/ethlo/r7-gateway:1.0.0-beta.2
+    image: ghcr.io/ethlo/r7:1.0.0-beta.3
     ports:
       - "9999:8888"              # the gateway
       - "127.0.0.1:19999:18888"  # the dashboard, on this machine only (see below)
@@ -38,7 +38,8 @@ services:
 
   # Reads the journals and prints one JSON line per exchange; bodies go to WARC files.
   r7-tailer:
-    image: ghcr.io/ethlo/r7-tailer:1.0.0-beta.2
+    image: ghcr.io/ethlo/r7:1.0.0-beta.3
+    command: ["tail"]
     volumes:
       - r7-journals:/journals:ro
       - r7-warc:/warc:rw
@@ -210,4 +211,4 @@ That is the record r7 keeps of every request on this route, with no extra system
 * Decide what each route records, and ship the JSON lines to ClickHouse, Loki or any OpenTelemetry backend: see [Journaling](journaling.md) and [Where r7 fits](where-r7-fits.md).
 * Change ports, connection limits, timeouts, trusted proxies or the journal location only when you
   need to, in an optional `server.yaml` mounted beside it at `/app/config/server.yaml`: see [Server Configuration](config.md#9-server-configuration).
-* For production JVM flags and journal storage, see [Performance tuning](performance_tuning.md).
+* For journal storage and retention in production, see [Performance tuning](performance_tuning.md).
