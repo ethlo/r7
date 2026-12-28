@@ -115,8 +115,30 @@ const KEYWORDS: [&str; 51] = [
     "final", "gen", "macro", "override", "priv", "try", "typeof", "unsized", "virtual", "yield",
 ];
 
-/// The names the template's code imports, which its filter cannot also take.
-const IMPORTED: [&str; 5] = ["Answer", "ClientRequest", "Filter", "Gateway", "Deserialize"];
+/// The names the template's code uses, from r7 and Rust's prelude, which its filter cannot also
+/// take: `test-gateway` would make a second `TestGateway`, `string` would hide `String`.
+const TAKEN: [&str; 20] = [
+    "Answer",
+    "ClientRequest",
+    "Filter",
+    "Gateway",
+    "Deserialize",
+    "TestGateway",
+    "Config",
+    "String",
+    "Result",
+    "Ok",
+    "Err",
+    "Option",
+    "Some",
+    "None",
+    "Vec",
+    "Box",
+    "Default",
+    "Clone",
+    "Send",
+    "Sync",
+];
 
 /// Writes the template into `directory` for a crate named `name`, changing no file there.
 fn new(name: &str, directory: &Path) -> Result<(), String> {
@@ -152,12 +174,12 @@ fn new(name: &str, directory: &Path) -> Result<(), String> {
             })
         })
         .collect();
-    if IMPORTED
+    if TAKEN
         .iter()
         .any(|own| filter == *own || filter == format!("{own}Config"))
     {
         return Err(format!(
-            "{filter} is a name the template's code imports from r7: name the plug-in for what it does"
+            "{filter} is a name the template's code uses already: name the plug-in for what it does"
         ));
     }
     if r7_core::filters::NAMES.contains(&filter.as_str()) {
@@ -182,6 +204,16 @@ fn new(name: &str, directory: &Path) -> Result<(), String> {
             (path, text)
         })
         .collect();
+    // A folder on the way that is a link would take the files elsewhere
+    for (path, _) in &files {
+        let mut folder = path.parent();
+        while let Some(at) = folder.filter(|at| *at != directory) {
+            if at.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
+                return Err(format!("{} is a link: start in an empty folder", at.display()));
+            }
+            folder = at.parent();
+        }
+    }
     // A link counts as there, even one that points nowhere, so nothing is written through it
     if let Some((there, _)) = files.iter().find(|(path, _)| path.symlink_metadata().is_ok()) {
         return Err(format!(
@@ -490,6 +522,18 @@ mod tests {
             linked.contains("is there already") && !dir.join("elsewhere").exists(),
             "{linked}"
         );
+        // So does a folder on the way that is a link
+        std::fs::remove_file(dir.join("AGENTS.md")).expect("removed");
+        std::fs::create_dir_all(dir.join("elsewhere")).expect("made");
+        std::os::unix::fs::symlink(dir.join("elsewhere"), dir.join("config")).expect("linked");
+        let linked = new("tenant-gate", &dir).expect_err("a folder is a link");
+        assert!(linked.contains("is a link"), "{linked}");
+        assert!(
+            std::fs::read_dir(dir.join("elsewhere"))
+                .expect("there")
+                .next()
+                .is_none()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -508,6 +552,9 @@ mod tests {
             "filter",
             "answer-config",
             "rate-limiter",
+            "test-gateway",
+            "string",
+            "result",
         ] {
             assert!(new(name, Path::new("/nonexistent")).is_err(), "{name}");
         }
