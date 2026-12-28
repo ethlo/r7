@@ -7,6 +7,7 @@
 #   ./run.sh --repeat 3               # median of 3, with a visible noise floor
 #   ./run.sh --scenario sweep         # rate sweep: find the latency knee
 #   ./run.sh --mode docker            # measure the shipped container
+#   ./run.sh --scenario startup       # start to first answer, r7 and each peer
 #
 # See README.md for the methodology and for what the numbers do and do not mean.
 
@@ -39,6 +40,7 @@ SWEEP_LEVELS="NONE,FULL"
 SWEEP_WORKLOADS=""        # default: --workload
 JOURNAL_LEVELS="METADATA,HEADERS,FULL"   # NONE is covered by `passthrough`
 PEERS="nginx,cloud-gateway"               # other gateways for the `peers` scenario
+STARTUP_RUNS=5            # starts per gateway in the `startup` scenario
 JAR=""
 OUT=""
 GW_PORT=8888              # preferred ports; pick_ports moves each to the next free one
@@ -77,8 +79,8 @@ usage() {
 
 Options:
   --mode jvm-local|docker    How to launch the gateway under test (default: jvm-local)
-  --scenario LIST            baseline,passthrough,filtered,journal,sweep,peers
-                             (default: all but sweep and peers)
+  --scenario LIST            baseline,passthrough,filtered,journal,sweep,peers,
+                             startup (default: all but sweep, peers and startup)
   --workload LIST            browser,api-get,api-post,headers
                              (default: all but headers, a 38-header profiling
                              workload)
@@ -113,8 +115,12 @@ Options:
                              (default: METADATA,HEADERS,FULL)
   --peers LIST               other gateways for the peers scenario, measured like
                              passthrough on the gateway's cores: nginx,
-                             cloud-gateway, r7-rust (the Rust port, built from
-                             rust/, journal off) (default: nginx,cloud-gateway)
+                             cloud-gateway, r7-rust (the Rust port, journal off),
+                             r7-rust-METADATA|HEADERS|FULL (the Rust port with
+                             that journal level, compared with r7's journal rows)
+                             (default: nginx,cloud-gateway)
+  --startup-runs N           starts per gateway in the startup scenario: r7 and
+                             each peer, journal off (default: 5)
   --jar PATH                 gateway jar (default: newest r7-helidon/target/*.jar)
   --out DIR                  results dir (default: benchmark/results/<timestamp>)
   --quick                    5s warmup, 10s wrk and 15s wrk2 runs, api-get
@@ -156,6 +162,7 @@ while [[ $# -gt 0 ]]; do
     --sweep-workload) SWEEP_WORKLOADS="$2"; shift 2 ;;
     --journal-levels) JOURNAL_LEVELS="$2"; shift 2 ;;
     --peers)         PEERS="$2"; shift 2 ;;
+    --startup-runs)  STARTUP_RUNS="$2"; shift 2 ;;
     --jar)           JAR="$2"; shift 2 ;;
     --out)           OUT="$2"; shift 2 ;;
     # wrk2 needs more than its ~10s calibration to record anything.
@@ -179,6 +186,8 @@ SWEEP_WORKLOADS="${SWEEP_WORKLOADS:-$WORKLOADS}"
 [[ "$REPEAT" =~ ^[0-9]+$ ]] && (( REPEAT >= 1 )) || die "--repeat must be a positive integer"
 [[ "$LATENCY_REPEAT" =~ ^[0-9]+$ ]] && (( LATENCY_REPEAT >= 1 )) \
   || die "--latency-repeat must be a positive integer"
+[[ "$STARTUP_RUNS" =~ ^[0-9]+$ ]] && (( STARTUP_RUNS >= 1 )) \
+  || die "--startup-runs must be a positive integer"
 
 # "baseline, passthrough" would otherwise keep " passthrough" as an item that matches nothing,
 # and that scenario would be skipped without a word.
@@ -208,13 +217,21 @@ if has "$SCENARIOS" journal && ! has "$SCENARIOS" passthrough; then
   SCENARIOS="passthrough,$SCENARIOS"
 fi
 
-# So do the peers: their `vs r7` column is against passthrough.
-if has "$SCENARIOS" peers; then
+# The journal level a peer runs with: r7-rust-METADATA writes the METADATA journal, every
+# other peer has none ("-").
+peer_level() {
+  case "$1" in r7-rust-*) echo "${1#r7-rust-}" ;; *) echo "-" ;; esac
+}
+
+if has "$SCENARIOS" peers || has "$SCENARIOS" startup; then
   IFS=',' read -ra _pl <<< "$PEERS"
   for p in "${_pl[@]}"; do
-    [[ "$p" == "nginx" || "$p" == "cloud-gateway" || "$p" == "r7-rust" ]] \
-      || die "unknown peer: $p (nginx, cloud-gateway, r7-rust)"
+    [[ "$p" =~ ^(nginx|cloud-gateway|r7-rust|r7-rust-(METADATA|HEADERS|FULL))$ ]] \
+      || die "unknown peer: $p (nginx, cloud-gateway, r7-rust, r7-rust-METADATA|HEADERS|FULL)"
   done
+fi
+# So do the peers: their `vs r7` column is against passthrough.
+if has "$SCENARIOS" peers; then
   if ! has "$SCENARIOS" passthrough; then
     warn "peers scenario needs passthrough to compare with; adding it"
     SCENARIOS="passthrough,$SCENARIOS"
@@ -405,7 +422,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 wait_for() {
-  local url="$1" what="$2" tries="${3:-60}"
+  local url="$1" what="$2" tries="${3:-60}" i
   for ((i = 0; i < tries; i++)); do
     if curl -fsS --max-time 1 -o /dev/null "$url" 2>/dev/null; then return 0; fi
     sleep 0.5
@@ -618,18 +635,26 @@ start_peer() {
       args+=(-v "$conf:/config:ro" -e SPRING_CONFIG_LOCATION=/config/application.yaml
              -e "JAVA_TOOL_OPTIONS=-XX:MaxDirectMemorySize=200M$gc")
       ;;
-    r7-rust)
-      # The Rust port, journal off (it has no journal writer yet): the same routes and server
-      # settings as r7's passthrough, in its working directory as r7's image reads them
+    r7-rust|r7-rust-*)
+      # The Rust port: the same routes and server settings as r7's passthrough (r7-rust) or
+      # journal row (r7-rust-<level>), in its working directory as r7's image reads them.
+      # Its journals go to a directory of their own, emptied for every start as r7's are.
+      local level; level="$(peer_level "$peer")"
+      [[ "$level" == "-" ]] && level="NONE"
       image="$(r7_rust_image)"
-      conf="$RUNDIR/peers/r7-rust"
+      conf="$RUNDIR/peers/$peer"
       mkdir -p "$conf"
-      sed -e "s|__JOURNAL_LEVEL__|NONE|g" -e "s|__BACKEND_URL__|http://127.0.0.1:$BACKEND_PORT|g" \
+      sed -e "s|__JOURNAL_LEVEL__|$level|g" -e "s|__BACKEND_URL__|http://127.0.0.1:$BACKEND_PORT|g" \
         "$HERE/config/routes.yaml.tmpl" > "$conf/routes.yaml"
-      sed -e "s|__WORK_DIR__|/tmp|g" -e "s|__GW_PORT__|$GW_PORT|g" -e "s|__GW_STATUS_PORT__|$GW_STATUS_PORT|g" \
+      sed -e "s|__WORK_DIR__|/journals|g" -e "s|__GW_PORT__|$GW_PORT|g" -e "s|__GW_STATUS_PORT__|$GW_STATUS_PORT|g" \
         "$HERE/config/server.yaml.tmpl" > "$conf/server.yaml"
       chmod a+rx "$conf" && chmod a+r "$conf"/*.yaml
-      args+=(-v "$conf:/app/config:ro")
+      rm -rf "${RUNDIR:?}/peer-journals"; mkdir -p "$RUNDIR/peer-journals"
+      # As root the image's own user (65532), never root; otherwise the invoking user, who
+      # owns the directory, as r7's container runs.
+      local user="$GW_UID:$GW_GID"
+      if [[ $EUID -eq 0 ]]; then user="65532:65532"; chown "$user" "$RUNDIR/peer-journals"; fi
+      args+=(-v "$conf:/app/config:ro" -v "$RUNDIR/peer-journals:/journals:rw" --user "$user")
       ;;
     *) die "unknown peer: $peer" ;;
   esac
@@ -814,6 +839,64 @@ sweep_ladder() {   # sweep_ladder <level> <workload>
   if [[ "$SWEEP_RATES" == "auto" ]]; then echo "${SWEEP_LADDER[$1/$2]}"; else echo "$SWEEP_RATES"; fi
 }
 
+# The gateway's memory: idle once it is ready, and the peaks while it serves, sampled every
+# second until mem_end. Recorded in environment.txt as mem_<scenario>_<level>, in kB.
+MEM_IDLE=""; MEM_WATCH_PID=""; MEM_FILE=""
+mem_begin() {
+  local pid; pid="$(gateway_pid)"
+  MEM_IDLE=""; MEM_WATCH_PID=""
+  [[ -n "$pid" && "$pid" != 0 ]] || return 0
+  # Long enough for what a start leaves behind (the JVM's startup threads, the first
+  # upstream connection) to settle, short against the run.
+  sleep 5
+  MEM_IDLE="$(python3 "$HERE/lib/mem.py" read "$pid")"
+  MEM_FILE="$RUNDIR/mem-peaks.txt"
+  rm -f "$MEM_FILE"
+  python3 "$HERE/lib/mem.py" watch "$pid" "$MEM_FILE" 1 &
+  MEM_WATCH_PID=$!
+}
+mem_end() {   # mem_end <scenario> <level>
+  [[ -n "$MEM_WATCH_PID" ]] || return 0
+  kill "$MEM_WATCH_PID" 2>/dev/null || true
+  wait "$MEM_WATCH_PID" 2>/dev/null || true
+  MEM_WATCH_PID=""
+  local rss held peaks
+  read -r rss held <<< "$MEM_IDLE"
+  peaks="$(cat "$MEM_FILE" 2>/dev/null || true)"
+  echo "mem_${1}_${2}=idle_rss_kb=${rss:-0} idle_held_kb=${held:-0} ${peaks:-peak_rss_kb=0 peak_held_kb=0}" \
+    >> "$OUT/environment.txt"
+}
+
+# Start to first answer, --startup-runs times: r7 (journal off) or a peer. The clock starts at
+# the gateway's exec, seen in /proc by lib/startup.py (container setup is not counted), and
+# stops at the first 2xx through a route. Each start gets a fresh journal directory: segments
+# left by an earlier start slow the JVM's.
+# measure_startup <r7|peer>
+measure_startup() {
+  local who="$1" run poller ms name armed="$RUNDIR/startup-armed"
+  local -a runs=()
+  # The name the gateway's process takes at its exec.
+  case "$who" in
+    r7) name="java" ;; r7-rust) name="r7" ;; nginx) name="nginx" ;; cloud-gateway) name="java" ;;
+  esac
+  for ((run = 1; run <= STARTUP_RUNS; run++)); do
+    rm -f "$armed"
+    python3 "$HERE/lib/startup.py" measure "$GW_PORT" /bench/__bench_health "$name" 120 "$armed" \
+      > "$RUNDIR/startup-execs.txt" &
+    poller=$!
+    for _ in {1..500}; do [[ -e "$armed" ]] && break; sleep 0.01; done
+    [[ -e "$armed" ]] || die "the startup probe did not start"
+    if [[ "$who" == r7 ]]; then start_gateway NONE; else start_peer "$who"; fi
+    wait "$poller" || die "no startup time for $who"
+    ms="$(python3 "$HERE/lib/startup.py" pick "$RUNDIR/startup-execs.txt" "$(gateway_pid)")" \
+      || die "no startup time for $who"
+    ok "  startup $who [$run/$STARTUP_RUNS]: $ms ms"
+    runs+=("$ms")
+    stop_gateway || die "could not stop $who after a startup run"
+  done
+  echo "startup_ms_${who}=$(IFS=,; echo "${runs[*]}")" >> "$OUT/environment.txt"
+}
+
 # One gateway JVM through every workload of a scenario. The first workload is warmed with
 # --warmup, and each later one with --rewarm, since the JVM is already hot and only the new
 # request shape needs compiling. <only> is the one repeat index to run (--restart-per-repeat),
@@ -828,6 +911,7 @@ run_jvm() {
     IFS=',' read -ra wl <<< "$WORKLOADS"; IFS=',' read -ra tl <<< "$TOOLS"
   fi
   if [[ "$scenario" == peer-* ]]; then start_peer "${scenario#peer-}"; else start_gateway "$level"; fi
+  mem_begin
   for w in "${wl[@]}"; do
     rates=("$RATE")
     [[ "$scenario" == "sweep" ]] && IFS=',' read -ra rates <<< "$(sweep_ladder "$level" "$w")"
@@ -845,6 +929,7 @@ run_jvm() {
     # Only a warmup that ran makes the next workload a switch in a hot JVM.
     [[ -z "$warm" ]] && warm="$REWARM"
   done
+  mem_end "$scenario" "$level"
   stop_gateway
 }
 
@@ -900,7 +985,7 @@ log "results -> $OUT"
   echo "jvm_opts=$JVM_OPTS"
   echo "r7_poller_mode=${R7_POLLER_MODE:-default}"
   echo "backend_image=$BACKEND_IMAGE"
-  if has "$SCENARIOS" peers; then
+  if has "$SCENARIOS" peers || has "$SCENARIOS" startup; then
     echo "peers=$PEERS peer_nginx_image=$PEER_NGINX_IMAGE peer_cloud_gateway_image=$PEER_CLOUD_GATEWAY_IMAGE peer_r7_rust_image=${PEER_R7_RUST_IMAGE:-built from rust/}"
   fi
   echo "ports=gateway:$GW_PORT management:$GW_STATUS_PORT backend:$BACKEND_PORT"
@@ -928,7 +1013,7 @@ IFS=',' read -ra PLAN_TL <<< "$TOOLS"
   has "$SCENARIOS" filtered    && plan_rows filtered NONE "$RATE" "${PLAN_TL[@]}"
   if has "$SCENARIOS" peers; then
     IFS=',' read -ra PLIST <<< "$PEERS"
-    for p in "${PLIST[@]}"; do plan_rows "peer-$p" - "$RATE" "${PLAN_TL[@]}"; done
+    for p in "${PLIST[@]}"; do plan_rows "peer-$p" "$(peer_level "$p")" "$RATE" "${PLAN_TL[@]}"; done
   fi
   if has "$SCENARIOS" journal; then
     IFS=',' read -ra LEVELS <<< "$JOURNAL_LEVELS"
@@ -950,6 +1035,13 @@ IFS=',' read -ra PLAN_TL <<< "$TOOLS"
   fi
   true
 } > "$OUT/plan.tsv"
+
+# The Rust image once, before any run: a cold build takes minutes, which must not land inside
+# a timed start, and every start then uses the same image.
+if [[ ",$PEERS," == *",r7-rust"* ]] && { has "$SCENARIOS" peers || has "$SCENARIOS" startup; }; then
+  PEER_R7_RUST_IMAGE="$(r7_rust_image)"
+  echo "peer_r7_rust_image_resolved=$PEER_R7_RUST_IMAGE" >> "$OUT/environment.txt"
+fi
 
 start_backend
 {
@@ -1005,11 +1097,22 @@ if has "$SCENARIOS" peers; then
   log "=== scenario: peers ($PEERS) ==="
   IFS=',' read -ra PLIST <<< "$PEERS"
   for p in "${PLIST[@]}"; do
-    gw_scenario "peer-$p" - "http://127.0.0.1:$GW_PORT/bench"
+    gw_scenario "peer-$p" "$(peer_level "$p")" "http://127.0.0.1:$GW_PORT/bench"
   done
 fi
 
-# 6. Rate sweep: p99 against offered load. The curve that characterises a
+# 6. Startup: r7 and every peer, journal off. A journal level changes nothing at rest, so the
+#    peers that only differ by it are left out.
+if has "$SCENARIOS" startup; then
+  log "=== scenario: startup ($STARTUP_RUNS starts each) ==="
+  measure_startup r7
+  IFS=',' read -ra PLIST <<< "$PEERS"
+  for p in "${PLIST[@]}"; do
+    [[ "$(peer_level "$p")" == "-" ]] && measure_startup "$p"
+  done
+fi
+
+# 7. Rate sweep: p99 against offered load. The curve that characterises a
 #    gateway, and the only way to find the knee rather than guess at it.
 if has "$SCENARIOS" sweep; then
   log "=== scenario: sweep (wrk2, rates=$SWEEP_RATES, levels=$SWEEP_LEVELS) ==="

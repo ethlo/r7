@@ -5,6 +5,7 @@
 #   sudo benchmark/bench.sh             # run of the published image on a tuned host (~50 min)
 #   sudo benchmark/bench.sh --quick     # same pipeline with short runs, as a sanity check
 #   sudo benchmark/bench.sh --local     # build and measure this checkout instead
+#   sudo benchmark/bench.sh --rust      # Java r7 against the Rust port (~20 min)
 #   benchmark/bench.sh --check          # no changes: show the core layout and host state
 #   sudo benchmark/bench.sh --restore   # undo host tuning left behind by a killed run
 #
@@ -40,6 +41,8 @@ WRK2_COMMIT="44a94c17d8e6a0bac8559b53da76848e430cb7a7"
 # ----------------------------------------------------------------- options
 
 IMAGE="ghcr.io/ethlo/r7-gateway:main"
+RUST_IMAGE="ghcr.io/ethlo/r7:main"
+RUST=0
 LOCAL=0
 GC="default"
 QUICK=0
@@ -63,13 +66,19 @@ free_port() {
 }
 
 usage() {
-  sed -n '3,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '3,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   cat <<'EOF'
 
 Options:
   --image REF      gateway image to measure (default: ghcr.io/ethlo/r7-gateway:main)
   --local          build this checkout and run the jar on the host instead of an image
   --quick          short runs, api-get workload only; never publishable
+  --rust           compare r7 with the Rust port instead of the full profile: both
+                   with the journal off and at METADATA, api-get and browser,
+                   saturation and fixed-rate latency, startup to first answer
+                   and memory, summed up in a "Java and Rust" table
+  --rust-image REF the Rust image for --rust (default: ghcr.io/ethlo/r7:main;
+                   with --local, built from rust/ in this checkout)
   --gc default|zgc collector (default: the JVM's own choice for the gateway's cores and
                    memory, as in the image; the one it ran is recorded as gc_gateway
                    in environment.txt and named in the verdict)
@@ -84,6 +93,8 @@ while [[ $# -gt 0 ]]; do
     --image)   IMAGE="$2"; shift 2 ;;
     --local)   LOCAL=1; shift ;;
     --quick)   QUICK=1; shift ;;
+    --rust)    RUST=1; shift ;;
+    --rust-image) RUST_IMAGE="$2"; RUST_IMAGE_SET=1; shift 2 ;;
     --gc)      GC="$2"; shift 2 ;;
     --check)   ACTION="check"; shift ;;
     --restore) ACTION="restore"; shift ;;
@@ -93,6 +104,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ "$GC" == "default" || "$GC" == "zgc" ]] || die "--gc must be default or zgc"
+(( ${RUST_IMAGE_SET:-0} && ! RUST )) && die "--rust-image only goes with --rust"
 
 # ----------------------------------------------------------------- host state
 
@@ -420,7 +432,8 @@ give_back_results
 # ones. Backend and peer image overrides are allowed, and gated in the verdict.
 unset R7_ROUTES_CONFIG R7_SERVER_CONFIG R7_LOGBACK_CONFIG R7_ARGS R7_MANAGEMENT_HOST \
   JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS BENCH_BODY_BYTES \
-  R7_BENCH_IMAGE R7_BENCH_MEM R7_BENCH_MEM_RESERVE R7_BENCH_JVM_OPTS R7_POLLER_MODE
+  R7_BENCH_IMAGE R7_BENCH_MEM R7_BENCH_MEM_RESERVE R7_BENCH_JVM_OPTS R7_POLLER_MODE \
+  R7_BENCH_PEER_R7_RUST_IMAGE
 lock_host
 [[ -f "$STATE" ]] && die "settings from an interrupted run are still saved; run --restore first"
 
@@ -506,6 +519,36 @@ else
   ID="$(sed 's/.*sha256://' <<< "$IMAGE_REF" | cut -c1-12)"
 fi
 
+# The Rust port for --rust: like the gateway, the published image resolved to its digest, or
+# with --local an image built from this checkout the way the published one is (Dockerfile.rust,
+# profile-guided), so neither side is compared as a lesser build.
+if (( RUST )); then
+  if (( LOCAL )) && ! (( ${RUST_IMAGE_SET:-0} )); then
+    log "building the Rust image from this checkout (Dockerfile.rust)"
+    docker build -q -t r7-rust-bench:local -f "$REPO/Dockerfile.rust" --target r7 "$REPO" > /dev/null \
+      || die "could not build the Rust image"
+    RUST_REF="$(docker inspect -f '{{.Id}}' r7-rust-bench:local)"
+  else
+    log "pulling $RUST_IMAGE"
+    RUST_PULLED=1
+    docker pull -q "$RUST_IMAGE" >/dev/null 2>&1 || RUST_PULLED=0
+    (( RUST_PULLED )) || docker image inspect "$RUST_IMAGE" >/dev/null 2>&1 || die "cannot pull $RUST_IMAGE"
+    RUST_REPO="${RUST_IMAGE%@*}"
+    [[ "${RUST_REPO##*/}" == *:* ]] && RUST_REPO="${RUST_REPO%:*}"
+    # Docker Hub repositories in Docker's short form, as for the gateway above.
+    RUST_REPO="${RUST_REPO#docker.io/}"; RUST_REPO="${RUST_REPO#index.docker.io/}"
+    RUST_REPO="${RUST_REPO#library/}"
+    RUST_REF="$(docker inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$RUST_IMAGE" \
+      | awk -v p="$RUST_REPO@" 'index($0, p) == 1 { print; exit }')"
+    if [[ -z "$RUST_REF" ]] || (( ! RUST_PULLED )); then
+      RUST_NO_DIGEST=1
+      RUST_REF="${RUST_REF:-$(docker inspect -f '{{.Id}}' "$RUST_IMAGE")}"
+    fi
+  fi
+  log "rust image: $RUST_REF"
+  export R7_BENCH_PEER_R7_RUST_IMAGE="$RUST_REF"
+fi
+
 # From here on the host is changed; the trap puts it back however the run ends.
 : > "$STATE"
 trap 'give_back_results; restore_host' EXIT
@@ -539,15 +582,31 @@ PROFILE=(--scenario baseline,passthrough,filtered,journal,peers,sweep
          --latency-duration 30s --latency-repeat 1
          --sweep-workload api-get --sweep-percent 50,75,90,100)
 QUICK_FLAG=""
+# --rust: r7 and the Rust port side by side, each with the journal off and at METADATA, on the
+# workloads that bracket the request shapes (api-get small, browser 20 headers and 8 KB), the
+# same repeats and warmups as above, then each started five times. The baseline
+# stays: it is the backend headroom check. About 20 minutes.
+if (( RUST )); then
+  PROFILE=(--scenario baseline,passthrough,journal,peers,startup
+           --journal-levels METADATA --peers r7-rust,r7-rust-METADATA
+           --workload api-get,browser
+           --warmup 30s --rewarm 15s --duration 15s --repeat 3
+           --latency-duration 30s --latency-repeat 1)
+  QUICK_FLAG=" --rust"
+fi
 # --quick runs every scenario, but shortened: short runs, the api-get workload and one
 # repeat, so it says nothing about run-to-run spread. Later options win in run.sh.
-(( QUICK )) && PROFILE+=(--quick --repeat 1) && QUICK_FLAG=" --quick"
+(( QUICK )) && PROFILE+=(--quick --repeat 1) && QUICK_FLAG+=" --quick"
 
 # In the background so a TERM to this script reaches run.sh at once; in the foreground bash
 # would hold the signal until run.sh finished, hours later, with the host still tuned.
 PINS=(--backend-cpus "$BACKEND_CPUS" --gateway-cpus "$GATEWAY_CPUS" --load-cpus "$LOAD_CPUS")
 if (( LOCAL )); then
-  PATH="$RUN_JDK/bin:$PATH" JVM_OPTS="-XX:AOTCache=$TRAIN/r7.aot $JVM_GC $JVM_FLAGS" \
+  # Next to the Rust container (--rust), the JVM on the host sizes its heap and picks its
+  # collector as if it had the container's memory limit (run.sh's 990M), not the host's RAM.
+  JVM_MEM=""
+  (( RUST )) && JVM_MEM="-XX:MaxRAM=990m"
+  PATH="$RUN_JDK/bin:$PATH" JVM_OPTS="-XX:AOTCache=$TRAIN/r7.aot $JVM_GC $JVM_MEM $JVM_FLAGS" \
     "$HERE/run.sh" --mode jvm-local --jar "$JAR" --out "$OUT" "${PINS[@]}" "${PROFILE[@]}" 9>&- &
 else
   # The image's own entrypoint flags and AOT cache; JVM_OPTS only adds the collector choice.
@@ -584,6 +643,7 @@ fi
     echo "gateway=$IMAGE_REF"
     echo "image_jdk=$IMAGE_JAVA"
   fi
+  (( RUST )) && echo "rust_image=$RUST_REF"
   echo "wrk_commit=$WRK_COMMIT wrk2_commit=$WRK2_COMMIT"
   echo "git=$SHA dirty=$([[ -n "$DIRTY" ]] && echo yes || echo no)"
   echo "layout: os=$OS_CPUS backend=$BACKEND_CPUS gateway=$GATEWAY_CPUS load=$LOAD_CPUS"
@@ -598,6 +658,7 @@ cp "$STATE" "$OUT/host-before.txt"
 
 REASONS=()
 (( QUICK )) && REASONS+=("--quick profile")
+(( ${RUST_NO_DIGEST:-0} )) && REASONS+=("$RUST_IMAGE has no registry digest, so nobody else can pull the same one")
 (( ${NO_DIGEST:-0} )) && REASONS+=("$IMAGE has no registry digest (a local image, or none matched the reference), so nobody else can pull the same one")
 [[ -n "${R7_BENCH_BACKEND_IMAGE:-}" && "$R7_BENCH_BACKEND_IMAGE" != *@sha256:* ]] \
   && REASONS+=("R7_BENCH_BACKEND_IMAGE is not pinned by digest")
