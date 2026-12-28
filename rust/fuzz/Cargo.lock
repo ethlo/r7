@@ -965,6 +965,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "jiff",
+ "pin-project-lite",
  "r7-config",
  "r7-core",
  "r7-journal",
