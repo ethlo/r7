@@ -452,7 +452,9 @@ the builder uses its own version of r7 for it, whatever the branch or tag.
 
 A condition implements `Predicate`, or `ResponsePredicate` for the journal's `on_response` rules,
 and is registered with `gateway.predicate::<HasHeader>()` or `gateway.response_predicate::<…>()`.
-Values go from one stage or filter to the next in `exchange.attachments()`, by their type. A filter
+A filter that sets a header the upstream trusts, such as the tenant or the user it found, first
+calls `exchange.remove_header_in_every_spelling("X-Tenant")`: many backends read `X_Tenant` as
+`X-Tenant`, so removing one spelling lets a client send the other. Values go from one stage or filter to the next in `exchange.attachments()`, by their type. A filter
 declares where it may be used in `LEVELS` and reports its health in `status()`.
 
 The gateway serves many requests on each thread. `await` a call to another service; put work that

@@ -102,6 +102,8 @@ impl Filter for Tenant {
         exchange.set_path(&path);
         let key_header = self.key_header.clone();
         exchange.remove_header(&key_header);
+        // The client's own, X_Tenant too, which a backend may read as X-Tenant
+        exchange.remove_header_in_every_spelling("x-tenant");
         exchange.set_header("X-Tenant", &tenant);
         exchange.set_query("tenant", &tenant);
         exchange.remove_query("debug");
@@ -385,13 +387,17 @@ impl Running {
 #[test]
 fn a_filter_has_a_part_in_every_stage() {
     let gateway = start("stages");
-    let answer = gateway.send("/orders?debug=1&x=2", "X-Key: key-of-acme\r\n");
+    let answer = gateway.send(
+        "/orders?debug=1&x=2",
+        "X-Key: key-of-acme\r\nX_Tenant: forged\r\nx-TENANT: forged\r\n",
+    );
     assert!(answer.starts_with("http/1.1 200 "), "{answer}");
     assert!(answer.contains("\r\nx-upstream: 202\r\n"), "{answer}");
     assert!(!answer.contains("x-secret"), "{answer}");
     let (_, sent) = answer.split_once("\r\n\r\n").expect("a head");
     assert!(sent.starts_with("get /acme/orders?x=2&tenant=acme http/1.1"), "{sent}");
     assert!(sent.contains("x-tenant: acme\r\n"), "{sent}");
+    assert!(!sent.contains("forged"), "{sent}");
     assert!(sent.contains("cookie: tenant=acme\r\n"), "{sent}");
     assert!(!sent.contains("x-key"), "{sent}");
     assert_eq!(

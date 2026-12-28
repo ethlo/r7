@@ -464,6 +464,23 @@ impl UpstreamRequest<'_> {
         self.0.headers.remove(name);
     }
 
+    /// Removes the header in every spelling a backend may read as it: any case, and `_` for
+    /// `-`, so `X-Tenant`, `x-tenant` and `X_Tenant` all go. Many servers cannot tell those
+    /// apart, so a filter that sets a header the backend trusts removes the client's own this
+    /// way first, or a client sends `X_Tenant` and is believed:
+    ///
+    /// ```ignore
+    /// exchange.remove_header_in_every_spelling("X-Tenant");
+    /// exchange.set_header("X-Tenant", &tenant);
+    /// ```
+    ///
+    /// # Panics
+    /// With a header that frames the message, as [`set_header`](Self::set_header).
+    pub fn remove_header_in_every_spelling(&mut self, name: &str) {
+        assert_not_framing(name);
+        self.0.headers.remove_every_spelling(name);
+    }
+
     /// The first value, decoded.
     pub fn query(&self, name: &str) -> Option<&str> {
         self.0.query.get_first(name)
