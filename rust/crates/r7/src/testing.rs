@@ -460,7 +460,13 @@ mod tests {
         // The POST's head echoed, then HEAD's answer with a length and no body
         assert_eq!(answers.matches("HTTP/1.1 200 OK").count(), 2, "two answers");
         let head_length = format!("Content-Length: {}\r\n\r\n", head.len());
-        assert!(answers.ends_with(&head_length), "HEAD answered with a length and no body");
-        assert!(!answers.contains("abc"), "the chunked body is not answered as a request");
+        assert!(
+            answers.ends_with(&head_length),
+            "HEAD answered with a length and no body"
+        );
+        assert!(
+            !answers.contains("abc"),
+            "the chunked body is not answered as a request"
+        );
     }
 }
