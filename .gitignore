@@ -2,14 +2,8 @@ r7-core/src/test/resources/.cifuzz-corpus
 site
 docker/journals
 /journals
-/r7-helidon/journals
 /benchmark/results
 gc.log*
-target/
-!.mvn/wrapper/maven-wrapper.jar
-!**/src/main/**/target/
-!**/src/test/**/target/
-.kotlin
 .idea
 
 ### VS Code ###

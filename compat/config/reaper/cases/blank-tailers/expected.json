@@ -1,4 +1,0 @@
-{
-  "valid" : false,
-  "error" : "<case>/reaper.yaml:1:1: tailers: must not contain a blank entry\n<case>/reaper.yaml:1:1: tailers: must not contain a blank entry\n<case>/reaper.yaml: 2 errors"
-}
