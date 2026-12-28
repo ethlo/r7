@@ -107,6 +107,17 @@ const TEMPLATE: [(&str, &str); 9] = [
     ),
 ];
 
+/// Rust's keywords, strict and reserved, none of which can name a crate.
+const KEYWORDS: [&str; 51] = [
+    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern", "false", "fn",
+    "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "self", "static",
+    "struct", "super", "trait", "true", "type", "unsafe", "use", "where", "while", "abstract", "become", "box", "do",
+    "final", "gen", "macro", "override", "priv", "try", "typeof", "unsized", "virtual", "yield",
+];
+
+/// The names the template's code imports, which its filter cannot also take.
+const IMPORTED: [&str; 5] = ["Answer", "ClientRequest", "Filter", "Gateway", "Deserialize"];
+
 /// Writes the template into `directory` for a crate named `name`, changing no file there.
 fn new(name: &str, directory: &Path) -> Result<(), String> {
     let starts = name.chars().next().is_some_and(|c| c.is_ascii_lowercase());
@@ -121,6 +132,16 @@ fn new(name: &str, directory: &Path) -> Result<(), String> {
     if name == "r7" {
         return Err("r7 is the gateway itself, not a plug-in".to_owned());
     }
+    // The folders beside the crate's own
+    if name == "config" {
+        return Err("config is the folder of routes.yaml: name the plug-in for what it does".to_owned());
+    }
+    let crate_name = name.replace('-', "_");
+    if KEYWORDS.contains(&crate_name.as_str()) {
+        return Err(format!(
+            "{crate_name} is a Rust keyword, which cannot name a crate: name the plug-in for what it does"
+        ));
+    }
     // tenant-gate: the crate tenant_gate, the filter TenantGate
     let filter: String = name
         .split('-')
@@ -131,6 +152,19 @@ fn new(name: &str, directory: &Path) -> Result<(), String> {
             })
         })
         .collect();
+    if IMPORTED
+        .iter()
+        .any(|own| filter == *own || filter == format!("{own}Config"))
+    {
+        return Err(format!(
+            "{filter} is a name the template's code imports from r7: name the plug-in for what it does"
+        ));
+    }
+    if r7_core::filters::NAMES.contains(&filter.as_str()) {
+        return Err(format!(
+            "{filter} is a built-in filter's name, which a plug-in cannot take: name it for what it does"
+        ));
+    }
     // The images this builder is published with: a release's version, else main
     let tag = std::env::var("R7_VERSION")
         .ok()
@@ -142,13 +176,14 @@ fn new(name: &str, directory: &Path) -> Result<(), String> {
             let path = directory.join(path.replacen("plugin/", &format!("{name}/"), 1));
             let text = text
                 .replace("{{name}}", name)
-                .replace("{{crate}}", &name.replace('-', "_"))
+                .replace("{{crate}}", &crate_name)
                 .replace("{{filter}}", &filter)
                 .replace("{{tag}}", &tag);
             (path, text)
         })
         .collect();
-    if let Some((there, _)) = files.iter().find(|(path, _)| path.exists()) {
+    // A link counts as there, even one that points nowhere, so nothing is written through it
+    if let Some((there, _)) = files.iter().find(|(path, _)| path.symlink_metadata().is_ok()) {
         return Err(format!(
             "{} is there already: start in an empty folder",
             there.display()
@@ -157,7 +192,15 @@ fn new(name: &str, directory: &Path) -> Result<(), String> {
     for (path, text) in &files {
         let parent = path.parent().unwrap_or(directory);
         std::fs::create_dir_all(parent)
-            .and_then(|()| std::fs::write(path, text))
+            .and_then(|()| {
+                use std::io::Write;
+                // Never over a file made since the check
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(path)?
+                    .write_all(text.as_bytes())
+            })
             .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     }
     println!(
@@ -398,11 +441,33 @@ mod tests {
         let again = new("tenant-gate", &dir).expect_err("files are there");
         assert!(again.contains("is there already"), "{again}");
         let _ = std::fs::remove_dir_all(&dir);
+        // A link that points nowhere is there too: nothing is written through it
+        std::fs::create_dir_all(&dir).expect("made");
+        std::os::unix::fs::symlink(dir.join("elsewhere"), dir.join("AGENTS.md")).expect("linked");
+        let linked = new("tenant-gate", &dir).expect_err("a link is there");
+        assert!(
+            linked.contains("is there already") && !dir.join("elsewhere").exists(),
+            "{linked}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_name_that_cannot_be_a_crate_is_refused() {
-        for name in ["", "Tenant", "1gate", "tenant_gate", "gate-", "a--b", "r7"] {
+        for name in [
+            "",
+            "Tenant",
+            "1gate",
+            "tenant_gate",
+            "gate-",
+            "a--b",
+            "r7",
+            "config",
+            "type",
+            "filter",
+            "answer-config",
+            "rate-limiter",
+        ] {
             assert!(new(name, Path::new("/nonexistent")).is_err(), "{name}");
         }
     }

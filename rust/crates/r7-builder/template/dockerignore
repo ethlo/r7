@@ -1,1 +1,2 @@
-**/target
+# Build output in the plug-in's crate, not a crate named target
+*/target
