@@ -345,10 +345,10 @@ def comparison_note(sat, fixed, rows):
     return "ok"
 
 
-def rust_comparison_section(d, agg, rows):
-    """Java r7 next to the Rust port, when the run has r7-rust peers: per workload and journal
+def java_comparison_section(d, agg, rows):
+    """r7 next to the last JVM r7, when the run has r7-java peers: per workload and journal
     level, saturation throughput, latency and CPU at the fixed rate, and memory."""
-    if not any(is_peer(a["meta"]) and a["meta"]["scenario"].startswith("peer-r7-rust") for a in agg.values()):
+    if not any(is_peer(a["meta"]) and a["meta"]["scenario"].startswith("peer-r7-java") for a in agg.values()):
         return []
     env = environment(d)
     mem, st = memories(d), startups(env)
@@ -364,12 +364,12 @@ def rust_comparison_section(d, agg, rows):
     levels = ["NONE"] + sorted({a["meta"].get("journal") for a in agg.values()
                                 if a["meta"].get("scenario") == "journal"})
     workloads = sorted({a["meta"].get("workload") for a in agg.values()
-                        if a["meta"].get("scenario", "").startswith("peer-r7-rust")})
+                        if a["meta"].get("scenario", "").startswith("peer-r7-java")})
     lines, rate = [], None
     for w in workloads:
         for lv in levels:
-            java = ("passthrough", "NONE") if lv == "NONE" else ("journal", lv)
-            rust = ("peer-r7-rust", "-") if lv == "NONE" else ("peer-r7-rust-" + lv, lv)
+            rust = ("passthrough", "NONE") if lv == "NONE" else ("journal", lv)
+            java = ("peer-r7-java", "-") if lv == "NONE" else ("peer-r7-java-" + lv, lv)
             if not find(*java, w, "wrk") and not find(*java, w, "wrk2"):
                 continue
             if not find(*rust, w, "wrk") and not find(*rust, w, "wrk2"):
@@ -398,8 +398,8 @@ def rust_comparison_section(d, agg, rows):
             "`note` carries the detail table's `bad` for the fixed-rate run: `capacity` (above what",
             "that configuration saturates at, so its latency is a queue) or `INVALID`; quote",
             "neither."]
-    java_st, rust_st = st.get("r7"), st.get("r7-rust")
-    java_idle, rust_idle = mem.get(("passthrough", "NONE"), {}), mem.get(("peer-r7-rust", "-"), {})
+    java_st, rust_st = st.get("r7-java"), st.get("r7")
+    java_idle, rust_idle = mem.get(("peer-r7-java", "-"), {}), mem.get(("passthrough", "NONE"), {})
     if java_st or rust_st or java_idle or rust_idle:
         out += [""] + table(["", "Java", "Rust"], [
             ["startup to first answer, median ms",
@@ -513,7 +513,7 @@ def report(d, fmt_kind="md"):
             fmt(a["p999_ms"], 3), fmt(a["max_ms"], 2), bad,
         ])
 
-    rust, extra = rust_comparison_section(d, agg, rows), startup_memory_section(d)
+    rust, extra = java_comparison_section(d, agg, rows), startup_memory_section(d)
 
     if fmt_kind == "tsv":
         out = []
@@ -523,7 +523,7 @@ def report(d, fmt_kind="md"):
             out += [""] + ["\t".join(sweep_hdr)] + ["\t".join(x) for x in sweep]
         return "\n".join(out) + "\n"
 
-    # The comparison first: it is what a run with Rust peers is for.
+    # The comparison first: it is what a run with r7-java peers is for.
     out = rust[1:] + [""] if rust else []
     if main:
         out += table(main_hdr, main)
