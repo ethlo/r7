@@ -1,5 +1,5 @@
 //! One pass over a segment: from where reading got to, to the end of what is there, handing each
-//! event on and accounting for whatever is not an event (FORMAT.md §6).
+//! event on and accounting for whatever is not an event (design/journal-format.md §6).
 
 use std::io;
 

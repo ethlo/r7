@@ -1,4 +1,4 @@
-//! Startup recovery of segments a stop left unsealed (r7-journal-mmap/README.md §9).
+//! Startup recovery of segments a stop left unsealed (design/journal-storage.md §9).
 //!
 //! An active segment is scanned from the preamble to the end of the file, resuming at the next
 //! block boundary after damage, and sealed at the end of the last valid record. Its

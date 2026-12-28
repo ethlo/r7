@@ -39,6 +39,17 @@ fn panics_in(request: &Request<'_>, stage: &str) {
     assert!(request.header("X-Panic") != Some(stage), "asked to, in {stage}");
 }
 
+/// Holds the worker longer than a plug-in may, in the stage the client names.
+fn blocks_in(request: &Request<'_>, stage: &str) {
+    if request.header("X-Block") == Some(stage) {
+        hold_the_thread();
+    }
+}
+
+fn hold_the_thread() {
+    std::thread::sleep(r7_server::held::SLOW + Duration::from_millis(5));
+}
+
 impl Filter for Tenant {
     const NAME: &'static str = "Tenant";
     type Config = TenantConfig;
@@ -54,6 +65,7 @@ impl Filter for Tenant {
 
     async fn on_client_request(&self, exchange: &mut ClientRequest<'_>) -> Result<(), Answer> {
         panics_in(&exchange.request(), "client request");
+        blocks_in(&exchange.request(), "client request");
         let key = exchange.request().header(&self.key_header).map(str::to_owned);
         // As a lookup in another service would
         tokio::time::sleep(Duration::from_millis(1)).await;
@@ -115,6 +127,9 @@ impl Filter for Tenant {
         panics_in(&exchange.request(), "client response");
         let asked = exchange.upstream_status().map_or("no".to_owned(), |s| s.to_string());
         exchange.set_header("X-Upstream", &asked);
+        if exchange.request().query("upstream") == Some("block") {
+            exchange.set_header("X-Block", "journal rule");
+        }
         exchange.remove_header("X-Secret");
         if exchange.status() == 202 {
             let reset = exchange.request().path() == "/reset";
@@ -161,6 +176,15 @@ impl Filter for PerRoute {
     fn new(_: Nothing) -> Result<Self, String> {
         Ok(Self)
     }
+
+    /// Blocks before it has a future to return, when asked to.
+    fn on_upstream_request(
+        &self,
+        exchange: &mut UpstreamRequest<'_>,
+    ) -> impl std::future::Future<Output = Result<(), Answer>> + Send {
+        blocks_in(&exchange.request(), "before its future");
+        std::future::ready(Ok(()))
+    }
 }
 
 struct HasHeader(String);
@@ -180,6 +204,7 @@ impl Predicate for HasHeader {
 
     fn test(&self, request: &Request<'_>) -> bool {
         panics_in(request, "predicate");
+        blocks_in(request, "predicate");
         request.header(&self.0).is_some()
     }
 }
@@ -199,6 +224,9 @@ impl ResponsePredicate for Teapot {
             response.header("X-Upstream") != Some("no"),
             "asked to, in a journal rule"
         );
+        if response.header("X-Block") == Some("journal rule") {
+            hold_the_thread();
+        }
         response.status() == 418
     }
 }
@@ -591,4 +619,34 @@ fn a_configuration_it_refuses_names_the_place() {
         .expect_err("refused")
         .to_string();
     assert!(refused.contains("use it in on_response"), "{refused}");
+}
+
+/// Each is named by what it is called in routes.yaml and the method that held the worker.
+#[test]
+fn a_call_that_holds_the_worker_is_counted_by_name_and_stage() {
+    let gateway = start("blocks");
+    let count = |name: &str, stage: &str| {
+        r7_server::held::counts()
+            .iter()
+            .find(|(call, _)| call.name == name && call.stage == stage)
+            .map_or(0, |(_, count)| *count)
+    };
+    let before = (
+        count("Tenant", "on_client_request"),
+        count("HasHeader", "test"),
+        count("Teapot", "test"),
+        count("PerRoute", "on_upstream_request"),
+    );
+    for stage in ["client request", "predicate", "before its future"] {
+        // A path of its own: other tests look for what they sent by theirs
+        let answer = gateway.send("/held", &format!("X-Key: key-of-acme\r\nX-Block: {stage}\r\n"));
+        assert!(answer.starts_with("http/1.1 200 "), "{stage}: {answer}");
+    }
+    let answer = gateway.send("/tea?upstream=block", "X-Key: key-of-acme\r\n");
+    assert!(answer.starts_with("http/1.1 418 "), "{answer}");
+    assert!(count("Tenant", "on_client_request") > before.0);
+    assert!(count("HasHeader", "test") > before.1);
+    assert!(count("PerRoute", "on_upstream_request") > before.3);
+    gateway.stop();
+    assert!(count("Teapot", "test") > before.2);
 }

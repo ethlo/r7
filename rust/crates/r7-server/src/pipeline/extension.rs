@@ -26,6 +26,7 @@ use super::{Exchange, ShortCircuit};
 pub use crate::breaker::OutcomeKind as UpstreamOutcome;
 use crate::completion::{Completion, Ending};
 use crate::headers::Headers;
+use crate::held;
 use crate::matching::RequestView;
 use crate::params;
 use crate::recording::Identity;
@@ -37,10 +38,10 @@ use crate::upstream;
 /// again when the configuration is loaded anew; every request beneath that place shares it.
 ///
 /// The stages run in the order here. A stage left out does nothing. The first two are `async`
-/// and may wait for a database or another service; the gateway serves other requests on the same
-/// thread meanwhile, so work that keeps a core busy, or blocks, belongs in
-/// `tokio::task::spawn_blocking`. A panic in any of the first three answers the request with
-/// r7's own 500.
+/// and may wait for a database or another service. Every stage runs on the worker thread that
+/// serves many other connections, so a stage must never block it: see "Never block a worker" in
+/// `docs/extensibility.md`. A call that holds the thread 10 ms or longer is logged with the
+/// filter's name. A panic in any of the first three answers the request with r7's own 500.
 pub trait Filter: Send + Sync + Sized + 'static {
     /// Letters and digits, `BlockToken`.
     const NAME: &'static str;
@@ -706,19 +707,25 @@ impl<F: Filter> AnyFilter for F {
     }
 
     fn on_client_request<'a>(&'a self, exchange: &'a mut ClientRequest<'_>) -> Stage<'a> {
-        Box::pin(Filter::on_client_request(self, exchange))
+        // Called inside the first poll: a plug-in may block before it returns its future
+        let stage = async move { Filter::on_client_request(self, exchange).await };
+        Box::pin(held::timed(at::<F>("on_client_request"), stage))
     }
 
     fn on_upstream_request<'a>(&'a self, exchange: &'a mut UpstreamRequest<'_>) -> Stage<'a> {
-        Box::pin(Filter::on_upstream_request(self, exchange))
+        // Called inside the first poll: a plug-in may block before it returns its future
+        let stage = async move { Filter::on_upstream_request(self, exchange).await };
+        Box::pin(held::timed(at::<F>("on_upstream_request"), stage))
     }
 
     fn on_client_response(&self, exchange: &mut ClientResponse<'_>) {
-        Filter::on_client_response(self, exchange);
+        held::call(at::<F>("on_client_response"), || {
+            Filter::on_client_response(self, exchange)
+        });
     }
 
     fn on_completed(&self, exchange: &Completed<'_>) {
-        Filter::on_completed(self, exchange);
+        held::call(at::<F>("on_completed"), || Filter::on_completed(self, exchange));
     }
 
     fn status(&self) -> Option<ComponentStatus> {
@@ -732,6 +739,10 @@ impl<F: Filter> AnyFilter for F {
     }
 }
 
+fn at<F: Filter>(stage: &'static str) -> held::Call {
+    held::Call { name: F::NAME, stage }
+}
+
 /// A [`Predicate`] without its type.
 // r7's own, not part of the plug-in API
 #[doc(hidden)]
@@ -741,7 +752,11 @@ pub trait AnyPredicate: Send + Sync {
 
 impl<P: Predicate> AnyPredicate for P {
     fn test(&self, request: &Request<'_>) -> bool {
-        Predicate::test(self, request)
+        let at = held::Call {
+            name: P::NAME,
+            stage: "test",
+        };
+        held::call(at, || Predicate::test(self, request))
     }
 }
 
@@ -754,7 +769,11 @@ pub trait AnyResponsePredicate: Send + Sync {
 
 impl<P: ResponsePredicate> AnyResponsePredicate for P {
     fn test(&self, response: &Response<'_>) -> bool {
-        ResponsePredicate::test(self, response)
+        let at = held::Call {
+            name: P::NAME,
+            stage: "test",
+        };
+        held::call(at, || ResponsePredicate::test(self, response))
     }
 }
 

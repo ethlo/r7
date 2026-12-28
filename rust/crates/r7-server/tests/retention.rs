@@ -3,6 +3,7 @@
 
 use std::fs::{self, File, FileTimes};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use r7_config::server;
@@ -226,4 +227,66 @@ fn without_a_ttl_only_what_every_tailer_finished_is_deleted() {
     assert_eq!(retention.sweep(NOW), 1);
     assert_eq!(retention.swept().problem, None);
     assert!(!read.exists() && kept.iter().all(|p| p.exists()));
+}
+
+/// What the log said while `f` ran on this thread, warnings and info lines.
+fn logged(f: impl FnOnce()) -> String {
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let writer = Arc::clone(&lines);
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .without_time()
+        .with_writer(move || Lines(Arc::clone(&writer)))
+        .finish();
+    tracing::subscriber::with_default(subscriber, f);
+    String::from_utf8(lines.lock().expect("lines").clone()).expect("UTF-8")
+}
+
+struct Lines(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Lines {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().expect("lines").extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_checkpoint_file_that_turns_up_is_told_once() {
+    let journals = Journals::new("turns-up");
+    let retention = journals.retention_with("", &["json"]);
+    let missing = logged(|| {
+        retention.sweep(NOW);
+        retention.sweep(NOW);
+    });
+    assert_eq!(
+        missing.matches("No readable checkpoint file in ").count(),
+        1,
+        "{missing}"
+    );
+
+    journals.tailer("json", "journal-0-1=-1:5\n");
+    let found = logged(|| {
+        retention.sweep(NOW);
+        retention.sweep(NOW);
+    });
+    assert_eq!(
+        found.matches("Found a readable checkpoint file in ").count(),
+        1,
+        "{found}"
+    );
+    assert!(
+        found.contains("; deleting the segments every tailer is done with"),
+        "{found}"
+    );
+
+    let from_the_start = journals.retention_with("", &["json"]);
+    let quiet = logged(|| {
+        from_the_start.sweep(NOW);
+    });
+    assert!(!quiet.contains("checkpoint"), "never missing, nothing to tell: {quiet}");
 }

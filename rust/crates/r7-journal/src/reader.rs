@@ -1,4 +1,4 @@
-//! Reading fragments back (FORMAT.md §6): what recovery scans with, and what the tailer will.
+//! Reading fragments back (design/journal-format.md §6): what recovery scans with, and what the tailer will.
 //!
 //! A position is only ever reached from the end of the preamble, a checkpoint, or a block
 //! boundary, through Lengths whose CRCs were verified, so payload is never read as framing
@@ -419,7 +419,7 @@ fn inflate_batch(content: &[u8], ceiling: u64) -> Result<Vec<Entry>, String> {
     Ok(entries)
 }
 
-/// What reading a whole segment found besides its entries (FORMAT.md §6).
+/// What reading a whole segment found besides its entries (design/journal-format.md §6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Integrity {
     EntriesMissing {

@@ -1345,6 +1345,7 @@ While the snapshot is fresh, both paths answer with the gateway's health, so one
 | `r7_route_request_duration_seconds` | histogram | `route` | Time from request to response. Bucket bounds are powers of two from 256µs to about 16.8s. |
 | `r7_component_health` | gauge | `route`, `component`, `position` | A filter's or upstream's status: `0` OK, `1` WARN, `2` ERROR. |
 | `r7_component_value` | gauge | `route`, `component`, `position`, `name` | A number a filter or upstream reports, such as a circuit breaker's `rejected_requests`. |
+| `r7_extension_blocked_total` | counter | `extension`, `stage` | The Rust gateway only, once there is one: calls into an extension that held their worker thread 10 ms or longer (see [Never block a worker](extensibility.md#never-block-a-worker)). |
 | `r7_jvm_heap_used_bytes`, `r7_jvm_heap_max_bytes` | gauge | | Heap in use, and its limit. |
 | `r7_jvm_direct_used_bytes` | gauge | | Direct buffer memory in use. |
 | `r7_jvm_gc_seconds_total` | counter | | Time spent in garbage collection. |

@@ -1069,7 +1069,7 @@ public final class R7Tailer
      * Compares what this reader decoded against what the segment says it holds.
      * <p>
      * A sealed segment records its entry count and last sequence in its preamble, behind a
-     * seal magic written last (FORMAT.md 3.2). That turns "did I read all of it?" from
+     * seal magic written last (design/journal-format.md 3.2). That turns "did I read all of it?" from
      * something inferred out of not having hit anything unusual into a comparison that either
      * matches or does not.
      * <p>
@@ -1106,7 +1106,7 @@ public final class R7Tailer
                 // read, and the one it would have found on the far side. Passing the two
                 // last-sequence numbers instead made found < expected, so every consumer read
                 // a forward gap at the end of a segment as a backward jump — the one shape
-                // that means something entirely different (FORMAT.md §6). The arithmetic
+                // that means something entirely different (design/journal-format.md §6). The arithmetic
                 // holds now: found - expected == missing, as at every other call site.
                 integrity.onEntriesMissing(name, 0L, decodedLast + 1, recordedLast + 1, missing);
                 logger.error("Segment {} says its last entry is #{} but the reader finished at #{} — "
@@ -1168,7 +1168,7 @@ public final class R7Tailer
         final short version = header.getShort(R7fConstants.PREAMBLE_OFF_VERSION);
         if (version != R7fConstants.CURRENT_VERSION)
         {
-            // Quarantined by the caller, not decoded and not deleted (FORMAT.md 11).
+            // Quarantined by the caller, not decoded and not deleted (design/journal-format.md 11).
             return "unsupported format version " + version + " (this build reads version "
                     + R7fConstants.CURRENT_VERSION + ")";
         }

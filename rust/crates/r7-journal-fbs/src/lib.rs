@@ -1,8 +1,8 @@
 //! The journal's FlatBuffers tables, as `bin/flatc --rust` generates them from
-//! `r7-journal-mmap/src/main/flatbuffers/journal.fbs`, the schema the Java journal is built from.
+//! `journal.fbs` beside this crate, the journal's schema.
 //!
 //! `journal_generated.rs` is checked in and never edited: regenerate it with
-//! `bin/flatc --rust -o rust/crates/r7-journal-fbs/src r7-journal-mmap/src/main/flatbuffers/journal.fbs`.
+//! `bin/flatc --rust -o rust/crates/r7-journal-fbs/src rust/crates/r7-journal-fbs/journal.fbs`.
 //! A test fails when it no longer matches the schema.
 
 #[allow(

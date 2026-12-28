@@ -199,17 +199,28 @@ impl Retention {
                 }
             }
         }
-        told.of_progress = false;
+        // Only the warning is in the log otherwise, and an operator watching it could not tell
+        // whether deleting had started
+        if std::mem::replace(&mut told.of_progress, false) {
+            tracing::info!(
+                "Found a readable checkpoint file in {}; deleting the segments every tailer is done with",
+                self.checkpoint_dirs()
+            );
+        }
         (Some(all), None)
+    }
+
+    fn checkpoint_dirs(&self) -> String {
+        let tailers: Vec<String> = self.tailers.iter().map(|t| t.display().to_string()).collect();
+        tailers.join(" and ")
     }
 
     fn describe(&self) -> String {
         let read = (!self.tailers.is_empty()).then(|| {
-            let tailers: Vec<String> = self.tailers.iter().map(|t| t.display().to_string()).collect();
             format!(
                 "once {} old and done with by the tailers with checkpoints in {}",
                 format_duration(self.min_age),
-                tailers.join(" and ")
+                self.checkpoint_dirs()
             )
         });
         let expired = self
