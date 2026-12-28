@@ -222,34 +222,54 @@ fn test(extra: &[String]) -> Result<(), String> {
             file.display()
         ));
     }
-    let mut args = vec!["test".to_owned()];
-    for (at, (package, path)) in local.iter().enumerate() {
+    for (at, plugin) in local.iter().enumerate() {
         // A member by the workspace's crates/* glob; its own directory, so relative paths in its
         // tests start where they do on the author's machine
         let member = Path::new(WORKSPACE).join("crates").join(format!("{TESTED}{at}"));
         let _ = std::fs::remove_file(&member);
-        std::os::unix::fs::symlink(path, &member).map_err(|e| format!("cannot link {}: {e}", member.display()))?;
-        args.extend(["-p".to_owned(), package.clone()]);
+        std::os::unix::fs::symlink(&plugin.path, &member)
+            .map_err(|e| format!("cannot link {}: {e}", member.display()))?;
     }
-    // Apart from the release build's: a cache mount there keeps test builds between runs without
-    // hiding what the image compiled
-    args.extend(["--target-dir".to_owned(), TEST_TARGET.to_owned()]);
-    args.extend(extra.iter().cloned());
-    let status = Command::new("cargo")
-        .current_dir(WORKSPACE)
-        .args(&args)
-        // The profile of the image's release build, which a test build has no use for
-        .env_remove("RUSTFLAGS")
-        .status()
-        .map_err(|e| format!("cannot run cargo: {e}"))?;
-    if !status.success() {
-        return Err("the tests failed; the messages above say which".to_owned());
+    // One run for each, with the features plugins.toml gives it, as the image is built with
+    let mut failed = Vec::new();
+    for plugin in &local {
+        let mut args = vec!["test".to_owned(), "-p".to_owned(), plugin.package.clone()];
+        args.extend(plugin.features.iter().cloned());
+        // Apart from the release build's: a cache mount there keeps test builds between runs
+        // without hiding what the image compiled
+        args.extend(["--target-dir".to_owned(), TEST_TARGET.to_owned()]);
+        args.extend(extra.iter().cloned());
+        let status = Command::new("cargo")
+            .current_dir(WORKSPACE)
+            .args(&args)
+            // The profile of the image's release build, which a test build has no use for
+            .env_remove("RUSTFLAGS")
+            .status()
+            .map_err(|e| format!("cannot run cargo: {e}"))?;
+        if !status.success() {
+            failed.push(plugin.package.as_str());
+        }
+    }
+    if !failed.is_empty() {
+        return Err(format!(
+            "the tests of {} failed; the messages above say which",
+            failed.join(", ")
+        ));
     }
     Ok(())
 }
 
-/// The plug-ins of `text` listed by path: each one's package name and its directory.
-fn local(text: &str, directory: &Path) -> Result<Vec<(String, std::path::PathBuf)>, String> {
+/// A plug-in listed by path.
+#[derive(Debug, PartialEq)]
+struct Local {
+    package: String,
+    path: std::path::PathBuf,
+    /// Cargo's flags for the features plugins.toml gives it
+    features: Vec<String>,
+}
+
+/// The plug-ins of `text` listed by path.
+fn local(text: &str, directory: &Path) -> Result<Vec<Local>, String> {
     let plugins: Table = text.parse().map_err(|e| format!("{e}"))?;
     let mut local = Vec::new();
     for (name, plugin) in plugins {
@@ -267,7 +287,25 @@ fn local(text: &str, directory: &Path) -> Result<Vec<(String, std::path::PathBuf
             .and_then(|p| p.get("name"))
             .and_then(Value::as_str)
             .ok_or_else(|| format!("the Cargo.toml of {name} names no package"))?;
-        local.push((package.to_owned(), path));
+        let mut features = Vec::new();
+        if plugin.get("default-features").and_then(Value::as_bool) == Some(false) {
+            features.push("--no-default-features".to_owned());
+        }
+        let listed: Vec<_> = plugin
+            .get("features")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        if !listed.is_empty() {
+            features.extend(["--features".to_owned(), listed.join(",")]);
+        }
+        local.push(Local {
+            package: package.to_owned(),
+            path,
+            features,
+        });
     }
     Ok(local)
 }
@@ -478,10 +516,16 @@ mod tests {
     #[test]
     fn only_plugins_by_path_are_tested() {
         let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../example-plugin");
-        let text = "geo-ip = { git = 'https://example.com/geo', tag = '1.2' }\nown = { path = '.' }\nthird = '1'\n";
+        let text = "geo-ip = { git = 'https://example.com/geo', tag = '1.2' }\nown = { path = '.', default-features = false, features = ['a', 'b'] }\nthird = '1'\n";
         let local = local(text, &example).expect("one by path");
-        let expected = example.canonicalize().expect("there");
-        assert_eq!(local, vec![("example-plugin".to_owned(), expected)]);
+        let expected = Local {
+            package: "example-plugin".to_owned(),
+            path: example.canonicalize().expect("there"),
+            features: ["--no-default-features", "--features", "a,b"]
+                .map(str::to_owned)
+                .to_vec(),
+        };
+        assert_eq!(local, vec![expected]);
     }
 
     #[test]
