@@ -1,7 +1,7 @@
-//! The numbers and the arithmetic of r7f version 2 (`r7-journal-mmap/FORMAT.md`), shared by
+//! The numbers and the arithmetic of r7f version 2 (`design/journal-format.md`), shared by
 //! the writer, the reader and recovery. Every integer of the framing is big-endian.
 
-/// `R7F1`, the file magic at offset 0 (FORMAT.md §3.2).
+/// `R7F1`, the file magic at offset 0 (design/journal-format.md §3.2).
 pub const MAGIC: u32 = 0x5237_4631;
 /// The format version this crate writes and reads.
 pub const VERSION: u16 = 2;
@@ -22,7 +22,7 @@ pub const OFF_CODEC: u64 = 54;
 
 /// `R7FS`, written last when a segment is sealed.
 pub const SEAL_MAGIC: u32 = 0x5237_4653;
-/// Seal flag: readable content past Data End was deliberately not published (FORMAT.md §3.2).
+/// Seal flag: readable content past Data End was deliberately not published (design/journal-format.md §3.2).
 pub const SEAL_FLAG_RETAIN: u32 = 0x1;
 
 /// The block size the gateway writes. A reader takes it from each segment's preamble.
@@ -32,7 +32,7 @@ pub const MAX_BLOCK_SIZE: u32 = 1024 * 1024;
 
 /// Entries stored as written.
 pub const CODEC_NONE: u16 = 0;
-/// Entries stored in zstd batches (FORMAT.md §4.4).
+/// Entries stored in zstd batches (design/journal-format.md §4.4).
 pub const CODEC_ZSTD_BATCH: u16 = 2;
 /// A batch's PlainLength and EntryCount.
 pub const BATCH_HEADER_SIZE: usize = 8;

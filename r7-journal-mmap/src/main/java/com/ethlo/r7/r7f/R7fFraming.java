@@ -1,7 +1,7 @@
 package com.ethlo.r7.r7f;
 
 /**
- * Block arithmetic for format version 2 (FORMAT.md 3.1 and 4.3), shared by the writer and
+ * Block arithmetic for format version 2 (design/journal-format.md 3.1 and 4.3), shared by the writer and
  * every reader.
  * <p>
  * One copy on purpose. Padding is never marked in the file; writer and reader agree on it by

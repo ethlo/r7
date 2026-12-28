@@ -33,6 +33,7 @@ import com.ethlo.r7.api.IpSource;
 import com.ethlo.r7.journal.api.BodyChecksum;
 import com.ethlo.r7.journal.api.Journal;
 import com.ethlo.r7.journal.api.JournalLevel;
+import com.ethlo.r7.journal.api.JournalNotStoppedException;
 import com.ethlo.r7.r7f.fbs.ClientRequest;
 import com.ethlo.r7.r7f.fbs.DeltaBase;
 import com.ethlo.r7.r7f.fbs.DeltaOp;
@@ -168,7 +169,7 @@ public final class R7fJournal implements Journal
     private static final int BLOCK_SIZE = R7fConstants.DEFAULT_BLOCK_SIZE;
 
     /**
-     * Plain bytes a stage holds before it is compressed and placed as one batch (FORMAT.md 4.4).
+     * Plain bytes a stage holds before it is compressed and placed as one batch (design/journal-format.md 4.4).
      * Larger batches compress a little better, and cost more entries when one is damaged and
      * a longer wait for a tailer at low traffic.
      */
@@ -187,7 +188,7 @@ public final class R7fJournal implements Journal
     static final long FLUSH_INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(10);
 
     /**
-     * zstd level (FORMAT.md 4.4), or 0 for none: the provider's, which has already fallen back
+     * zstd level (design/journal-format.md 4.4), or 0 for none: the provider's, which has already fallen back
      * to 0 where zstd cannot be loaded.
      */
     private final int compressionLevel;
@@ -266,8 +267,25 @@ public final class R7fJournal implements Journal
         this.faultAhead = FaultAhead.create(provider.isPreFault());
         this.compressionLevel = provider.getCompressionLevel();
         this.codec = compressionLevel > 0 ? R7fConstants.CODEC_ZSTD_BATCH : R7fConstants.CODEC_NONE;
-        this.commitSignal = provider.openCommitSignal();
-        rotateSegment();
+        try
+        {
+            this.commitSignal = provider.openCommitSignal();
+            rotateSegment();
+        }
+        catch (final RuntimeException | Error e)
+        {
+            // Its warmer would go on creating segments
+            try
+            {
+                provider.close();
+            }
+            catch (final JournalNotStoppedException stillRunning)
+            {
+                stillRunning.addSuppressed(e);
+                throw stillRunning;
+            }
+            throw e;
+        }
         this.batcher = compressionLevel > 0 ? new Batcher(provider.getShardId()) : null;
     }
 
@@ -546,7 +564,7 @@ public final class R7fJournal implements Journal
      * <p>
      * The entry's content is {@code sequence fbLen rawLen fb raw}, stored as one FULL fragment
      * when it fits the rest of the current block and split across blocks otherwise
-     * (FORMAT.md 4.3). No fragment crosses a block boundary; that is what lets a reader resume
+     * (design/journal-format.md 4.3). No fragment crosses a block boundary; that is what lets a reader resume
      * at the next boundary after damage without ever reading payload as framing.
      */
     private synchronized int writeEntry(final EntryEncoder enc, ByteBuffer rawData)
@@ -577,7 +595,7 @@ public final class R7fJournal implements Journal
             // Continuations first, complete with their magics, and the FIRST fragment last of
             // all. A reader stops at the FIRST fragment's zero magic and so never reaches the
             // continuations until the entry is whole; once it sees that magic, everything
-            // behind it is already in place (FORMAT.md 5.1).
+            // behind it is already in place (design/journal-format.md 5.1).
             final int perBlock = R7fFraming.continuationCapacity(BLOCK_SIZE);
             long logical = firstCapacity;
             long at = R7fFraming.nextBoundary(start, BLOCK_SIZE);
@@ -628,7 +646,7 @@ public final class R7fJournal implements Journal
 
     /**
      * Compresses {@code count} entries, {@code plainLength} bytes of {@code plain} starting at
-     * its index 0, as one batch and commits it (FORMAT.md 4.4). The entries' Sequences are
+     * its index 0, as one batch and commits it (design/journal-format.md 4.4). The entries' Sequences are
      * stamped here, at {@code sequenceOffsets}, because only now is it known which segment the
      * batch lands in, and rotation restarts the Sequence.
      * <p>
@@ -1086,7 +1104,7 @@ public final class R7fJournal implements Journal
      * The failure that stopped this journal accepting entries, or null while it accepts them.
      * Only a compressed journal fails this way: its writer thread places entries whose
      * requests have already completed, so a failure there cannot fail those requests and is
-     * reported here instead (r7-journal-mmap/README.md 8.3).
+     * reported here instead (design/journal-storage.md 8.3).
      */
     @Override
     public Throwable failure()
@@ -1136,7 +1154,7 @@ public final class R7fJournal implements Journal
      * its stage full waits for the writer to hand the other back, which is the journal's
      * backpressure, as the monitor was before. Entries are never dropped.
      * <p>
-     * What this costs is stated in r7-journal-mmap/README.md 4.0 and 8.1: an entry is in the segment only once its batch
+     * What this costs is stated in design/journal-storage.md 4.0 and 8.1: an entry is in the segment only once its batch
      * is placed, so a crash loses what is staged, and a tailer sees an entry up to
      * {@link #FLUSH_INTERVAL_NANOS} later than it would uncompressed.
      */
@@ -1484,7 +1502,7 @@ public final class R7fJournal implements Journal
         }
     }
 
-    /** Entries staged for one batch: their plain content back to back (FORMAT.md 4.2). */
+    /** Entries staged for one batch: their plain content back to back (design/journal-format.md 4.2). */
     private static final class Stage
     {
         private final ByteBuffer plain = ByteBuffer.allocateDirect(STAGE_SIZE);
@@ -1527,7 +1545,7 @@ public final class R7fJournal implements Journal
             // Sealing now would close the segment under a writer that may still place a
             // batch, and that batch would be refused and lost. Left open, the segment stays
             // .flux and recovery seals it after what the writer did place.
-            return;
+            throw new IOException("Journal shard " + provider.getShardId() + "'s writer thread did not stop in time");
         }
         closeSegments();
     }
@@ -1615,6 +1633,7 @@ if (finalizer.isAlive())
             catch (final InterruptedException e)
             {
                 Thread.currentThread().interrupt();
+                finalizerFailure = new IOException("Interrupted while waiting for rotated segments to be finalized", e);
                 logger.warn("Interrupted while waiting for rotated segments to be finalized");
                 return;
             }

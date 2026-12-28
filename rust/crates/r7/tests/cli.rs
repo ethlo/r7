@@ -4,7 +4,12 @@
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-const USAGE: &str = "Usage: r7 [--validate-only]\n  --validate-only  load and validate routes.yaml and server.yaml as at startup, then exit: 0 if valid, 1 if not\n";
+const USAGE: &str = "\
+Usage: r7 [tail] [--validate-only]
+  Runs the gateway, by routes.yaml and server.yaml.
+  tail             run the tailer instead, by tailer.yaml: it turns the gateway's journal into WARC files and JSON lines
+  --validate-only  load and validate the files as at startup, then exit: 0 if valid, 1 if not
+";
 
 fn r7(args: &[&str], dir: &std::path::Path, env: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_r7"));
@@ -75,7 +80,13 @@ fn the_files_are_named_by_the_environment() {
 #[test]
 fn other_arguments_exit_2_with_the_usage() {
     let dir = scratch("usage");
-    for args in [vec!["--x"], vec!["--validate-only", "extra"], vec!["--VALIDATE-ONLY"]] {
+    for args in [
+        vec!["--x"],
+        vec!["--validate-only", "extra"],
+        vec!["--VALIDATE-ONLY"],
+        vec!["tail", "extra"],
+        vec!["--validate-only", "tail"],
+    ] {
         let out = r7(&args, &dir, &[]);
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert_eq!(
@@ -104,6 +115,8 @@ struct Serving {
     port: u16,
     management: u16,
     dir: PathBuf,
+    /// What it has logged.
+    log: std::sync::Arc<std::sync::Mutex<String>>,
 }
 
 fn free_port() -> u16 {
@@ -117,6 +130,11 @@ fn serve(name: &str) -> Serving {
 
 /// `filters`: before the one that answers.
 fn serve_behind(name: &str, filters: &str) -> Serving {
+    serve_with(name, filters, "")
+}
+
+/// `storage`: more settings of it.
+fn serve_with(name: &str, filters: &str, storage: &str) -> Serving {
     let dir = scratch(name);
     let (port, management) = (free_port(), free_port());
     std::fs::write(
@@ -126,7 +144,7 @@ fn serve_behind(name: &str, filters: &str) -> Serving {
     .unwrap();
     std::fs::write(
         dir.join("server.yaml"),
-        format!("server:\n  host: 127.0.0.1\n  port: {port}\nmanagement:\n  port: {management}\nstorage:\n  work_dir: {0}/journal\n  shard_count: 1\n  shard_size: 1MB\n", dir.display()),
+        format!("server:\n  host: 127.0.0.1\n  port: {port}\nmanagement:\n  port: {management}\nstorage:\n  work_dir: {0}/journal\n  shard_count: 1\n  shard_size: 1MB\n{storage}", dir.display()),
     )
     .unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_r7"))
@@ -139,11 +157,15 @@ fn serve_behind(name: &str, filters: &str) -> Serving {
     // Until it says it listens, and not until the port answers: a process another test is
     // starting may still hold the socket that found the port free, and answer with a reset
     let (listening, told) = std::sync::mpsc::channel();
+    let log = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let kept = log.clone();
     let stderr = child.stderr.take().unwrap();
     std::thread::spawn(move || {
         use std::io::BufRead;
         for line in std::io::BufReader::new(stderr).lines().map_while(Result::ok) {
-            if line.contains("listening on") {
+            let started = line.contains("listening on");
+            *kept.lock().unwrap() += &(line + "\n");
+            if started {
                 let _ = listening.send(());
             }
         }
@@ -157,10 +179,15 @@ fn serve_behind(name: &str, filters: &str) -> Serving {
         port,
         management,
         dir,
+        log,
     }
 }
 
 impl Serving {
+    fn log(&self) -> String {
+        self.log.lock().unwrap().clone()
+    }
+
     fn get(&self) -> String {
         ask(self.port, "GET / HTTP/1.1\r\nHost: a.example")
     }
@@ -283,6 +310,56 @@ fn the_management_port_answers_beside_it() {
         "{metrics}"
     );
     assert!(metrics.contains("\nr7_gateway_health 0\n"), "{metrics}");
+}
+
+#[test]
+fn what_is_older_than_the_ttl_is_deleted_at_once() {
+    let journal = scratch("retention").join("journal");
+    std::fs::create_dir_all(&journal).unwrap();
+    let expired = journal.join("shard-0-1000-1-1000-2000.r7f");
+    std::fs::write(&expired, "").unwrap();
+    let gateway = serve_with("retention", "", "  retention:\n    ttl: 7d\n");
+    let log = gateway.log();
+    assert!(log.contains(" once older than 7d, read or not"), "{log}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while expired.exists() {
+        assert!(std::time::Instant::now() < deadline, "not deleted");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    drop(gateway);
+}
+
+#[test]
+fn nothing_is_deleted_unless_told_and_that_is_said() {
+    let journal = scratch("retention-none").join("journal");
+    std::fs::create_dir_all(&journal).unwrap();
+    let old = journal.join("shard-0-1000-1-1000-2000.r7f");
+    std::fs::write(&old, "").unwrap();
+    // It has swept by the time it listens
+    let gateway = serve("retention-none");
+    assert!(old.exists());
+    let log = gateway.log();
+    assert!(
+        log.contains("WARN") && log.contains("Nothing deletes the journal segments in "),
+        "{log}"
+    );
+}
+
+#[test]
+fn what_is_due_later_is_deleted_while_it_runs() {
+    let gateway = serve_with("retention-later", "", "  retention:\n    ttl: 1s\n");
+    // Twice, as the thread starts with a sweep
+    for sequence in [1, 2] {
+        let expired = gateway
+            .dir
+            .join(format!("journal/shard-7-1000-{sequence}-1000-2000.r7f"));
+        std::fs::write(&expired, "").unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while expired.exists() {
+            assert!(std::time::Instant::now() < deadline, "not deleted");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
 }
 
 #[test]

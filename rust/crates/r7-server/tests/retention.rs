@@ -3,10 +3,11 @@
 
 use std::fs::{self, File, FileTimes};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use r7_config::reaper;
-use r7_reaper::Reaper;
+use r7_config::server;
+use r7_server::retention::Retention;
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -18,7 +19,7 @@ struct Journals(PathBuf);
 
 impl Journals {
     fn new(name: &str) -> Journals {
-        let dir = std::env::temp_dir().join(format!("r7-reaper-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("r7-retention-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("journals")).expect("a directory");
         Journals(dir)
@@ -41,18 +42,24 @@ impl Journals {
     }
 
     /// With `ttl` 7d and `min_age` 10m.
-    fn reaper(&self, tailers: &[&str]) -> Reaper {
+    fn retention(&self, tailers: &[&str]) -> Retention {
+        self.retention_with("ttl: 7d", tailers)
+    }
+
+    fn retention_with(&self, ttl: &str, tailers: &[&str]) -> Retention {
         let dir = |name: &str| self.0.join(name).display().to_string();
         let tailers: Vec<String> = tailers.iter().map(|t| dir(t)).collect();
         let yaml = format!(
-            "journal_dir: {}\nttl: 7d\nmin_age: 10m\ntailers: {tailers:?}\n",
+            "storage:\n  work_dir: {}\n  retention:\n    {ttl}\n    min_age: 10m\n    tailers: {tailers:?}\n",
             dir("journals")
         );
-        Reaper::new(&reaper::load(Path::new("reaper.yaml"), Some(&yaml), &|_| None).expect("valid"))
+        let env = |name: &str| (name == "R7_FINGERPRINT_KEY").then(|| "k".repeat(40));
+        let config = server::load(Path::new("server.yaml"), Some(&yaml), &env).expect("valid");
+        Retention::new(&config.storage(), &env)
     }
 
     fn sweep(&self, tailers: &[&str]) -> usize {
-        self.reaper(tailers).sweep(NOW).expect("swept")
+        self.retention(tailers).sweep(NOW)
     }
 }
 
@@ -87,11 +94,12 @@ fn only_expired_sealed_and_quarantined_segments_are_deleted() {
         journals.file("shard-not-a-timestamp.r7f".to_owned()),
         journals.file(".r7_checkpoints".to_owned()),
     ];
-    let mut reaper = journals.reaper(&[]);
-    assert_eq!(reaper.sweep(NOW).expect("swept"), gone.len());
+    fs::write(journals.0.join("journals/shard-0.seq"), "12").expect("written");
+    let retention = journals.retention(&[]);
+    assert_eq!(retention.sweep(NOW), gone.len());
     assert!(gone.iter().all(|p| !p.exists()));
     assert!(kept.iter().all(|p| p.exists()));
-    assert_eq!(reaper.sweep(NOW).expect("swept"), 0);
+    assert_eq!(retention.sweep(NOW), 0);
 }
 
 #[test]
@@ -107,10 +115,20 @@ fn age_is_what_the_name_says_not_the_files_time() {
 }
 
 #[test]
-fn a_missing_journal_directory_is_waited_for() {
+fn a_journal_directory_that_cannot_be_read_is_told() {
     let journals = Journals::new("missing");
+    let retention = journals.retention(&[]);
     fs::remove_dir(journals.0.join("journals")).expect("removed");
-    assert_eq!(journals.sweep(&[]), 0);
+    assert_eq!(retention.sweep(NOW), 0);
+    let problem = retention.swept().problem.expect("a problem");
+    assert!(problem.starts_with("Could not read "), "{problem}");
+    let nothing_is_due = journals.retention_with("", &[]);
+    nothing_is_due.sweep(NOW);
+    let swept = nothing_is_due.swept();
+    assert!(swept.at.is_some() && swept.problem.is_none(), "it does not look");
+    fs::create_dir(journals.0.join("journals")).expect("a directory");
+    retention.sweep(NOW);
+    assert_eq!(retention.swept().problem, None);
 }
 
 #[test]
@@ -123,7 +141,13 @@ fn what_cannot_be_deleted_does_not_keep_the_rest() {
         .join(format!("shard-0-{old}-1-{old}-{old}.r7f"));
     fs::create_dir(&directory).expect("a directory");
     let segments = [journals.sealed(2, 10 * DAY), journals.sealed(3, 10 * DAY)];
-    assert_eq!(journals.sweep(&[]), 2);
+    let retention = journals.retention(&[]);
+    assert!(retention.swept().at.is_none());
+    assert_eq!(retention.sweep(NOW), 2);
+    let swept = retention.swept();
+    assert!(swept.at.is_some() && swept.deleted == 2);
+    let problem = swept.problem.expect("a problem");
+    assert!(problem.starts_with("Could not delete shard-0-"), "{problem}");
     assert!(directory.exists() && segments.iter().all(|p| !p.exists()));
 }
 
@@ -161,14 +185,108 @@ fn a_segment_holding_the_start_of_an_open_exchange_is_kept() {
 }
 
 #[test]
-fn a_tailer_without_checkpoints_leaves_age_alone_to_count() {
+fn a_tailer_without_checkpoints_leaves_the_ttl_alone_to_count() {
     let journals = Journals::new("absent");
     journals.tailer("json", "journal-0-1=-1:5\n");
     let (finished_by_one, expired) = (journals.sealed(1, HOUR), journals.sealed(0, 8 * DAY));
-    let mut reaper = journals.reaper(&["json", "warc"]);
-    assert_eq!(reaper.sweep(NOW).expect("swept"), 1);
+    let retention = journals.retention(&["json", "warc"]);
+    assert_eq!(retention.sweep(NOW), 1);
     assert!(finished_by_one.exists() && !expired.exists());
+    let problem = retention.swept().problem.expect("a problem");
+    assert!(problem.starts_with("No readable checkpoint file in "), "{problem}");
+    assert!(
+        problem.ends_with("; deleting by ttl only until there is one"),
+        "{problem}"
+    );
 
     journals.tailer("warc", "journal-0-1=-1:5\n");
-    assert_eq!(reaper.sweep(NOW).expect("swept"), 1, "the tailer is back");
+    assert_eq!(retention.sweep(NOW), 1, "the tailer is back");
+    let swept = retention.swept();
+    assert!(swept.problem.is_none() && swept.deleted == 2);
+}
+
+#[test]
+fn without_a_ttl_only_what_every_tailer_finished_is_deleted() {
+    let journals = Journals::new("no-ttl");
+    let ages_ago = NOW - 1000 * DAY;
+    let read = journals.sealed(1, 1000 * DAY);
+    let kept = [
+        journals.sealed(2, 1000 * DAY),
+        journals.file(format!("shard-0-{ages_ago}-3-{ages_ago}-{ages_ago}.r7f.corrupt")),
+    ];
+    let nobody_reads = journals.retention_with("", &[]);
+    assert_eq!(nobody_reads.sweep(NOW), 0);
+    assert_eq!(nobody_reads.swept().problem, None);
+
+    let retention = journals.retention_with("", &["json"]);
+    assert_eq!(retention.sweep(NOW), 0);
+    let problem = retention.swept().problem.expect("a problem");
+    assert!(problem.ends_with("; deleting nothing until there is one"), "{problem}");
+
+    journals.tailer("json", "journal-0-1=-1:5\njournal-0-2=4096:9\n");
+    assert_eq!(retention.sweep(NOW), 1);
+    assert_eq!(retention.swept().problem, None);
+    assert!(!read.exists() && kept.iter().all(|p| p.exists()));
+}
+
+/// What the log said while `f` ran on this thread, warnings and info lines.
+fn logged(f: impl FnOnce()) -> String {
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let writer = Arc::clone(&lines);
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .without_time()
+        .with_writer(move || Lines(Arc::clone(&writer)))
+        .finish();
+    tracing::subscriber::with_default(subscriber, f);
+    String::from_utf8(lines.lock().expect("lines").clone()).expect("UTF-8")
+}
+
+struct Lines(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Lines {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().expect("lines").extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_checkpoint_file_that_turns_up_is_told_once() {
+    let journals = Journals::new("turns-up");
+    let retention = journals.retention_with("", &["json"]);
+    let missing = logged(|| {
+        retention.sweep(NOW);
+        retention.sweep(NOW);
+    });
+    assert_eq!(
+        missing.matches("No readable checkpoint file in ").count(),
+        1,
+        "{missing}"
+    );
+
+    journals.tailer("json", "journal-0-1=-1:5\n");
+    let found = logged(|| {
+        retention.sweep(NOW);
+        retention.sweep(NOW);
+    });
+    assert_eq!(
+        found.matches("Found a readable checkpoint file in ").count(),
+        1,
+        "{found}"
+    );
+    assert!(
+        found.contains("; deleting the segments every tailer is done with"),
+        "{found}"
+    );
+
+    let from_the_start = journals.retention_with("", &["json"]);
+    let quiet = logged(|| {
+        from_the_start.sweep(NOW);
+    });
+    assert!(!quiet.contains("checkpoint"), "never missing, nothing to tell: {quiet}");
 }

@@ -57,7 +57,7 @@ public final class JournalDecoder
     /**
      * Decodes the hybrid FlatBuffer + raw stream.
      * <p>
-     * Damaged entries do not abort the file. Per FORMAT.md §6 the reader skips them,
+     * Damaged entries do not abort the file. Per design/journal-format.md §6 the reader skips them,
      * resynchronising at the next block boundary, and reports what it skipped. Sequence
      * numbers are checked as we go, so a gap — entries that were written but never
      * reached the device — is reported rather than silently swallowed.
@@ -220,7 +220,7 @@ public final class JournalDecoder
                     if (status == FragmentReader.Status.DAMAGED)
                     {
                         // A magic is present but the entry behind it does not hold up. Since
-                        // the writer stamps the commit magic last (FORMAT.md 5.1), this is not
+                        // the writer stamps the commit magic last (design/journal-format.md 5.1), this is not
                         // an entry caught mid-publish — an unpublished entry reads as a zero.
                         // So this is real damage in a file the writer still owns.
                         //
@@ -260,7 +260,7 @@ public final class JournalDecoder
                 // broken entry is damage. Either way the entries after it are present and their
                 // sequence numbers prove the loss, so stopping here is what would make the loss
                 // silent. Resume at the next block boundary, never by looking for a magic
-                // (FORMAT.md 6.1).
+                // (design/journal-format.md 6.1).
                 if (damageStart < 0)
                 {
                     damageStart = startPos;
@@ -326,7 +326,7 @@ public final class JournalDecoder
                     }
                     else
                     {
-                        // FORMAT.md §6: a backward step means this is not a valid append-only
+                        // design/journal-format.md §6: a backward step means this is not a valid append-only
                         // segment. Continuing would replay duplicate or out-of-order events
                         // into the reassembler and build exchanges that never happened.
                         integrity.onSequenceRegression(sourceName, startPos, expectedSequence, sequence);

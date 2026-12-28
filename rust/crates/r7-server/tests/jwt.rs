@@ -204,6 +204,13 @@ async fn refused_tokens() {
     let mut null_expiry = claims();
     null_expiry["exp"] = json!(null);
     assert_invalid(&token(null_expiry)).await;
+    // In milliseconds, this wraps around to the year 2033
+    let mut long_past = claims();
+    long_past["exp"] = json!(-18_446_742_073_709_551_i64);
+    assert_invalid(&token(long_past)).await;
+    let mut far_off = claims();
+    far_off["nbf"] = json!(i64::MAX);
+    assert_invalid(&token(far_off)).await;
     let mut null_subject = claims();
     null_subject["sub"] = json!(null);
     assert_invalid(&token(null_subject)).await;

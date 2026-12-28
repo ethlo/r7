@@ -79,7 +79,7 @@ public interface ProxiedExchange
     /**
      * Commits the response - the pipeline's commit work, then the head - and returns the stream to
      * write the body to, which the relay closes to end the response. When {@code body} is false
-     * (HEAD, 204, 304) the server ends the response itself and returns null.
+     * (HEAD, 204, 205, 304) the server ends the response itself and returns null.
      */
     OutputStream commit(boolean body) throws IOException;
 

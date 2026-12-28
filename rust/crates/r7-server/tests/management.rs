@@ -68,6 +68,10 @@ struct Running {
 }
 
 fn start(name: &str) -> Running {
+    start_with(name, |_| {})
+}
+
+fn start_with(name: &str, change: impl FnOnce(&mut Fixed)) -> Running {
     let dir = std::env::temp_dir().join(format!("r7-management-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
@@ -85,7 +89,8 @@ fn start(name: &str) -> Running {
     let snapshot = r7_core::build::build_from(&routes_file, &read("routes.yaml"), &env).expect("routes.yaml");
     let shared = Shared::open(&config, &env).expect("the journal opens");
     let gateway = Gateway::new(Runtime::new(&config, &snapshot, shared).expect("the routes start"));
-    let fixed = Fixed::new(&config, Some(&server_file), &routes_file, SystemTime::now(), &env);
+    let mut fixed = Fixed::new(&config, Some(&server_file), &routes_file, SystemTime::now(), &env);
+    change(&mut fixed);
     let management = Management::new(gateway.clone(), &config, fixed, &env).expect("the port");
     listener.set_nonblocking(true).expect("non-blocking");
     let served = gateway.clone();
@@ -217,6 +222,21 @@ fn replace_differing(node: &mut Value) {
     }
 }
 
+/// Takes out what only the Rust gateway has: the reaper's work, which a Java one leaves to the reaper.
+fn take_retention(status: &mut Value) -> Vec<Value> {
+    let system = &mut status["system"];
+    let mut taken: Vec<Value> = ["configuration", "configuration_defaults"]
+        .iter_mut()
+        .filter_map(|of| system[*of]["storage"].as_object_mut()?.shift_remove("retention"))
+        .collect();
+    taken.extend(
+        status["journaling"]
+            .as_object_mut()
+            .and_then(|j| j.shift_remove("retention")),
+    );
+    taken
+}
+
 fn normalised(mut status: Value) -> Value {
     status["system"]["version"] = json!("<version>");
     status["system"]["configuration_defaults"]["storage"]["shard_count"] = json!("<processors>");
@@ -232,6 +252,23 @@ fn normalised(mut status: Value) -> Value {
     status
 }
 
+/// Nothing is deleted that was not read, so a tailer that stops fills the disk in the end.
+#[test]
+fn a_disk_that_is_filling_up_is_told_before_it_is_full() {
+    let gateway = start_with("disk", |fixed| fixed.journal_needs = u64::MAX);
+    let status = gateway.status();
+    let problems = status["health"]["problems"].as_array().expect("problems");
+    let journal = problems.iter().find(|p| p["component"] == "journal").expect("told");
+    assert_eq!(journal["health"], "WARN");
+    let detail = journal["detail"].as_str().expect("a text");
+    assert!(
+        detail.starts_with("Journal disk has ")
+            && detail
+                .ends_with(" free, less than two more segments per shard (16.0 EB); journaling stops when it is full"),
+        "{detail}"
+    );
+}
+
 #[test]
 fn status_and_metrics_are_java_s_after_the_same_requests() {
     let gateway = start("status");
@@ -239,7 +276,17 @@ fn status_and_metrics_are_java_s_after_the_same_requests() {
     read("requests.txt").lines().for_each(|request| gateway.send(request));
     // The last exchange completes after its answer has gone out
     std::thread::sleep(Duration::from_millis(200));
-    let status = normalised(gateway.status());
+    let mut status = gateway.status();
+    let settings = json!({"ttl": null, "tailers": [], "min_age": "1h"});
+    let mut retention = take_retention(&mut status);
+    let last_sweep = retention[2]["last_sweep"].take();
+    assert!(
+        last_sweep.is_string(),
+        "it swept before the journal opened: {last_sweep}"
+    );
+    let swept = json!({"last_sweep": null, "segments_deleted": 0, "problem": null});
+    assert_eq!(retention, [settings.clone(), settings, swept]);
+    let status = normalised(status);
     let expected: Value = serde_json::from_str(&read("expected-status.json")).expect("JSON");
     let pretty = |value: &Value| serde_json::to_string_pretty(value).expect("JSON");
     // As text, so that what the dashboard lists comes in the same order too
@@ -259,7 +306,7 @@ fn status_and_metrics_are_java_s_after_the_same_requests() {
         .collect();
     let metrics: Vec<String> = metrics
         .lines()
-        .filter(|line| about(line) != "r7_process_resident_bytes")
+        .filter(|line| !["r7_process_resident_bytes", "r7_journal_segments_deleted_total"].contains(&&*about(line)))
         .map(|line| match line.rsplit_once(' ') {
             Some((_, _)) if line.starts_with("r7_info{") => "r7_info{version=\"<version>\"} 1".to_owned(),
             Some((series, _)) if numbers.contains(&series_of(line)) => format!("{series} <number>"),

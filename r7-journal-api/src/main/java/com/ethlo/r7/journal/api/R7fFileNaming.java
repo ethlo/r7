@@ -9,7 +9,7 @@ package com.ethlo.r7.journal.api;
  * from a sealed one.
  * <p>
  * See {@code r7-journal-mmap}'s {@code R7fConstants}, which re-exposes these same values for
- * code that already depends on the engine, and {@code FORMAT.md} for the full segment
+ * code that already depends on the engine, and {@code design/journal-format.md} for the full segment
  * lifecycle these suffixes encode.
  */
 public final class R7fFileNaming

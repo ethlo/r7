@@ -20,8 +20,9 @@ use serde::de::DeserializeOwned;
 
 use super::{Exchange, ShortCircuit};
 pub use crate::breaker::OutcomeKind as UpstreamOutcome;
-use crate::completion::Completion;
+use crate::completion::{Completion, Ending};
 use crate::headers::Headers;
+use crate::held;
 use crate::matching::RequestView;
 use crate::params;
 use crate::recording::Identity;
@@ -33,10 +34,10 @@ use crate::upstream;
 /// again when the configuration is loaded anew; every request beneath that place shares it.
 ///
 /// The stages run in the order here. A stage left out does nothing. The first two are `async`
-/// and may wait for a database or another service; the gateway serves other requests on the same
-/// thread meanwhile, so work that keeps a core busy, or blocks, belongs in
-/// `tokio::task::spawn_blocking`. A panic in any of the first three answers the request with
-/// r7's own 500.
+/// and may wait for a database or another service. Every stage runs on the worker thread that
+/// serves many other connections, so a stage must never block it: see "Never block a worker" in
+/// `docs/extensibility.md`. A call that holds the thread 10 ms or longer is logged with the
+/// filter's name. A panic in any of the first three answers the request with r7's own 500.
 pub trait Filter: Send + Sync + Sized + 'static {
     /// Letters and digits, `BlockToken`.
     const NAME: &'static str;
@@ -342,7 +343,15 @@ impl ClientRequest<'_> {
     }
 
     /// Who the filter found the client to be, for the journal. `scheme` says how: `api_key`.
+    ///
+    /// # Panics
+    /// With a scheme that is not in ASCII. The request is then answered with 500.
     pub fn set_identity(&mut self, scheme: &'static str, subject: &str, username: Option<&str>) {
+        assert!(
+            scheme.is_ascii(),
+            "the scheme '{}' is not in ASCII",
+            scheme.escape_debug()
+        );
         self.0.identity = Some(Identity {
             scheme,
             issuer: None,
@@ -371,7 +380,11 @@ impl UpstreamRequest<'_> {
 
     /// Sets the path, given decoded. One that could be read in two ways, as with `..` in it, is
     /// refused with 400 before it is sent.
+    ///
+    /// # Panics
+    /// With one that does not begin with `/`, which answers the request with 500.
     pub fn set_path(&mut self, path: &str) {
+        assert!(path.starts_with('/'), "a path begins with a slash");
         self.0.upstream_uri = Some(crate::filters::encode_path(path));
     }
 
@@ -526,12 +539,19 @@ impl Kept {
             attachments: std::mem::take(&mut ex.attachments),
         })
     }
+
+    /// Another answer went out than the one it was made of.
+    pub(super) fn answered(&mut self, status: u16, response: &Headers) {
+        self.status = status;
+        self.response = response.clone();
+    }
 }
 
 /// The last stage: the exchange as it went.
 pub struct Completed<'a> {
     kept: &'a Kept,
     upstream: crate::breaker::Outcome,
+    delivered: bool,
     duration: Duration,
 }
 
@@ -552,6 +572,12 @@ impl Completed<'_> {
             status: self.kept.status,
             headers: &self.kept.response,
         }
+    }
+
+    /// Whether all of that response was handed to the client's connection. `false` when its body
+    /// broke off, or the client left before its end.
+    pub fn delivered(&self) -> bool {
+        self.delivered
     }
 
     /// The id of the route the request matched.
@@ -603,19 +629,25 @@ impl<F: Filter> AnyFilter for F {
     }
 
     fn on_client_request<'a>(&'a self, exchange: &'a mut ClientRequest<'_>) -> Stage<'a> {
-        Box::pin(Filter::on_client_request(self, exchange))
+        // Called inside the first poll: a plug-in may block before it returns its future
+        let stage = async move { Filter::on_client_request(self, exchange).await };
+        Box::pin(held::timed(at::<F>("on_client_request"), stage))
     }
 
     fn on_upstream_request<'a>(&'a self, exchange: &'a mut UpstreamRequest<'_>) -> Stage<'a> {
-        Box::pin(Filter::on_upstream_request(self, exchange))
+        // Called inside the first poll: a plug-in may block before it returns its future
+        let stage = async move { Filter::on_upstream_request(self, exchange).await };
+        Box::pin(held::timed(at::<F>("on_upstream_request"), stage))
     }
 
     fn on_client_response(&self, exchange: &mut ClientResponse<'_>) {
-        Filter::on_client_response(self, exchange);
+        held::call(at::<F>("on_client_response"), || {
+            Filter::on_client_response(self, exchange)
+        });
     }
 
     fn on_completed(&self, exchange: &Completed<'_>) {
-        Filter::on_completed(self, exchange);
+        held::call(at::<F>("on_completed"), || Filter::on_completed(self, exchange));
     }
 
     fn status(&self) -> Option<ComponentStatus> {
@@ -629,6 +661,10 @@ impl<F: Filter> AnyFilter for F {
     }
 }
 
+fn at<F: Filter>(stage: &'static str) -> held::Call {
+    held::Call { name: F::NAME, stage }
+}
+
 /// A [`Predicate`] without its type.
 pub trait AnyPredicate: Send + Sync {
     fn test(&self, request: &Request<'_>) -> bool;
@@ -636,7 +672,11 @@ pub trait AnyPredicate: Send + Sync {
 
 impl<P: Predicate> AnyPredicate for P {
     fn test(&self, request: &Request<'_>) -> bool {
-        Predicate::test(self, request)
+        let at = held::Call {
+            name: P::NAME,
+            stage: "test",
+        };
+        held::call(at, || Predicate::test(self, request))
     }
 }
 
@@ -647,7 +687,11 @@ pub trait AnyResponsePredicate: Send + Sync {
 
 impl<P: ResponsePredicate> AnyResponsePredicate for P {
     fn test(&self, response: &Response<'_>) -> bool {
-        ResponsePredicate::test(self, response)
+        let at = held::Call {
+            name: P::NAME,
+            stage: "test",
+        };
+        held::call(at, || ResponsePredicate::test(self, response))
     }
 }
 
@@ -716,11 +760,17 @@ pub fn response_predicate<P: ResponsePredicate>(to: &mut Extensions) {
 }
 
 /// Tells `filter` that the exchange is over. Nobody is left to answer, so a panic ends here.
-pub(crate) fn completed(filter: &dyn AnyFilter, exchange: &Completion, upstream: crate::breaker::Outcome) {
+pub(crate) fn completed(
+    filter: &dyn AnyFilter,
+    exchange: &Completion,
+    upstream: crate::breaker::Outcome,
+    ending: Ending,
+) {
     let Some(kept) = &exchange.kept else { return };
     let told = Completed {
         kept,
         upstream,
+        delivered: exchange.sent || ending == Ending::Delivered,
         duration: kept.started.elapsed(),
     };
     let _ = catch_unwind(AssertUnwindSafe(|| filter.on_completed(&told)));

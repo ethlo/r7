@@ -23,7 +23,7 @@ the change: it is the user-visible part of it.
 | --- | --- |
 | `config/gateway/` | `GatewayConfigCompatTest` (r7-server-blocking) |
 | `config/tailer/` | `TailerConfigCompatTest` (r7-tailer) |
-| `config/reaper/` | `ReaperConfigCompatTest` (r7-reaper) |
+| `config/reaper/` | `ReaperConfigCompatTest` (r7-reaper); Java only: the Rust gateway deletes its own segments, by `storage.retention` in `server.yaml`, which Java refuses |
 | `config/environment.json` | `GatewayConfigCompatTest` |
 | `vectors/` | `CompatVectorsTest` (r7-server-blocking); `yaml-trees.json`: `YamlTreeVectorsTest` (r7-config); `yaml-binding.json`: `YamlBindingVectorsTest` (r7-server-blocking); `url-keys.json`: `OutputsCompatTest` (r7-tailer) |
 | `journal/` | `JournalCompatTest` (r7-tailer) |
@@ -94,6 +94,7 @@ a value that fails holds `error`, the message, instead of a result.
 | `cidr-ranges.json` | Parsing a `trusted_proxies` or `RemoteAddr` range, and whether it contains an address |
 | `request-paths.json` | Percent-decoding a request path, the path guard's verdict (`DOT_SEGMENT`, `BACKSLASH`, ...), and re-encoding the path for the upstream; encoding a query value |
 | `safe-headers.json` | The built-in safe lists: headers whose values the journal keeps in plain text |
+| `regexes.json` | What `java.util.regex` means by the syntax that other engines read differently (`\h`, `\p{Alnum}`, `.`, hyphens in a class): the characters each pattern matches, and whether it is found in a text. Left out are a case-insensitive match and `\b` beside letters outside ASCII, which the Rust gateway reads by Unicode, and what a newer Unicode version adds |
 | `redacted-queries.json` | A query string as the journal records it, with `page` and `q` safe, case-insensitive and case-sensitive |
 | `remote-addresses.json` | The client address r7 resolves from the peer, `X-Forwarded-For` and `X-Real-IP`, with `10.0.0.0/8` and `::1/128` trusted |
 
@@ -243,7 +244,7 @@ Rust runner keep its gateway's journal there, with the time each script began, a
 The counters are compared for every script not in `hyper-divergences.txt`, apart from two of the
 listener's: a request Helidon refuses before the Java gateway sees it, and hyper lets through, is
 counted by the Rust one; and a body read from the upstream but not sent (a filter made the answer a
-`204`) is in Java's `bytes_sent` and not in Rust's.
+`204` or `205`) is in Java's `bytes_sent` and not in Rust's.
 
 `hyper-divergences.txt` lists the scripts the Rust gateway answers differently because hyper
 reads HTTP/1.1 differently from Helidon, each with the reason. The Rust runner checks they still

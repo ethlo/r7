@@ -39,6 +39,17 @@ fn panics_in(request: &Request<'_>, stage: &str) {
     assert!(request.header("X-Panic") != Some(stage), "asked to, in {stage}");
 }
 
+/// Holds the worker longer than a plug-in may, in the stage the client names.
+fn blocks_in(request: &Request<'_>, stage: &str) {
+    if request.header("X-Block") == Some(stage) {
+        hold_the_thread();
+    }
+}
+
+fn hold_the_thread() {
+    std::thread::sleep(r7_server::held::SLOW + Duration::from_millis(5));
+}
+
 impl Filter for Tenant {
     const NAME: &'static str = "Tenant";
     type Config = TenantConfig;
@@ -54,6 +65,7 @@ impl Filter for Tenant {
 
     async fn on_client_request(&self, exchange: &mut ClientRequest<'_>) -> Result<(), Answer> {
         panics_in(&exchange.request(), "client request");
+        blocks_in(&exchange.request(), "client request");
         let key = exchange.request().header(&self.key_header).map(str::to_owned);
         // As a lookup in another service would
         tokio::time::sleep(Duration::from_millis(1)).await;
@@ -71,6 +83,12 @@ impl Filter for Tenant {
             exchange.set_attribute("place", "caf\u{e9}");
         }
         exchange.limit_request_body(5);
+        let path = exchange.request().path().to_owned();
+        match path.as_str() {
+            "/both" => return Err(Answer::new(204)),
+            "/scheme" => exchange.set_identity("\u{4e00}", tenant, None),
+            _ => {}
+        }
         exchange.attachments().insert(Found(tenant.to_owned()));
         Ok(())
     }
@@ -86,6 +104,10 @@ impl Filter for Tenant {
             Some("remove") => exchange.remove_header("Transfer-Encoding"),
             Some("cookies") => exchange.set_cookie("a", "1; b=2"),
             Some("wide") => exchange.set_attribute("a", "\u{4e00}"),
+            Some("relative") => {
+                exchange.set_path("items");
+                return Ok(());
+            }
             _ => {}
         }
         let path = format!("/{tenant}{}", exchange.request().path());
@@ -103,9 +125,13 @@ impl Filter for Tenant {
         panics_in(&exchange.request(), "client response");
         let asked = exchange.upstream_status().map_or("no".to_owned(), |s| s.to_string());
         exchange.set_header("X-Upstream", &asked);
+        if exchange.request().query("upstream") == Some("block") {
+            exchange.set_header("X-Block", "journal rule");
+        }
         exchange.remove_header("X-Secret");
         if exchange.status() == 202 {
-            exchange.set_status(200);
+            let reset = exchange.request().path() == "/reset";
+            exchange.set_status(if reset { 205 } else { 200 });
         }
         if let Some(value) = exchange.request().header("X-Reflect").map(str::to_owned) {
             // What was sent as two bytes and cannot be a header's text
@@ -119,13 +145,14 @@ impl Filter for Tenant {
             .get::<Found>()
             .map(|Found(tenant)| tenant.as_str());
         let told = format!(
-            "{} {} {} {:?} {:?} {:?}",
+            "{} {} {} {:?} {:?} {:?} {}",
             exchange.route(),
             exchange.request().path(),
             exchange.response().status(),
             found,
             exchange.upstream_outcome(),
             exchange.upstream_status(),
+            if exchange.delivered() { "delivered" } else { "cut off" },
         );
         assert!(exchange.duration() > Duration::ZERO && !exchange.request_id().is_empty());
         TOLD.lock().expect("no panic holds it").push(told);
@@ -147,6 +174,15 @@ impl Filter for PerRoute {
     fn new(_: Nothing) -> Result<Self, String> {
         Ok(Self)
     }
+
+    /// Blocks before it has a future to return, when asked to.
+    fn on_upstream_request(
+        &self,
+        exchange: &mut UpstreamRequest<'_>,
+    ) -> impl std::future::Future<Output = Result<(), Answer>> + Send {
+        blocks_in(&exchange.request(), "before its future");
+        std::future::ready(Ok(()))
+    }
 }
 
 struct HasHeader(String);
@@ -166,6 +202,7 @@ impl Predicate for HasHeader {
 
     fn test(&self, request: &Request<'_>) -> bool {
         panics_in(request, "predicate");
+        blocks_in(request, "predicate");
         request.header(&self.0).is_some()
     }
 }
@@ -185,6 +222,9 @@ impl ResponsePredicate for Teapot {
             response.header("X-Upstream") != Some("no"),
             "asked to, in a journal rule"
         );
+        if response.header("X-Block") == Some("journal rule") {
+            hold_the_thread();
+        }
         response.status() == 418
     }
 }
@@ -384,7 +424,7 @@ fn a_filter_has_a_part_in_every_stage() {
     assert!(!sent.contains("x-key"), "{sent}");
     assert_eq!(
         gateway.told("/orders"),
-        "stages /orders 200 Some(\"acme\") Answered Some(202)"
+        "stages /orders 200 Some(\"acme\") Answered Some(202) delivered"
     );
     assert!(gateway.send("/", "").starts_with("http/1.1 404 "), "the predicate");
     let refused = gateway.send_with("/large", "X-Key: key-of-acme\r\nContent-Length: 6\r\n", "123456");
@@ -400,16 +440,40 @@ fn a_body_said_to_be_too_long_is_refused_at_once() {
     let gateway = start("length");
     let refused = gateway.send("/said?mode=away", "X-Key: key-of-acme\r\nContent-Length: 6\r\n");
     assert!(refused.starts_with("http/1.1 413 "), "{refused}");
+    let refused = gateway.send("/both", "X-Key: key-of-acme\r\nContent-Length: 6\r\n");
+    assert!(
+        refused.starts_with("http/1.1 413 "),
+        "by the filter that answers: {refused}"
+    );
+    gateway.stop();
+}
+
+/// A 205 has no content (RFC 9110 §15.3.6), and the upstream's is read all the same.
+#[test]
+fn a_filter_can_leave_the_client_without_a_body() {
+    let gateway = start("reset");
+    let answer = gateway.send("/reset", "X-Key: key-of-acme\r\n");
+    assert!(answer.starts_with("http/1.1 205 "), "{answer}");
+    assert!(
+        answer.contains("content-length: 0\r\n") && answer.ends_with("\r\n\r\n"),
+        "{answer}"
+    );
+    assert_eq!(
+        gateway.told("/reset"),
+        "reset /reset 205 Some(\"acme\") Answered Some(202) delivered"
+    );
     gateway.stop();
 }
 
 #[test]
 fn what_would_break_the_message_or_the_journal_is_a_500() {
     let gateway = start("refused");
-    for mode in ["length", "remove", "cookies", "wide"] {
+    for mode in ["length", "remove", "cookies", "wide", "relative"] {
         let answer = gateway.send(&format!("/{mode}?mode={mode}"), "X-Key: key-of-acme\r\n");
         assert!(answer.starts_with("http/1.1 500 "), "{mode}: {answer}");
     }
+    let answer = gateway.send("/scheme", "X-Key: key-of-acme\r\n");
+    assert!(answer.starts_with("http/1.1 500 "), "{answer}");
     let answer = gateway.send("/attribute", "X-Key: key-of-acme\r\n");
     assert!(answer.starts_with("http/1.1 200 "), "{answer}");
     assert!(gateway.stop().contains("caf\u{e9}"));
@@ -452,7 +516,7 @@ fn a_filter_answers_in_either_request_stage() {
     assert!(answer.contains("x-content-type-options: nosniff\r\n"), "{answer}");
     assert!(answer.contains("x-upstream: no\r\n"), "{answer}");
     assert!(answer.ends_with("\r\n\r\nwho are you?"), "{answer}");
-    assert_eq!(gateway.told("/who"), "answers /who 401 None NotAsked None");
+    assert_eq!(gateway.told("/who"), "answers /who 401 None NotAsked None delivered");
 
     let answer = gateway.send("/later?mode=away", "X-Key: key-of-acme\r\n");
     assert!(answer.starts_with("http/1.1 204 "), "{answer}");
@@ -549,4 +613,34 @@ fn a_configuration_it_refuses_names_the_place() {
         .expect_err("refused")
         .to_string();
     assert!(refused.contains("use it in on_response"), "{refused}");
+}
+
+/// Each is named by what it is called in routes.yaml and the method that held the worker.
+#[test]
+fn a_call_that_holds_the_worker_is_counted_by_name_and_stage() {
+    let gateway = start("blocks");
+    let count = |name: &str, stage: &str| {
+        r7_server::held::counts()
+            .iter()
+            .find(|(call, _)| call.name == name && call.stage == stage)
+            .map_or(0, |(_, count)| *count)
+    };
+    let before = (
+        count("Tenant", "on_client_request"),
+        count("HasHeader", "test"),
+        count("Teapot", "test"),
+        count("PerRoute", "on_upstream_request"),
+    );
+    for stage in ["client request", "predicate", "before its future"] {
+        // A path of its own: other tests look for what they sent by theirs
+        let answer = gateway.send("/held", &format!("X-Key: key-of-acme\r\nX-Block: {stage}\r\n"));
+        assert!(answer.starts_with("http/1.1 200 "), "{stage}: {answer}");
+    }
+    let answer = gateway.send("/tea?upstream=block", "X-Key: key-of-acme\r\n");
+    assert!(answer.starts_with("http/1.1 418 "), "{answer}");
+    assert!(count("Tenant", "on_client_request") > before.0);
+    assert!(count("HasHeader", "test") > before.1);
+    assert!(count("PerRoute", "on_upstream_request") > before.3);
+    gateway.stop();
+    assert!(count("Teapot", "test") > before.2);
 }

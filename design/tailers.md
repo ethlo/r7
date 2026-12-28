@@ -38,7 +38,7 @@ The reader's YAML keys stay at the top level; each output has a block of its own
 ## Rules the shared code keeps
 
 - **One failure policy.** A listener that throws, checked or not, is retried on the next tick
-  from the same journal position (the reassembler rewinds, `FORMAT.md` §6). The loop logs the
+  from the same journal position (the reassembler rewinds, `journal-format.md` §6). The loop logs the
   failure and carries on; it never ends the process over a failed write.
 - **A failed append is cut back, never discarded.** Records before it were delivered and
   checkpointed past, so they stay. The file is truncated to where the failed append began, and

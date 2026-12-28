@@ -1,6 +1,6 @@
 //! A journal shard: one active segment, rotated when full, written either entry by entry
 //! (`compression: none`) or in zstd batches by a writer thread (`compression: zstd`,
-//! r7-journal-mmap/README.md §4.0).
+//! design/journal-storage.md §4.0).
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;

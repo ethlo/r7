@@ -1,0 +1,545 @@
+{
+  "beyond_ff" : [ "100", "3b1", "661", "1680", "180e", "2003", "200a", "2028", "2029", "20ac", "3000", "4e00", "1f600" ],
+  "classes" : [ {
+    "pattern" : ".",
+    "matches" : "0-9 b-c e-84 86-100 3b1 661 1680 180e 2003 200a 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "(?s).",
+    "matches" : "0-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "(?d).",
+    "matches" : "0-9 b-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "(?s:.)",
+    "matches" : "0-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "(?-s).",
+    "matches" : "0-9 b-c e-84 86-100 3b1 661 1680 180e 2003 200a 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "[.]",
+    "matches" : "2e"
+  }, {
+    "pattern" : "\\d",
+    "matches" : "30-39"
+  }, {
+    "pattern" : "\\D",
+    "matches" : "0-2f 3a-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "\\w",
+    "matches" : "30-39 41-5a 5f 61-7a"
+  }, {
+    "pattern" : "\\W",
+    "matches" : "0-2f 3a-40 5b-5e 60 7b-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "\\s",
+    "matches" : "9-d 20"
+  }, {
+    "pattern" : "\\S",
+    "matches" : "0-8 e-1f 21-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "\\h",
+    "matches" : "9 20 a0 1680 180e 2003 200a 3000"
+  }, {
+    "pattern" : "\\H",
+    "matches" : "0-8 a-1f 21-9f a1-100 3b1 661 2028-2029 20ac 4e00 1f600"
+  }, {
+    "pattern" : "\\v",
+    "matches" : "a-d 85 2028-2029"
+  }, {
+    "pattern" : "\\V",
+    "matches" : "0-9 e-84 86-100 3b1 661 1680 180e 2003 200a 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "[\\h]",
+    "matches" : "9 20 a0 1680 180e 2003 200a 3000"
+  }, {
+    "pattern" : "[^\\h]",
+    "matches" : "0-8 a-1f 21-9f a1-100 3b1 661 2028-2029 20ac 4e00 1f600"
+  }, {
+    "pattern" : "[\\v]",
+    "matches" : "a-d 85 2028-2029"
+  }, {
+    "pattern" : "[\\H\\d]",
+    "matches" : "0-8 a-1f 21-9f a1-100 3b1 661 2028-2029 20ac 4e00 1f600"
+  }, {
+    "pattern" : "[^\\V]",
+    "matches" : "a-d 85 2028-2029"
+  }, {
+    "pattern" : "\\p{Lower}",
+    "matches" : "61-7a"
+  }, {
+    "pattern" : "\\p{Upper}",
+    "matches" : "41-5a"
+  }, {
+    "pattern" : "\\p{ASCII}",
+    "matches" : "0-7f"
+  }, {
+    "pattern" : "\\p{Alpha}",
+    "matches" : "41-5a 61-7a"
+  }, {
+    "pattern" : "\\p{Digit}",
+    "matches" : "30-39"
+  }, {
+    "pattern" : "\\p{Alnum}",
+    "matches" : "30-39 41-5a 61-7a"
+  }, {
+    "pattern" : "\\p{Punct}",
+    "matches" : "21-2f 3a-40 5b-60 7b-7e"
+  }, {
+    "pattern" : "\\p{Graph}",
+    "matches" : "21-7e"
+  }, {
+    "pattern" : "\\p{Print}",
+    "matches" : "20-7e"
+  }, {
+    "pattern" : "\\p{Blank}",
+    "matches" : "9 20"
+  }, {
+    "pattern" : "\\p{Cntrl}",
+    "matches" : "0-1f 7f"
+  }, {
+    "pattern" : "\\p{XDigit}",
+    "matches" : "30-39 41-46 61-66"
+  }, {
+    "pattern" : "\\p{Space}",
+    "matches" : "9-d 20"
+  }, {
+    "pattern" : "\\P{Alpha}",
+    "matches" : "0-40 5b-60 7b-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "\\P{Punct}",
+    "matches" : "0-20 30-39 41-5a 61-7a 7f-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "[\\p{Punct}]",
+    "matches" : "21-2f 3a-40 5b-60 7b-7e"
+  }, {
+    "pattern" : "[^\\p{Alpha}]",
+    "matches" : "0-40 5b-60 7b-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "[\\p{Alnum}_-]",
+    "matches" : "2d 30-39 41-5a 5f 61-7a"
+  }, {
+    "pattern" : "\\p{L1}",
+    "matches" : "0-ff"
+  }, {
+    "pattern" : "\\p{LD}",
+    "matches" : "30-39 41-5a 61-7a aa b5 ba c0-d6 d8-f6 f8-100 3b1 661 4e00"
+  }, {
+    "pattern" : "\\p{all}",
+    "matches" : "0-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "\\p{L}",
+    "matches" : "41-5a 61-7a aa b5 ba c0-d6 d8-f6 f8-100 3b1 4e00"
+  }, {
+    "pattern" : "\\pL",
+    "matches" : "41-5a 61-7a aa b5 ba c0-d6 d8-f6 f8-100 3b1 4e00"
+  }, {
+    "pattern" : "\\P{L}",
+    "matches" : "0-40 5b-60 7b-a9 ab-b4 b6-b9 bb-bf d7 f7 661 1680 180e 2003 200a 2028-2029 20ac 3000 1f600"
+  }, {
+    "pattern" : "\\p{Lu}",
+    "matches" : "41-5a c0-d6 d8-de 100"
+  }, {
+    "pattern" : "\\p{IsL}",
+    "matches" : "41-5a 61-7a aa b5 ba c0-d6 d8-f6 f8-100 3b1 4e00"
+  }, {
+    "pattern" : "\\p{IsAlphabetic}",
+    "matches" : "41-5a 61-7a aa b5 ba c0-d6 d8-f6 f8-100 3b1 4e00"
+  }, {
+    "pattern" : "\\p{IsLatin}",
+    "matches" : "41-5a 61-7a aa ba c0-d6 d8-f6 f8-100"
+  }, {
+    "pattern" : "\\p{IsDigit}",
+    "matches" : "30-39 661"
+  }, {
+    "pattern" : "\\p{N}",
+    "matches" : "30-39 b2-b3 b9 bc-be 661"
+  }, {
+    "pattern" : "\\p{Sc}",
+    "matches" : "24 a2-a5 20ac"
+  }, {
+    "pattern" : "(?U)\\w",
+    "matches" : "30-39 41-5a 5f 61-7a aa b5 ba c0-d6 d8-f6 f8-100 3b1 661 4e00"
+  }, {
+    "pattern" : "(?U)\\d",
+    "matches" : "30-39 661"
+  }, {
+    "pattern" : "(?U)\\s",
+    "matches" : "9-d 20 85 a0 1680 2003 200a 2028-2029 3000"
+  }, {
+    "pattern" : "(?U)\\h",
+    "matches" : "9 20 a0 1680 180e 2003 200a 3000"
+  }, {
+    "pattern" : "(?U)\\p{Lower}",
+    "matches" : "61-7a aa b5 ba df-f6 f8-ff 3b1"
+  }, {
+    "pattern" : "(?U)\\p{Upper}",
+    "matches" : "41-5a c0-d6 d8-de 100"
+  }, {
+    "pattern" : "(?U)\\p{Alpha}",
+    "matches" : "41-5a 61-7a aa b5 ba c0-d6 d8-f6 f8-100 3b1 4e00"
+  }, {
+    "pattern" : "(?U)\\p{Digit}",
+    "matches" : "30-39 661"
+  }, {
+    "pattern" : "(?U)\\p{Alnum}",
+    "matches" : "30-39 41-5a 61-7a aa b5 ba c0-d6 d8-f6 f8-100 3b1 661 4e00"
+  }, {
+    "pattern" : "(?U)\\p{Punct}",
+    "matches" : "21-23 25-2a 2c-2f 3a-3b 3f-40 5b-5d 5f 7b 7d a1 a7 ab b6-b7 bb bf"
+  }, {
+    "pattern" : "(?U)\\p{Graph}",
+    "matches" : "21-7e a1-100 3b1 661 180e 20ac 4e00 1f600"
+  }, {
+    "pattern" : "(?U)\\p{Print}",
+    "matches" : "20-7e a0-100 3b1 661 1680 180e 2003 200a 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "(?U)\\p{Blank}",
+    "matches" : "9 20 a0 1680 2003 200a 3000"
+  }, {
+    "pattern" : "(?U)\\p{Cntrl}",
+    "matches" : "0-1f 7f-9f"
+  }, {
+    "pattern" : "(?U)\\p{XDigit}",
+    "matches" : "30-39 41-46 61-66 661"
+  }, {
+    "pattern" : "(?U)\\p{Space}",
+    "matches" : "9-d 20 85 a0 1680 2003 200a 2028-2029 3000"
+  }, {
+    "pattern" : "[+--]",
+    "matches" : "2b-2d"
+  }, {
+    "pattern" : "[+--9]",
+    "matches" : "2b-2d 39"
+  }, {
+    "pattern" : "[\\+--]",
+    "matches" : "2b-2d"
+  }, {
+    "pattern" : "[--9]",
+    "matches" : "2d-39"
+  }, {
+    "pattern" : "[^--9]",
+    "matches" : "0-2c 3a-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "[--]",
+    "matches" : "2d"
+  }, {
+    "pattern" : "[a-c~~b]",
+    "matches" : "61-63 7e"
+  }, {
+    "pattern" : "[a~~b]",
+    "matches" : "61-62 7e"
+  }, {
+    "pattern" : "[:a]",
+    "matches" : "3a 61"
+  }, {
+    "pattern" : "[^:]",
+    "matches" : "0-39 3b-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "[]a]",
+    "matches" : "5d 61"
+  }, {
+    "pattern" : "[a-]",
+    "matches" : "2d 61"
+  }, {
+    "pattern" : "[-a]",
+    "matches" : "2d 61"
+  }, {
+    "pattern" : "[\\-a]",
+    "matches" : "2d 61"
+  }, {
+    "pattern" : "[a&b]",
+    "matches" : "26 61-62"
+  }, {
+    "pattern" : "[\\t--]",
+    "matches" : "9-2d"
+  }, {
+    "pattern" : "[---]",
+    "matches" : "2d"
+  }, {
+    "pattern" : "[a.-]",
+    "matches" : "2d-2e 61"
+  }, {
+    "pattern" : "[]a.]",
+    "matches" : "2e 5d 61"
+  }, {
+    "pattern" : "[^]a.]",
+    "matches" : "0-2d 2f-5c 5e-60 62-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "[[]a]b]",
+    "matches" : "5d 61-62"
+  }, {
+    "pattern" : "[[:alpha:]]",
+    "matches" : "3a 61 68 6c 70"
+  }, {
+    "pattern" : "[^[:digit:]]",
+    "matches" : "0-39 3b-63 65-66 68 6a-73 75-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "[a^]",
+    "matches" : "5e 61"
+  }, {
+    "pattern" : "[a[^b]c]",
+    "matches" : "0-61 63-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "[\\v-\\r]",
+    "matches" : "b-d"
+  }, {
+    "pattern" : "[\\t-\\v]",
+    "matches" : "9-b"
+  }, {
+    "pattern" : "(?x)[ --9]",
+    "matches" : "2d-39"
+  }, {
+    "pattern" : "(?x)[ ^a]",
+    "matches" : "5e 61"
+  }, {
+    "pattern" : "(?x)[[: alpha:]]",
+    "matches" : "3a 61 68 6c 70"
+  }, {
+    "pattern" : "(?x)[a & b]",
+    "matches" : "61-62"
+  }, {
+    "pattern" : "(?x)[a - c]",
+    "matches" : "61-63"
+  }, {
+    "pattern" : "(?x)[a&#x\n&b a]",
+    "matches" : "61"
+  }, {
+    "pattern" : "(?x)[\\ \\#]",
+    "matches" : "20 23"
+  }, {
+    "pattern" : "[a-z&&[^bc]]",
+    "matches" : "61 64-7a"
+  }, {
+    "pattern" : "[a-z&&b-d]",
+    "matches" : "62-64"
+  }, {
+    "pattern" : "[a-z&&[b-d]&&c]",
+    "matches" : "63"
+  }, {
+    "pattern" : "[^a[b]]",
+    "matches" : "0-60 63-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "[^a-c&&b]",
+    "matches" : "0-61 63-100 3b1 661 1680 180e 2003 200a 2028-2029 20ac 3000 4e00 1f600"
+  }, {
+    "pattern" : "[a-c[x-z]]",
+    "matches" : "61-63 78-7a"
+  }, {
+    "pattern" : "[\\w&&[^\\d]]",
+    "matches" : "41-5a 5f 61-7a"
+  }, {
+    "pattern" : "\\0101",
+    "matches" : "41"
+  }, {
+    "pattern" : "\\041",
+    "matches" : "21"
+  }, {
+    "pattern" : "\\0377",
+    "matches" : "ff"
+  }, {
+    "pattern" : "[\\0101]",
+    "matches" : "41"
+  }, {
+    "pattern" : "[\\07-\\011]",
+    "matches" : "7-9"
+  }, {
+    "pattern" : "\\x41",
+    "matches" : "41"
+  }, {
+    "pattern" : "\\x{41}",
+    "matches" : "41"
+  }, {
+    "pattern" : "\\u0041",
+    "matches" : "41"
+  }, {
+    "pattern" : "\\cA",
+    "matches" : "1"
+  }, {
+    "pattern" : "[\\x41-\\x43]",
+    "matches" : "41-43"
+  }, {
+    "pattern" : "\\a",
+    "matches" : "7"
+  }, {
+    "pattern" : "\\e",
+    "matches" : "1b"
+  }, {
+    "pattern" : "\\f",
+    "matches" : "c"
+  }, {
+    "pattern" : "\\t",
+    "matches" : "9"
+  }, {
+    "pattern" : "\\<",
+    "matches" : "3c"
+  }, {
+    "pattern" : "\\>",
+    "matches" : "3e"
+  }, {
+    "pattern" : "\\-",
+    "matches" : "2d"
+  }, {
+    "pattern" : "\\_",
+    "matches" : "5f"
+  }, {
+    "pattern" : "\\/",
+    "matches" : "2f"
+  }, {
+    "pattern" : "\\@",
+    "matches" : "40"
+  }, {
+    "pattern" : "\\\"",
+    "matches" : "22"
+  }, {
+    "pattern" : "\\Q.\\E",
+    "matches" : "2e"
+  }, {
+    "pattern" : "[\\Qa-c\\E]",
+    "matches" : "2d 61 63"
+  }, {
+    "pattern" : "(?x)[a b]",
+    "matches" : "61-62"
+  }, {
+    "pattern" : "(?x) a b?",
+    "matches" : "61"
+  }, {
+    "pattern" : "(?iu)k",
+    "matches" : "4b 6b"
+  }, {
+    "pattern" : "(?iu)ſ",
+    "matches" : "53 73"
+  } ],
+  "finds" : [ {
+    "pattern" : "a.b",
+    "text" : "a\rb",
+    "found" : false
+  }, {
+    "pattern" : "a.b",
+    "text" : "a\nb",
+    "found" : false
+  }, {
+    "pattern" : "(?s)a.b",
+    "text" : "a\r\nb",
+    "found" : false
+  }, {
+    "pattern" : "(?s)a..b",
+    "text" : "a\r\nb",
+    "found" : true
+  }, {
+    "pattern" : "(?s:a.)b.",
+    "text" : "a\nb\n",
+    "found" : false
+  }, {
+    "pattern" : "(?s:a.)b.",
+    "text" : "a\nbc",
+    "found" : true
+  }, {
+    "pattern" : "a\\Rb",
+    "text" : "a\r\nb",
+    "found" : true
+  }, {
+    "pattern" : "a\\h+b",
+    "text" : "a \tb",
+    "found" : true
+  }, {
+    "pattern" : "a\\h+b",
+    "text" : "acdb",
+    "found" : false
+  }, {
+    "pattern" : "^[\\h\\v]+$",
+    "text" : "  ",
+    "found" : true
+  }, {
+    "pattern" : "\\bab\\b",
+    "text" : "x ab.",
+    "found" : true
+  }, {
+    "pattern" : "\\bab\\b",
+    "text" : "xab",
+    "found" : false
+  }, {
+    "pattern" : "^\\p{Alnum}+$",
+    "text" : "abc1",
+    "found" : true
+  }, {
+    "pattern" : "^\\p{Alnum}+$",
+    "text" : "abæ1",
+    "found" : false
+  }, {
+    "pattern" : "^(?U)\\p{Alnum}+$",
+    "text" : "abæ1",
+    "found" : true
+  }, {
+    "pattern" : "^(?U)a(?-U)\\p{Alnum}$",
+    "text" : "aæ",
+    "found" : false
+  }, {
+    "pattern" : "^(?U:\\p{Alnum})\\p{Alnum}$",
+    "text" : "ææ",
+    "found" : false
+  }, {
+    "pattern" : "^(?U:\\p{Alnum})\\p{Alnum}$",
+    "text" : "æa",
+    "found" : true
+  }, {
+    "pattern" : "^(?:(?U)\\w)\\w$",
+    "text" : "ææ",
+    "found" : false
+  }, {
+    "pattern" : "^\\w(?U)[\\w]$",
+    "text" : "aæ",
+    "found" : true
+  }, {
+    "pattern" : "^(?U)\\w(?-U)[\\w]$",
+    "text" : "ææ",
+    "found" : false
+  }, {
+    "pattern" : "^(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\1\\x30$",
+    "text" : "abcdefghija0",
+    "found" : true
+  }, {
+    "pattern" : "^(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\1\\Q0\\E$",
+    "text" : "abcdefghija0",
+    "found" : true
+  }, {
+    "pattern" : "^(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\1\\060$",
+    "text" : "abcdefghija0",
+    "found" : true
+  }, {
+    "pattern" : "^(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\10$",
+    "text" : "abcdefghijj",
+    "found" : true
+  }, {
+    "pattern" : "a\\<b",
+    "text" : "a<b",
+    "found" : true
+  }, {
+    "pattern" : "^a\\Z",
+    "text" : "a\n",
+    "found" : true
+  }, {
+    "pattern" : "^a\\z",
+    "text" : "a\n",
+    "found" : false
+  }, {
+    "pattern" : "(?m)^b$",
+    "text" : "a\nb\nc",
+    "found" : true
+  }, {
+    "pattern" : "\\w+@\\w+",
+    "text" : "post a@b",
+    "found" : true
+  }, {
+    "pattern" : "(a)(b)?\\1",
+    "text" : "aa",
+    "found" : true
+  }, {
+    "pattern" : "^(?!/admin).*$",
+    "text" : "/admin/x",
+    "found" : false
+  }, {
+    "pattern" : "^(?!/admin).*$",
+    "text" : "/x",
+    "found" : true
+  } ]
+}

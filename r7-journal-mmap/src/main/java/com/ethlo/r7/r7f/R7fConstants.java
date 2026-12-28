@@ -22,12 +22,12 @@ public final class R7fConstants
     public static final short VERSION_1 = 1;
 
     /**
-     * Block framing. See FORMAT.md.
+     * Block framing. See design/journal-format.md.
      */
     public static final short VERSION_2 = 2;
 
     /**
-     * The version written by this implementation, and the only one it reads. FORMAT.md 11:
+     * The version written by this implementation, and the only one it reads. design/journal-format.md 11:
      * there is no compatibility path between versions.
      */
     public static final short CURRENT_VERSION = VERSION_2;
@@ -53,7 +53,7 @@ public final class R7fConstants
     public static final short CODEC_NONE = 0;
 
     /**
-     * Each record is a batch of entries compressed as one zstd frame (FORMAT.md 4.4): its
+     * Each record is a batch of entries compressed as one zstd frame (design/journal-format.md 4.4): its
      * content is {@code PlainLength(4) EntryCount(4)} and the frame, which decompresses to the
      * batch's entries back to back, each in the 4.2 layout with its own Sequence. A batch is
      * framed, split and committed exactly as an uncompressed entry is.
