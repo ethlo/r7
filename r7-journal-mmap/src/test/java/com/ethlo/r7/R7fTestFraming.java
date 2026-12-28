@@ -14,14 +14,14 @@ import com.ethlo.r7.r7f.R7fConstants;
 import com.github.luben.zstd.Zstd;
 
 /**
- * Format-version-2 framing for tests, written from FORMAT.md rather than shared with the
+ * Format-version-2 framing for tests, written from design/journal-format.md rather than shared with the
  * production reader: a check that used the code it checks would agree with it about anything.
  * <p>
  * Only walks committed entries from the start of a segment and stops at the first thing that
  * is not one; it does no resynchronisation. Tests use it to find entries to damage, and to
  * repair or forge framing on purpose.
  * <p>
- * Compressed segments (codec 2, FORMAT.md 4.4) are decoded here with zstd directly: each
+ * Compressed segments (codec 2, design/journal-format.md 4.4) are decoded here with zstd directly: each
  * record is a batch, and every entry in it is reported with the record's offset and fragments
  * and its index in the batch, so the entry fields are the plain ones either way.
  */

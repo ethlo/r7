@@ -14,7 +14,7 @@ true:
   saying what has changed since.
 
 User-facing contracts live in `docs/` (configuration, journaling, extensibility). The journal's
-normative file format is [`r7-journal-mmap/FORMAT.md`](../r7-journal-mmap/FORMAT.md).
+normative file format is [`journal-format.md`](journal-format.md).
 
 ## Current
 

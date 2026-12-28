@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import com.github.luben.zstd.Zstd;
 
 /**
- * A batch (FORMAT.md 4.4) is checked whole before any of its entries is yielded: either
+ * A batch (design/journal-format.md 4.4) is checked whole before any of its entries is yielded: either
  * every entry is delivered or the record is damaged. A batch is placed whole or not at all,
  * so a gap or a step back between its Sequences is damage, not loss.
  */

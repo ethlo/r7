@@ -296,7 +296,7 @@ public class JsonLinesWriter implements ExchangeCompletionListener
         catch (IOException e)
         {
             // Counted after the call, like every other counter here and in the reassembler
-            // that calls this: a refusal is retried whole (FORMAT.md §6), and counting on
+            // that calls this: a refusal is retried whole (design/journal-format.md §6), and counting on
             // every attempt would report more incomplete records than were ever actually
             // written.
             throw new RuntimeException("Failed to write JSON line", e);

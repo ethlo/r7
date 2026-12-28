@@ -8,6 +8,7 @@ pub mod completion;
 pub mod filters;
 pub mod headers;
 pub mod health;
+pub mod held;
 pub mod ids;
 pub mod journaling;
 pub mod jwt;

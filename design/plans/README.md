@@ -10,7 +10,7 @@ these stays parked.
 
 | Plan | State | Notes |
 |---|---|---|
-| WARC profile (`WARC.md` beside `FORMAT.md`) | To do | The contract for WARC consumers. [`../warc.md`](../warc.md) calls for it. |
+| WARC profile (`WARC.md` beside `journal-format.md`) | To do | The contract for WARC consumers. [`../warc.md`](../warc.md) calls for it. |
 | Live-tailing doorbell (step 4 of [`../history/live-tailing.md`](../history/live-tailing.md)) | Parked | Only worth building if a real consumer needs sub-millisecond latency when idle. |
 | Static content cache for small, hot files | To do | Removes the `Cleaner` lock contention in [`../limitations.md`](../limitations.md). Validated by size and modification time. |
 | Fewer journal invariants ("How to get to two" in [`../journal-invariants.md`](../journal-invariants.md)) | Target | No owner. |

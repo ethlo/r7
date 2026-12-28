@@ -665,7 +665,7 @@ fn a_regression_stops_recovery_and_marks_the_segment_retain() {
     );
 }
 
-/// FORMAT.md §6.1: a complete, CRC-valid fragment carried inside a payload is never delivered,
+/// design/journal-format.md §6.1: a complete, CRC-valid fragment carried inside a payload is never delivered,
 /// even when damage leaves the reader looking for framing, while the genuine entries after the
 /// next block boundary are.
 #[test]
