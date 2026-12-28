@@ -19,19 +19,18 @@ benchmark/bench.sh --check        # show the core layout and host state, change 
 sudo benchmark/bench.sh --quick   # the whole pipeline with short runs
 sudo benchmark/bench.sh           # the publishable profile (about 50 minutes)
 sudo benchmark/bench.sh --local   # build and measure this checkout instead of the image
-sudo benchmark/bench.sh --rust    # r7 against the Rust port (about 20 minutes)
+sudo benchmark/bench.sh --java    # r7 against the last JVM r7 (about 20 minutes)
 ```
 
 `bench.sh` makes the run repeatable on any host:
 
-1. **The published gateway.** By default it measures `ghcr.io/ethlo/r7-gateway:main`
+1. **The published gateway.** By default it measures `ghcr.io/ethlo/r7:main`
    (`--image` picks another), resolved to its digest and recorded, so a later run can pull
-   the same image even after the tag has moved. The image runs as shipped: its own JVM,
-   flags and AOT cache, and the collector the JVM picks for the gateway's cores and memory
-   (`--gc zgc` for ZGC), with host networking and the memory limit in
-   `docker-compose.bench.yaml`. The collector each JVM ran is read from the running process
-   and recorded as `gc_gateway` (and `gc_peer_cloud-gateway`) in `environment.txt`;
-   cloud-gateway is given r7's collector by name, and the verdict fails if the two differ.
+   the same image even after the tag has moved. The image runs as shipped, with host
+   networking and the memory limit in `docker-compose.bench.yaml`. The JVM peers
+   (cloud-gateway and the last JVM r7) are both told G1, what JDK 27 picks on the gateway's two
+   cores and 990 MB; the collector each ran is read from the running process and recorded as
+   `gc_peer_<peer>` in `environment.txt`, and the verdict fails if one ran another.
 2. **A pinned toolchain.** wrk and wrk2 are built from pinned commits and the nginx backend
    image is pinned by digest, all in `benchmark/.cache/`; the host's own `wrk` is never used.
 3. **A tuned host.** SMT and turbo off, `performance` governor, the sysctls below, and
@@ -45,26 +44,21 @@ sudo benchmark/bench.sh --rust    # r7 against the Rust port (about 20 minutes)
    their own, one logical CPU per physical core. On a hybrid Intel CPU the efficiency
    cores do the housekeeping and the performance cores run the benchmark. The layout is in
    `host.txt`.
-5. **A fixed profile.** All scenarios on the three published workloads, one gateway JVM per configuration
+5. **A fixed profile.** All scenarios on the three published workloads, one gateway process per configuration
    (warmed 30s, and 15s more on each workload switch). wrk runs 3 × 15s, since its spread
    is the noise floor every cost is read against; wrk2 runs once for 30s at the fixed rate.
    The sweep climbs the api-get workload at 50, 75, 90 and 100% of its saturation
    throughput, once per point.
 
-`--rust` swaps the fixed profile for a comparison of r7 with the Rust port
-(`ghcr.io/ethlo/r7:main`, resolved to its digest like the gateway; `--rust-image` picks
-another, and with `--local` both are built from the checkout, the Rust one by
-`Dockerfile.rust` with its profile-guided build). Both run on the same cores and memory limit (with `--local`, the JVM on the host gets
-`-XX:MaxRAM=990m`, so its heap and collector are sized for the container's limit),
-with the journal off and at `METADATA`, on api-get and browser, with the warmups and repeats
-above; then each is started five times. The report opens with a "Java and Rust" table:
-saturation throughput, p50, p99 and CPU per request at the fixed rate, peak memory, startup to
-first answer and idle memory.
+`--java` swaps the fixed profile for a comparison of r7 with the last JVM r7 (the `r7-java`
+peer: `ghcr.io/ethlo/r7-gateway` pinned by digest in `run.sh`, with its own entrypoint flags and
+AOT cache). Both run on the same cores and memory limit, with the journal off and at
+`METADATA`, on api-get and browser, with the warmups and repeats above; then each is started
+five times. The report opens with a "Java and Rust" table: saturation throughput, p50, p99 and
+CPU per request at the fixed rate, peak memory, startup to first answer and idle memory.
 
-`--local` measures a change before it is released. It downloads Temurin JDK 27 (what the
-image runs and CI builds with), checked against a SHA-256 sum in the script, builds the
-checkout, trains its AOT cache the way `Dockerfile.jvm` does, and runs the jar on the host
-with the image's JVM flags.
+`--local` measures a change before it is released: it builds the image from the checkout the
+way the published one is built (`Dockerfile.rust`, profile-guided) and measures that.
 
 The report starts with a verdict. It says **PUBLISHABLE** only when the gateway was a
 pulled image (or a `--local` build), the working tree was clean, every tuning step applied,
@@ -75,7 +69,7 @@ backend's limit is marked `backend`, see "The backend"), and every throughput co
 ran three times; otherwise it lists why not. How far the repeats agree is not part of the
 verdict: every row carries its spread (`±`), so the reader sees the noise next to the number.
 Alongside the usual results it writes `host.txt` (CPU, kernel, tuning, layout, image
-digest or JDK builds, tool commits, git SHA), `host-before.txt` (the settings it changed and
+digest, tool commits, git SHA), `host-before.txt` (the settings it changed and
 their original values) and `results/bench-<id>-<timestamp>.tar.gz` with everything in one
 file.
 
@@ -85,8 +79,6 @@ well, at the cost of a reboot; `bench.sh` records it when present but does not r
 `run.sh` underneath is the engine, for experiments where you choose the options:
 
 ```bash
-./mvnw -q -DskipTests install
-
 cd benchmark
 ./run.sh --quick          # ~3 minutes, sanity check
 ./run.sh                  # full suite, ~25 minutes
@@ -96,7 +88,7 @@ cd benchmark
 Results land in `benchmark/results/<timestamp>/`:
 
 ```
-environment.txt   host, JVM, wrk versions, git SHA — quote this with any number
+environment.txt   host, image, wrk versions, git SHA — quote this with any number
 plan.tsv          every run the profile asked for, checked by the verdict
 REPORT.md         the comparison table
 summary.tsv       same, machine-readable
@@ -105,11 +97,6 @@ raw/              unmodified wrk/wrk2 output, including warmups
 gateway-*.log     gateway stdout/stderr per journal level
 ```
 
-`profile.sh` answers why rather than how fast: one pinned gateway JVM under a fixed load, its
-CPU per request, and optionally a CPU profile with kernel stacks, an allocation profile,
-syscall counts and the JIT's inlining decisions and code sizes (`--profile
-cpu,alloc,syscalls,jit`). Its header comment explains the method;
-`design/history/get-path-profile.md` is what it found the first time.
 
 ## What it measures
 
@@ -118,9 +105,9 @@ cpu,alloc,syscalls,jit`). Its header comment explains the method;
 | `baseline` | The floor. wrk → nginx directly, no gateway. |
 | `passthrough` | r7 in the path, no filters, journaling off. The irreducible cost of proxying — **and the denominator for everything below**. |
 | `filtered` | Same route shape, through `AddCorrelationId` + request/response header rewrites. The cost of the filter chain. |
-| `journal` | `METADATA` → `HEADERS` → `FULL`, fresh JVM per level. The real cost of the mmap journal. `NONE` is deliberately absent: it is identical to `passthrough`, so selecting `journal` implies `passthrough` and reuses that run. |
-| `peers` | Other gateways in r7's place, measured the way `passthrough` is: same port, same cores, same memory limit, same backend, same workloads. `nginx` is nginx as a reverse proxy with upstream keep-alive and no access log (`peers/nginx-proxy.conf`); `cloud-gateway` is [ethlo cloud-gateway](https://github.com/ethlo/cloud-gateway), Spring Cloud Gateway on WebFlux, with capture off (`peers/cloud-gateway.yaml`). Both images are pinned by digest. `r7-rust` is the Rust port with the journal off, and `r7-rust-METADATA` (or `-HEADERS`, `-FULL`) the same at that level, whose `journal` column then names it, to compare with r7's `journal` row. `--peers` picks them; `vs r7` compares them with `passthrough`. Opt-in; `bench.sh` runs it. |
-| `startup` | Each gateway started `--startup-runs` times (default 5), journal off, with a fresh journal directory: r7, then every peer in `--peers` (the journal-level variants left out). The time runs from the gateway's exec, which `lib/startup.py` sees in `/proc` (so container setup is not counted), to the first 2xx through a route, asked every millisecond. Opt-in; `bench.sh --rust` runs it. |
+| `journal` | `METADATA` → `HEADERS` → `FULL`, fresh gateway per level. The real cost of the mmap journal. `NONE` is deliberately absent: it is identical to `passthrough`, so selecting `journal` implies `passthrough` and reuses that run. |
+| `peers` | Other gateways in r7's place, measured the way `passthrough` is: same port, same cores, same memory limit, same backend, same workloads. `nginx` is nginx as a reverse proxy with upstream keep-alive and no access log (`peers/nginx-proxy.conf`); `cloud-gateway` is [ethlo cloud-gateway](https://github.com/ethlo/cloud-gateway), Spring Cloud Gateway on WebFlux, with capture off (`peers/cloud-gateway.yaml`). All three images are pinned by digest. `r7-java` is the last JVM r7 with the journal off, and `r7-java-METADATA` (or `-HEADERS`, `-FULL`) the same at that level, whose `journal` column then names it, to compare with r7's `journal` row. `--peers` picks them; `vs r7` compares them with `passthrough`. Opt-in; `bench.sh` runs it. |
+| `startup` | Each gateway started `--startup-runs` times (default 5), journal off, with a fresh journal directory: r7, then every peer in `--peers` (the journal-level variants left out). The time runs from the gateway's exec, which `lib/startup.py` sees in `/proc` (so container setup is not counted), to the first 2xx through a route, asked every millisecond. Opt-in; `bench.sh --java` runs it. |
 | `sweep` | wrk2 at a ladder of fixed rates against `NONE` and `FULL`: by default 50, 75, 90, 100 and 110% of the wrk throughput this host measured for that level and workload (`passthrough` for `NONE`; `journal` for `FULL` when that scenario ran, otherwise `passthrough`), so the ladder brackets the knee on any core count. `--sweep-percent` changes the ladder, `--sweep-workload` limits the workloads it climbs, and `--sweep-rates` takes a fixed list instead. p99 versus offered load — the curve that actually characterises a gateway. Opt-in; not in the default suite. |
 
 Every gateway run also records its memory, as `mem_<scenario>_<level>` in `environment.txt`
@@ -182,11 +169,11 @@ latency is a queue.
 
 ## Methodology notes
 
-**Warmup is not optional.** A cold JVM is 3–10× slower than a warm one, and C2
-needs tens of thousands of iterations to settle. Every configuration is preceded
-by a discarded warmup (default 20s) whose output is kept in `raw/*.warmup.txt` so
-you can confirm the JIT actually settled. A JVM that moves on to another workload
-is already hot and only compiles the new request shape, so `--rewarm` can be shorter.
+**Warmup is not optional.** It opens the connections and fills the caches, and for the
+JVM peers it is what lets the JIT settle: a cold JVM is 3–10× slower than a warm one. Every
+configuration is preceded by a discarded warmup (default 20s) whose output is kept in
+`raw/*.warmup.txt`. A JVM that moves on to another workload is already hot and only compiles
+the new request shape, so `--rewarm` can be shorter.
 
 **One run is not a measurement.** `--repeat N` runs each configuration N times and
 reports the median plus a `±` column: the peak-to-peak spread of throughput as a
@@ -201,18 +188,18 @@ percentiles come from its own histogram rather than from agreement between runs.
 thread) of every run while it calibrates, so a run must be well above that to record
 anything: `--latency-duration` sets it apart from `--duration`.
 
-By default repeats run back-to-back against one already-hot JVM, which bounds
-run-to-run noise but not JIT or JVM-to-JVM variance. `--restart-per-repeat` gives
-each repeat a fresh JVM and a fresh warmup — slower, but it is the only way to
-catch the case where two supposedly identical configurations disagree because
-they compiled differently.
+By default repeats run back-to-back against one gateway process, which bounds
+run-to-run noise but not process-to-process variance. `--restart-per-repeat` gives
+each repeat a fresh process and a fresh warmup — slower, but for a JVM peer it is the only
+way to catch two supposedly identical configurations that disagree because they compiled
+differently.
 
 **Rate sweeps find the knee; a single rate does not.** If every wrk2 row reports
 back your `--rate` almost exactly, the rate is the binding constraint and you have
 measured latency at idle, not capacity. Run `--scenario sweep` and read p99 against
 offered load.
 
-**Fresh JVM per journal level.** The journal matrix restarts the gateway between
+**Fresh gateway per journal level.** The journal matrix restarts the gateway between
 levels rather than hot-reloading, so no profile pollution or already-faulted
 mmap pages carry across.
 
@@ -250,12 +237,13 @@ conclude the wrong thing.
 ## Modes
 
 ```bash
-./run.sh --mode jvm-local     # default: java -jar on the host
-./run.sh --mode docker        # the shipped ghcr.io/ethlo/r7-gateway image
+./run.sh --mode docker        # default: the shipped ghcr.io/ethlo/r7 image (R7_BENCH_IMAGE)
+./run.sh --mode local         # rust/target/release/r7 on the host (--bin picks another)
 ```
 
-`jvm-local` gives the cleanest numbers — no container, no cgroup accounting.
-`docker` measures what users actually deploy. Both use host networking for the
+`docker` measures what users actually deploy. `local` needs no image build, for a quick
+answer while changing code (`cargo build --release --locked -p r7` first); it has no
+profile-guided optimisation, so compare it only with another `local` run. Both use host networking for the
 backend, so neither pays Docker's NAT cost.
 
 To measure the effect of a container memory limit:
@@ -291,5 +279,5 @@ Note that wrk2's binary is also called `wrk`; install it as `wrk2` as shown, or
 ## Reporting results
 
 Paste `REPORT.md` together with `environment.txt`. A latency figure without the
-host, JVM version, connection count and request rate that produced it is not a
+host, image, connection count and request rate that produced it is not a
 result, it is a claim.

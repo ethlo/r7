@@ -2,11 +2,11 @@
 #
 # r7 gateway benchmark driver.
 #
-#   ./run.sh                          # default suite, jvm-local
+#   ./run.sh                          # default suite, the published image
 #   ./run.sh --quick                  # smoke test, ~3 min
 #   ./run.sh --repeat 3               # median of 3, with a visible noise floor
 #   ./run.sh --scenario sweep         # rate sweep: find the latency knee
-#   ./run.sh --mode docker            # measure the shipped container
+#   ./run.sh --mode local             # a binary built from rust/ on the host
 #   ./run.sh --scenario startup       # start to first answer, r7 and each peer
 #
 # See README.md for the methodology and for what the numbers do and do not mean.
@@ -18,7 +18,7 @@ REPO="$(cd "$HERE/.." && pwd)"
 
 # ----------------------------------------------------------------- defaults
 
-MODE="jvm-local"          # jvm-local | docker
+MODE="docker"             # docker | local
 SCENARIOS="baseline,passthrough,filtered,journal"
 WORKLOADS="browser,api-get,api-post"   # headers: opt-in, for profiling
 TOOLS="wrk,wrk2"
@@ -41,7 +41,7 @@ SWEEP_WORKLOADS=""        # default: --workload
 JOURNAL_LEVELS="METADATA,HEADERS,FULL"   # NONE is covered by `passthrough`
 PEERS="nginx,cloud-gateway"               # other gateways for the `peers` scenario
 STARTUP_RUNS=5            # starts per gateway in the `startup` scenario
-JAR=""
+BIN=""
 OUT=""
 GW_PORT=8888              # preferred ports; pick_ports moves each to the next free one
 GW_STATUS_PORT=18888
@@ -57,13 +57,14 @@ PIN_SLICE="r7bench.slice"
 BACKEND_IMAGE="${R7_BENCH_BACKEND_IMAGE:-nginx:alpine@sha256:df221db836e1754089190208cee7eeda94f233197056426eda74a43ab1abeac2}"
 # The peers, pinned the same way. The nginx proxy is the backend's image with another config.
 PEER_NGINX_IMAGE="${R7_BENCH_PEER_NGINX_IMAGE:-$BACKEND_IMAGE}"
-# Built from rust/ in this checkout when not named (peers/r7-rust/Dockerfile)
-PEER_R7_RUST_IMAGE="${R7_BENCH_PEER_R7_RUST_IMAGE:-}"
+# The last JVM r7, for comparison with r7 as it is now
+PEER_R7_JAVA_IMAGE="${R7_BENCH_PEER_R7_JAVA_IMAGE:-ghcr.io/ethlo/r7-gateway:1.0.0-beta.2@sha256:d824f4cff4d4113819db7fb8364ecb0c936aab752c00378ebfe4433e671ad2ee}"
 PEER_CLOUD_GATEWAY_IMAGE="${R7_BENCH_PEER_CLOUD_GATEWAY_IMAGE:-ethlocom/cloud-gateway:1.7.9@sha256:87a2e2d3f4895aba73d4fd80301dce6ea12aab9a3b369e69c10a776a8907b9e7}"
 
-JVM_OPTS_DEFAULT="-XX:+UseZGC --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow"
-# Set but empty means no extra options: in docker mode, the image's own entrypoint flags.
-JVM_OPTS="${JVM_OPTS-$JVM_OPTS_DEFAULT}"
+# The collector the JVM peers (r7-java, cloud-gateway) run with, named outright so a
+# comparison is between the gateways and not their GC: what JDK 27 picks itself on the
+# benchmark's two gateway cores and 990 MB, and what the published Java results ran with.
+PEER_JVM_GC="-XX:+UseG1GC"
 
 # ----------------------------------------------------------------- plumbing
 
@@ -78,7 +79,9 @@ usage() {
   cat <<'EOF'
 
 Options:
-  --mode jvm-local|docker    How to launch the gateway under test (default: jvm-local)
+  --mode docker|local        How to launch the gateway under test: the image
+                             (R7_BENCH_IMAGE, default ghcr.io/ethlo/r7:main) or a
+                             binary on the host (--bin) (default: docker)
   --scenario LIST            baseline,passthrough,filtered,journal,sweep,peers,
                              startup (default: all but sweep, peers and startup)
   --workload LIST            browser,api-get,api-post,headers
@@ -91,7 +94,8 @@ Options:
   --latency-duration T       measured duration of wrk2 runs (default: --duration).
                              wrk2 discards its first ~10s as calibration, so keep
                              it well above that
-  --warmup T                 discarded warmup  (default: 20s; JIT needs it)
+  --warmup T                 discarded warmup  (default: 20s; the JVM peers' JIT
+                             needs it)
   --rewarm T                 discarded warmup when a warm JVM switches to another
                              workload (default: --warmup)
   --rate N                   wrk2 target req/s for the main suite (default: 20000)
@@ -115,13 +119,14 @@ Options:
                              (default: METADATA,HEADERS,FULL)
   --peers LIST               other gateways for the peers scenario, measured like
                              passthrough on the gateway's cores: nginx,
-                             cloud-gateway, r7-rust (the Rust port, journal off),
-                             r7-rust-METADATA|HEADERS|FULL (the Rust port with
-                             that journal level, compared with r7's journal rows)
+                             cloud-gateway, r7-java (the last JVM r7, journal off),
+                             r7-java-METADATA|HEADERS|FULL (the JVM r7 with that
+                             journal level, compared with r7's journal rows)
                              (default: nginx,cloud-gateway)
   --startup-runs N           starts per gateway in the startup scenario: r7 and
                              each peer, journal off (default: 5)
-  --jar PATH                 gateway jar (default: newest r7-helidon/target/*.jar)
+  --bin PATH                 the r7 binary for --mode local (default:
+                             rust/target/release/r7)
   --out DIR                  results dir (default: benchmark/results/<timestamp>)
   --quick                    5s warmup, 10s wrk and 15s wrk2 runs, api-get
                              workload only
@@ -163,7 +168,7 @@ while [[ $# -gt 0 ]]; do
     --journal-levels) JOURNAL_LEVELS="$2"; shift 2 ;;
     --peers)         PEERS="$2"; shift 2 ;;
     --startup-runs)  STARTUP_RUNS="$2"; shift 2 ;;
-    --jar)           JAR="$2"; shift 2 ;;
+    --bin)           BIN="$2"; shift 2 ;;
     --out)           OUT="$2"; shift 2 ;;
     # wrk2 needs more than its ~10s calibration to record anything.
     --quick)         WARMUP="5s"; REWARM=""; DURATION="10s"; LATENCY_DURATION="15s"
@@ -178,7 +183,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ "$MODE" == "jvm-local" || "$MODE" == "docker" ]] || die "--mode must be jvm-local or docker"
+[[ "$MODE" == "local" || "$MODE" == "docker" ]] || die "--mode must be docker or local"
 LATENCY_DURATION="${LATENCY_DURATION:-$DURATION}"
 REWARM="${REWARM:-$WARMUP}"
 LATENCY_REPEAT="${LATENCY_REPEAT:-$REPEAT}"
@@ -217,17 +222,17 @@ if has "$SCENARIOS" journal && ! has "$SCENARIOS" passthrough; then
   SCENARIOS="passthrough,$SCENARIOS"
 fi
 
-# The journal level a peer runs with: r7-rust-METADATA writes the METADATA journal, every
+# The journal level a peer runs with: r7-java-METADATA writes the METADATA journal, every
 # other peer has none ("-").
 peer_level() {
-  case "$1" in r7-rust-*) echo "${1#r7-rust-}" ;; *) echo "-" ;; esac
+  case "$1" in r7-java-*) echo "${1#r7-java-}" ;; *) echo "-" ;; esac
 }
 
 if has "$SCENARIOS" peers || has "$SCENARIOS" startup; then
   IFS=',' read -ra _pl <<< "$PEERS"
   for p in "${_pl[@]}"; do
-    [[ "$p" =~ ^(nginx|cloud-gateway|r7-rust|r7-rust-(METADATA|HEADERS|FULL))$ ]] \
-      || die "unknown peer: $p (nginx, cloud-gateway, r7-rust, r7-rust-METADATA|HEADERS|FULL)"
+    [[ "$p" =~ ^(nginx|cloud-gateway|r7-java|r7-java-(METADATA|HEADERS|FULL))$ ]] \
+      || die "unknown peer: $p (nginx, cloud-gateway, r7-java, r7-java-METADATA|HEADERS|FULL)"
   done
 fi
 # So do the peers: their `vs r7` column is against passthrough.
@@ -304,13 +309,11 @@ preflight() {
   command -v wrk >/dev/null 2>&1 || command -v wrk2 >/dev/null 2>&1 \
     || die "need at least one of wrk / wrk2"
 
-  if [[ "$MODE" == "jvm-local" ]]; then
-    need java
-    if [[ -z "$JAR" ]]; then
-      JAR="$(ls -t "$REPO"/r7-helidon/target/r7-helidon-*.jar 2>/dev/null | grep -v sources | grep -v javadoc | head -n1 || true)"
-    fi
-    [[ -n "$JAR" && -f "$JAR" ]] || die "no gateway jar found; run 'mvn -q -DskipTests install' or pass --jar"
-    log "jar: $JAR"
+  if [[ "$MODE" == "local" ]]; then
+    BIN="${BIN:-$REPO/rust/target/release/r7}"
+    [[ -x "$BIN" ]] || die "no r7 binary at $BIN; run 'cargo build --release --locked -p r7' in rust/ or pass --bin"
+    BIN="$(cd "$(dirname "$BIN")" && pwd)/$(basename "$BIN")"
+    log "binary: $BIN"
   fi
 
   pick_ports
@@ -369,7 +372,7 @@ pin_prefix() {
 
 # ----------------------------------------------------------------- gateway image
 
-GW_IMAGE="${R7_BENCH_IMAGE:-ghcr.io/ethlo/r7-gateway:main}"
+GW_IMAGE="${R7_BENCH_IMAGE:-ghcr.io/ethlo/r7:main}"
 # The container runs as the invoking user so it can write the bind-mounted journals. As
 # root (bench.sh) that would measure the gateway with root privileges, so it runs as the
 # image's own user instead and the journals directory is handed to that user.
@@ -393,11 +396,10 @@ COMPOSE_FILES=()
 GW_LEVEL=""
 
 # The compose file requires these for every command, down included: without them `down`
-# fails to interpolate, the gateway keeps running, and the next `up` reuses the same JVM.
+# fails to interpolate, the gateway keeps running, and the next `up` reuses the same process.
 compose() {
   R7_BENCH_CONFIG="$RUNDIR/config" \
   R7_BENCH_JOURNALS="$RUNDIR/journals" \
-  R7_BENCH_JVM_OPTS="$JVM_OPTS" \
   R7_BENCH_UID="$GW_UID" \
   R7_BENCH_GID="$GW_GID" \
     docker compose "${COMPOSE_FILES[@]}" "$@"
@@ -534,11 +536,11 @@ render_config() {
 start_gateway() {
   local level="$1"
   render_config "$level"
-  if [[ "$MODE" == "jvm-local" ]]; then
-    log "starting gateway (jvm-local, journal=$level)"
+  if [[ "$MODE" == "local" ]]; then
+    log "starting gateway (local, journal=$level)"
     pin_prefix "$GATEWAY_CPUS"
     # r7 reads routes.yaml and server.yaml from its working directory.
-    ( cd "$RUNDIR/config" && exec "${PIN[@]}" java $JVM_OPTS ${R7_ARGS:-} -jar "$JAR" ) \
+    ( cd "$RUNDIR/config" && exec "${PIN[@]}" "$BIN" ) \
       >> "$OUT/gateway-$level.log" 2>&1 &
     GW_PID=$!
   else
@@ -569,24 +571,8 @@ start_gateway() {
     if [[ -n "$GW_PID" ]]; then pid="$GW_PID"; else pid="$(container_pid r7-bench-gateway)"; fi
     cpus="$(effective_cpus "$pid")"
     echo "effective_cpus_gateway=${cpus:-unknown}" >> "$OUT/environment.txt"
-    echo "gc_gateway=$(jvm_gc "$pid")" >> "$OUT/environment.txt"
     GW_CPUS_RECORDED=1
   fi
-}
-
-# The r7-rust peer's image: the one named, else built from rust/ as it is in this checkout,
-# uncommitted changes included, once per run (Docker reuses what did not change).
-r7_rust_image() {
-  if [[ -n "$PEER_R7_RUST_IMAGE" ]]; then
-    echo "$PEER_R7_RUST_IMAGE"
-    return
-  fi
-  local tag="r7-rust-bench:local"
-  log "building $tag from rust/"
-  docker build -q -t "$tag" -f "$HERE/peers/r7-rust/Dockerfile" "$HERE/../rust" >&2 \
-    || die "could not build the r7-rust peer image"
-  PEER_R7_RUST_IMAGE="$tag"
-  echo "$tag"
 }
 
 # A peer gateway in place of r7: same port, same cores, same memory limit as the r7 container,
@@ -623,25 +609,19 @@ start_peer() {
       # The image's memory calculator leaves Netty 10 MB of direct memory, which runs out at
       # 200 connections (OutOfDirectMemoryError). 200 MB is what cloud-gateway's own
       # docker-compose.yml sets.
-      # The collector r7 ran with (passthrough always runs first), so the comparison is
-      # between the gateways, not their GC. Named outright: cloud-gateway is on JDK 25, whose
-      # ergonomics pick Serial below 1792 MB where r7's JDK 27 picks G1.
-      local gc
-      case "$(sed -n 's/^gc_gateway=//p' "$OUT/environment.txt" | head -n1)" in
-        G1) gc=" -XX:+UseG1GC" ;; ZGC) gc=" -XX:+UseZGC" ;; Shenandoah) gc=" -XX:+UseShenandoahGC" ;;
-        Parallel) gc=" -XX:+UseParallelGC" ;; Serial) gc=" -XX:+UseSerialGC" ;;
-        *) die "r7's collector is not recorded (gc_gateway in environment.txt); the peer cannot match it" ;;
-      esac
+      # The collector is named (PEER_JVM_GC): cloud-gateway is on JDK 25, whose ergonomics
+      # pick Serial below 1792 MB.
       args+=(-v "$conf:/config:ro" -e SPRING_CONFIG_LOCATION=/config/application.yaml
-             -e "JAVA_TOOL_OPTIONS=-XX:MaxDirectMemorySize=200M$gc")
+             -e "JAVA_TOOL_OPTIONS=-XX:MaxDirectMemorySize=200M $PEER_JVM_GC")
       ;;
-    r7-rust|r7-rust-*)
-      # The Rust port: the same routes and server settings as r7's passthrough (r7-rust) or
-      # journal row (r7-rust-<level>), in its working directory as r7's image reads them.
-      # Its journals go to a directory of their own, emptied for every start as r7's are.
+    r7-java|r7-java-*)
+      # The last JVM r7: the same routes and server settings as r7's passthrough (r7-java) or
+      # journal row (r7-java-<level>), in its working directory as r7's image reads them.
+      # Its journals go to a directory of their own, emptied for every start as r7's are. The
+      # image's own entrypoint flags and AOT cache, with the collector named.
       local level; level="$(peer_level "$peer")"
       [[ "$level" == "-" ]] && level="NONE"
-      image="$(r7_rust_image)"
+      image="$PEER_R7_JAVA_IMAGE"
       conf="$RUNDIR/peers/$peer"
       mkdir -p "$conf"
       sed -e "s|__JOURNAL_LEVEL__|$level|g" -e "s|__BACKEND_URL__|http://127.0.0.1:$BACKEND_PORT|g" \
@@ -654,7 +634,8 @@ start_peer() {
       # owns the directory, as r7's container runs.
       local user="$GW_UID:$GW_GID"
       if [[ $EUID -eq 0 ]]; then user="65532:65532"; chown "$user" "$RUNDIR/peer-journals"; fi
-      args+=(-v "$conf:/app/config:ro" -v "$RUNDIR/peer-journals:/journals:rw" --user "$user")
+      args+=(-v "$conf:/app/config:ro" -v "$RUNDIR/peer-journals:/journals:rw" --user "$user"
+             -e "JAVA_TOOL_OPTIONS=$PEER_JVM_GC")
       ;;
     *) die "unknown peer: $peer" ;;
   esac
@@ -663,7 +644,7 @@ start_peer() {
   PEER_CID="$(docker run -d --rm "${args[@]}" "$image")" || die "could not start peer $peer"
   wait_for "http://127.0.0.1:$GW_PORT/bench/__bench_health" "peer $peer" 120
   ok "peer ready ($peer)"
-  if [[ "$peer" == cloud-gateway ]] && ! grep -q "^gc_peer_$peer=" "$OUT/environment.txt"; then
+  if [[ "$peer" == cloud-gateway || "$peer" == r7-java* ]] && ! grep -q "^gc_peer_$peer=" "$OUT/environment.txt"; then
     echo "gc_peer_$peer=$(jvm_gc "$(container_pid "$PEER_CID")")" >> "$OUT/environment.txt"
   fi
 }
@@ -877,7 +858,7 @@ measure_startup() {
   local -a runs=()
   # The name the gateway's process takes at its exec.
   case "$who" in
-    r7) name="java" ;; r7-rust) name="r7" ;; nginx) name="nginx" ;; cloud-gateway) name="java" ;;
+    r7) name="r7" ;; r7-java) name="java" ;; nginx) name="nginx" ;; cloud-gateway) name="java" ;;
   esac
   for ((run = 1; run <= STARTUP_RUNS; run++)); do
     rm -f "$armed"
@@ -977,16 +958,13 @@ log "results -> $OUT"
   if [[ "$MODE" == "docker" ]]; then
     echo "image=$GW_IMAGE user=$GW_UID:$GW_GID"
   else
-    echo "java=$(java -version 2>&1 | head -n1 || echo n/a)"
+    echo "bin=$BIN"
   fi
   echo "wrk=$(wrk --version 2>&1 | head -n1 || echo n/a)"
   echo "wrk2=$(wrk2 --version 2>&1 | head -n1 || echo n/a)"
-  echo "jar=$JAR"
-  echo "jvm_opts=$JVM_OPTS"
-  echo "r7_poller_mode=${R7_POLLER_MODE:-default}"
   echo "backend_image=$BACKEND_IMAGE"
   if has "$SCENARIOS" peers || has "$SCENARIOS" startup; then
-    echo "peers=$PEERS peer_nginx_image=$PEER_NGINX_IMAGE peer_cloud_gateway_image=$PEER_CLOUD_GATEWAY_IMAGE peer_r7_rust_image=${PEER_R7_RUST_IMAGE:-built from rust/}"
+    echo "peers=$PEERS peer_nginx_image=$PEER_NGINX_IMAGE peer_cloud_gateway_image=$PEER_CLOUD_GATEWAY_IMAGE peer_r7_java_image=$PEER_R7_JAVA_IMAGE peer_jvm_gc=$PEER_JVM_GC"
   fi
   echo "ports=gateway:$GW_PORT management:$GW_STATUS_PORT backend:$BACKEND_PORT"
   echo "pinning=$PIN_METHOD backend_cpus=${BACKEND_CPUS:-none} gateway_cpus=${GATEWAY_CPUS:-none} load_cpus=${LOAD_CPUS:-none}"
@@ -1035,13 +1013,6 @@ IFS=',' read -ra PLAN_TL <<< "$TOOLS"
   fi
   true
 } > "$OUT/plan.tsv"
-
-# The Rust image once, before any run: a cold build takes minutes, which must not land inside
-# a timed start, and every start then uses the same image.
-if [[ ",$PEERS," == *",r7-rust"* ]] && { has "$SCENARIOS" peers || has "$SCENARIOS" startup; }; then
-  PEER_R7_RUST_IMAGE="$(r7_rust_image)"
-  echo "peer_r7_rust_image_resolved=$PEER_R7_RUST_IMAGE" >> "$OUT/environment.txt"
-fi
 
 start_backend
 {
