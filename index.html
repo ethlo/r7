@@ -490,10 +490,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#extensions-in-plain-java" class="md-nav__link">
+  <a href="#extensions-in-plain-rust" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Extensions in plain Java
+        Extensions in plain Rust
       </span>
     </span>
   </a>
@@ -943,33 +943,6 @@
   
   
     <li class="md-nav__item">
-      <a href="./rust/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  Rust image
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-                
-              
-                
-                  
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="./benchmarks/" class="md-nav__link">
         
   
@@ -1022,10 +995,10 @@ while the client waits. One <code>routes.yaml</code>, checked before it serves a
 <ul>
 <li><strong><a href="journaling/">Every exchange on record.</a></strong> Headers or full bodies, chosen per route, with
   secrets stored as fingerprints.</li>
-<li><strong><a href="benchmarks/#against-other-gateways">Performance you can measure.</a></strong> 2.3–2.9× the throughput
-  of Spring Cloud Gateway on the same cores, and one command reproduces it.</li>
-<li><strong><a href="extensibility/">Extensions in plain Java.</a></strong> Each stage of a request has its own interface,
-  so a filter can only change what is valid at that point.</li>
+<li><strong><a href="benchmarks/#against-other-gateways">Performance you can measure.</a></strong> Tail latency
+  within 0.3 ms of nginx at 20,000 requests per second, on two cores.</li>
+<li><strong><a href="extensibility/">Extensions in plain Rust.</a></strong> Each stage of a request has its own method,
+  so a filter can only change what is valid at that point, and it compiles into your own image.</li>
 <li><strong><a href="config/">Configuration you can trust.</a></strong> Strictly validated before it serves, and a
   bad edit is rejected while your routes keep running.</li>
 </ul>
@@ -1055,7 +1028,7 @@ while the client waits. One <code>routes.yaml</code>, checked before it serves a
 </span><span id="True-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">  </span>--env-file<span class="w"> </span>.env<span class="w"> </span><span class="se">\</span>
 </span><span id="True-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">  </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/routes.yaml:/app/config/routes.yaml:ro"</span><span class="w"> </span><span class="se">\</span>
 </span><span id="True-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">  </span>-v<span class="w"> </span>r7-journals:/journals<span class="w"> </span><span class="se">\</span>
-</span><span id="True-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">  </span>ghcr.io/ethlo/r7-gateway:1.0.0-beta.2
+</span><span id="True-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">  </span>ghcr.io/ethlo/r7:1.0.0-beta.3
 </span></code></pre></div>
 <p>Requests to <code>http://localhost:8888/api/...</code> now reach your service on port 3000, and every one of
 them is written with its headers to the journal, kept in the <code>r7-journals</code> volume. Open <code>http://localhost:18888</code> to see your routes,
@@ -1080,8 +1053,8 @@ detail for the exchanges that fail:</p>
 </span><span id="True-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">            </span><span class="nt">include</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">5xx</span><span class="p p-Indicator">]</span>
 </span><span id="True-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">      </span><span class="nt">response</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> level</span><span class="p">:</span><span class="w"> </span><span class="nv">FULL</span><span class="w"> </span><span class="p p-Indicator">}</span><span class="w">   </span><span class="c1"># keep the whole response whenever one fails</span>
 </span></code></pre></div>
-<p>Entries are written to memory-mapped files on local disk; nothing goes over the network while
-the client waits. A separate tailer turns them into standard formats: JSON lines that the
+<p>Entries are written to files on local disk; nothing goes over the network while
+the client waits. A tailer, the same binary started as <code>r7 tail</code>, turns them into standard formats: JSON lines that the
 OpenTelemetry Collector, Vector, Fluent Bit or Promtail read as they are, and WARC, the archive
 format pywb and other replay tools read. Secret header and query values stay out by default: a
 value whose name is not on an allow-list is stored as a keyed fingerprint, so you can see that two
@@ -1110,23 +1083,23 @@ prefix and regex matches. Each filter does one job and runs in the order it is l
 <code>/public/../admin</code> or an encoded slash, so a route that protects a path really does protect it.</p>
 <p><a href="config/">Configuration reference</a></p>
 <h3 id="batteries-included">Batteries included</h3>
-<p>Most routes need no code. r7 ships with 32 filters and 15 predicates, configured in YAML and
+<p>Most routes need no code. r7 ships with 33 filters and 15 predicates, configured in YAML and
 validated at startup like everything else:</p>
 <ul>
 <li><strong>Matching:</strong> path, prefix and regex paths, host, method, client address, headers, query
   parameters and cookies, combined with <code>and</code>, <code>or</code> and <code>not</code>.</li>
 <li><strong>Rewriting:</strong> add, set and remove headers, cookies and query parameters; strip a prefix,
   rewrite a path, redirect, add a correlation id.</li>
-<li><strong>Guarding:</strong> required headers, parameters and cookies, basic auth, CORS and request size
-  limits.</li>
+<li><strong>Guarding:</strong> required headers, parameters and cookies, JWT and basic auth, CORS and request
+  size limits.</li>
 <li><strong>Traffic:</strong> rate limiting, circuit breaking and upstream fallback.</li>
 <li><strong>Answering directly:</strong> a fixed response or static content, without calling an upstream.</li>
 </ul>
 <p><a href="config/#5-predicates">Every filter and predicate</a></p>
-<h3 id="extensions-in-plain-java">Extensions in plain Java</h3>
-<p>When the built-in filters are not enough, you write a filter as a Java class and drop the jar
-on the classpath. Each stage of a request has its own interface, and each hands the filter only
-what it may change at that point:</p>
+<h3 id="extensions-in-plain-rust">Extensions in plain Rust</h3>
+<p>When the built-in filters are not enough, you write a filter as a Rust crate, and the builder
+image compiles it into a gateway of your own, without a Rust toolchain on your machine. Each stage
+of a request has its own method, and each hands the filter only what it may change at that point:</p>
 <table>
 <thead>
 <tr>
@@ -1144,7 +1117,7 @@ what it may change at that point:</p>
 <tr>
 <td>Upstream request</td>
 <td>the client's request</td>
-<td>the request r7 sends upstream: path, query, headers, cookies, method</td>
+<td>the request r7 sends upstream: path, query, headers, cookies</td>
 </tr>
 <tr>
 <td>Client response</td>
@@ -1158,52 +1131,51 @@ what it may change at that point:</p>
 </tr>
 </tbody>
 </table>
-<p>A filter that drops a query parameter before the request goes upstream is a settings record and
-one method:</p>
-<div class="language-java highlight"><pre><span></span><code><span id="True-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="c1">// The settings, validated when the routes load</span>
-</span><span id="True-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kd">public</span><span class="w"> </span><span class="kd">record</span> <span class="nc">Config</span><span class="p">(</span><span class="nd">@Description</span><span class="p">(</span><span class="s">"The name of the query parameter to remove."</span><span class="p">)</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">name</span><span class="p">)</span>
-</span><span id="True-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">        </span><span class="kd">implements</span><span class="w"> </span><span class="n">ValidatableConfig</span>
-</span><span id="True-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="p">{</span>
-</span><span id="True-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">    </span><span class="nd">@Override</span>
-</span><span id="True-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="nf">validate</span><span class="p">(</span><span class="kd">final</span><span class="w"> </span><span class="n">ValidationResult</span><span class="w"> </span><span class="n">result</span><span class="p">)</span>
-</span><span id="True-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="w">    </span><span class="p">{</span>
-</span><span id="True-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="w">        </span><span class="k">new</span><span class="w"> </span><span class="n">ValidatorUtils</span><span class="p">(</span><span class="n">result</span><span class="p">).</span><span class="na">required</span><span class="p">(</span><span class="s">"name"</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">);</span>
-</span><span id="True-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="p">}</span>
-</span><span id="True-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>
-</span><span id="True-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="c1">// The filter, created from those settings</span>
-</span><span id="True-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a><span class="kd">final</span><span class="w"> </span><span class="kd">class</span> <span class="nc">RemoveQueryParameter</span><span class="w"> </span><span class="kd">implements</span><span class="w"> </span><span class="n">UpstreamRequestGatewayFilter</span>
-</span><span id="True-4-14"><a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a><span class="p">{</span>
-</span><span id="True-4-15"><a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="kd">final</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">paramName</span><span class="p">;</span>
-</span><span id="True-4-16"><a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a>
-</span><span id="True-4-17"><a id="__codelineno-4-17" name="__codelineno-4-17" href="#__codelineno-4-17"></a><span class="w">    </span><span class="n">RemoveQueryParameter</span><span class="p">(</span><span class="kd">final</span><span class="w"> </span><span class="n">Config</span><span class="w"> </span><span class="n">config</span><span class="p">)</span>
-</span><span id="True-4-18"><a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a><span class="w">    </span><span class="p">{</span>
-</span><span id="True-4-19"><a id="__codelineno-4-19" name="__codelineno-4-19" href="#__codelineno-4-19"></a><span class="w">        </span><span class="k">this</span><span class="p">.</span><span class="na">paramName</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">config</span><span class="p">.</span><span class="na">name</span><span class="p">();</span>
-</span><span id="True-4-20"><a id="__codelineno-4-20" name="__codelineno-4-20" href="#__codelineno-4-20"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-4-21"><a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a>
-</span><span id="True-4-22"><a id="__codelineno-4-22" name="__codelineno-4-22" href="#__codelineno-4-22"></a><span class="w">    </span><span class="nd">@Override</span>
-</span><span id="True-4-23"><a id="__codelineno-4-23" name="__codelineno-4-23" href="#__codelineno-4-23"></a><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="nf">onUpstreamRequest</span><span class="p">(</span><span class="kd">final</span><span class="w"> </span><span class="n">UpstreamRequestGatewayExchange</span><span class="w"> </span><span class="n">exchange</span><span class="p">)</span>
-</span><span id="True-4-24"><a id="__codelineno-4-24" name="__codelineno-4-24" href="#__codelineno-4-24"></a><span class="w">    </span><span class="p">{</span>
-</span><span id="True-4-25"><a id="__codelineno-4-25" name="__codelineno-4-25" href="#__codelineno-4-25"></a><span class="w">        </span><span class="n">exchange</span><span class="p">.</span><span class="na">upstreamRequest</span><span class="p">().</span><span class="na">queryParams</span><span class="p">().</span><span class="na">remove</span><span class="p">(</span><span class="n">paramName</span><span class="p">);</span>
+<p>A filter that turns away one token is a settings struct and one method:</p>
+<div class="language-rust highlight"><pre><span></span><code><span id="True-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="k">pub</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">BlockToken</span><span class="p">(</span><span class="n">BlockTokenConfig</span><span class="p">);</span>
+</span><span id="True-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
+</span><span id="True-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="c1">// The settings, read from the route's YAML</span>
+</span><span id="True-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="cp">#[derive(Deserialize)]</span>
+</span><span id="True-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="k">pub</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">BlockTokenConfig</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">    </span><span class="n">token_header</span><span class="p">:</span><span class="w"> </span><span class="nb">String</span><span class="p">,</span>
+</span><span id="True-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="w">    </span><span class="n">blocked_token</span><span class="p">:</span><span class="w"> </span><span class="nb">String</span><span class="p">,</span>
+</span><span id="True-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="p">}</span>
+</span><span id="True-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>
+</span><span id="True-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="k">impl</span><span class="w"> </span><span class="n">Filter</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">BlockToken</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="n">NAME</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="o">'</span><span class="nb">static</span><span class="w"> </span><span class="kt">str</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"BlockToken"</span><span class="p">;</span>
+</span><span id="True-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="w">    </span><span class="k">type</span><span class="w"> </span><span class="nc">Config</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">BlockTokenConfig</span><span class="p">;</span>
+</span><span id="True-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a>
+</span><span id="True-4-14"><a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a><span class="w">    </span><span class="k">fn</span><span class="w"> </span><span class="nf">new</span><span class="p">(</span><span class="n">config</span><span class="p">:</span><span class="w"> </span><span class="nc">BlockTokenConfig</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="bp">Self</span><span class="p">,</span><span class="w"> </span><span class="nb">String</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-4-15"><a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a><span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="n">config</span><span class="p">.</span><span class="n">blocked_token</span><span class="p">.</span><span class="n">is_empty</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-4-16"><a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a><span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="nb">Err</span><span class="p">(</span><span class="s">"blocked_token must not be empty"</span><span class="p">.</span><span class="n">to_owned</span><span class="p">());</span>
+</span><span id="True-4-17"><a id="__codelineno-4-17" name="__codelineno-4-17" href="#__codelineno-4-17"></a><span class="w">        </span><span class="p">}</span>
+</span><span id="True-4-18"><a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a><span class="w">        </span><span class="nb">Ok</span><span class="p">(</span><span class="bp">Self</span><span class="p">(</span><span class="n">config</span><span class="p">))</span>
+</span><span id="True-4-19"><a id="__codelineno-4-19" name="__codelineno-4-19" href="#__codelineno-4-19"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="True-4-20"><a id="__codelineno-4-20" name="__codelineno-4-20" href="#__codelineno-4-20"></a>
+</span><span id="True-4-21"><a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a><span class="w">    </span><span class="k">async</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">on_client_request</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">,</span><span class="w"> </span><span class="n">exchange</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="nc">mut</span><span class="w"> </span><span class="n">ClientRequest</span><span class="o">&lt;'</span><span class="nb">_</span><span class="o">&gt;</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="p">(),</span><span class="w"> </span><span class="n">Answer</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-4-22"><a id="__codelineno-4-22" name="__codelineno-4-22" href="#__codelineno-4-22"></a><span class="w">        </span><span class="k">match</span><span class="w"> </span><span class="n">exchange</span><span class="p">.</span><span class="n">request</span><span class="p">().</span><span class="n">header</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">.</span><span class="mf">0.</span><span class="n">token_header</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-4-23"><a id="__codelineno-4-23" name="__codelineno-4-23" href="#__codelineno-4-23"></a><span class="w">            </span><span class="nb">Some</span><span class="p">(</span><span class="n">token</span><span class="p">)</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="n">token</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="bp">self</span><span class="p">.</span><span class="mf">0.</span><span class="n">blocked_token</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="nb">Err</span><span class="p">(</span><span class="n">Answer</span><span class="p">::</span><span class="n">text</span><span class="p">(</span><span class="mi">403</span><span class="p">,</span><span class="w"> </span><span class="s">"Access Denied"</span><span class="p">)),</span>
+</span><span id="True-4-24"><a id="__codelineno-4-24" name="__codelineno-4-24" href="#__codelineno-4-24"></a><span class="w">            </span><span class="n">_</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="nb">Ok</span><span class="p">(()),</span>
+</span><span id="True-4-25"><a id="__codelineno-4-25" name="__codelineno-4-25" href="#__codelineno-4-25"></a><span class="w">        </span><span class="p">}</span>
 </span><span id="True-4-26"><a id="__codelineno-4-26" name="__codelineno-4-26" href="#__codelineno-4-26"></a><span class="w">    </span><span class="p">}</span>
 </span><span id="True-4-27"><a id="__codelineno-4-27" name="__codelineno-4-27" href="#__codelineno-4-27"></a><span class="p">}</span>
 </span></code></pre></div>
-<p>The factory that names the filter and creates it from its settings, and its <code>@AutoService</code>
-registration, are in
-<a href="https://github.com/ethlo/r7/blob/main/r7-core/src/main/java/com/ethlo/r7/filters/RemoveQueryParameterFactory.java"><code>RemoveQueryParameterFactory</code></a>.</p>
-<p>The compiler enforces this: no filter can change the request as the client sent it, so the
-journal's record of it is what arrived. A filter's settings are a Java record that validates
-itself, so a mistake in a plugin's YAML is reported at startup like one in a built-in filter.</p>
-<p>In the gateway, every request runs start to finish on one virtual thread, the upstream call
-included. There is no reactive chain, no callbacks and no handoff to a worker pool, so a filter
-is straight-line code: it can call a database or another service directly, and a stack trace
-points at the line that failed.</p>
+<p>One command starts a plug-in with its tests, and two build and test the image:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="True-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--user<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="s2">:</span><span class="k">$(</span>id<span class="w"> </span>-g<span class="k">)</span><span class="s2">"</span><span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/plugins"</span><span class="w"> </span>ghcr.io/ethlo/r7-builder:1.0.0-beta.3<span class="w"> </span>r7-build<span class="w"> </span>new<span class="w"> </span>tenant-gate
+</span><span id="True-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>docker<span class="w"> </span>build<span class="w"> </span>--target<span class="w"> </span><span class="nb">test</span><span class="w"> </span>--output<span class="w"> </span><span class="nv">type</span><span class="o">=</span>cacheonly<span class="w"> </span>.
+</span><span id="True-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span>my-r7<span class="w"> </span>.
+</span></code></pre></div>
+<p>The compiler enforces the stages: no filter can change the request as the client sent it, so the
+journal's record of it is what arrived. A missing or unknown setting, or an <code>Err</code> from <code>new</code>, is
+reported at startup with its line in <code>routes.yaml</code>, like a mistake in a built-in filter. Tests
+run the real gateway in the test's process and send it requests, and every type is in the
+<a href="https://r7.ethlo.com/rust/api/r7/">API reference</a>.</p>
 <p><a href="extensibility/">Write a filter or predicate</a></p>
 <hr />
 <h2 id="fast-with-the-record-on">Fast, with the record on</h2>
-<p>On two gateway cores at 20,000 req/s, an API GET has a p99 of 4.4 ms without the journal and
-4.3 ms with it recording every exchange. On the same cores, r7 sustains 2.3 to 2.9 times the
-throughput of Spring Cloud Gateway, which cannot hold 20,000 req/s at all. Every result file is
+<p>On two gateway cores at 20,000 req/s, an API GET has a p99 of 2.5 ms without the journal and
+2.6 ms with it recording every exchange, next to 2.4 ms for nginx as a reverse proxy on the same
+cores. It starts in about 50 ms and holds under 60 MB of memory at full load. Every result file is
 published, and <code>sudo benchmark/bench.sh</code> repeats the run on your own hardware.</p>
 <p><a href="benchmarks/">Benchmarks and method</a></p>
 <hr />
@@ -1214,16 +1186,18 @@ published, and <code>sudo benchmark/bench.sh</code> repeats the run on your own 
 <li>You want that record from the gateway itself, not from a mirror, a tap or a script you
   maintain.</li>
 <li>Your team should be able to tell what the gateway does from one file, read top to bottom.</li>
-<li>You extend the gateway in Java and want plain, blocking code instead of a reactive API.</li>
+<li>You want to extend the gateway in a compiled language, with the same checks as the built-in
+  filters, instead of a scripting runtime.</li>
 </ul>
 <h2 id="use-something-else-when">Use something else when</h2>
 <ul>
 <li><strong>You want TLS and certificates handled by the gateway.</strong> r7 does not terminate TLS. Put
   Caddy, nginx or your cloud load balancer in front; r7 runs behind it.</li>
 <li><strong>You want to script the gateway, or pick from a plugin marketplace.</strong> Envoy, Kong and nginx
-  with Lua do that. r7 has no embedded scripting language; custom behaviour is a Java filter.</li>
-<li><strong>You need HTTP/3, or mTLS towards your upstreams.</strong> r7 speaks HTTP/1.1 to upstreams and has
-  no client certificates. The full list is in
+  with Lua do that. r7 has no embedded scripting language; custom behaviour is a Rust filter, compiled in.</li>
+<li><strong>You need HTTP/2 or HTTP/3 to the gateway, or mTLS towards your upstreams.</strong> r7 speaks
+  HTTP/1.1 on both sides, which the proxy in front of it translates, and has no client
+  certificates. The full list is in
   <a href="https://github.com/ethlo/r7/blob/main/design/limitations.md">Known limitations</a>.</li>
 </ul>
 <hr />
@@ -1238,18 +1212,17 @@ trades one for the other.</p>
     Tailers --&gt; Store[ClickHouse / S3 / Elasticsearch]
     R7 --&gt; Dash[Live dashboard]</code></pre>
 <ul>
-<li><strong>Runtime:</strong> Java 27, on Helidon Níma with one virtual thread per connection. Each request,
-  the upstream call included, runs on that thread in a single synchronous flow: nothing crosses
-  threads, and there are no reactive pipelines or worker pools in the request path.</li>
+<li><strong>Runtime:</strong> one native binary in a distroless image, written in Rust on hyper and tokio. It
+  runs one worker thread per core, each with its own listening socket and event loop; a
+  connection stays on the worker that accepted it, and its requests run there start to finish,
+  the upstream call included.</li>
 <li><strong>Streaming:</strong> request and response bodies are streamed through, not buffered or modified, which
   keeps memory use predictable under load.</li>
-<li><strong>Journal:</strong> an append-only binary format (r7f) in memory-mapped segments. It is crash-consistent
-  at segment level: after an abrupt kill, a partially written entry at the tail is discarded on
-  recovery and every complete entry is kept. Writing it costs CPU at full load, mostly for
-  compression; <a href="performance_tuning/">Performance tuning</a> has the measurements.</li>
-<li><strong>Hot path:</strong> routing and filtering are written to keep allocation per request low; a test in the
-  build holds it to a budget.</li>
-<li><strong>Extensibility:</strong> filters and predicates are discovered through the JVM <code>ServiceLoader</code>.</li>
+<li><strong>Journal:</strong> an append-only binary format (r7f) in segment files on local disk. It is crash-consistent at segment level: after an abrupt kill, a partially written entry
+  at the tail is discarded on recovery and every complete entry is kept.</li>
+<li><strong>One program:</strong> the gateway, the tailer (<code>r7 tail</code>) and journal retention are the same binary,
+  so one image and one version cover all of them.</li>
+<li><strong>Extensibility:</strong> plug-ins are crates compiled into the binary; nothing is loaded at run time.</li>
 </ul>
 <p><a href="performance_tuning/">Performance tuning</a> · <a href="licensing/">Licensing</a></p>
 

@@ -4,6 +4,9 @@
         <loc>https://r7.ethlo.com/</loc>
       </url>
       <url>
+        <loc>https://r7.ethlo.com/assets/benchmarks/20261228-110527/REPORT/</loc>
+      </url>
+      <url>
         <loc>https://r7.ethlo.com/benchmarks/</loc>
       </url>
       <url>
@@ -26,9 +29,6 @@
       </url>
       <url>
         <loc>https://r7.ethlo.com/quickstart/</loc>
-      </url>
-      <url>
-        <loc>https://r7.ethlo.com/rust/</loc>
       </url>
       <url>
         <loc>https://r7.ethlo.com/warc/</loc>

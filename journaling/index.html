@@ -769,30 +769,13 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#4-retention-the-reaper" class="md-nav__link">
+  <a href="#4-retention" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        4. Retention: The Reaper
+        4. Retention
       </span>
     </span>
   </a>
-  
-    <nav class="md-nav" aria-label="4. Retention: The Reaper">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#in-the-rust-gateway" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        In the Rust gateway
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -988,33 +971,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../rust/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  Rust image
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-                
-              
-                
-                  
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../benchmarks/" class="md-nav__link">
         
   
@@ -1062,10 +1018,11 @@
 
 
 <h1 id="journal-tailing-and-observability">Journal Tailing and Observability</h1>
-<p>r7 writes request/response traffic straight to memory-mapped binary files (journals) on disk
-instead of serializing logs to text or making network calls on the request thread — that's what
-keeps the hot path fast. To get that data into Grafana, ELK, ClickHouse or a WARC archive, you
-run a <strong>Tailer</strong>: a separate process/sidecar that reads the journals asynchronously.</p>
+<p>r7 writes request/response traffic straight to binary files (journals) on local disk instead
+of serializing logs to text or making network calls while the client waits; that is what keeps
+the request path fast. To get that data into Grafana, ELK, ClickHouse or a WARC archive, you
+run the <strong>tailer</strong>: the same <code>r7</code> program started as <code>r7 tail</code>, in a container of its own, that
+reads the journals as they are written.</p>
 <pre class="mermaid"><code>graph LR
     Client --&gt;|HTTP| R7[r7 gateway Container]
     R7 --&gt;|Binary Write| Vol[(Shared Volume: /journals)]
@@ -1096,7 +1053,7 @@ reads them. Add the two services to the compose file that runs your upstream (<c
 route above):</p>
 <div class="language-yaml highlight"><span class="filename">docker-compose.yaml</span><pre><span></span><code><span id="True-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nt">services</span><span class="p">:</span>
 </span><span id="True-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">r7-api</span><span class="p">:</span>
-</span><span id="True-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/ethlo/r7-gateway:1.0.0-beta.2</span>
+</span><span id="True-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/ethlo/r7:1.0.0-beta.3</span>
 </span><span id="True-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">    </span><span class="nt">ports</span><span class="p">:</span>
 </span><span id="True-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"8888:8888"</span>
 </span><span id="True-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
@@ -1107,16 +1064,17 @@ route above):</p>
 </span><span id="True-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-journals:/journals:rw</span>
 </span><span id="True-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a>
 </span><span id="True-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="w">  </span><span class="nt">r7-tailer</span><span class="p">:</span>
-</span><span id="True-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/ethlo/r7-tailer:1.0.0-beta.2</span>
-</span><span id="True-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
-</span><span id="True-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-journals:/journals:ro</span>
-</span><span id="True-1-17"><a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-warc:/warc:rw</span>
-</span><span id="True-1-18"><a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-tailer-checkpoints:/checkpoints:rw</span>
-</span><span id="True-1-19"><a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a>
-</span><span id="True-1-20"><a id="__codelineno-1-20" name="__codelineno-1-20" href="#__codelineno-1-20"></a><span class="nt">volumes</span><span class="p">:</span>
-</span><span id="True-1-21"><a id="__codelineno-1-21" name="__codelineno-1-21" href="#__codelineno-1-21"></a><span class="w">  </span><span class="nt">r7-journals</span><span class="p">:</span>
-</span><span id="True-1-22"><a id="__codelineno-1-22" name="__codelineno-1-22" href="#__codelineno-1-22"></a><span class="w">  </span><span class="nt">r7-warc</span><span class="p">:</span>
-</span><span id="True-1-23"><a id="__codelineno-1-23" name="__codelineno-1-23" href="#__codelineno-1-23"></a><span class="w">  </span><span class="nt">r7-tailer-checkpoints</span><span class="p">:</span>
+</span><span id="True-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/ethlo/r7:1.0.0-beta.3</span>
+</span><span id="True-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="w">    </span><span class="nt">command</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"tail"</span><span class="p p-Indicator">]</span>
+</span><span id="True-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
+</span><span id="True-1-17"><a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-journals:/journals:ro</span>
+</span><span id="True-1-18"><a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-warc:/warc:rw</span>
+</span><span id="True-1-19"><a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-tailer-checkpoints:/checkpoints:rw</span>
+</span><span id="True-1-20"><a id="__codelineno-1-20" name="__codelineno-1-20" href="#__codelineno-1-20"></a>
+</span><span id="True-1-21"><a id="__codelineno-1-21" name="__codelineno-1-21" href="#__codelineno-1-21"></a><span class="nt">volumes</span><span class="p">:</span>
+</span><span id="True-1-22"><a id="__codelineno-1-22" name="__codelineno-1-22" href="#__codelineno-1-22"></a><span class="w">  </span><span class="nt">r7-journals</span><span class="p">:</span>
+</span><span id="True-1-23"><a id="__codelineno-1-23" name="__codelineno-1-23" href="#__codelineno-1-23"></a><span class="w">  </span><span class="nt">r7-warc</span><span class="p">:</span>
+</span><span id="True-1-24"><a id="__codelineno-1-24" name="__codelineno-1-24" href="#__codelineno-1-24"></a><span class="w">  </span><span class="nt">r7-tailer-checkpoints</span><span class="p">:</span>
 </span></code></pre></div>
 <p>Next to it, create the gateway's <a href="#redacted-header-and-query-parameter-values">fingerprint key</a>
 once, and keep the file. Only the gateway needs it. If <code>config/server.yaml</code> sets
@@ -1139,7 +1097,7 @@ pretty-printed for reading. Every field is listed under <a href="#the-json-line"
 </span><span id="True-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="p">}</span>
 </span></code></pre></div>
 <p>The <code>/warc</code> files are standard WARC; see <a href="#3-the-tailer">the tailer</a>. Journals grow until
-something deletes them: before sustained use, add the reaper from <a href="#4-retention-the-reaper">Retention</a>. Everything else on this page is reference for tuning this
+something deletes them: before sustained use, set the gateway's <a href="#4-retention">retention</a>. Everything else on this page is reference for tuning this
 setup: the journal levels, redaction, every tailer property, other output layouts and retention.</p>
 <h2 id="1-journal-levels-and-redaction">1. Journal levels and redaction</h2>
 <p>Tailers only see what the gateway actually writes. Set the levels per route, group or the whole
@@ -1255,15 +1213,14 @@ unkeyed, truncated SHA-256) and <code>id:hmac:</code>; nothing rewrites them.</p
 <p>Gateway and tailer share the <code>journal_dir</code> volume: the gateway writes, the tailer only reads.</p>
 <div class="admonition warning">
 <p class="admonition-title">Mount <code>journal_dir</code> read-only on the tailer</p>
-<p>The tailer never deletes a segment; it only reads. Deciding when a fully read segment can
-be removed is the reaper's job (<code>ghcr.io/ethlo/r7-reaper</code>, see
-<a href="#4-retention-the-reaper">§4 below</a>), and the reaper is the only container that needs write
-access to <code>journal_dir</code>. The tailer keeps its progress in its own <code>checkpoint_dir</code>, which
-the reaper reads to learn which segments the tailer is done with.</p>
+<p>The tailer never deletes a segment; it only reads. Deleting a segment once the tailers are
+done with it is the gateway's job (<a href="#4-retention">§4 below</a>). The tailer keeps its progress
+in its own <code>checkpoint_dir</code>, which the gateway reads, read-only, to learn which segments the
+tailer is done with.</p>
 </div>
 <hr />
 <h2 id="3-the-tailer">3. The tailer</h2>
-<p><strong>Image:</strong> <code>ghcr.io/ethlo/r7-tailer:1.0.0-beta.2</code></p>
+<p><strong>Image:</strong> <code>ghcr.io/ethlo/r7:1.0.0-beta.3</code>, started with the argument <code>tail</code></p>
 <p>The tailer reads the journals once and writes each exchange to one or both of two outputs:</p>
 <ul>
 <li><strong>WARC files</strong>: <a href="https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/">WARC 1.1</a>
@@ -1309,7 +1266,7 @@ that have a captured body in WARC files under <code>/warc</code>.</p>
 <tr>
 <td><code>checkpoint_dir</code></td>
 <td><code>/checkpoints</code></td>
-<td>Directory <code>.r7_checkpoints</code> is read from and written to; a volume of its own, outside <code>journal_dir</code> (mounted <code>:ro</code>) and the outputs, since the reaper reads it and has no business in the archive</td>
+<td>Directory <code>.r7_checkpoints</code> is read from and written to; a volume of its own, outside <code>journal_dir</code> (mounted <code>:ro</code>) and the outputs, since the gateway reads it and has no business in the archive</td>
 </tr>
 <tr>
 <td><code>poll_interval</code></td>
@@ -1878,147 +1835,13 @@ on a route set the identity, the last one wins.</p>
 </span><span id="True-13-6"><a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="w">  </span><span class="nt">body_files</span><span class="p">:</span>
 </span><span id="True-13-7"><a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a><span class="w">    </span><span class="nt">output_dir</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/bodies</span>
 </span></code></pre></div>
-<h2 id="4-retention-the-reaper">4. Retention: The Reaper</h2>
-<p><strong>Image:</strong> <code>ghcr.io/ethlo/r7-reaper:1.0.0-beta.2</code></p>
-<p>The tailer is read-only by design (see §2's warning) — something else has to delete a
-sealed segment once it is no longer needed, or <code>journal_dir</code> grows without bound. That something
-is the reaper: a small standalone process whose only job is deleting old segments from a shared
-journal volume.</p>
-<div class="admonition warning">
-<p class="admonition-title"><code>ttl</code> deletes whether or not a segment was read</p>
-<p>With <code>tailers</code> listed, a segment is deleted early once every one of them is done with it
-(see the table below). Whatever the tailers say, a sealed (<code>.r7f</code>) segment is deleted once
-it has existed for longer than <code>ttl</code>, read or not: that is the bound on disk use. Set <code>ttl</code> comfortably
-longer than the slowest tailer's realistic lag — including time to recover from a restart —
-or a slow or temporarily-down tailer will lose data it never got a chance to read. A
-segment the gateway's recovery quarantined (<code>*.corrupt</code>, see
-<code>design/journal-invariants.md</code>) is reaped under the same <code>ttl</code>, since nothing will ever read
-it. A segment a <em>tailer</em> cannot read keeps its name: the tailer records that in its own
-checkpoint file and logs it, because the journal directory is read-only to it, and the
-file is reaped like any other sealed segment. Active (<code>.flux</code>) segments are never reaped, at any age — they belong exclusively to the
-gateway process that may still be writing to them.</p>
-<p>Age is read from the timestamp embedded in the segment's own filename, never from the
-file's filesystem last-modified time: mtime is reset by a backup restore, an <code>rsync</code> run
-without <code>-a</code>, or a volume migration, any of which would otherwise silently defeat <code>ttl</code>. A
-segment whose name the reaper cannot parse is left alone rather than guessed at from
-mtime — it is simply never a deletion candidate.</p>
-</div>
-<p><strong>Configuration:</strong> same YAML config mechanism as the tailers — <code>reaper.yaml</code> by default,
-overridable via the <code>REAPER_CONFIG</code> env var. A file the variable names must exist; without the
-variable and without a <code>reaper.yaml</code>, every field takes its default.</p>
-<table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Default</th>
-<th>Meaning</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>journal_dir</code></td>
-<td><code>/journals</code></td>
-<td>Directory the reaper scans (and deletes from) — mount this read-write, unlike every tailer</td>
-</tr>
-<tr>
-<td><code>ttl</code></td>
-<td><code>7d</code></td>
-<td>How long a sealed segment is kept, counted from the last-event timestamp embedded in its filename (see the warning above), before it is deleted, read or not. Supports <code>ms</code>, <code>s</code>, <code>m</code>, <code>h</code>, <code>d</code></td>
-</tr>
-<tr>
-<td><code>tailers</code></td>
-<td>none</td>
-<td>Checkpoint directories of the tailers that must all be done with a segment before it is deleted ahead of <code>ttl</code> (mount them read-only). A segment is done for a tailer when its checkpoint file says it was read to the end and everything in it delivered, and the tailer does not need it to rebuild an exchange still open. A listed tailer with no readable checkpoint file stops early deletion, so a tailer that is down keeps everything for up to <code>ttl</code></td>
-</tr>
-<tr>
-<td><code>min_age</code></td>
-<td><code>1h</code></td>
-<td>How old a segment must be before it is deleted ahead of <code>ttl</code>. A tailer counts a segment as done once its output reached the OS, not the disk; keep this above the tailers' <code>max_file_age</code> (15 minutes by default), after which their output files are fsync'd, so a power loss cannot take both copies</td>
-</tr>
-<tr>
-<td><code>poll_interval</code></td>
-<td><code>1m</code></td>
-<td>Delay between sweeps. Supports <code>ms</code>, <code>s</code>, <code>m</code>, <code>h</code>, <code>d</code></td>
-</tr>
-</tbody>
-</table>
-<p><strong>Example <code>config/reaper.yaml</code>:</strong></p>
-<div class="language-yaml highlight"><span class="filename">reaper.yaml</span><pre><span></span><code><span id="True-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="nt">journal_dir</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/journals</span>
-</span><span id="True-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="nt">ttl</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">7d</span>
-</span><span id="True-14-3"><a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="c1"># Delete as soon as the tailer is done with a segment (and it is an hour old), not after 7 days</span>
-</span><span id="True-14-4"><a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="nt">tailers</span><span class="p">:</span>
-</span><span id="True-14-5"><a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/checkpoints/tailer</span>
-</span></code></pre></div>
-<p><strong>Who may write what.</strong> Each component writes only what it owns and reads the rest, and the
-mounts enforce it:</p>
-<table>
-<thead>
-<tr>
-<th></th>
-<th><code>r7-journals</code></th>
-<th>a tailer's checkpoints</th>
-<th>a tailer's output</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>gateway</td>
-<td>writes (segments, <code>.seq</code>, <code>.ctl</code>, <code>gateway.lock</code>)</td>
-<td>—</td>
-<td>—</td>
-</tr>
-<tr>
-<td>tailer</td>
-<td>reads</td>
-<td>writes its own</td>
-<td>writes its own</td>
-</tr>
-<tr>
-<td>reaper</td>
-<td>deletes sealed and quarantined segments</td>
-<td>reads</td>
-<td>—</td>
-</tr>
-</tbody>
-</table>
-<p>So the reaper can delete what the gateway wrote, a tailer cannot, and the reaper cannot touch
-anything a tailer wrote. The one thing that crosses a boundary, the reaper trusting a tailer's
-checkpoint file, can only keep a segment longer: anything short of "done" leaves it for <code>ttl</code>.</p>
-<p><strong>Example Docker Compose Integration:</strong></p>
-<div class="language-yaml highlight"><span class="filename">docker-compose.yaml</span><pre><span></span><code><span id="True-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="nt">services</span><span class="p">:</span>
-</span><span id="True-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="w">  </span><span class="nt">r7-api</span><span class="p">:</span>
-</span><span id="True-15-3"><a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/ethlo/r7-gateway:1.0.0-beta.2</span>
-</span><span id="True-15-4"><a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
-</span><span id="True-15-5"><a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-journals:/journals:rw</span>
-</span><span id="True-15-6"><a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a>
-</span><span id="True-15-7"><a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a><span class="w">  </span><span class="nt">r7-tailer</span><span class="p">:</span>
-</span><span id="True-15-8"><a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/ethlo/r7-tailer:1.0.0-beta.2</span>
-</span><span id="True-15-9"><a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
-</span><span id="True-15-10"><a id="__codelineno-15-10" name="__codelineno-15-10" href="#__codelineno-15-10"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./config/tailer.yaml:/app/config/tailer.yaml:ro</span>
-</span><span id="True-15-11"><a id="__codelineno-15-11" name="__codelineno-15-11" href="#__codelineno-15-11"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-journals:/journals:ro</span><span class="w">                </span><span class="c1"># reads only; retention is the reaper's job</span>
-</span><span id="True-15-12"><a id="__codelineno-15-12" name="__codelineno-15-12" href="#__codelineno-15-12"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-warc:/warc:rw</span>
-</span><span id="True-15-13"><a id="__codelineno-15-13" name="__codelineno-15-13" href="#__codelineno-15-13"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-tailer-checkpoints:/checkpoints:rw</span><span class="w">   </span><span class="c1"># its own progress</span>
-</span><span id="True-15-14"><a id="__codelineno-15-14" name="__codelineno-15-14" href="#__codelineno-15-14"></a>
-</span><span id="True-15-15"><a id="__codelineno-15-15" name="__codelineno-15-15" href="#__codelineno-15-15"></a><span class="w">  </span><span class="nt">r7-reaper</span><span class="p">:</span>
-</span><span id="True-15-16"><a id="__codelineno-15-16" name="__codelineno-15-16" href="#__codelineno-15-16"></a><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/ethlo/r7-reaper:1.0.0-beta.2</span>
-</span><span id="True-15-17"><a id="__codelineno-15-17" name="__codelineno-15-17" href="#__codelineno-15-17"></a><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
-</span><span id="True-15-18"><a id="__codelineno-15-18" name="__codelineno-15-18" href="#__codelineno-15-18"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./config/reaper.yaml:/app/config/reaper.yaml:ro</span>
-</span><span id="True-15-19"><a id="__codelineno-15-19" name="__codelineno-15-19" href="#__codelineno-15-19"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-journals:/journals:rw</span><span class="w">                         </span><span class="c1"># the only container that deletes from it</span>
-</span><span id="True-15-20"><a id="__codelineno-15-20" name="__codelineno-15-20" href="#__codelineno-15-20"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-tailer-checkpoints:/checkpoints/tailer:ro</span><span class="w">    </span><span class="c1"># read to learn what the tailer is done with; never its output</span>
-</span><span id="True-15-21"><a id="__codelineno-15-21" name="__codelineno-15-21" href="#__codelineno-15-21"></a>
-</span><span id="True-15-22"><a id="__codelineno-15-22" name="__codelineno-15-22" href="#__codelineno-15-22"></a><span class="nt">volumes</span><span class="p">:</span>
-</span><span id="True-15-23"><a id="__codelineno-15-23" name="__codelineno-15-23" href="#__codelineno-15-23"></a><span class="w">  </span><span class="nt">r7-journals</span><span class="p">:</span>
-</span><span id="True-15-24"><a id="__codelineno-15-24" name="__codelineno-15-24" href="#__codelineno-15-24"></a><span class="w">  </span><span class="nt">r7-warc</span><span class="p">:</span>
-</span><span id="True-15-25"><a id="__codelineno-15-25" name="__codelineno-15-25" href="#__codelineno-15-25"></a><span class="w">  </span><span class="nt">r7-tailer-checkpoints</span><span class="p">:</span>
-</span></code></pre></div>
-<h3 id="in-the-rust-gateway">In the Rust gateway</h3>
-<p>The <a href="../rust/">Rust gateway</a> deletes its own segments, and there is no reaper beside it. It keeps a segment until every
-tailer you list has read it, however long that takes:</p>
-<!-- docs-check: skip -->
-<div class="language-yaml highlight"><span class="filename">server.yaml</span><pre><span></span><code><span id="True-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="nt">storage</span><span class="p">:</span>
-</span><span id="True-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="w">  </span><span class="nt">retention</span><span class="p">:</span>
-</span><span id="True-16-3"><a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="w">    </span><span class="nt">tailers</span><span class="p">:</span>
-</span><span id="True-16-4"><a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/checkpoints</span>
+<h2 id="4-retention">4. Retention</h2>
+<p>The tailer is read-only by design (see §2's warning), so the gateway deletes its own segments. It
+keeps a segment until every tailer you list has read it, however long that takes:</p>
+<div class="language-yaml highlight"><span class="filename">server.yaml</span><pre><span></span><code><span id="True-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="nt">storage</span><span class="p">:</span>
+</span><span id="True-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="w">  </span><span class="nt">retention</span><span class="p">:</span>
+</span><span id="True-14-3"><a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="w">    </span><span class="nt">tailers</span><span class="p">:</span>
+</span><span id="True-14-4"><a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/checkpoints</span>
 </span></code></pre></div>
 <table>
 <thead>
@@ -2032,12 +1855,12 @@ tailer you list has read it, however long that takes:</p>
 <tr>
 <td><code>tailers</code></td>
 <td>none</td>
-<td>The checkpoint directories of the tailers that must all be done with a segment before it is deleted, as in <code>reaper.yaml</code>. The gateway mounts them read-only and writes nothing there.</td>
+<td>The checkpoint directories of the tailers that must all be done with a segment before it is deleted. A segment is done for a tailer when its checkpoint file says it was read to the end and everything in it delivered, and the tailer does not need it to rebuild an exchange still open. The gateway mounts them read-only and writes nothing there.</td>
 </tr>
 <tr>
 <td><code>min_age</code></td>
 <td><code>1h</code></td>
-<td>How old a segment must be before it is deleted because the tailers are done with it, as in <code>reaper.yaml</code>.</td>
+<td>How old a segment must be before it is deleted because the tailers are done with it. A tailer counts a segment as done once its output reached the OS, not the disk; keep this above the tailers' <code>max_file_age</code> (15 minutes by default), after which their output files are fsync'd, so a power loss cannot take both copies.</td>
 </tr>
 <tr>
 <td><code>ttl</code></td>
@@ -2056,6 +1879,59 @@ only the response was to be journaled (<a href="../config/#paths">Paths</a>), un
 restart makes room on a full disk.</p>
 <p>The dashboard shows how many segments it deleted and when it last looked. What it could not do, such as read a
 tailer's checkpoints, is in the log and in <code>journaling.retention.problem</code> of the status JSON.</p>
+<p><strong>Example Docker Compose integration:</strong></p>
+<div class="language-yaml highlight"><span class="filename">docker-compose.yaml</span><pre><span></span><code><span id="True-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="nt">services</span><span class="p">:</span>
+</span><span id="True-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="w">  </span><span class="nt">r7-api</span><span class="p">:</span>
+</span><span id="True-15-3"><a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/ethlo/r7:1.0.0-beta.3</span>
+</span><span id="True-15-4"><a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
+</span><span id="True-15-5"><a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a><span class="w">      </span><span class="nt">R7_FINGERPRINT_KEY</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${R7_FINGERPRINT_KEY:?set it in .env}</span>
+</span><span id="True-15-6"><a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
+</span><span id="True-15-7"><a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./config:/app/config:ro</span><span class="w">                 </span><span class="c1"># routes.yaml, and server.yaml with storage.retention</span>
+</span><span id="True-15-8"><a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-journals:/journals:rw</span><span class="w">                </span><span class="c1"># the only container that writes or deletes there</span>
+</span><span id="True-15-9"><a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-tailer-checkpoints:/checkpoints:ro</span><span class="w">   </span><span class="c1"># read to learn what the tailer is done with</span>
+</span><span id="True-15-10"><a id="__codelineno-15-10" name="__codelineno-15-10" href="#__codelineno-15-10"></a>
+</span><span id="True-15-11"><a id="__codelineno-15-11" name="__codelineno-15-11" href="#__codelineno-15-11"></a><span class="w">  </span><span class="nt">r7-tailer</span><span class="p">:</span>
+</span><span id="True-15-12"><a id="__codelineno-15-12" name="__codelineno-15-12" href="#__codelineno-15-12"></a><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/ethlo/r7:1.0.0-beta.3</span>
+</span><span id="True-15-13"><a id="__codelineno-15-13" name="__codelineno-15-13" href="#__codelineno-15-13"></a><span class="w">    </span><span class="nt">command</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"tail"</span><span class="p p-Indicator">]</span>
+</span><span id="True-15-14"><a id="__codelineno-15-14" name="__codelineno-15-14" href="#__codelineno-15-14"></a><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
+</span><span id="True-15-15"><a id="__codelineno-15-15" name="__codelineno-15-15" href="#__codelineno-15-15"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./config/tailer.yaml:/app/config/tailer.yaml:ro</span>
+</span><span id="True-15-16"><a id="__codelineno-15-16" name="__codelineno-15-16" href="#__codelineno-15-16"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-journals:/journals:ro</span><span class="w">                </span><span class="c1"># reads only</span>
+</span><span id="True-15-17"><a id="__codelineno-15-17" name="__codelineno-15-17" href="#__codelineno-15-17"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-warc:/warc:rw</span>
+</span><span id="True-15-18"><a id="__codelineno-15-18" name="__codelineno-15-18" href="#__codelineno-15-18"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">r7-tailer-checkpoints:/checkpoints:rw</span><span class="w">   </span><span class="c1"># its own progress</span>
+</span><span id="True-15-19"><a id="__codelineno-15-19" name="__codelineno-15-19" href="#__codelineno-15-19"></a>
+</span><span id="True-15-20"><a id="__codelineno-15-20" name="__codelineno-15-20" href="#__codelineno-15-20"></a><span class="nt">volumes</span><span class="p">:</span>
+</span><span id="True-15-21"><a id="__codelineno-15-21" name="__codelineno-15-21" href="#__codelineno-15-21"></a><span class="w">  </span><span class="nt">r7-journals</span><span class="p">:</span>
+</span><span id="True-15-22"><a id="__codelineno-15-22" name="__codelineno-15-22" href="#__codelineno-15-22"></a><span class="w">  </span><span class="nt">r7-warc</span><span class="p">:</span>
+</span><span id="True-15-23"><a id="__codelineno-15-23" name="__codelineno-15-23" href="#__codelineno-15-23"></a><span class="w">  </span><span class="nt">r7-tailer-checkpoints</span><span class="p">:</span>
+</span></code></pre></div>
+<p><strong>Who may write what.</strong> Each component writes only what it owns and reads the rest, and the
+mounts enforce it:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><code>r7-journals</code></th>
+<th>a tailer's checkpoints</th>
+<th>a tailer's output</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>gateway</td>
+<td>writes and deletes (segments, <code>.seq</code>, <code>.ctl</code>, <code>gateway.lock</code>)</td>
+<td>reads</td>
+<td>—</td>
+</tr>
+<tr>
+<td>tailer</td>
+<td>reads</td>
+<td>writes its own</td>
+<td>writes its own</td>
+</tr>
+</tbody>
+</table>
+<p>The one thing that crosses a boundary, the gateway trusting a tailer's checkpoint file, can only
+keep a segment longer: anything short of "done" leaves it in place.</p>
 <h2 id="5-where-the-data-goes-next">5. Where the data goes next</h2>
 <p>The JSON lines go to any log shipper and on to ClickHouse, Loki or an OpenTelemetry backend; the
 WARC files go to any WARC reader. <a href="../where-r7-fits/">Where r7 fits</a> shows how, with a minimal

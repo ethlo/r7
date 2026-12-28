@@ -706,88 +706,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#1-implementing-a-custom-predicate" class="md-nav__link">
+  <a href="#writing-a-plug-in" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        1. Implementing a Custom Predicate
-      </span>
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="1. Implementing a Custom Predicate">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#the-predicate-contract" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        The predicate contract
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#response-predicates" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Response predicates
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#2-implementing-a-custom-filter" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        2. Implementing a Custom Filter
-      </span>
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="2. Implementing a Custom Filter">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#where-a-filter-may-be-declared" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Where a filter may be declared
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#reporting-a-filters-status" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Reporting a filter's status
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#3-registering-the-extensions-serviceloader-spi" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        3. Registering the Extensions (ServiceLoader SPI)
+        Writing a plug-in
       </span>
     </span>
   </a>
@@ -795,46 +717,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#4-packaging-and-deployment" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        4. Packaging and Deployment
-      </span>
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="4. Packaging and Deployment">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#docker-compose-example" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Docker Compose Example
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#5-the-rust-gateway" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        5. The Rust Gateway
-      </span>
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="5. The Rust Gateway">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
   <a href="#never-block-a-worker" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -844,8 +726,8 @@
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
+      
+        <li class="md-nav__item">
   <a href="#testing-a-plug-in" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -855,8 +737,8 @@
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
+      
+        <li class="md-nav__item">
   <a href="#building-the-image" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -864,11 +746,6 @@
       </span>
     </span>
   </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -999,33 +876,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../rust/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  Rust image
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-                
-              
-                
-                  
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../benchmarks/" class="md-nav__link">
         
   
@@ -1073,348 +923,26 @@
 
 
 <h1 id="custom-filters-and-predicates">Custom Filters and Predicates</h1>
-<p>A predicate or filter of your own is a Java class, a config record and one line in a
-<code>META-INF/services</code> file. Drop the jar on the gateway's classpath and its name works in
-<code>routes.yaml</code> like a built-in one, with the same validation at startup.</p>
+<p>A predicate or filter of your own is a Rust crate: a settings struct and the methods of the stages
+it works in. The builder image compiles it into a gateway of your own, without a Rust toolchain
+on your machine, and its name works in <code>routes.yaml</code> like a built-in one, with the same
+validation at startup. A program in Rust loads no code at run time, so nothing is dropped on a
+classpath or loaded from a directory: what runs is what was compiled.</p>
 <h2 id="how-a-request-runs">How a request runs</h2>
-<p>In the gateway (the container images and the jar, on Helidon Níma), each request runs start to
-finish on one virtual thread, the upstream call included. There is no reactive chain, no
-callback to register and no handoff to a worker pool. A filter is ordinary blocking code: it can
-call a database, a cache or another service directly and return when it is done, and a stack
-trace points at the line that failed. Embedded in a servlet container (<code>r7-servlet</code>), a request
-runs the same way on the container's request thread instead, so give the container virtual
-threads or size its pool for your upstream and filter latency.</p>
-<p>A filter implements the interface of the stage it works in, and each stage hands it only what
-may change at that point:</p>
-<table>
-<thead>
-<tr>
-<th>Stage</th>
-<th>Interface</th>
-<th>Can read</th>
-<th>Can change</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Client request</td>
-<td><code>ClientRequestGatewayFilter</code></td>
-<td>the request as the client sent it</td>
-<td>nothing on the request; it can answer the client itself (<code>shortCircuit</code>) or cap the body size (<code>limitRequestBody</code>)</td>
-</tr>
-<tr>
-<td>Upstream request</td>
-<td><code>UpstreamRequestGatewayFilter</code></td>
-<td>the client's request</td>
-<td>the request r7 sends upstream: path, query, headers, cookies, method; or answer the client itself</td>
-</tr>
-<tr>
-<td>Client response</td>
-<td><code>ClientResponseGatewayFilter</code></td>
-<td>the client's request, the upstream request and response</td>
-<td>the status and headers the client gets</td>
-</tr>
-<tr>
-<td>Completed</td>
-<td><code>CompletedGatewayFilter</code></td>
-<td>the whole exchange, once the response has been sent</td>
-<td>nothing that was sent</td>
-</tr>
-</tbody>
-</table>
-<p>The read-only views are separate types (<code>GatewayRequest</code>, <code>GatewayResponse</code>) from the writable
-ones (<code>MutableGatewayRequest</code>, <code>MutableGatewayResponse</code>), so the compiler enforces the table: no
-filter can change the request as the client sent it, and the journal's record of it is what
-arrived. Bodies are streamed through and are not changed by filters. A value one filter hands
-to a later one, such as an authenticated user, goes in a typed attachment
-(<code>setAttachment</code> with a <code>StateKey</code>); the exchange's attributes are for telemetry and the journal,
-and can appear in its output.</p>
-<p>One class can implement several of these interfaces when it acts in more than one stage, as the
-built-in <code>RateLimiter</code> and <code>CircuitBreaker</code> do. When each stage runs, and in which order root,
-group and route filters run in it, is in <a href="../config/#3-execution-semantics">Execution Semantics</a>.</p>
-<p>A filter that needs to know the request is being retried on a fallback route implements
-<code>FallbackAwareGatewayFilter</code>; <code>onFallback</code> is called on the request-phase filters the fallback
-inherits (the root's, the first route's group's and its own), before the fallback's own filters run. A <code>CompletedGatewayFilter</code>
-can read <code>CompletedGatewayExchange.upstreamOutcome()</code>: <code>NOT_ASKED</code>, <code>ANSWERED</code>, <code>NO_RESPONSE</code>,
-<code>BODY_FAILED</code> or <code>CLIENT_ABORTED</code>, with the time to the response head. That is what <code>CircuitBreaker</code> judges by.</p>
-<h2 id="1-implementing-a-custom-predicate">1. Implementing a Custom Predicate</h2>
-<p>A Predicate evaluates an incoming <code>GatewayRequest</code> and returns a boolean indicating whether the route should match.</p>
-<p>To create a custom predicate, you must implement the <code>GatewayPredicateFactory</code> interface. This factory handles configuration validation and instantiates the actual <code>GatewayPredicate</code>.</p>
-<p>Here is an example of a simple custom predicate that checks if a specific HTTP header is present:</p>
-<div class="language-java highlight"><pre><span></span><code><span id="True-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">package</span><span class="w"> </span><span class="nn">com.example.r7.predicates</span><span class="p">;</span>
-</span><span id="True-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
-</span><span id="True-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.api.GatewayPredicate</span><span class="p">;</span>
-</span><span id="True-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.api.GatewayRequest</span><span class="p">;</span>
-</span><span id="True-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.api.ShortInfo</span><span class="p">;</span>
-</span><span id="True-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.spi.GatewayPredicateFactory</span><span class="p">;</span>
-</span><span id="True-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.util.ValidatorUtils</span><span class="p">;</span>
-</span><span id="True-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.validation.ValidatableConfig</span><span class="p">;</span>
-</span><span id="True-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.validation.ValidationResult</span><span class="p">;</span>
-</span><span id="True-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>
-</span><span id="True-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="kd">public</span><span class="w"> </span><span class="kd">final</span><span class="w"> </span><span class="kd">class</span> <span class="nc">HasHeaderFactory</span><span class="w"> </span><span class="kd">implements</span><span class="w"> </span><span class="n">GatewayPredicateFactory</span><span class="o">&lt;</span><span class="n">HasHeaderFactory</span><span class="p">.</span><span class="na">Config</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>
-</span><span id="True-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="kd">static</span><span class="w"> </span><span class="kd">final</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">PREDICATE_NAME</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"HasHeader"</span><span class="p">;</span>
-</span><span id="True-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>
-</span><span id="True-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="w">    </span><span class="nd">@Override</span>
-</span><span id="True-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="nf">name</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-0-17"><a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">PREDICATE_NAME</span><span class="p">;</span>
-</span><span id="True-0-18"><a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-0-19"><a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>
-</span><span id="True-0-20"><a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a><span class="w">    </span><span class="nd">@Override</span>
-</span><span id="True-0-21"><a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">Class</span><span class="o">&lt;</span><span class="n">Config</span><span class="o">&gt;</span><span class="w"> </span><span class="nf">configClass</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-0-22"><a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">Config</span><span class="p">.</span><span class="na">class</span><span class="p">;</span>
-</span><span id="True-0-23"><a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-0-24"><a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a>
-</span><span id="True-0-25"><a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a><span class="w">    </span><span class="nd">@Override</span>
-</span><span id="True-0-26"><a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">GatewayPredicate</span><span class="w"> </span><span class="nf">create</span><span class="p">(</span><span class="kd">final</span><span class="w"> </span><span class="n">Config</span><span class="w"> </span><span class="n">config</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-0-27"><a id="__codelineno-0-27" name="__codelineno-0-27" href="#__codelineno-0-27"></a><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">GP</span><span class="p">(</span><span class="n">config</span><span class="p">);</span>
-</span><span id="True-0-28"><a id="__codelineno-0-28" name="__codelineno-0-28" href="#__codelineno-0-28"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-0-29"><a id="__codelineno-0-29" name="__codelineno-0-29" href="#__codelineno-0-29"></a>
-</span><span id="True-0-30"><a id="__codelineno-0-30" name="__codelineno-0-30" href="#__codelineno-0-30"></a><span class="w">    </span><span class="c1">// 1. Define the Configuration Record</span>
-</span><span id="True-0-31"><a id="__codelineno-0-31" name="__codelineno-0-31" href="#__codelineno-0-31"></a><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="kd">record</span> <span class="nc">Config</span><span class="p">(</span><span class="n">String</span><span class="w"> </span><span class="n">headerName</span><span class="p">)</span><span class="w"> </span><span class="kd">implements</span><span class="w"> </span><span class="n">ValidatableConfig</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-0-32"><a id="__codelineno-0-32" name="__codelineno-0-32" href="#__codelineno-0-32"></a><span class="w">        </span><span class="nd">@Override</span>
-</span><span id="True-0-33"><a id="__codelineno-0-33" name="__codelineno-0-33" href="#__codelineno-0-33"></a><span class="w">        </span><span class="kd">public</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="nf">validate</span><span class="p">(</span><span class="kd">final</span><span class="w"> </span><span class="n">ValidationResult</span><span class="w"> </span><span class="n">result</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-0-34"><a id="__codelineno-0-34" name="__codelineno-0-34" href="#__codelineno-0-34"></a><span class="w">            </span><span class="k">new</span><span class="w"> </span><span class="n">ValidatorUtils</span><span class="p">(</span><span class="n">result</span><span class="p">).</span><span class="na">required</span><span class="p">(</span><span class="s">"header_name"</span><span class="p">,</span><span class="w"> </span><span class="k">this</span><span class="p">.</span><span class="na">headerName</span><span class="p">());</span>
-</span><span id="True-0-35"><a id="__codelineno-0-35" name="__codelineno-0-35" href="#__codelineno-0-35"></a><span class="w">        </span><span class="p">}</span>
-</span><span id="True-0-36"><a id="__codelineno-0-36" name="__codelineno-0-36" href="#__codelineno-0-36"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-0-37"><a id="__codelineno-0-37" name="__codelineno-0-37" href="#__codelineno-0-37"></a>
-</span><span id="True-0-38"><a id="__codelineno-0-38" name="__codelineno-0-38" href="#__codelineno-0-38"></a><span class="w">    </span><span class="c1">// 2. Define the execution logic</span>
-</span><span id="True-0-39"><a id="__codelineno-0-39" name="__codelineno-0-39" href="#__codelineno-0-39"></a><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="kd">static</span><span class="w"> </span><span class="kd">final</span><span class="w"> </span><span class="kd">class</span> <span class="nc">GP</span><span class="w"> </span><span class="kd">implements</span><span class="w"> </span><span class="n">GatewayPredicate</span><span class="p">,</span><span class="w"> </span><span class="n">ShortInfo</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-0-40"><a id="__codelineno-0-40" name="__codelineno-0-40" href="#__codelineno-0-40"></a><span class="w">        </span><span class="kd">private</span><span class="w"> </span><span class="kd">final</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">headerName</span><span class="p">;</span>
-</span><span id="True-0-41"><a id="__codelineno-0-41" name="__codelineno-0-41" href="#__codelineno-0-41"></a>
-</span><span id="True-0-42"><a id="__codelineno-0-42" name="__codelineno-0-42" href="#__codelineno-0-42"></a><span class="w">        </span><span class="kd">public</span><span class="w"> </span><span class="nf">GP</span><span class="p">(</span><span class="kd">final</span><span class="w"> </span><span class="n">Config</span><span class="w"> </span><span class="n">config</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-0-43"><a id="__codelineno-0-43" name="__codelineno-0-43" href="#__codelineno-0-43"></a><span class="w">            </span><span class="k">this</span><span class="p">.</span><span class="na">headerName</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">config</span><span class="p">.</span><span class="na">headerName</span><span class="p">();</span>
-</span><span id="True-0-44"><a id="__codelineno-0-44" name="__codelineno-0-44" href="#__codelineno-0-44"></a><span class="w">        </span><span class="p">}</span>
-</span><span id="True-0-45"><a id="__codelineno-0-45" name="__codelineno-0-45" href="#__codelineno-0-45"></a>
-</span><span id="True-0-46"><a id="__codelineno-0-46" name="__codelineno-0-46" href="#__codelineno-0-46"></a><span class="w">        </span><span class="nd">@Override</span>
-</span><span id="True-0-47"><a id="__codelineno-0-47" name="__codelineno-0-47" href="#__codelineno-0-47"></a><span class="w">        </span><span class="kd">public</span><span class="w"> </span><span class="kt">boolean</span><span class="w"> </span><span class="nf">test</span><span class="p">(</span><span class="kd">final</span><span class="w"> </span><span class="n">GatewayRequest</span><span class="w"> </span><span class="n">request</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-0-48"><a id="__codelineno-0-48" name="__codelineno-0-48" href="#__codelineno-0-48"></a><span class="w">            </span><span class="kd">final</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">headerValue</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">request</span><span class="p">.</span><span class="na">headers</span><span class="p">().</span><span class="na">getFirst</span><span class="p">(</span><span class="k">this</span><span class="p">.</span><span class="na">headerName</span><span class="p">);</span>
-</span><span id="True-0-49"><a id="__codelineno-0-49" name="__codelineno-0-49" href="#__codelineno-0-49"></a><span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">headerValue</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="kc">null</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-0-50"><a id="__codelineno-0-50" name="__codelineno-0-50" href="#__codelineno-0-50"></a><span class="w">                </span><span class="k">return</span><span class="w"> </span><span class="kc">true</span><span class="p">;</span>
-</span><span id="True-0-51"><a id="__codelineno-0-51" name="__codelineno-0-51" href="#__codelineno-0-51"></a><span class="w">            </span><span class="p">}</span>
-</span><span id="True-0-52"><a id="__codelineno-0-52" name="__codelineno-0-52" href="#__codelineno-0-52"></a><span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="kc">false</span><span class="p">;</span>
-</span><span id="True-0-53"><a id="__codelineno-0-53" name="__codelineno-0-53" href="#__codelineno-0-53"></a><span class="w">        </span><span class="p">}</span>
-</span><span id="True-0-54"><a id="__codelineno-0-54" name="__codelineno-0-54" href="#__codelineno-0-54"></a>
-</span><span id="True-0-55"><a id="__codelineno-0-55" name="__codelineno-0-55" href="#__codelineno-0-55"></a><span class="w">        </span><span class="nd">@Override</span>
-</span><span id="True-0-56"><a id="__codelineno-0-56" name="__codelineno-0-56" href="#__codelineno-0-56"></a><span class="w">        </span><span class="kd">public</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="nf">name</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-0-57"><a id="__codelineno-0-57" name="__codelineno-0-57" href="#__codelineno-0-57"></a><span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="n">PREDICATE_NAME</span><span class="p">;</span>
-</span><span id="True-0-58"><a id="__codelineno-0-58" name="__codelineno-0-58" href="#__codelineno-0-58"></a><span class="w">        </span><span class="p">}</span>
-</span><span id="True-0-59"><a id="__codelineno-0-59" name="__codelineno-0-59" href="#__codelineno-0-59"></a>
-</span><span id="True-0-60"><a id="__codelineno-0-60" name="__codelineno-0-60" href="#__codelineno-0-60"></a><span class="w">        </span><span class="nd">@Override</span>
-</span><span id="True-0-61"><a id="__codelineno-0-61" name="__codelineno-0-61" href="#__codelineno-0-61"></a><span class="w">        </span><span class="kd">public</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="nf">summary</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-0-62"><a id="__codelineno-0-62" name="__codelineno-0-62" href="#__codelineno-0-62"></a><span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="n">PREDICATE_NAME</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="s">": "</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="k">this</span><span class="p">.</span><span class="na">headerName</span><span class="p">;</span>
-</span><span id="True-0-63"><a id="__codelineno-0-63" name="__codelineno-0-63" href="#__codelineno-0-63"></a><span class="w">        </span><span class="p">}</span>
-</span><span id="True-0-64"><a id="__codelineno-0-64" name="__codelineno-0-64" href="#__codelineno-0-64"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-0-65"><a id="__codelineno-0-65" name="__codelineno-0-65" href="#__codelineno-0-65"></a><span class="p">}</span>
-</span></code></pre></div>
-<p><strong>YAML Usage:</strong></p>
-<!-- docs-check: skip, the predicate and filter only exist with this page's plugin on the classpath -->
-<div class="language-yaml highlight"><pre><span></span><code><span id="True-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nt">match</span><span class="p">:</span>
-</span><span id="True-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">HasHeader</span><span class="p">:</span>
-</span><span id="True-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">      </span><span class="nt">header_name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">X-My-Custom-Header</span>
-</span></code></pre></div>
-<h3 id="the-predicate-contract">The predicate contract</h3>
-<p>r7 may test a predicate more than once per exchange, and when routes share a group, once for all of them. A predicate therefore has no side effects and gives the same answer for the same request every time: no counters, no random draws, no calls out. Sampling is <code>Sample</code>'s, a node r7 evaluates over the exchange (see <a href="../config/#sample">Sample</a>).</p>
-<p>A request predicate is always handed the request as the client sent it. A config record with a component named <code>leg</code> is refused when the gateway starts, since r7 reserves it for response predicates, as is a predicate named <code>and</code>, <code>or</code>, <code>not</code> or <code>Sample</code>.</p>
-<h3 id="response-predicates">Response predicates</h3>
-<p>A predicate that tests a response implements <code>GatewayResponsePredicate</code> (<code>boolean test(GatewayResponse response)</code>) and is created by a <code>GatewayResponsePredicateFactory</code>, with the same <code>name</code>, <code>configClass</code> and <code>create</code> as a request predicate's factory. Request and response predicates share one namespace: a name registered as both is refused when the gateway starts. A route's <code>match</code> refuses a response predicate, since no response exists when a route is chosen: <code>[routes.x.match[0].HasStatus] HasStatus tests a response, which does not exist yet when a route is chosen; use it in on_response.</code></p>
-<hr />
-<h2 id="2-implementing-a-custom-filter">2. Implementing a Custom Filter</h2>
-<p>To create a custom filter, implement <code>GatewayFilterFactory</code>. The filter it creates implements the interface of each stage it works in, from the table above.</p>
-<p>Here is an example of an advanced filter that blocks traffic based on a custom token and short-circuits the connection with a <code>403 Forbidden</code> if validation fails:</p>
-<div class="language-java highlight"><pre><span></span><code><span id="True-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">package</span><span class="w"> </span><span class="nn">com.example.r7.filters</span><span class="p">;</span>
-</span><span id="True-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
-</span><span id="True-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kn">import</span><span class="w"> </span><span class="nn">java.nio.ByteBuffer</span><span class="p">;</span>
-</span><span id="True-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="kn">import</span><span class="w"> </span><span class="nn">java.nio.charset.StandardCharsets</span><span class="p">;</span>
-</span><span id="True-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>
-</span><span id="True-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.api.ClientRequestGatewayExchange</span><span class="p">;</span>
-</span><span id="True-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.api.ClientRequestGatewayFilter</span><span class="p">;</span>
-</span><span id="True-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.api.ShortInfo</span><span class="p">;</span>
-</span><span id="True-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.spi.FilterCreationContext</span><span class="p">;</span>
-</span><span id="True-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.spi.GatewayFilterFactory</span><span class="p">;</span>
-</span><span id="True-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.util.ShortCircuitGatewayResponse</span><span class="p">;</span>
-</span><span id="True-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.util.ValidatorUtils</span><span class="p">;</span>
-</span><span id="True-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.util.constants.HttpStatuses</span><span class="p">;</span>
-</span><span id="True-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.util.constants.MediaTypes</span><span class="p">;</span>
-</span><span id="True-2-15"><a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.validation.ValidatableConfig</span><span class="p">;</span>
-</span><span id="True-2-16"><a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.validation.ValidationResult</span><span class="p">;</span>
-</span><span id="True-2-17"><a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a>
-</span><span id="True-2-18"><a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a><span class="kd">public</span><span class="w"> </span><span class="kd">final</span><span class="w"> </span><span class="kd">class</span> <span class="nc">BlockTokenFilterFactory</span><span class="w"> </span><span class="kd">implements</span><span class="w"> </span><span class="n">GatewayFilterFactory</span><span class="o">&lt;</span><span class="n">BlockTokenFilterFactory</span><span class="p">.</span><span class="na">Config</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-2-19"><a id="__codelineno-2-19" name="__codelineno-2-19" href="#__codelineno-2-19"></a>
-</span><span id="True-2-20"><a id="__codelineno-2-20" name="__codelineno-2-20" href="#__codelineno-2-20"></a><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="kd">static</span><span class="w"> </span><span class="kd">final</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">FILTER_NAME</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"BlockToken"</span><span class="p">;</span>
-</span><span id="True-2-21"><a id="__codelineno-2-21" name="__codelineno-2-21" href="#__codelineno-2-21"></a><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="kd">static</span><span class="w"> </span><span class="kd">final</span><span class="w"> </span><span class="kt">byte</span><span class="o">[]</span><span class="w"> </span><span class="n">REJECT_PAYLOAD</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"Access Denied"</span><span class="p">.</span><span class="na">getBytes</span><span class="p">(</span><span class="n">StandardCharsets</span><span class="p">.</span><span class="na">UTF_8</span><span class="p">);</span>
-</span><span id="True-2-22"><a id="__codelineno-2-22" name="__codelineno-2-22" href="#__codelineno-2-22"></a>
-</span><span id="True-2-23"><a id="__codelineno-2-23" name="__codelineno-2-23" href="#__codelineno-2-23"></a><span class="w">    </span><span class="nd">@Override</span>
-</span><span id="True-2-24"><a id="__codelineno-2-24" name="__codelineno-2-24" href="#__codelineno-2-24"></a><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="nf">name</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-2-25"><a id="__codelineno-2-25" name="__codelineno-2-25" href="#__codelineno-2-25"></a><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">FILTER_NAME</span><span class="p">;</span>
-</span><span id="True-2-26"><a id="__codelineno-2-26" name="__codelineno-2-26" href="#__codelineno-2-26"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-2-27"><a id="__codelineno-2-27" name="__codelineno-2-27" href="#__codelineno-2-27"></a>
-</span><span id="True-2-28"><a id="__codelineno-2-28" name="__codelineno-2-28" href="#__codelineno-2-28"></a><span class="w">    </span><span class="nd">@Override</span>
-</span><span id="True-2-29"><a id="__codelineno-2-29" name="__codelineno-2-29" href="#__codelineno-2-29"></a><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">Class</span><span class="o">&lt;</span><span class="n">Config</span><span class="o">&gt;</span><span class="w"> </span><span class="nf">configClass</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-2-30"><a id="__codelineno-2-30" name="__codelineno-2-30" href="#__codelineno-2-30"></a><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">Config</span><span class="p">.</span><span class="na">class</span><span class="p">;</span>
-</span><span id="True-2-31"><a id="__codelineno-2-31" name="__codelineno-2-31" href="#__codelineno-2-31"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-2-32"><a id="__codelineno-2-32" name="__codelineno-2-32" href="#__codelineno-2-32"></a>
-</span><span id="True-2-33"><a id="__codelineno-2-33" name="__codelineno-2-33" href="#__codelineno-2-33"></a><span class="w">    </span><span class="nd">@Override</span>
-</span><span id="True-2-34"><a id="__codelineno-2-34" name="__codelineno-2-34" href="#__codelineno-2-34"></a><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">ClientRequestGatewayFilter</span><span class="w"> </span><span class="nf">create</span><span class="p">(</span><span class="kd">final</span><span class="w"> </span><span class="n">Config</span><span class="w"> </span><span class="n">config</span><span class="p">,</span><span class="w"> </span><span class="kd">final</span><span class="w"> </span><span class="n">FilterCreationContext</span><span class="w"> </span><span class="n">filterCreationContext</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-2-35"><a id="__codelineno-2-35" name="__codelineno-2-35" href="#__codelineno-2-35"></a><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">GF</span><span class="p">(</span><span class="n">config</span><span class="p">);</span>
-</span><span id="True-2-36"><a id="__codelineno-2-36" name="__codelineno-2-36" href="#__codelineno-2-36"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-2-37"><a id="__codelineno-2-37" name="__codelineno-2-37" href="#__codelineno-2-37"></a>
-</span><span id="True-2-38"><a id="__codelineno-2-38" name="__codelineno-2-38" href="#__codelineno-2-38"></a><span class="w">    </span><span class="c1">// 1. Configuration</span>
-</span><span id="True-2-39"><a id="__codelineno-2-39" name="__codelineno-2-39" href="#__codelineno-2-39"></a><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="kd">record</span> <span class="nc">Config</span><span class="p">(</span><span class="n">String</span><span class="w"> </span><span class="n">tokenHeader</span><span class="p">,</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">blockedToken</span><span class="p">)</span><span class="w"> </span><span class="kd">implements</span><span class="w"> </span><span class="n">ValidatableConfig</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-2-40"><a id="__codelineno-2-40" name="__codelineno-2-40" href="#__codelineno-2-40"></a><span class="w">        </span><span class="nd">@Override</span>
-</span><span id="True-2-41"><a id="__codelineno-2-41" name="__codelineno-2-41" href="#__codelineno-2-41"></a><span class="w">        </span><span class="kd">public</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="nf">validate</span><span class="p">(</span><span class="kd">final</span><span class="w"> </span><span class="n">ValidationResult</span><span class="w"> </span><span class="n">result</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-2-42"><a id="__codelineno-2-42" name="__codelineno-2-42" href="#__codelineno-2-42"></a><span class="w">            </span><span class="k">new</span><span class="w"> </span><span class="n">ValidatorUtils</span><span class="p">(</span><span class="n">result</span><span class="p">)</span>
-</span><span id="True-2-43"><a id="__codelineno-2-43" name="__codelineno-2-43" href="#__codelineno-2-43"></a><span class="w">                    </span><span class="p">.</span><span class="na">required</span><span class="p">(</span><span class="s">"token_header"</span><span class="p">,</span><span class="w"> </span><span class="k">this</span><span class="p">.</span><span class="na">tokenHeader</span><span class="p">())</span>
-</span><span id="True-2-44"><a id="__codelineno-2-44" name="__codelineno-2-44" href="#__codelineno-2-44"></a><span class="w">                    </span><span class="p">.</span><span class="na">required</span><span class="p">(</span><span class="s">"blocked_token"</span><span class="p">,</span><span class="w"> </span><span class="k">this</span><span class="p">.</span><span class="na">blockedToken</span><span class="p">());</span>
-</span><span id="True-2-45"><a id="__codelineno-2-45" name="__codelineno-2-45" href="#__codelineno-2-45"></a><span class="w">        </span><span class="p">}</span>
-</span><span id="True-2-46"><a id="__codelineno-2-46" name="__codelineno-2-46" href="#__codelineno-2-46"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-2-47"><a id="__codelineno-2-47" name="__codelineno-2-47" href="#__codelineno-2-47"></a>
-</span><span id="True-2-48"><a id="__codelineno-2-48" name="__codelineno-2-48" href="#__codelineno-2-48"></a><span class="w">    </span><span class="c1">// 2. Execution Logic</span>
-</span><span id="True-2-49"><a id="__codelineno-2-49" name="__codelineno-2-49" href="#__codelineno-2-49"></a><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="kd">static</span><span class="w"> </span><span class="kd">final</span><span class="w"> </span><span class="kd">class</span> <span class="nc">GF</span><span class="w"> </span><span class="kd">implements</span><span class="w"> </span><span class="n">ClientRequestGatewayFilter</span><span class="p">,</span><span class="w"> </span><span class="n">ShortInfo</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-2-50"><a id="__codelineno-2-50" name="__codelineno-2-50" href="#__codelineno-2-50"></a><span class="w">        </span><span class="kd">private</span><span class="w"> </span><span class="kd">final</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">tokenHeader</span><span class="p">;</span>
-</span><span id="True-2-51"><a id="__codelineno-2-51" name="__codelineno-2-51" href="#__codelineno-2-51"></a><span class="w">        </span><span class="kd">private</span><span class="w"> </span><span class="kd">final</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">blockedToken</span><span class="p">;</span>
-</span><span id="True-2-52"><a id="__codelineno-2-52" name="__codelineno-2-52" href="#__codelineno-2-52"></a>
-</span><span id="True-2-53"><a id="__codelineno-2-53" name="__codelineno-2-53" href="#__codelineno-2-53"></a><span class="w">        </span><span class="kd">public</span><span class="w"> </span><span class="nf">GF</span><span class="p">(</span><span class="kd">final</span><span class="w"> </span><span class="n">Config</span><span class="w"> </span><span class="n">config</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-2-54"><a id="__codelineno-2-54" name="__codelineno-2-54" href="#__codelineno-2-54"></a><span class="w">            </span><span class="k">this</span><span class="p">.</span><span class="na">tokenHeader</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">config</span><span class="p">.</span><span class="na">tokenHeader</span><span class="p">();</span>
-</span><span id="True-2-55"><a id="__codelineno-2-55" name="__codelineno-2-55" href="#__codelineno-2-55"></a><span class="w">            </span><span class="k">this</span><span class="p">.</span><span class="na">blockedToken</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">config</span><span class="p">.</span><span class="na">blockedToken</span><span class="p">();</span>
-</span><span id="True-2-56"><a id="__codelineno-2-56" name="__codelineno-2-56" href="#__codelineno-2-56"></a><span class="w">        </span><span class="p">}</span>
-</span><span id="True-2-57"><a id="__codelineno-2-57" name="__codelineno-2-57" href="#__codelineno-2-57"></a>
-</span><span id="True-2-58"><a id="__codelineno-2-58" name="__codelineno-2-58" href="#__codelineno-2-58"></a><span class="w">        </span><span class="nd">@Override</span>
-</span><span id="True-2-59"><a id="__codelineno-2-59" name="__codelineno-2-59" href="#__codelineno-2-59"></a><span class="w">        </span><span class="kd">public</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="nf">onClientRequest</span><span class="p">(</span><span class="kd">final</span><span class="w"> </span><span class="n">ClientRequestGatewayExchange</span><span class="w"> </span><span class="n">exchange</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-2-60"><a id="__codelineno-2-60" name="__codelineno-2-60" href="#__codelineno-2-60"></a><span class="w">            </span><span class="kd">final</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">incomingToken</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">exchange</span><span class="p">.</span><span class="na">clientRequest</span><span class="p">().</span><span class="na">headers</span><span class="p">().</span><span class="na">getFirst</span><span class="p">(</span><span class="k">this</span><span class="p">.</span><span class="na">tokenHeader</span><span class="p">);</span>
-</span><span id="True-2-61"><a id="__codelineno-2-61" name="__codelineno-2-61" href="#__codelineno-2-61"></a>
-</span><span id="True-2-62"><a id="__codelineno-2-62" name="__codelineno-2-62" href="#__codelineno-2-62"></a><span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">incomingToken</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="kc">null</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-2-63"><a id="__codelineno-2-63" name="__codelineno-2-63" href="#__codelineno-2-63"></a><span class="w">                </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">incomingToken</span><span class="p">.</span><span class="na">toString</span><span class="p">().</span><span class="na">equals</span><span class="p">(</span><span class="k">this</span><span class="p">.</span><span class="na">blockedToken</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-2-64"><a id="__codelineno-2-64" name="__codelineno-2-64" href="#__codelineno-2-64"></a><span class="w">                    </span><span class="c1">// Short-circuit the request immediately. Do not route upstream.</span>
-</span><span id="True-2-65"><a id="__codelineno-2-65" name="__codelineno-2-65" href="#__codelineno-2-65"></a><span class="w">                    </span><span class="n">exchange</span><span class="p">.</span><span class="na">shortCircuit</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="n">ShortCircuitGatewayResponse</span><span class="p">(</span>
-</span><span id="True-2-66"><a id="__codelineno-2-66" name="__codelineno-2-66" href="#__codelineno-2-66"></a><span class="w">                            </span><span class="n">HttpStatuses</span><span class="p">.</span><span class="na">FORBIDDEN</span><span class="p">,</span>
-</span><span id="True-2-67"><a id="__codelineno-2-67" name="__codelineno-2-67" href="#__codelineno-2-67"></a><span class="w">                            </span><span class="n">MediaTypes</span><span class="p">.</span><span class="na">TEXT_PLAIN_UTF8</span><span class="p">,</span>
-</span><span id="True-2-68"><a id="__codelineno-2-68" name="__codelineno-2-68" href="#__codelineno-2-68"></a><span class="w">                            </span><span class="n">ByteBuffer</span><span class="p">.</span><span class="na">wrap</span><span class="p">(</span><span class="n">REJECT_PAYLOAD</span><span class="p">)</span>
-</span><span id="True-2-69"><a id="__codelineno-2-69" name="__codelineno-2-69" href="#__codelineno-2-69"></a><span class="w">                    </span><span class="p">));</span>
-</span><span id="True-2-70"><a id="__codelineno-2-70" name="__codelineno-2-70" href="#__codelineno-2-70"></a><span class="w">                </span><span class="p">}</span>
-</span><span id="True-2-71"><a id="__codelineno-2-71" name="__codelineno-2-71" href="#__codelineno-2-71"></a><span class="w">            </span><span class="p">}</span>
-</span><span id="True-2-72"><a id="__codelineno-2-72" name="__codelineno-2-72" href="#__codelineno-2-72"></a><span class="w">        </span><span class="p">}</span>
-</span><span id="True-2-73"><a id="__codelineno-2-73" name="__codelineno-2-73" href="#__codelineno-2-73"></a>
-</span><span id="True-2-74"><a id="__codelineno-2-74" name="__codelineno-2-74" href="#__codelineno-2-74"></a><span class="w">        </span><span class="nd">@Override</span>
-</span><span id="True-2-75"><a id="__codelineno-2-75" name="__codelineno-2-75" href="#__codelineno-2-75"></a><span class="w">        </span><span class="kd">public</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="nf">name</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-2-76"><a id="__codelineno-2-76" name="__codelineno-2-76" href="#__codelineno-2-76"></a><span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="n">FILTER_NAME</span><span class="p">;</span>
-</span><span id="True-2-77"><a id="__codelineno-2-77" name="__codelineno-2-77" href="#__codelineno-2-77"></a><span class="w">        </span><span class="p">}</span>
-</span><span id="True-2-78"><a id="__codelineno-2-78" name="__codelineno-2-78" href="#__codelineno-2-78"></a>
-</span><span id="True-2-79"><a id="__codelineno-2-79" name="__codelineno-2-79" href="#__codelineno-2-79"></a><span class="w">        </span><span class="nd">@Override</span>
-</span><span id="True-2-80"><a id="__codelineno-2-80" name="__codelineno-2-80" href="#__codelineno-2-80"></a><span class="w">        </span><span class="kd">public</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="nf">summary</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-2-81"><a id="__codelineno-2-81" name="__codelineno-2-81" href="#__codelineno-2-81"></a><span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="n">FILTER_NAME</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="s">" blocking "</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="k">this</span><span class="p">.</span><span class="na">blockedToken</span><span class="p">;</span>
-</span><span id="True-2-82"><a id="__codelineno-2-82" name="__codelineno-2-82" href="#__codelineno-2-82"></a><span class="w">        </span><span class="p">}</span>
-</span><span id="True-2-83"><a id="__codelineno-2-83" name="__codelineno-2-83" href="#__codelineno-2-83"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-2-84"><a id="__codelineno-2-84" name="__codelineno-2-84" href="#__codelineno-2-84"></a><span class="p">}</span>
-</span></code></pre></div>
-<p><strong>YAML Usage:</strong></p>
-<!-- docs-check: skip, the predicate and filter only exist with this page's plugin on the classpath -->
-<div class="language-yaml highlight"><pre><span></span><code><span id="True-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">filters</span><span class="p">:</span>
-</span><span id="True-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">BlockToken</span><span class="p">:</span>
-</span><span id="True-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">      </span><span class="nt">token_header</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">X-Security-Token</span>
-</span><span id="True-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">      </span><span class="nt">blocked_token</span><span class="p">:</span><span class="w"> </span><span class="s">"malicious-token-123"</span>
-</span></code></pre></div>
-<h3 id="where-a-filter-may-be-declared">Where a filter may be declared</h3>
-<p>A filter declared in the root's or a group's <code>filters</code> is one instance for every route beneath it. When that is wrong for your filter, because its state belongs to one upstream as a <code>CircuitBreaker</code>'s does, override <code>levels()</code> on the factory:</p>
-<div class="language-java highlight"><pre><span></span><code><span id="True-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nd">@Override</span>
-</span><span id="True-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kd">public</span><span class="w"> </span><span class="n">Set</span><span class="o">&lt;</span><span class="n">DeclarationLevel</span><span class="o">&gt;</span><span class="w"> </span><span class="nf">levels</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">Set</span><span class="p">.</span><span class="na">of</span><span class="p">(</span><span class="n">DeclarationLevel</span><span class="p">.</span><span class="na">ROUTE</span><span class="p">);</span>
-</span><span id="True-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="p">}</span>
-</span></code></pre></div>
-<p>The routes then refuse to load with it anywhere else (<code>[filters[0]] BlockToken can be declared on a route only, not on the root.</code>). Left out, a filter may be declared on every level.</p>
-<h3 id="reporting-a-filters-status">Reporting a filter's status</h3>
-<p>A filter that keeps state an operator should see, such as a breaker that trips or a quota that runs out, can implement <code>StatusReporting</code>. Its status then shows on the dashboard, in the management JSON and as the <code>r7_component_health</code> and <code>r7_component_value</code> metrics (see <a href="../config/#management-configuration-management">Management Configuration</a>).</p>
-<div class="language-java highlight"><pre><span></span><code><span id="True-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">java.util.Map</span><span class="p">;</span>
-</span><span id="True-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">java.util.concurrent.atomic.LongAdder</span><span class="p">;</span>
-</span><span id="True-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
-</span><span id="True-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.api.ComponentStatus</span><span class="p">;</span>
-</span><span id="True-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="kn">import</span><span class="w"> </span><span class="nn">com.ethlo.r7.api.StatusReporting</span><span class="p">;</span>
-</span><span id="True-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>
-</span><span id="True-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="kd">private</span><span class="w"> </span><span class="kd">static</span><span class="w"> </span><span class="kd">final</span><span class="w"> </span><span class="kd">class</span> <span class="nc">QuotaFilter</span><span class="w"> </span><span class="kd">implements</span><span class="w"> </span><span class="n">ClientRequestGatewayFilter</span><span class="p">,</span><span class="w"> </span><span class="n">ShortInfo</span><span class="p">,</span><span class="w"> </span><span class="n">StatusReporting</span>
-</span><span id="True-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="p">{</span>
-</span><span id="True-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="kd">final</span><span class="w"> </span><span class="n">LongAdder</span><span class="w"> </span><span class="n">refused</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">LongAdder</span><span class="p">();</span>
-</span><span id="True-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="kd">volatile</span><span class="w"> </span><span class="kt">boolean</span><span class="w"> </span><span class="n">exhausted</span><span class="p">;</span>
-</span><span id="True-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>
-</span><span id="True-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a><span class="w">    </span><span class="c1">// onClientRequest, name() and summary() as above</span>
-</span><span id="True-5-13"><a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a>
-</span><span id="True-5-14"><a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a><span class="w">    </span><span class="nd">@Override</span>
-</span><span id="True-5-15"><a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">ComponentStatus</span><span class="w"> </span><span class="nf">status</span><span class="p">()</span>
-</span><span id="True-5-16"><a id="__codelineno-5-16" name="__codelineno-5-16" href="#__codelineno-5-16"></a><span class="w">    </span><span class="p">{</span>
-</span><span id="True-5-17"><a id="__codelineno-5-17" name="__codelineno-5-17" href="#__codelineno-5-17"></a><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">ComponentStatus</span><span class="p">(</span>
-</span><span id="True-5-18"><a id="__codelineno-5-18" name="__codelineno-5-18" href="#__codelineno-5-18"></a><span class="w">                </span><span class="n">exhausted</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">ComponentStatus</span><span class="p">.</span><span class="na">Health</span><span class="p">.</span><span class="na">ERROR</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">ComponentStatus</span><span class="p">.</span><span class="na">Health</span><span class="p">.</span><span class="na">OK</span><span class="p">,</span>
-</span><span id="True-5-19"><a id="__codelineno-5-19" name="__codelineno-5-19" href="#__codelineno-5-19"></a><span class="w">                </span><span class="n">exhausted</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">"Quota used up until midnight"</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
-</span><span id="True-5-20"><a id="__codelineno-5-20" name="__codelineno-5-20" href="#__codelineno-5-20"></a><span class="w">                </span><span class="n">Map</span><span class="p">.</span><span class="na">of</span><span class="p">(</span><span class="s">"refused_requests"</span><span class="p">,</span><span class="w"> </span><span class="n">refused</span><span class="p">.</span><span class="na">sum</span><span class="p">()));</span>
-</span><span id="True-5-21"><a id="__codelineno-5-21" name="__codelineno-5-21" href="#__codelineno-5-21"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-5-22"><a id="__codelineno-5-22" name="__codelineno-5-22" href="#__codelineno-5-22"></a><span class="p">}</span>
-</span></code></pre></div>
-<p><code>status()</code> is called every 2 seconds from the management snapshot, never on a request, and must not block: read the state the filter already keeps. Health is <code>OK</code>, <code>WARN</code> or <code>ERROR</code>; the detail is a short line for the dashboard, never a metric. Value names are lower-case <code>snake_case</code>, and each becomes a series, so a name must never carry data such as a client address. A <code>status()</code> that throws is reported as <code>ERROR</code> with the exception as its detail.</p>
-<hr />
-<h2 id="3-registering-the-extensions-serviceloader-spi">3. Registering the Extensions (ServiceLoader SPI)</h2>
-<p>For the r7 engine to discover your custom implementations, you must declare them in the <code>META-INF/services</code> directory of your compiled JAR file. The filename must exactly match the fully qualified name of the SPI interface, and the content must be the fully qualified name of your implementation class.</p>
-<p><strong>File 1: Predicate Registration</strong>
-Create the file: <code>src/main/resources/META-INF/services/com.ethlo.r7.spi.GatewayPredicateFactory</code></p>
-<p><strong>Content:</strong></p>
-<div class="language-text highlight"><pre><span></span><code><span id="True-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>com.example.r7.predicates.HasHeaderFactory
-</span></code></pre></div>
-<p>A response predicate's factory is listed in <code>META-INF/services/com.ethlo.r7.spi.GatewayResponsePredicateFactory</code> instead.</p>
-<p><strong>File 2: Filter Registration</strong>
-Create the file: <code>src/main/resources/META-INF/services/com.ethlo.r7.spi.GatewayFilterFactory</code></p>
-<p><strong>Content:</strong></p>
-<div class="language-text highlight"><pre><span></span><code><span id="True-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>com.example.r7.filters.BlockTokenFilterFactory
-</span></code></pre></div>
-<hr />
-<h2 id="4-packaging-and-deployment">4. Packaging and Deployment</h2>
-<p>Once your code is written and registered via the SPI files, compile it into a standard Java JAR file (e.g., <code>my-custom-r7-extensions-1.0.jar</code>).</p>
-<p>r7 finds extensions in its plugins directory: <code>plugins/</code> in the working directory, or the directory
-<code>R7_PLUGINS_DIR</code> names. A plugin is a directory in it, holding the plugin's jar and the libraries
-the plugin brings. Jars directly in <code>plugins/</code> count as one more plugin. A missing directory means
-no extensions, and one that exists but cannot be read stops the start.</p>
-<div class="language-text highlight"><pre><span></span><code><span id="True-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>plugins/
-</span><span id="True-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>  auth/auth-plugin-1.2.jar            # one directory per plugin
-</span><span id="True-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>  auth/some-library-4.0.jar           # a library only the auth plugin uses
-</span><span id="True-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>  geo/geo-plugin-2.0.jar
-</span><span id="True-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>  my-custom-r7-extensions-1.0.jar     # jars directly in plugins/ share a plugin
-</span></code></pre></div>
-<p>Each plugin runs in a class loader of its own. Two plugins can carry different versions of the same
-library and cannot see each other's classes, and there is no need to build an uber-jar. The loader
-is parent-first: the r7 API and the gateway's own libraries are the gateway's, so a plugin cannot
-replace them.</p>
-<p>A plugin is code the gateway runs with all of its own rights: it sees every request, every
-header and the journal. Treat the plugins directory like the gateway's own binaries: owned by
-another user than the one the gateway runs as, and read-only to it, as the <code>:ro</code> mounts below are.</p>
-<h3 id="docker-compose-example">Docker Compose Example</h3>
-<p>The image reads <code>/app/plugins</code>, so mounting your jars there is all it takes, and the image's AOT
-cache applies as it is.</p>
-<div class="language-yaml highlight"><span class="filename">docker-compose.yaml</span><pre><span></span><code><span id="True-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="nt">services</span><span class="p">:</span>
-</span><span id="True-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span><span class="nt">r7-api</span><span class="p">:</span>
-</span><span id="True-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ghcr.io/ethlo/r7-gateway:1.0.0-beta.2</span>
-</span><span id="True-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">    </span><span class="nt">container_name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ethlo-r7-gateway</span>
-</span><span id="True-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="w">    </span><span class="nt">ports</span><span class="p">:</span>
-</span><span id="True-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"9999:8888"</span>
-</span><span id="True-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
-</span><span id="True-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./config:/app/config:ro</span>
-</span><span id="True-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./plugins:/app/plugins:ro</span><span class="w">   </span><span class="c1"># your extension jars</span>
-</span></code></pre></div>
-<p>With <code>docker run</code>, add <code>-v "$PWD/plugins:/app/plugins:ro"</code>.</p>
-<p>Mount a directory per plugin to take each one from a source of its own, such as an image that holds
-only the plugin's jars:</p>
-<div class="language-yaml highlight"><span class="filename">docker-compose.yaml</span><pre><span></span><code><span id="True-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
-</span><span id="True-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> type</span><span class="p">:</span><span class="w"> </span><span class="nv">image</span><span class="p p-Indicator">,</span><span class="nt"> source</span><span class="p">:</span><span class="w"> </span><span class="nv">ghcr.io/you/auth-plugin</span><span class="p p-Indicator">:</span><span class="nv">1.2</span><span class="p p-Indicator">,</span><span class="nt"> target</span><span class="p">:</span><span class="w"> </span><span class="nv">/app/plugins/auth</span><span class="p p-Indicator">,</span><span class="nt"> read_only</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="w"> </span><span class="p p-Indicator">}</span>
-</span><span id="True-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> type</span><span class="p">:</span><span class="w"> </span><span class="nv">image</span><span class="p p-Indicator">,</span><span class="nt"> source</span><span class="p">:</span><span class="w"> </span><span class="nv">ghcr.io/you/geo-plugin</span><span class="p p-Indicator">:</span><span class="nv">2.0</span><span class="p p-Indicator">,</span><span class="nt"> target</span><span class="p">:</span><span class="w"> </span><span class="nv">/app/plugins/geo</span><span class="p p-Indicator">,</span><span class="nt"> read_only</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="w"> </span><span class="p p-Indicator">}</span>
-</span></code></pre></div>
-<p>The gateway will boot, the ServiceLoader will scan the plugins directory, and your custom YAML keys (<code>HasHeader</code> and <code>BlockToken</code>) will be fully operational alongside the native r7 filters.</p>
-<hr />
-<h2 id="5-the-rust-gateway">5. The Rust Gateway</h2>
-<p>The Rust gateway, published as <code>ghcr.io/ethlo/r7:main</code>, runs the
-same <code>routes.yaml</code> and has the same stages, but a program in Rust loads no code at run time. An
-extension is a crate, compiled into a gateway of your own; the builder image does that without a
-Rust toolchain on your machine.</p>
+<p>The gateway runs one worker thread per core, and a connection stays on the worker that accepted
+it: each of its requests runs there start to finish, the upstream call included. Every stage is
+a method of the filter, and each stage hands it only what may change at that point, so no filter
+can change the request as the client sent it, and the journal's record of it is what arrived.
+Bodies are streamed through and are not changed by filters. When each stage runs, and in which
+order root, group and route filters run in it, is in
+<a href="../config/#3-execution-semantics">Execution Semantics</a>.</p>
+<h2 id="writing-a-plug-in">Writing a plug-in</h2>
 <p>Start in an empty folder: the builder image writes a plug-in crate with a filter and its tests,
 <code>plugins.toml</code>, a Dockerfile, a route to try it on, and an <code>AGENTS.md</code> with the rules below for you
 and your coding agent.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="True-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--user<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="s2">:</span><span class="k">$(</span>id<span class="w"> </span>-g<span class="k">)</span><span class="s2">"</span><span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/plugins"</span><span class="w"> </span>ghcr.io/ethlo/r7-builder:main<span class="w"> </span>r7-build<span class="w"> </span>new<span class="w"> </span>tenant-gate
-</span><span id="True-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>docker<span class="w"> </span>build<span class="w"> </span>--target<span class="w"> </span><span class="nb">test</span><span class="w"> </span>--output<span class="w"> </span><span class="nv">type</span><span class="o">=</span>cacheonly<span class="w"> </span>.<span class="w">    </span><span class="c1"># its tests</span>
-</span><span id="True-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span>my-r7<span class="w"> </span>.<span class="w">          </span><span class="c1"># the image</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="True-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--user<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="s2">:</span><span class="k">$(</span>id<span class="w"> </span>-g<span class="k">)</span><span class="s2">"</span><span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/plugins"</span><span class="w"> </span>ghcr.io/ethlo/r7-builder:1.0.0-beta.3<span class="w"> </span>r7-build<span class="w"> </span>new<span class="w"> </span>tenant-gate
+</span><span id="True-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>docker<span class="w"> </span>build<span class="w"> </span>--target<span class="w"> </span><span class="nb">test</span><span class="w"> </span>--output<span class="w"> </span><span class="nv">type</span><span class="o">=</span>cacheonly<span class="w"> </span>.<span class="w">    </span><span class="c1"># its tests</span>
+</span><span id="True-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span>my-r7<span class="w"> </span>.<span class="w">          </span><span class="c1"># the image</span>
 </span></code></pre></div>
 <p>Every type and method is in the <a href="https://r7.ethlo.com/rust/api/r7/">reference of the <code>r7</code> crate</a>,
 built from the source on each change. A filter implements <code>Filter</code>, and of its stages those it works in:</p>
@@ -1449,40 +977,40 @@ built from the source on each change. A filter implements <code>Filter</code>, a
 </tr>
 </tbody>
 </table>
-<div class="language-rust highlight"><span class="filename">src/lib.rs</span><pre><span></span><code><span id="True-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="k">use</span><span class="w"> </span><span class="n">r7</span><span class="p">::{</span><span class="n">Answer</span><span class="p">,</span><span class="w"> </span><span class="n">ClientRequest</span><span class="p">,</span><span class="w"> </span><span class="n">Filter</span><span class="p">,</span><span class="w"> </span><span class="n">Gateway</span><span class="p">};</span>
-</span><span id="True-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="k">use</span><span class="w"> </span><span class="n">serde</span><span class="p">::</span><span class="n">Deserialize</span><span class="p">;</span>
-</span><span id="True-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>
-</span><span id="True-12-4"><a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="sd">/// What the builder calls: everything this crate adds</span>
-</span><span id="True-12-5"><a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="k">pub</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">register</span><span class="p">(</span><span class="n">gateway</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="nc">mut</span><span class="w"> </span><span class="n">Gateway</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-12-6"><a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="w">    </span><span class="n">gateway</span><span class="p">.</span><span class="n">filter</span><span class="p">::</span><span class="o">&lt;</span><span class="n">BlockToken</span><span class="o">&gt;</span><span class="p">();</span>
-</span><span id="True-12-7"><a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a><span class="p">}</span>
-</span><span id="True-12-8"><a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a>
-</span><span id="True-12-9"><a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a><span class="k">pub</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">BlockToken</span><span class="p">(</span><span class="n">BlockTokenConfig</span><span class="p">);</span>
-</span><span id="True-12-10"><a id="__codelineno-12-10" name="__codelineno-12-10" href="#__codelineno-12-10"></a>
-</span><span id="True-12-11"><a id="__codelineno-12-11" name="__codelineno-12-11" href="#__codelineno-12-11"></a><span class="cp">#[derive(Deserialize)]</span>
-</span><span id="True-12-12"><a id="__codelineno-12-12" name="__codelineno-12-12" href="#__codelineno-12-12"></a><span class="k">pub</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">BlockTokenConfig</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-12-13"><a id="__codelineno-12-13" name="__codelineno-12-13" href="#__codelineno-12-13"></a><span class="w">    </span><span class="n">token_header</span><span class="p">:</span><span class="w"> </span><span class="nb">String</span><span class="p">,</span>
-</span><span id="True-12-14"><a id="__codelineno-12-14" name="__codelineno-12-14" href="#__codelineno-12-14"></a><span class="w">    </span><span class="n">blocked_token</span><span class="p">:</span><span class="w"> </span><span class="nb">String</span><span class="p">,</span>
-</span><span id="True-12-15"><a id="__codelineno-12-15" name="__codelineno-12-15" href="#__codelineno-12-15"></a><span class="p">}</span>
-</span><span id="True-12-16"><a id="__codelineno-12-16" name="__codelineno-12-16" href="#__codelineno-12-16"></a>
-</span><span id="True-12-17"><a id="__codelineno-12-17" name="__codelineno-12-17" href="#__codelineno-12-17"></a><span class="k">impl</span><span class="w"> </span><span class="n">Filter</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">BlockToken</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-12-18"><a id="__codelineno-12-18" name="__codelineno-12-18" href="#__codelineno-12-18"></a><span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="n">NAME</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="o">'</span><span class="nb">static</span><span class="w"> </span><span class="kt">str</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"BlockToken"</span><span class="p">;</span>
-</span><span id="True-12-19"><a id="__codelineno-12-19" name="__codelineno-12-19" href="#__codelineno-12-19"></a><span class="w">    </span><span class="k">type</span><span class="w"> </span><span class="nc">Config</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">BlockTokenConfig</span><span class="p">;</span>
-</span><span id="True-12-20"><a id="__codelineno-12-20" name="__codelineno-12-20" href="#__codelineno-12-20"></a>
-</span><span id="True-12-21"><a id="__codelineno-12-21" name="__codelineno-12-21" href="#__codelineno-12-21"></a><span class="w">    </span><span class="k">fn</span><span class="w"> </span><span class="nf">new</span><span class="p">(</span><span class="n">config</span><span class="p">:</span><span class="w"> </span><span class="nc">BlockTokenConfig</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="bp">Self</span><span class="p">,</span><span class="w"> </span><span class="nb">String</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-12-22"><a id="__codelineno-12-22" name="__codelineno-12-22" href="#__codelineno-12-22"></a><span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="n">config</span><span class="p">.</span><span class="n">blocked_token</span><span class="p">.</span><span class="n">is_empty</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-12-23"><a id="__codelineno-12-23" name="__codelineno-12-23" href="#__codelineno-12-23"></a><span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="nb">Err</span><span class="p">(</span><span class="s">"blocked_token must not be empty"</span><span class="p">.</span><span class="n">to_owned</span><span class="p">());</span>
-</span><span id="True-12-24"><a id="__codelineno-12-24" name="__codelineno-12-24" href="#__codelineno-12-24"></a><span class="w">        </span><span class="p">}</span>
-</span><span id="True-12-25"><a id="__codelineno-12-25" name="__codelineno-12-25" href="#__codelineno-12-25"></a><span class="w">        </span><span class="nb">Ok</span><span class="p">(</span><span class="bp">Self</span><span class="p">(</span><span class="n">config</span><span class="p">))</span>
-</span><span id="True-12-26"><a id="__codelineno-12-26" name="__codelineno-12-26" href="#__codelineno-12-26"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-12-27"><a id="__codelineno-12-27" name="__codelineno-12-27" href="#__codelineno-12-27"></a>
-</span><span id="True-12-28"><a id="__codelineno-12-28" name="__codelineno-12-28" href="#__codelineno-12-28"></a><span class="w">    </span><span class="k">async</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">on_client_request</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">,</span><span class="w"> </span><span class="n">exchange</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="nc">mut</span><span class="w"> </span><span class="n">ClientRequest</span><span class="o">&lt;'</span><span class="nb">_</span><span class="o">&gt;</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="p">(),</span><span class="w"> </span><span class="n">Answer</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-12-29"><a id="__codelineno-12-29" name="__codelineno-12-29" href="#__codelineno-12-29"></a><span class="w">        </span><span class="k">match</span><span class="w"> </span><span class="n">exchange</span><span class="p">.</span><span class="n">request</span><span class="p">().</span><span class="n">header</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">.</span><span class="mf">0.</span><span class="n">token_header</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-12-30"><a id="__codelineno-12-30" name="__codelineno-12-30" href="#__codelineno-12-30"></a><span class="w">            </span><span class="nb">Some</span><span class="p">(</span><span class="n">token</span><span class="p">)</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="n">token</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="bp">self</span><span class="p">.</span><span class="mf">0.</span><span class="n">blocked_token</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="nb">Err</span><span class="p">(</span><span class="n">Answer</span><span class="p">::</span><span class="n">text</span><span class="p">(</span><span class="mi">403</span><span class="p">,</span><span class="w"> </span><span class="s">"Access Denied"</span><span class="p">)),</span>
-</span><span id="True-12-31"><a id="__codelineno-12-31" name="__codelineno-12-31" href="#__codelineno-12-31"></a><span class="w">            </span><span class="n">_</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="nb">Ok</span><span class="p">(()),</span>
-</span><span id="True-12-32"><a id="__codelineno-12-32" name="__codelineno-12-32" href="#__codelineno-12-32"></a><span class="w">        </span><span class="p">}</span>
-</span><span id="True-12-33"><a id="__codelineno-12-33" name="__codelineno-12-33" href="#__codelineno-12-33"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-12-34"><a id="__codelineno-12-34" name="__codelineno-12-34" href="#__codelineno-12-34"></a><span class="p">}</span>
+<div class="language-rust highlight"><span class="filename">src/lib.rs</span><pre><span></span><code><span id="True-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="k">use</span><span class="w"> </span><span class="n">r7</span><span class="p">::{</span><span class="n">Answer</span><span class="p">,</span><span class="w"> </span><span class="n">ClientRequest</span><span class="p">,</span><span class="w"> </span><span class="n">Filter</span><span class="p">,</span><span class="w"> </span><span class="n">Gateway</span><span class="p">};</span>
+</span><span id="True-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="k">use</span><span class="w"> </span><span class="n">serde</span><span class="p">::</span><span class="n">Deserialize</span><span class="p">;</span>
+</span><span id="True-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
+</span><span id="True-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="sd">/// What the builder calls: everything this crate adds</span>
+</span><span id="True-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="k">pub</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">register</span><span class="p">(</span><span class="n">gateway</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="nc">mut</span><span class="w"> </span><span class="n">Gateway</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">    </span><span class="n">gateway</span><span class="p">.</span><span class="n">filter</span><span class="p">::</span><span class="o">&lt;</span><span class="n">BlockToken</span><span class="o">&gt;</span><span class="p">();</span>
+</span><span id="True-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="p">}</span>
+</span><span id="True-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>
+</span><span id="True-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="k">pub</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">BlockToken</span><span class="p">(</span><span class="n">BlockTokenConfig</span><span class="p">);</span>
+</span><span id="True-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>
+</span><span id="True-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="cp">#[derive(Deserialize)]</span>
+</span><span id="True-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="k">pub</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">BlockTokenConfig</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="w">    </span><span class="n">token_header</span><span class="p">:</span><span class="w"> </span><span class="nb">String</span><span class="p">,</span>
+</span><span id="True-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="w">    </span><span class="n">blocked_token</span><span class="p">:</span><span class="w"> </span><span class="nb">String</span><span class="p">,</span>
+</span><span id="True-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="p">}</span>
+</span><span id="True-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a>
+</span><span id="True-1-17"><a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a><span class="k">impl</span><span class="w"> </span><span class="n">Filter</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">BlockToken</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-1-18"><a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a><span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="n">NAME</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="o">'</span><span class="nb">static</span><span class="w"> </span><span class="kt">str</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"BlockToken"</span><span class="p">;</span>
+</span><span id="True-1-19"><a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a><span class="w">    </span><span class="k">type</span><span class="w"> </span><span class="nc">Config</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">BlockTokenConfig</span><span class="p">;</span>
+</span><span id="True-1-20"><a id="__codelineno-1-20" name="__codelineno-1-20" href="#__codelineno-1-20"></a>
+</span><span id="True-1-21"><a id="__codelineno-1-21" name="__codelineno-1-21" href="#__codelineno-1-21"></a><span class="w">    </span><span class="k">fn</span><span class="w"> </span><span class="nf">new</span><span class="p">(</span><span class="n">config</span><span class="p">:</span><span class="w"> </span><span class="nc">BlockTokenConfig</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="bp">Self</span><span class="p">,</span><span class="w"> </span><span class="nb">String</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-1-22"><a id="__codelineno-1-22" name="__codelineno-1-22" href="#__codelineno-1-22"></a><span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="n">config</span><span class="p">.</span><span class="n">blocked_token</span><span class="p">.</span><span class="n">is_empty</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-1-23"><a id="__codelineno-1-23" name="__codelineno-1-23" href="#__codelineno-1-23"></a><span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="nb">Err</span><span class="p">(</span><span class="s">"blocked_token must not be empty"</span><span class="p">.</span><span class="n">to_owned</span><span class="p">());</span>
+</span><span id="True-1-24"><a id="__codelineno-1-24" name="__codelineno-1-24" href="#__codelineno-1-24"></a><span class="w">        </span><span class="p">}</span>
+</span><span id="True-1-25"><a id="__codelineno-1-25" name="__codelineno-1-25" href="#__codelineno-1-25"></a><span class="w">        </span><span class="nb">Ok</span><span class="p">(</span><span class="bp">Self</span><span class="p">(</span><span class="n">config</span><span class="p">))</span>
+</span><span id="True-1-26"><a id="__codelineno-1-26" name="__codelineno-1-26" href="#__codelineno-1-26"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="True-1-27"><a id="__codelineno-1-27" name="__codelineno-1-27" href="#__codelineno-1-27"></a>
+</span><span id="True-1-28"><a id="__codelineno-1-28" name="__codelineno-1-28" href="#__codelineno-1-28"></a><span class="w">    </span><span class="k">async</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">on_client_request</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">,</span><span class="w"> </span><span class="n">exchange</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="nc">mut</span><span class="w"> </span><span class="n">ClientRequest</span><span class="o">&lt;'</span><span class="nb">_</span><span class="o">&gt;</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="p">(),</span><span class="w"> </span><span class="n">Answer</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-1-29"><a id="__codelineno-1-29" name="__codelineno-1-29" href="#__codelineno-1-29"></a><span class="w">        </span><span class="k">match</span><span class="w"> </span><span class="n">exchange</span><span class="p">.</span><span class="n">request</span><span class="p">().</span><span class="n">header</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">.</span><span class="mf">0.</span><span class="n">token_header</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-1-30"><a id="__codelineno-1-30" name="__codelineno-1-30" href="#__codelineno-1-30"></a><span class="w">            </span><span class="nb">Some</span><span class="p">(</span><span class="n">token</span><span class="p">)</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="n">token</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="bp">self</span><span class="p">.</span><span class="mf">0.</span><span class="n">blocked_token</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="nb">Err</span><span class="p">(</span><span class="n">Answer</span><span class="p">::</span><span class="n">text</span><span class="p">(</span><span class="mi">403</span><span class="p">,</span><span class="w"> </span><span class="s">"Access Denied"</span><span class="p">)),</span>
+</span><span id="True-1-31"><a id="__codelineno-1-31" name="__codelineno-1-31" href="#__codelineno-1-31"></a><span class="w">            </span><span class="n">_</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="nb">Ok</span><span class="p">(()),</span>
+</span><span id="True-1-32"><a id="__codelineno-1-32" name="__codelineno-1-32" href="#__codelineno-1-32"></a><span class="w">        </span><span class="p">}</span>
+</span><span id="True-1-33"><a id="__codelineno-1-33" name="__codelineno-1-33" href="#__codelineno-1-33"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="True-1-34"><a id="__codelineno-1-34" name="__codelineno-1-34" href="#__codelineno-1-34"></a><span class="p">}</span>
 </span></code></pre></div>
 <p>The settings are a struct that derives <code>Deserialize</code>. A missing setting that is not an <code>Option</code>,
 one the struct does not have, and an <code>Err</code> from <code>new</code> refuse the configuration with the line in
@@ -1507,7 +1035,7 @@ declares where it may be used in <code>LEVELS</code> and reports its health in <
 request, which is answered with 500 and journaled. A predicate that panics while a route is sought
 does the same, under the <code>unrouted</code> section with the reason <code>failed</code>; in a journal rule it only
 keeps that rule from firing.</p>
-<h3 id="never-block-a-worker">Never block a worker</h3>
+<h2 id="never-block-a-worker">Never block a worker</h2>
 <p>The gateway runs one worker thread per core, and each serves many connections at once. Every stage
 and every predicate runs on that thread, so a call that blocks stalls every connection on it, not
 only its own request.</p>
@@ -1521,13 +1049,13 @@ worker serves other connections until the answer is there.</p>
 </ul>
 <p><code>r7</code> does not re-export tokio: add <code>tokio = { version = "1", features = ["rt"] }</code> (and <code>"fs"</code> for
 <code>tokio::fs</code>) to the crate's dependencies, and the builder compiles it against the gateway's own.</p>
-<div class="language-rust highlight"><pre><span></span><code><span id="True-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="kd">let</span><span class="w"> </span><span class="n">matches</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">tokio</span><span class="p">::</span><span class="n">task</span><span class="p">::</span><span class="n">spawn_blocking</span><span class="p">(</span><span class="k">move</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">bcrypt</span><span class="p">::</span><span class="n">verify</span><span class="p">(</span><span class="n">password</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">hash</span><span class="p">).</span><span class="n">unwrap_or</span><span class="p">(</span><span class="kc">false</span><span class="p">))</span>
-</span><span id="True-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">    </span><span class="p">.</span><span class="k">await</span>
-</span><span id="True-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="w">    </span><span class="p">.</span><span class="n">unwrap_or</span><span class="p">(</span><span class="kc">false</span><span class="p">);</span>
+<div class="language-rust highlight"><pre><span></span><code><span id="True-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kd">let</span><span class="w"> </span><span class="n">matches</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">tokio</span><span class="p">::</span><span class="n">task</span><span class="p">::</span><span class="n">spawn_blocking</span><span class="p">(</span><span class="k">move</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">bcrypt</span><span class="p">::</span><span class="n">verify</span><span class="p">(</span><span class="n">password</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">hash</span><span class="p">).</span><span class="n">unwrap_or</span><span class="p">(</span><span class="kc">false</span><span class="p">))</span>
+</span><span id="True-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">    </span><span class="p">.</span><span class="k">await</span>
+</span><span id="True-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="p">.</span><span class="n">unwrap_or</span><span class="p">(</span><span class="kc">false</span><span class="p">);</span>
 </span></code></pre></div>
 <p>r7 times each call into an extension, each <code>poll</code> of an <code>async</code> stage on its own. A call that
 holds its thread 10 ms or longer is logged with the extension's name and stage:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="True-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>2026-12-28T06:40:00.123Z  WARN r7_server::held: BlockToken held thread r7-worker-2 for 48 ms in on_client_request: work that blocks belongs in tokio::task::spawn_blocking
+<div class="language-text highlight"><pre><span></span><code><span id="True-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>2026-12-28T06:40:00.123Z  WARN r7_server::held: BlockToken held thread r7-worker-2 for 48 ms in on_client_request: work that blocks belongs in tokio::task::spawn_blocking
 </span></code></pre></div>
 <p>After that, the same extension and stage gets at most one line a minute, counting the calls since
 and the longest. A call that has held its thread for a second and still does is reported while it
@@ -1537,26 +1065,26 @@ lasts, and again when it ends. Each such call is counted in <code>r7_extension_b
 author knows which are secrets. <code>summary()</code> is the line to show there instead.</p>
 <p>Log with <code>r7::tracing::warn!("…")</code>. <code>R7_LOG</code> sets what is logged: <code>info</code> unless set, or by crate as
 in <code>info,block_token=debug</code>.</p>
-<h3 id="testing-a-plug-in">Testing a plug-in</h3>
+<h2 id="testing-a-plug-in">Testing a plug-in</h2>
 <p><code>r7::testing</code> runs the gateway in the test's process, with your filters registered and a
 <code>routes.yaml</code> given as text, and sends it requests over HTTP. A test sees what a client gets,
 through the same checks, filter order and journal as production. Add it under
 <code>[dev-dependencies]</code>:</p>
-<div class="language-toml highlight"><span class="filename">Cargo.toml</span><pre><span></span><code><span id="True-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="k">[dev-dependencies]</span>
-</span><span id="True-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="n">r7</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">git</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://github.com/ethlo/r7"</span><span class="p">,</span><span class="w"> </span><span class="n">features</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"testing"</span><span class="p">]</span><span class="w"> </span><span class="p">}</span>
+<div class="language-toml highlight"><span class="filename">Cargo.toml</span><pre><span></span><code><span id="True-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="k">[dev-dependencies]</span>
+</span><span id="True-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="n">r7</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">git</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://github.com/ethlo/r7"</span><span class="p">,</span><span class="w"> </span><span class="n">features</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"testing"</span><span class="p">]</span><span class="w"> </span><span class="p">}</span>
 </span></code></pre></div>
-<div class="language-rust highlight"><span class="filename">tests/block_token.rs</span><pre><span></span><code><span id="True-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="k">use</span><span class="w"> </span><span class="n">r7</span><span class="p">::</span><span class="n">testing</span><span class="p">::</span><span class="n">TestGateway</span><span class="p">;</span>
-</span><span id="True-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>
-</span><span id="True-16-3"><a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="cp">#[test]</span>
-</span><span id="True-16-4"><a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="k">fn</span><span class="w"> </span><span class="nf">the_blocked_token_is_refused</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-16-5"><a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a><span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">routes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="fm">format!</span><span class="p">(</span>
-</span><span id="True-16-6"><a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a><span class="w">        </span><span class="s">"routes:</span><span class="se">\n</span><span class="s">  - id: api</span><span class="se">\n</span><span class="s">    match:</span><span class="se">\n</span><span class="s">      - PathPrefix:</span><span class="se">\n</span><span class="s">          prefix: /</span><span class="se">\n</span><span class="s">    filters:</span><span class="se">\n</span><span class="s">      - BlockToken:</span><span class="se">\n</span><span class="s">          token_header: X-Key</span><span class="se">\n</span><span class="s">          blocked_token: stolen</span><span class="se">\n</span><span class="s">    upstream:</span><span class="se">\n</span><span class="s">      targets:</span><span class="se">\n</span><span class="s">        - url: {}</span><span class="se">\n</span><span class="s">"</span><span class="p">,</span>
-</span><span id="True-16-7"><a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a><span class="w">        </span><span class="n">TestGateway</span><span class="p">::</span><span class="n">upstream</span><span class="p">()</span>
-</span><span id="True-16-8"><a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a><span class="w">    </span><span class="p">);</span>
-</span><span id="True-16-9"><a id="__codelineno-16-9" name="__codelineno-16-9" href="#__codelineno-16-9"></a><span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">gateway</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">TestGateway</span><span class="p">::</span><span class="n">new</span><span class="p">().</span><span class="n">filter</span><span class="p">::</span><span class="o">&lt;</span><span class="n">my_plugin</span><span class="p">::</span><span class="n">BlockToken</span><span class="o">&gt;</span><span class="p">().</span><span class="n">start</span><span class="p">(</span><span class="o">&amp;</span><span class="n">routes</span><span class="p">).</span><span class="n">expect</span><span class="p">(</span><span class="s">"routes.yaml"</span><span class="p">);</span>
-</span><span id="True-16-10"><a id="__codelineno-16-10" name="__codelineno-16-10" href="#__codelineno-16-10"></a><span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">request</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">r7</span><span class="p">::</span><span class="n">http</span><span class="p">::</span><span class="n">Request</span><span class="p">::</span><span class="n">get</span><span class="p">(</span><span class="s">"/"</span><span class="p">).</span><span class="n">header</span><span class="p">(</span><span class="s">"Host"</span><span class="p">,</span><span class="w"> </span><span class="s">"app.example.com"</span><span class="p">).</span><span class="n">header</span><span class="p">(</span><span class="s">"X-Key"</span><span class="p">,</span><span class="w"> </span><span class="s">"stolen"</span><span class="p">).</span><span class="n">body</span><span class="p">(</span><span class="nb">Vec</span><span class="p">::</span><span class="n">new</span><span class="p">()).</span><span class="n">unwrap</span><span class="p">();</span>
-</span><span id="True-16-11"><a id="__codelineno-16-11" name="__codelineno-16-11" href="#__codelineno-16-11"></a><span class="w">    </span><span class="fm">assert_eq!</span><span class="p">(</span><span class="n">gateway</span><span class="p">.</span><span class="n">request</span><span class="p">(</span><span class="n">request</span><span class="p">).</span><span class="n">status</span><span class="p">(),</span><span class="w"> </span><span class="mi">403</span><span class="p">);</span>
-</span><span id="True-16-12"><a id="__codelineno-16-12" name="__codelineno-16-12" href="#__codelineno-16-12"></a><span class="p">}</span>
+<div class="language-rust highlight"><span class="filename">tests/block_token.rs</span><pre><span></span><code><span id="True-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="k">use</span><span class="w"> </span><span class="n">r7</span><span class="p">::</span><span class="n">testing</span><span class="p">::</span><span class="n">TestGateway</span><span class="p">;</span>
+</span><span id="True-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
+</span><span id="True-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="cp">#[test]</span>
+</span><span id="True-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="k">fn</span><span class="w"> </span><span class="nf">the_blocked_token_is_refused</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">routes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="fm">format!</span><span class="p">(</span>
+</span><span id="True-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="w">        </span><span class="s">"routes:</span><span class="se">\n</span><span class="s">  - id: api</span><span class="se">\n</span><span class="s">    match:</span><span class="se">\n</span><span class="s">      - PathPrefix:</span><span class="se">\n</span><span class="s">          prefix: /</span><span class="se">\n</span><span class="s">    filters:</span><span class="se">\n</span><span class="s">      - BlockToken:</span><span class="se">\n</span><span class="s">          token_header: X-Key</span><span class="se">\n</span><span class="s">          blocked_token: stolen</span><span class="se">\n</span><span class="s">    upstream:</span><span class="se">\n</span><span class="s">      targets:</span><span class="se">\n</span><span class="s">        - url: {}</span><span class="se">\n</span><span class="s">"</span><span class="p">,</span>
+</span><span id="True-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="w">        </span><span class="n">TestGateway</span><span class="p">::</span><span class="n">upstream</span><span class="p">()</span>
+</span><span id="True-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="w">    </span><span class="p">);</span>
+</span><span id="True-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">gateway</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">TestGateway</span><span class="p">::</span><span class="n">new</span><span class="p">().</span><span class="n">filter</span><span class="p">::</span><span class="o">&lt;</span><span class="n">my_plugin</span><span class="p">::</span><span class="n">BlockToken</span><span class="o">&gt;</span><span class="p">().</span><span class="n">start</span><span class="p">(</span><span class="o">&amp;</span><span class="n">routes</span><span class="p">).</span><span class="n">expect</span><span class="p">(</span><span class="s">"routes.yaml"</span><span class="p">);</span>
+</span><span id="True-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">request</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">r7</span><span class="p">::</span><span class="n">http</span><span class="p">::</span><span class="n">Request</span><span class="p">::</span><span class="n">get</span><span class="p">(</span><span class="s">"/"</span><span class="p">).</span><span class="n">header</span><span class="p">(</span><span class="s">"Host"</span><span class="p">,</span><span class="w"> </span><span class="s">"app.example.com"</span><span class="p">).</span><span class="n">header</span><span class="p">(</span><span class="s">"X-Key"</span><span class="p">,</span><span class="w"> </span><span class="s">"stolen"</span><span class="p">).</span><span class="n">body</span><span class="p">(</span><span class="nb">Vec</span><span class="p">::</span><span class="n">new</span><span class="p">()).</span><span class="n">unwrap</span><span class="p">();</span>
+</span><span id="True-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a><span class="w">    </span><span class="fm">assert_eq!</span><span class="p">(</span><span class="n">gateway</span><span class="p">.</span><span class="n">request</span><span class="p">(</span><span class="n">request</span><span class="p">).</span><span class="n">status</span><span class="p">(),</span><span class="w"> </span><span class="mi">403</span><span class="p">);</span>
+</span><span id="True-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a><span class="p">}</span>
 </span></code></pre></div>
 <p><code>start</code> returns what <code>--validate-only</code> would print when the routes are refused, so a test can
 check an <code>Err</code> from <code>new</code> with its line. <code>TestGateway::upstream()</code> answers with the request head it
@@ -1566,25 +1094,25 @@ as the gateway does. Run the tests against the r7 the builder compiles with a <c
 example's Dockerfile has it: <code>docker build --target test --output type=cacheonly .</code> runs <code>r7-build test</code>, which tests each
 plug-in that <code>plugins.toml</code> lists by <code>path</code>. Each joins r7's workspace for its run, so a plug-in
 there is one crate, without a <code>[workspace]</code> of its own.</p>
-<h3 id="building-the-image">Building the image</h3>
+<h2 id="building-the-image">Building the image</h2>
 <p>List the crates in <code>plugins.toml</code>, each as Cargo's <code>[dependencies]</code> names one:</p>
-<div class="language-toml highlight"><span class="filename">plugins.toml</span><pre><span></span><code><span id="True-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="n">block-token</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"block-token"</span><span class="w"> </span><span class="p">}</span>
-</span><span id="True-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="n">geo</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">git</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://github.com/you/r7-geo"</span><span class="p">,</span><span class="w"> </span><span class="n">tag</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"1.2.0"</span><span class="w"> </span><span class="p">}</span>
+<div class="language-toml highlight"><span class="filename">plugins.toml</span><pre><span></span><code><span id="True-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">block-token</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"block-token"</span><span class="w"> </span><span class="p">}</span>
+</span><span id="True-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="n">geo</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">git</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://github.com/you/r7-geo"</span><span class="p">,</span><span class="w"> </span><span class="n">tag</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"1.2.0"</span><span class="w"> </span><span class="p">}</span>
 </span></code></pre></div>
 <p>Beside it, a Dockerfile that builds them into r7 and puts the result in the published
 image:</p>
-<div class="language-dockerfile highlight"><span class="filename">Dockerfile</span><pre><span></span><code><span id="True-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7-builder:main</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">build</span>
-</span><span id="True-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="k">COPY</span><span class="w"> </span>.<span class="w"> </span>/plugins
-</span><span id="True-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="k">RUN</span><span class="w"> </span>r7-build
-</span><span id="True-18-4"><a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a>
-</span><span id="True-18-5"><a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7:main</span>
-</span><span id="True-18-6"><a id="__codelineno-18-6" name="__codelineno-18-6" href="#__codelineno-18-6"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>build<span class="w"> </span>/out/r7<span class="w"> </span>/app/r7
+<div class="language-dockerfile highlight"><span class="filename">Dockerfile</span><pre><span></span><code><span id="True-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7-builder:1.0.0-beta.3</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">build</span>
+</span><span id="True-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="k">COPY</span><span class="w"> </span>.<span class="w"> </span>/plugins
+</span><span id="True-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="k">RUN</span><span class="w"> </span>r7-build
+</span><span id="True-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>
+</span><span id="True-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7:1.0.0-beta.3</span>
+</span><span id="True-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>build<span class="w"> </span>/out/r7<span class="w"> </span>/app/r7
 </span></code></pre></div>
 <p><code>docker build -t my-r7 .</code> makes an image that runs as the published one does, <code>tail</code> included, with the names
 <code>BlockToken</code> and whatever <code>geo</code> registers known to <code>routes.yaml</code>. Check a <code>routes.yaml</code> with it as with the published
 image; without a <code>server.yaml</code>, r7 needs <a href="../config/#journal-redaction-storagejournal_security"><code>R7_FINGERPRINT_KEY</code></a>
 for that too:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="True-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/config:/app/config:ro"</span><span class="w"> </span>-e<span class="w"> </span>R7_FINGERPRINT_KEY<span class="w"> </span>my-r7<span class="w"> </span>--validate-only
+<div class="language-bash highlight"><pre><span></span><code><span id="True-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/config:/app/config:ro"</span><span class="w"> </span>-e<span class="w"> </span>R7_FINGERPRINT_KEY<span class="w"> </span>my-r7<span class="w"> </span>--validate-only
 </span></code></pre></div>
 <p>An error names the file and line, also for a setting your plug-in's <code>new</code> refused. Use one version for both images. A
 complete example is in

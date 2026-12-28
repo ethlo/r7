@@ -2159,33 +2159,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../rust/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  Rust image
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-                
-              
-                
-                  
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../benchmarks/" class="md-nav__link">
         
   
@@ -2316,7 +2289,7 @@
   write a named group as <code>{name}</code>, so <code>${...}</code> there is always an environment variable.</li>
 </ul>
 <h3 id="header-case-sensitivity">Header Case Sensitivity</h3>
-<p>In strict accordance with RFC 7230, <strong>all HTTP header evaluations in r7 are case-insensitive</strong>. This applies to predicate matching (<code>RequestHeader</code>), filter mutations (<code>SetRequestHeader</code>), and CORS validations. It also holds for the headers a journal consumer reads back through <code>R7Tailer</code>: a lookup for <code>content-type</code> finds a header journaled as <code>Content-Type</code>, while iteration still shows each name as it was written. Folding is ASCII-only and does not depend on the JVM's default locale.</p>
+<p>In strict accordance with RFC 7230, <strong>all HTTP header evaluations in r7 are case-insensitive</strong>. This applies to predicate matching (<code>RequestHeader</code>), filter mutations (<code>SetRequestHeader</code>), and CORS validations. Folding is ASCII-only and does not depend on the locale.</p>
 <hr />
 <h2 id="2-operational-guarantees">2. Operational Guarantees</h2>
 <p>As a deterministic request execution engine, r7 provides strict operational guarantees for infrastructure reliability.</p>
@@ -2539,9 +2512,9 @@
 <h2 id="5-predicates">5. Predicates</h2>
 <p>Predicates decide whether a request matches a route, and whether a <a href="#journal-rules-on_request-on_response">journal rule</a> fires.</p>
 <ul>
-<li><strong>Regex Semantics:</strong> All regex predicates and <code>RequireMatch*</code> filters use standard Java Regex syntax and must match the <strong>whole value</strong>, as if anchored with <code>^</code> and <code>$</code>: <code>user</code> does not match <code>superuser</code>. Use <code>.*user.*</code> to match anywhere in the value. Matching is <strong>case-sensitive</strong> unless the inline flag <code>(?i)</code> is used.</li>
+<li><strong>Regex Semantics:</strong> All regex predicates and <code>RequireMatch*</code> filters use Java regular expression syntax (<code>java.util.regex</code>, with the corners listed in <a href="https://github.com/ethlo/r7/blob/main/design/limitations.md">Known limitations</a>) and must match the <strong>whole value</strong>, as if anchored with <code>^</code> and <code>$</code>: <code>user</code> does not match <code>superuser</code>. Use <code>.*user.*</code> to match anywhere in the value. Matching is <strong>case-sensitive</strong> unless the inline flag <code>(?i)</code> is used.</li>
 <li><strong>Repeated Values:</strong> When a query parameter, header or cookie occurs more than once, a value check (<code>QueryParameter</code>, <code>MatchQueryParameter</code>, <code>RequestHeader</code>, <code>MatchRequestHeader</code>, <code>Cookie</code>, <code>MatchCookie</code>, and the <code>RequireMatch*</code> filters) passes only if <strong>every</strong> occurrence passes. Upstream frameworks disagree about which occurrence wins (the first, the last, or all of them combined), so <code>?role=user&amp;role=admin</code> must not satisfy a check on <code>role</code> that the upstream then reads as <code>admin</code>. A header value that is a comma-separated list on one line is matched as one value. Presence checks (<code>Has*</code>, <code>Require*</code> without a pattern) are unaffected.</li>
-<li><strong>Regex Cost:</strong> Every match of a configured pattern against request data (predicates, <code>RequireMatch*</code>, <code>RewritePath</code>, <code>TemplateRedirect</code>) is limited to one million character reads, which a runaway match exhausts in a few milliseconds. Java's regex engine backtracks, and patterns with repeated groups around <code>.*</code> (<code>^(.*a){12}$</code>), several <code>.*</code> in a row, or backreferences can take seconds per request on a crafted input; a match that exceeds the limit answers the request with <code>500</code> instead of keeping a core busy. In a filter this is an ordinary refusal: response filters still run and the exchange is journaled. A normal, linear pattern never comes close; if requests fail this way, rewrite the pattern.</li>
+<li><strong>Regex Cost:</strong> A pattern without look-around, back-references and atomic or possessive groups runs in time linear in its input, whatever it is matched against. Any other is given up on once one match has stepped back 250,000 times, a few milliseconds of work, and a match that exceeds the limit answers the request with <code>500</code> instead of keeping a core busy. In a filter this is an ordinary refusal: response filters still run and the exchange is journaled. A normal, linear pattern never comes close; if requests fail this way, rewrite the pattern.</li>
 <li><strong>Exact or Regex:</strong> <code>Path</code>, <code>PathPrefix</code>, <code>Host</code>, <code>RequestHeader</code>, <code>QueryParameter</code> and <code>Cookie</code> compare values literally; their <code>Match*</code> siblings take a regex. A literal value that looks like a regex (<code>/api/.*</code>, <code>^Bearer .+$</code>, <code>[a-f0-9]{32}</code>), or a path or host with Spring Cloud Gateway wildcards or templates (<code>/api/**</code>, <code>/users/{id}</code>, <code>*.example.com</code>), is logged as a warning when the routes load, with its path and line, because it would only match a client that sends those exact characters.</li>
 <li><strong>The client's request:</strong> A request predicate tests the request as the client sent it, wherever it is used: in a route's <code>match</code> and in journal rules alike, so a <code>RewritePath</code> or <code>SetRequestHeader</code> never changes what it matches. It takes no <code>leg</code>; only <a href="#response-matching">response predicates</a> do, and one written on a request predicate is refused: <code>[routes.x.match[0].PathPrefix.leg] PathPrefix tests the request as the client sent it and has no leg; leg applies to response predicates.</code></li>
 <li><strong>Empty Matches:</strong> An empty match block (<code>match: []</code>) never evaluates to true. This behavior is intentional to prevent accidental catch-all routes caused by omitted predicates. It is the standard pattern for defining fallback-only routes. Only that list form is fallback-only: any other empty condition, at the top of a match or inside it (<code>match: {}</code>, <code>match: { or: [] }</code>, <code>match: { and: [] }</code>, <code>- {}</code>, <code>not: {}</code>), is refused at startup.</li>
@@ -4441,11 +4414,11 @@
 <p>r7 reads <code>routes.yaml</code> and <code>server.yaml</code> from the directory you start it in; <code>R7_ROUTES_CONFIG</code> and <code>R7_SERVER_CONFIG</code> name other paths. The container images start in <code>/app/config</code>, so mount your files there. <code>routes.yaml</code> is required, and r7 refuses to start without it. A <code>server.yaml</code> named by <code>R7_SERVER_CONFIG</code> must exist too: r7 will not fall back to the defaults when the file you pointed it at is missing, since that would quietly drop your limits and trusted proxies.</p>
 <h3 id="checking-a-configuration-before-it-ships">Checking a configuration before it ships</h3>
 <p>A <code>routes.yaml</code> rendered in CI is proven only by the loader that will run it: a JSON Schema cannot see a duplicate route id, a fallback loop or a filter's cross-field rules. <code>--validate-only</code> loads <code>routes.yaml</code> and <code>server.yaml</code> as a start does, from the same paths, with the same <code>${VAR}</code> interpolation and checks, and builds every route, filter and predicate. Then it exits, without binding a port, creating the journal directory or contacting an upstream:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="True-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>java<span class="w"> </span>-jar<span class="w"> </span>r7-helidon-1.0-SNAPSHOT.jar<span class="w"> </span>--validate-only
+<div class="language-bash highlight"><pre><span></span><code><span id="True-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>r7<span class="w"> </span>--validate-only
 </span></code></pre></div>
 <div class="language-bash highlight"><pre><span></span><code><span id="True-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--env-file<span class="w"> </span>.env<span class="w"> </span><span class="se">\</span>
 </span><span id="True-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="w">  </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/routes.yaml:/app/config/routes.yaml:ro"</span><span class="w"> </span><span class="se">\</span>
-</span><span id="True-14-3"><a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="w">  </span>ghcr.io/ethlo/r7-gateway:1.0.0-beta.2<span class="w"> </span>--validate-only
+</span><span id="True-14-3"><a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="w">  </span>ghcr.io/ethlo/r7:1.0.0-beta.3<span class="w"> </span>--validate-only
 </span></code></pre></div>
 <p>A valid configuration prints one line on stdout and exits <code>0</code>:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="True-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>routes.yaml OK, with the built-in server defaults (no server.yaml)
@@ -4497,7 +4470,7 @@ and groups by their id and every other list entry by its index. A last line coun
 </tbody>
 </table>
 <p>None of the three can be turned off: a listener without them lets a client hold file descriptors until the gateway stops accepting traffic.</p>
-<p>Each connection runs on a virtual thread of its own, and so does every request on it: a filter that blocks (<code>BasicAuth</code>'s bcrypt, a lookup) parks its thread and holds up nothing else.</p>
+<p>Each connection stays on the worker thread that accepted it, one per core, and each worker serves many connections. r7's own slow work, such as <code>BasicAuth</code>'s bcrypt, runs off those threads, so it holds up nothing else.</p>
 <h3 id="management-configuration-management">Management Configuration (<code>management</code>)</h3>
 <p>Defines the interfaces for the internal status and metrics endpoints.</p>
 <table>
@@ -4553,7 +4526,7 @@ and groups by their id and every other list entry by its index. A last line coun
 <li><strong>Requests no route matched</strong>, which are answered <code>404</code> and are not part of any route's figures.</li>
 <li><strong><code>server.yaml</code> as in effect</strong>, with every value that differs from the built-in default marked.</li>
 <li><strong>Gateway health</strong> in the header: the worst status any component reports, with each component that is not <code>OK</code> listed under it and linked to its route. This is the roll-up <code>/health</code> and <code>/ready</code> carry. The header shows <code>STALE</code> once the data has stopped changing for 10 seconds.</li>
-<li><strong>Component status</strong>: what a route's filters and its upstream report about themselves, as <code>OK</code>, <code>WARN</code> or <code>ERROR</code>. A route with a component in <code>WARN</code> or <code>ERROR</code> says so in the route list, and the route's page shows each filter's status with its detail and values. <code>CircuitBreaker</code> is <code>ERROR</code> while open and <code>WARN</code> while half-open; <code>RateLimiter</code> is <code>WARN</code> once it tracks <code>max_buckets</code> clients, since it then evicts buckets early and the limit holds less tightly; a health-checked upstream is <code>WARN</code> while some of its targets are down and <code>ERROR</code> while all are. A custom filter can report its own (see <a href="../extensibility/#reporting-a-filters-status">Reporting a filter's status</a>).</li>
+<li><strong>Component status</strong>: what a route's filters and its upstream report about themselves, as <code>OK</code>, <code>WARN</code> or <code>ERROR</code>. A route with a component in <code>WARN</code> or <code>ERROR</code> says so in the route list, and the route's page shows each filter's status with its detail and values. <code>CircuitBreaker</code> is <code>ERROR</code> while open and <code>WARN</code> while half-open; <code>RateLimiter</code> is <code>WARN</code> once it tracks <code>max_buckets</code> clients, since it then evicts buckets early and the limit holds less tightly; a health-checked upstream is <code>WARN</code> while some of its targets are down and <code>ERROR</code> while all are. A custom filter can report its own (<code>status()</code>, see <a href="../extensibility/#writing-a-plug-in">Writing a plug-in</a>).</li>
 </ul>
 <h4 id="paths">Paths</h4>
 <table>
@@ -4652,7 +4625,7 @@ and groups by their id and every other list entry by its index. A last line coun
 <td><code>r7_journal_segments_deleted_total</code></td>
 <td>counter</td>
 <td></td>
-<td>The Rust gateway only: segments <code>storage.retention</code> deleted since it started.</td>
+<td>Segments <code>storage.retention</code> deleted since the gateway started.</td>
 </tr>
 <tr>
 <td><code>r7_route_requests_total</code></td>
@@ -4706,25 +4679,13 @@ and groups by their id and every other list entry by its index. A last line coun
 <td><code>r7_extension_blocked_total</code></td>
 <td>counter</td>
 <td><code>extension</code>, <code>stage</code></td>
-<td>The Rust gateway only, once there is one: calls into an extension that held their worker thread 10 ms or longer (see <a href="../extensibility/#never-block-a-worker">Never block a worker</a>).</td>
+<td>Once there is one: calls into an extension that held their worker thread 10 ms or longer (see <a href="../extensibility/#never-block-a-worker">Never block a worker</a>).</td>
 </tr>
 <tr>
-<td><code>r7_jvm_heap_used_bytes</code>, <code>r7_jvm_heap_max_bytes</code></td>
+<td><code>r7_process_resident_bytes</code></td>
 <td>gauge</td>
 <td></td>
-<td>Heap in use, and its limit.</td>
-</tr>
-<tr>
-<td><code>r7_jvm_direct_used_bytes</code></td>
-<td>gauge</td>
-<td></td>
-<td>Direct buffer memory in use.</td>
-</tr>
-<tr>
-<td><code>r7_jvm_gc_seconds_total</code></td>
-<td>counter</td>
-<td></td>
-<td>Time spent in garbage collection.</td>
+<td>The process's resident memory.</td>
 </tr>
 <tr>
 <td><code>r7_process_open_fds</code>, <code>r7_process_max_fds</code></td>
@@ -4749,7 +4710,7 @@ and groups by their id and every other list entry by its index. A last line coun
 <tr>
 <td><code>enable_http2</code></td>
 <td>Boolean</td>
-<td>Enables HTTP/2. Defaults to <code>false</code>. The listener is plaintext, so this means h2c (prior knowledge or <code>Upgrade: h2c</code>): enable it only if clients actually need HTTP/2 to the gateway (for example gRPC behind an L4 load balancer), since it adds a second protocol parser to the attack surface. Upstream connections are unaffected: they stay HTTP/1.1, and a request that HTTP/1.1 cannot express as sent - a header with a line break, a body longer or shorter than its <code>Content-Length</code> - is answered <code>400</code> rather than forwarded.</td>
+<td>Must be <code>false</code>, the default: r7 speaks HTTP/1.1 to clients and upstreams, and <code>true</code> is refused at startup. A TLS-terminating proxy in front of r7 can speak HTTP/2 to clients.</td>
 </tr>
 <tr>
 <td><code>request_parse_timeout</code></td>
@@ -4833,7 +4794,7 @@ and groups by their id and every other list entry by its index. A last line coun
 </tr>
 </tbody>
 </table>
-<p>Response framing is checked strictly: conflicting <code>Content-Length</code>s, folded headers, malformed chunks and transfer codings other than <code>chunked</code> are answered <code>502</code>, and the connection is not reused. A target that refuses the connection is skipped for the next. <code>https</code> targets are verified against the JVM's trust store, host name included. A WebSocket handshake the upstream accepts (<code>101</code>) becomes a tunnel that carries bytes both ways until either side closes; see <code>idle_timeout</code> above.</p>
+<p>Response framing is checked strictly: conflicting <code>Content-Length</code>s, folded headers, malformed chunks and transfer codings other than <code>chunked</code> are answered <code>502</code>, and the connection is not reused. A target that refuses the connection is skipped for the next. <code>https</code> targets are verified, host name included, against the Mozilla root certificates built into r7, or against those <code>SSL_CERT_FILE</code> and <code>SSL_CERT_DIR</code> name instead. A WebSocket handshake the upstream accepts (<code>101</code>) becomes a tunnel that carries bytes both ways until either side closes; see <code>idle_timeout</code> above.</p>
 <h3 id="storage-journaling-storage">Storage &amp; Journaling (<code>storage</code>)</h3>
 <p>Configures the disk-backed storage mechanism used for high-speed request and response journaling.</p>
 <table>
@@ -4878,7 +4839,7 @@ and groups by their id and every other list entry by its index. A last line coun
 <tr>
 <td><code>retention</code></td>
 <td>Object</td>
-<td>The Rust gateway only: when it deletes journal segments. Unless set, it deletes none. See <a href="../journaling/#in-the-rust-gateway">Retention</a>.</td>
+<td>When the gateway deletes journal segments. Unless set, it deletes none. See <a href="../journaling/#4-retention">Retention</a>.</td>
 </tr>
 <tr>
 <td><code>journal_security</code></td>
