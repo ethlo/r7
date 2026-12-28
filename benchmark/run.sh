@@ -634,8 +634,10 @@ start_peer() {
       # owns the directory, as r7's container runs.
       local user="$GW_UID:$GW_GID"
       if [[ $EUID -eq 0 ]]; then user="65532:65532"; chown "$user" "$RUNDIR/peer-journals"; fi
+      # The image binds its management port to every interface; on the host's network that
+      # is the host's, so it is kept on loopback as the subject's is (docker-compose.bench.yaml)
       args+=(-v "$conf:/app/config:ro" -v "$RUNDIR/peer-journals:/journals:rw" --user "$user"
-             -e "JAVA_TOOL_OPTIONS=$PEER_JVM_GC")
+             -e "JAVA_TOOL_OPTIONS=$PEER_JVM_GC" -e R7_MANAGEMENT_HOST=127.0.0.1)
       ;;
     *) die "unknown peer: $peer" ;;
   esac
@@ -860,6 +862,10 @@ measure_startup() {
   case "$who" in
     r7) name="r7" ;; r7-java) name="java" ;; nginx) name="nginx" ;; cloud-gateway) name="java" ;;
   esac
+  # A local binary takes its file's name, which Linux cuts to 15 bytes
+  if [[ "$who" == r7 && "$MODE" == "local" ]]; then
+    name="$(basename "$BIN")"; name="${name:0:15}"
+  fi
   for ((run = 1; run <= STARTUP_RUNS; run++)); do
     rm -f "$armed"
     python3 "$HERE/lib/startup.py" measure "$GW_PORT" /bench/__bench_health "$name" 120 "$armed" \
