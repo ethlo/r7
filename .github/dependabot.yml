@@ -1,4 +1,4 @@
-# Keeps the SHA-pinned GitHub Actions, the Maven and Cargo dependencies and the container base
+# Keeps the SHA-pinned GitHub Actions, the Cargo dependencies and the container base
 # images current. Pins without updates would trade a moving-tag risk for a stale-version one.
 version: 2
 updates:
@@ -9,15 +9,6 @@ updates:
     groups:
       actions:
         patterns: ["*"]
-
-  - package-ecosystem: maven
-    directory: /
-    schedule:
-      interval: weekly
-    groups:
-      maven-minor-and-patch:
-        update-types: ["minor", "patch"]
-    open-pull-requests-limit: 10
 
   - package-ecosystem: cargo
     directories: ["/rust", "/rust/fuzz"]

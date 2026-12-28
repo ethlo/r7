@@ -1,5 +1,0 @@
-poll_interval: 0s
-tailers: [" "]
-ttl: 0s
-journal_dir: ""
-min_age: 0s

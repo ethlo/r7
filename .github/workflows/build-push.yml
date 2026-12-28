@@ -1,9 +1,8 @@
 name: Build and push images
 
-# A merge to main publishes the development images as :main. A version tag (v1.0.0-beta.1)
-# publishes a release: the same three images tagged with that exact version and nothing else,
-# plus a GitHub release. r7 in Rust is one image, ghcr.io/ethlo/r7, published beside them under the
-# same tags. No floating tag (latest, 1.0) is ever written for a pre-release: a
+# A merge to main publishes the development images, ghcr.io/ethlo/r7 and ghcr.io/ethlo/r7-builder,
+# as :main. A version tag (v1.0.0-beta.1) publishes a release: the same two images tagged with that
+# exact version and nothing else, plus a GitHub release. No floating tag (latest, 1.0) is ever written for a pre-release: a
 # deployment that pins one must never be moved onto a beta behind its back.
 on:
   push:
@@ -14,7 +13,7 @@ on:
   workflow_dispatch:
 
 # One run per ref at a time, in order: a slow run can never push :main after a newer one. A
-# running build is never cancelled, since that could stop it between its three pushes and
+# running build is never cancelled, since that could stop it between its pushes and
 # leave the images at different commits; GitHub instead drops an older run still waiting, so
 # the newest merge is the next to build. Each version tag is its own ref and group.
 concurrency:
@@ -29,10 +28,9 @@ env:
 permissions: {}
 
 jobs:
-  build-jvm:
+  version:
     runs-on: ubuntu-latest
     permissions:
-      packages: write
       contents: read
     outputs:
       release: ${{ steps.tag.outputs.release }}
@@ -59,7 +57,7 @@ jobs:
             echo "release=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # The tag becomes the image tag and the jar version, so it must be a plain version
+          # The tag becomes the image tag and the program's version, so it must be a plain version
           if ! printf '%s' "$REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$'; then
             echo "::error::Tag $REF_NAME is not a version tag such as v1.0.0-beta.1"
             exit 1
@@ -73,72 +71,10 @@ jobs:
           echo "image_tag=${REF_NAME#v}" >> "$GITHUB_OUTPUT"
           echo "release=true" >> "$GITHUB_OUTPUT"
 
-      - name: Set up Java 27
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          java-version: '27'
-          distribution: 'temurin'
-          cache: 'maven'
-
-      # The pom stays a SNAPSHOT on main; a release sets its version for this build only, so
-      # the jars, the dashboard and r7_info report the released version without a version commit
-      - name: Set the release version
-        if: steps.tag.outputs.release == 'true'
-        env:
-          VERSION: ${{ steps.tag.outputs.image_tag }}
-        run: ./mvnw -B org.codehaus.mojo:versions-maven-plugin:2.18.0:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false -DprocessAllModules=true
-
-      # No flatc install: the build runs the repository's own checksum-verified bin/flatc.
-      # Every test runs here, before anything is pushed: build-and-test runs alongside this
-      # workflow on the same push and cannot hold back an image if it fails.
-      - name: Build and test
-        run: ./mvnw -B clean install
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Log in to GHCR
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # 1. Build and push the main gateway image
-      - name: Build and push Gateway image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: Dockerfile.jvm
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ghcr.io/${{ github.repository }}-gateway:${{ steps.tag.outputs.image_tag }}
-
-      # 2. Build and push the tailer sidecar image
-      - name: Build and push Tailer image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: Dockerfile.tailer.jvm
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ghcr.io/${{ github.repository }}-tailer:${{ steps.tag.outputs.image_tag }}
-
-      # 3. Build and push the reaper image
-      - name: Build and push Reaper image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: Dockerfile.reaper.jvm
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ghcr.io/${{ github.repository }}-reaper:${{ steps.tag.outputs.image_tag }}
-
-  # The Rust images, on a machine of each kind: Dockerfile.rust runs the programs it builds, which
-  # is far too slow under emulation. Pushed without a tag; publish-rust gives them one together.
-  build-rust:
-    needs: build-jvm
+  # The images, on a machine of each kind: Dockerfile.rust runs the programs it builds, which
+  # is far too slow under emulation. Pushed without a tag; publish gives them one together.
+  build:
+    needs: version
     strategy:
       matrix:
         include:
@@ -162,8 +98,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # As for the Java images: nothing is pushed that has not passed its tests, here on the kind
-      # of machine it is for
+      # Nothing is pushed that has not passed its tests, here on the kind of machine it is for
       - name: Test
         working-directory: rust
         run: |
@@ -182,7 +117,7 @@ jobs:
       # The one build of them all; the pushes below find it in the builder's cache
       - name: Build
         env:
-          VERSION: ${{ needs.build-jvm.outputs.release == 'true' && needs.build-jvm.outputs.image_tag || '' }}
+          VERSION: ${{ needs.version.outputs.release == 'true' && needs.version.outputs.image_tag || '' }}
         run: |
           for image in r7 builder; do
             docker buildx build -f Dockerfile.rust --target "$image" ${VERSION:+--build-arg "R7_VERSION=$VERSION"} \
@@ -197,7 +132,7 @@ jobs:
         id: digests
         env:
           REPOSITORY: ghcr.io/${{ github.repository }}
-          VERSION: ${{ needs.build-jvm.outputs.release == 'true' && needs.build-jvm.outputs.image_tag || '' }}
+          VERSION: ${{ needs.version.outputs.release == 'true' && needs.version.outputs.image_tag || '' }}
           ARCH: ${{ matrix.arch }}
         run: |
           for image in r7 builder; do
@@ -208,8 +143,8 @@ jobs:
             echo "$image-$ARCH=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/$image.json")" >> "$GITHUB_OUTPUT"
           done
 
-  publish-rust:
-    needs: [build-jvm, build-rust]
+  publish:
+    needs: [version, build]
     runs-on: ubuntu-latest
     permissions:
       packages: write
@@ -223,8 +158,8 @@ jobs:
       - name: Tag the images of both kinds of machine as one
         env:
           REPOSITORY: ghcr.io/${{ github.repository }}
-          TAG: ${{ needs.build-jvm.outputs.image_tag }}
-          DIGESTS: ${{ toJSON(needs.build-rust.outputs) }}
+          TAG: ${{ needs.version.outputs.image_tag }}
+          DIGESTS: ${{ toJSON(needs.build.outputs) }}
         run: |
           for image in r7 builder; do
             amd64="$(jq -er --arg k "$image-amd64" '.[$k]' <<< "$DIGESTS")"
@@ -235,8 +170,8 @@ jobs:
 
   # Runs only once every image is pushed, so a release page never names one that does not exist
   github-release:
-    needs: [build-jvm, publish-rust]
-    if: needs.build-jvm.outputs.release == 'true'
+    needs: [version, publish]
+    if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -250,4 +185,4 @@ jobs:
           prerelease=""
           case "$TAG" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$TAG" --verify-tag --generate-notes --title "r7 ${TAG#v}" $prerelease \
-            --notes "Images: \`ghcr.io/$GH_REPO:${TAG#v}\` and \`ghcr.io/$GH_REPO-builder:${TAG#v}\` (Rust); \`ghcr.io/$GH_REPO-gateway:${TAG#v}\`, \`ghcr.io/$GH_REPO-tailer:${TAG#v}\` and \`ghcr.io/$GH_REPO-reaper:${TAG#v}\` (JVM)"
+            --notes "Images: \`ghcr.io/$GH_REPO:${TAG#v}\` and \`ghcr.io/$GH_REPO-builder:${TAG#v}\`"

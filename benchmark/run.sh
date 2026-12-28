@@ -58,7 +58,7 @@ BACKEND_IMAGE="${R7_BENCH_BACKEND_IMAGE:-nginx:alpine@sha256:df221db836e17540891
 # The peers, pinned the same way. The nginx proxy is the backend's image with another config.
 PEER_NGINX_IMAGE="${R7_BENCH_PEER_NGINX_IMAGE:-$BACKEND_IMAGE}"
 # The last JVM r7, for comparison with r7 as it is now
-PEER_R7_JAVA_IMAGE="${R7_BENCH_PEER_R7_JAVA_IMAGE:-ghcr.io/ethlo/r7-gateway:1.0.0-beta.2@sha256:d824f4cff4d4113819db7fb8364ecb0c936aab752c00378ebfe4433e671ad2ee}"
+PEER_R7_JAVA_IMAGE="${R7_BENCH_PEER_R7_JAVA_IMAGE:-ghcr.io/ethlo/r7-gateway:1.0.0-beta.3@sha256:c76aba920c218fec051076d7df5df274731d5c0a966f194335878c28a8f03723}"
 PEER_CLOUD_GATEWAY_IMAGE="${R7_BENCH_PEER_CLOUD_GATEWAY_IMAGE:-ethlocom/cloud-gateway:1.7.9@sha256:87a2e2d3f4895aba73d4fd80301dce6ea12aab9a3b369e69c10a776a8907b9e7}"
 
 # The collector the JVM peers (r7-java, cloud-gateway) run with, named outright so a

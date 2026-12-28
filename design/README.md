@@ -28,7 +28,6 @@ normative file format is [`journal-format.md`](journal-format.md).
 | [`tailers.md`](tailers.md) | The tailer's two outputs, and what every tailer and every file-writing tailer shares |
 | [`asvs-l2.md`](asvs-l2.md) | OWASP ASVS 5.0 Level 2 self-assessment |
 | [`asvs-l2-rust.md`](asvs-l2-rust.md) | The same for the Rust gateway: the rows with evidence of their own |
-| [`native-image.md`](native-image.md) | Decision: no native image |
 
 ## Plans
 
@@ -46,6 +45,7 @@ See [`plans/README.md`](plans/README.md).
 | [`history/live-tailing.md`](history/live-tailing.md) | Microsecond tailing: the control file and the tailer's wait |
 | [`history/tailer-plugins.md`](history/tailer-plugins.md) | The one-reader, several-outputs proposal behind `r7-tailer` |
 | [`history/config-model.md`](history/config-model.md) | The 1.0 config model spec, its Spring Cloud Gateway translation and build order |
+| [`history/native-image.md`](history/native-image.md) | Why the Java gateway had no native image |
 | [`history/get-path-profile.md`](history/get-path-profile.md) | Profiling the non-journalled GET: timers per upstream read, poller modes, Helidon's share |
 
 ## Writing a design document

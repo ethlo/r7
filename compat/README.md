@@ -1,43 +1,27 @@
 # Compatibility corpus
 
-The files here pin what r7 does with its inputs, as the Java implementation does it today. A
-second implementation of r7 (the Rust port) is compatible when it reproduces every expected
-result in this directory. The Java build checks the same files on every run, so a change of
-behaviour in Java shows up as a diff here and is reviewed as one.
+The files here pin what r7 does with its inputs. They were first written by the earlier Java
+implementation (archived on the `java` branch), which the Rust gateway was held to; the Rust
+tests read every expected result in this directory and fail on any difference, naming the file
+and showing both versions. A change of behaviour shows up as a diff here and is reviewed as one.
 
-Nothing under `expected.json` is written by hand. Inputs are hand-written under `cases/`, and
-generated everywhere else.
+Nothing under `expected.json` is written by hand. Inputs are hand-written under `cases/`; the
+rest is generated.
 
 ## Regenerating
 
-```bash
-./mvnw test -Dr7.compat.write=true                       # everything
-./mvnw test -pl r7-server-blocking -Dtest=GatewayConfigCompatTest -Dr7.compat.write=true
-```
-
 The Rust gateway's `--validate-only` outcome (`exit`, `stdout` and `stderr` of the
-`config/gateway/` cases) is written the same way from the Rust side, leaving `effective` as it is:
+`config/gateway/` cases) is rewritten, leaving `effective` as it is, with:
 
 ```bash
 cd rust && R7_COMPAT_WRITE=1 cargo test -p r7-core --test validate_only
 ```
 
-Without the property the same tests compare and fail on any difference, naming the file and
-showing both versions. Regenerate when the change is intended, and review the diff as part of
-the change: it is the user-visible part of it.
-
-| Directory | Written by |
-| --- | --- |
-| `config/gateway/` | `GatewayConfigCompatTest` (r7-server-blocking) |
-| `config/tailer/` | `TailerConfigCompatTest` (r7-tailer) |
-| `config/reaper/` | `ReaperConfigCompatTest` (r7-reaper); Java only: the Rust gateway deletes its own segments, by `storage.retention` in `server.yaml`, which Java refuses |
-| `config/environment.json` | `GatewayConfigCompatTest` |
-| `vectors/` | `CompatVectorsTest` (r7-server-blocking); `yaml-trees.json`: `YamlTreeVectorsTest` (r7-config); `yaml-binding.json`: `YamlBindingVectorsTest` (r7-server-blocking); `url-keys.json`: `OutputsCompatTest` (r7-tailer) |
-| `journal/` | `JournalCompatTest` (r7-tailer) |
-| `outputs/` | `OutputsCompatTest` (r7-tailer) |
-| `checkpoints/` | `CheckpointCompatTest` (r7-tailer) |
-| `http/` | `HttpCompatTest` (r7-helidon) |
-| `management/` | `ManagementCompatTest` (r7-helidon) |
+Regenerate when the change is intended, and review the diff as part of the change: it is the
+user-visible part of it. The rest of the corpus (vectors, journals, outputs, checkpoints, HTTP
+and management cases) has no writer on `main`: change an expectation by hand, in the same change
+as the behaviour, and say why in the commit. The journals stay as the Java gateway wrote them:
+they are fixtures r7 must keep reading.
 
 ## Configuration (`config/`)
 
@@ -127,15 +111,7 @@ never seen the directory makes of it in one pass.
 | `expected-report.json` | What the tailer reported besides the lines, in order: under `incomplete`, exchanges it ended incomplete or abandoned (with the reason), ends and bodies with no start (orphaned), and body checksum mismatches; under `integrity`, the damage it found (kind, segment, offset, sizes, reason) |
 
 The JSON lines compare byte for byte. The segments carry the time they were written, so they are
-inputs: `-Dr7.compat.journal.generate=true` writes new ones (and then the expected files must be
-regenerated too). The Rust tailer does the same in `rust/crates/r7-tailer/tests/corpus.rs`.
-
-Journals another writer makes of the same entries are read the same way. The Rust writer writes
-the entries of `codec0` and `codec2` again (`cargo run -p r7-journal --example rewrite_corpus --
-../compat/journal <dir>`, uncompressed and in zstd batches), and
-`-Dr7.compat.journal.foreign=<dir>` has `JournalCompatTest` read each case there and expect
-exactly the lines and the report of the Java-written case of its name. CI runs this as the job
-"Java tailer reads Rust journals".
+inputs. The Rust tailer reads them in `rust/crates/r7-tailer/tests/corpus.rs`.
 
 ## Tailer outputs (`outputs/`)
 
@@ -158,13 +134,9 @@ files, the time a file was opened, and the offsets and lengths of compressed fra
 point at the right frames is checked before they are replaced. The Rust tailer does the same in
 `rust/crates/r7-tailer/tests/outputs.rs`.
 
-`-Dr7.compat.outputs.generate=true` writes a new segment; the expected files must then be
-regenerated too.
-
 ## Checkpoints (`checkpoints/`)
 
-Either tailer can carry on where the other stopped, so each must leave the same checkpoint file
-and read it. The cases are one journal uncompressed (`codec0`) and as zstd batches (`codec2`), of
+A tailer carries on where the last one stopped, and reads checkpoint files the Java tailer left. The cases are one journal uncompressed (`codec0`) and as zstd batches (`codec2`), of
 two sealed segments. A first run sees only the first segment, and its consumer refuses the
 exchange `refused`; a second run starts from the file and sees both.
 
@@ -173,8 +145,8 @@ exchange `refused`; a second run starts from the file and sees both.
 | `checkpoints.properties` | What the first run leaves in `.r7_checkpoints`, in order and without the time. Where two exchanges began in one batch, the last number of `open.0` may be the sequence of either |
 | `expected-before.txt`, `expected-after.txt` | The exchanges each run delivers, with their request bodies |
 
-The segments are inputs: `-Dr7.compat.checkpoints.generate=true` writes new ones. The Rust tailer
-does the same in `rust/crates/r7-tailer/tests/checkpoints.rs`.
+The segments are inputs. The Rust tailer runs the cases in
+`rust/crates/r7-tailer/tests/checkpoints.rs`.
 
 ## HTTP scripts (`http/`)
 
@@ -238,10 +210,9 @@ What is compared is what a client or an upstream can rely on, not how the bytes 
 - A request the upstream received only part of, because the gateway gave up on it, does not
   count: the upstream never had a whole request.
 
-The journals are compared by the Java tailer reading both: `R7_COMPAT_JOURNALS=<empty dir>` has the
-Rust runner keep its gateway's journal there, with the time each script began, and
-`-Dr7.compat.http.journals=<dir>` has `ForeignHttpJournalTest` (r7-helidon) read it and expect
-`expected-journal.json` of each script, down to:
+`expected-journal.json` of each script is what the Java gateway's journal held, as its tailer
+read it, and the Rust gateway's journal of the same script was held to it before the cutover,
+down to:
 
 - Header names in any case, with the values of a repeated name together, as hyper gives them.
 - A request Helidon refuses before the Java gateway sees it is in no Java journal. Where hyper lets
