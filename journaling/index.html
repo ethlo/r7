@@ -1582,7 +1582,7 @@ object per line, UTF-8. A proxied <code>GET</code> with headers journaled, archi
 <tr>
 <td><code>identity.scheme</code></td>
 <td>string</td>
-<td><code>basic</code> for <a href="../config/#basicauth"><code>BasicAuth</code></a>, <code>jwt</code> for <a href="../config/#jwtauth"><code>JwtAuth</code></a>, or the scheme a plugin sets</td>
+<td><code>basic</code> for <a href="../config/#basicauth"><code>BasicAuth</code></a>, <code>jwt</code> for <a href="../config/#jwtauth"><code>JwtAuth</code></a>, <code>client_credentials</code> for <a href="../config/#clientcredentials"><code>ClientCredentials</code></a>, or the scheme a plugin sets</td>
 </tr>
 <tr>
 <td><code>identity.issuer</code></td>
@@ -1597,7 +1597,7 @@ object per line, UTF-8. A proxied <code>GET</code> with headers journaled, archi
 <tr>
 <td><code>identity.username</code></td>
 <td>string</td>
-<td>When known: the <code>BasicAuth</code> username, or the token's <code>username_claim</code></td>
+<td>When known: the <code>BasicAuth</code> username, the token's <code>username_claim</code>, or for <code>ClientCredentials</code> the token's <code>client_id</code>, else <code>azp</code>, else the Basic client id</td>
 </tr>
 <tr>
 <td><code>client_request</code></td>
