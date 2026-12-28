@@ -263,6 +263,9 @@ fn routes_file(snippet: &Snippet) -> Result<String, String> {
     if snippet.title.is_some() {
         return Ok(snippet.yaml.clone());
     }
+    // As YAML first: completing works on lines and drops document markers, so a second
+    // document or a syntax error must be caught here, as the loader would catch it
+    parses(&snippet.yaml).map_err(|why| format!("{snippet}: {why}"))?;
     let blocks = top_level(snippet)?;
     // filters and upstream are keys of both: the root's in a snippet with a list of routes, the
     // placeholder route's in a fragment of one route
@@ -441,6 +444,13 @@ fn completes_a_route_fragment_and_keeps_a_whole_file() {
         "routes:\n  - match:\n      - PathPrefix:\n          prefix: /\n    upstream:\n      targets:\n        - url: \
          http://127.0.0.1:9\n    filters:\n    - SimpleMetrics\n    id: mine\n"
     );
+    let two_documents = Snippet {
+        source: "t".into(),
+        line: 1,
+        title: None,
+        yaml: "version: 1\n---\nroutes: []\n".into(),
+    };
+    assert!(routes_file(&two_documents).is_err());
     let root_only = Snippet {
         source: "t".into(),
         line: 1,
