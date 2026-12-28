@@ -457,6 +457,41 @@ author knows which are secrets. `summary()` is the line to show there instead.
 Log with `r7::tracing::warn!("…")`. `R7_LOG` sets what is logged: `info` unless set, or by crate as
 in `info,block_token=debug`.
 
+### Testing a plug-in
+
+`r7::testing` runs the gateway in the test's process, with your filters registered and a
+`routes.yaml` given as text, and sends it requests over HTTP. A test sees what a client gets,
+through the same checks, filter order and journal as production. Add it under
+`[dev-dependencies]`:
+
+```toml title="Cargo.toml"
+[dev-dependencies]
+r7 = { git = "https://github.com/ethlo/r7", features = ["testing"] }
+```
+
+```rust title="tests/block_token.rs"
+use r7::testing::TestGateway;
+
+#[test]
+fn the_blocked_token_is_refused() {
+    let routes = format!(
+        "routes:\n  - id: api\n    match:\n      - PathPrefix:\n          prefix: /\n    filters:\n      - BlockToken:\n          token_header: X-Key\n          blocked_token: stolen\n    upstream:\n      targets:\n        - url: {}\n",
+        TestGateway::upstream()
+    );
+    let gateway = TestGateway::new().filter::<my_plugin::BlockToken>().start(&routes).expect("routes.yaml");
+    let request = r7::http::Request::get("/").header("X-Key", "stolen").body(Vec::new()).unwrap();
+    assert_eq!(gateway.request(request).status(), 403);
+}
+```
+
+`start` returns what `--validate-only` would print when the routes are refused, so a test can
+check an `Err` from `new` with its line. `TestGateway::upstream()` answers with the request head it
+got, which shows what `on_upstream_request` changed, and `journal()` stops the gateway and returns
+its record as the tailer's JSON lines. A test binary registers one set of filters and predicates,
+as the gateway does. Run the tests against the r7 the builder compiles with a `test` stage, as the
+example's Dockerfile has it: `docker build --target test .` runs `r7-build test`, which tests each
+plug-in that `plugins.toml` lists by `path`.
+
 ### Building the image
 
 List the crates in `plugins.toml`, each as Cargo's `[dependencies]` names one:

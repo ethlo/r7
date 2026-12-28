@@ -43,7 +43,7 @@ jobs:
       - name: Plug-in API reference
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc --locked -p r7 --no-deps
+        run: cargo doc --locked -p r7 --features testing --no-deps
 
       # The tests read the golden files in compat/ that the Java build writes.
       - name: Test

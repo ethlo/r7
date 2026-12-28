@@ -20,6 +20,8 @@ finish() {
 trap finish EXIT
 
 # The builder of the Docker daemon itself, which has the images that were just built
+docker buildx build --builder default --build-arg "BUILDER=$1" --target test "$example"
+echo "ok: the example's tests pass in the builder"
 docker buildx build --builder default --build-arg "BUILDER=$1" --build-arg "R7=$2" --load -t "$name" "$example"
 
 cat > "$settings/routes.yaml" <<'YAML'

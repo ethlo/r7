@@ -29,7 +29,7 @@ jobs:
       - name: Build the reference
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc --locked -p r7 --no-deps
+        run: cargo doc --locked -p r7 --features testing --no-deps
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
