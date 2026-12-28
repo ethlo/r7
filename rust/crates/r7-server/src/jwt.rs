@@ -411,10 +411,7 @@ pub struct Settings {
     pub forward_claims_as_headers: Vec<(String, String)>,
 }
 
-/// A header name as a backend may read it: case-insensitive, `_` and `-` the same
-pub fn canonical_header_name(name: &str) -> String {
-    name.to_ascii_lowercase().replace('_', "-")
-}
+pub use crate::headers::canonical_name as canonical_header_name;
 
 impl JwtAuth {
     pub fn new(settings: Settings) -> Self {

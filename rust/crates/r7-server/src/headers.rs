@@ -330,6 +330,11 @@ impl Headers {
         }
     }
 
+    /// Removes every header a backend may read as `name`: any case, and `_` for `-`.
+    pub fn remove_every_spelling(&mut self, name: &str) {
+        self.retain(|n| !same_for_a_backend(n, name));
+    }
+
     /// Keeps the fields whose name `keep` takes.
     pub fn retain(&mut self, mut keep: impl FnMut(&str) -> bool) {
         self.edit().retain(|(n, _)| keep(n.as_str()));
@@ -373,8 +378,35 @@ impl Headers {
     }
 }
 
+/// A header name as a backend may read it: case-insensitive, `_` and `-` the same. Many servers
+/// (CGI, and frameworks that map headers to variables) cannot tell `X-User` from `X_User`, so a
+/// header r7 strips is stripped in every such spelling, or a client sends the other one.
+pub fn canonical_name(name: &str) -> String {
+    name.to_ascii_lowercase().replace('_', "-")
+}
+
+/// Whether a backend may read `a` and `b` as one header; [`canonical_name`] without allocating.
+pub fn same_for_a_backend(a: &str, b: &str) -> bool {
+    let fold = |c: u8| if c == b'_' { b'-' } else { c.to_ascii_lowercase() };
+    a.len() == b.len() && a.bytes().zip(b.bytes()).all(|(x, y)| fold(x) == fold(y))
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn every_spelling_a_backend_reads_as_one_is_removed() {
+        let mut headers = Headers::default();
+        for name in ["X-Tenant", "x_tenant", "X_TENANT", "X-Tenants", "Accept"] {
+            headers.add(name, "v");
+        }
+        headers.remove_every_spelling("x-tenant");
+        let left: Vec<_> = headers.iter().map(|(n, _)| n).collect();
+        assert_eq!(left, ["X-Tenants", "Accept"]);
+        assert!(same_for_a_backend("X_User_Id", "x-user-id"));
+        assert!(!same_for_a_backend("X-User", "X-Users"));
+        assert_eq!(canonical_name("X_User_Id"), "x-user-id");
+    }
     use super::*;
 
     #[test]
