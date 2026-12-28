@@ -825,14 +825,14 @@
         return secs >= 60 && secs % 60 === 0 ? `${secs / 60}m` : `${Math.round(secs)}s`;
     }
 
-    // The sparkline only buckets 2xx, 4xx and 5xx (see SparklineRingBuffer), so window
-    // percentages are shares of those - 1xx/3xx are not part of the denominator.
+    // The window counts every status class, so percentages are shares of every answer, the 101
+    // that opens a WebSocket and redirects included.
     function windowStats(sparkline) {
         const sum = (arr) => (arr || []).reduce((a, v) => a + (v || 0), 0);
         const s2 = sum(sparkline?.success);
         const s4 = sum(sparkline?.client_error);
         const s5 = sum(sparkline?.server_error);
-        const total = s2 + s4 + s5;
+        const total = sum(sparkline?.informational) + s2 + sum(sparkline?.redirection) + s4 + s5;
         const secs = windowSeconds(sparkline);
         return {
             total, s2, s4, s5,
@@ -1937,35 +1937,32 @@
         const t4xxStyle = totals.err_4xx > 0 ? 'text-4xx' : '';
         const t5xxStyle = totals.err_5xx > 0 ? 'text-5xx' : '';
 
-        let sys2xxRps = 0, sys4xxRps = 0, sys5xxRps = 0;
+        let sys2xxRps = 0, sys4xxRps = 0, sys5xxRps = 0, sysOtherRps = 0;
         data.route_configs.forEach(c => {
             const r = window.currentMetrics[c.id];
             if (r && r.sparkline_data) {
                 sys2xxRps += r.sparkline_data.success_rate;
                 sys4xxRps += r.sparkline_data.client_error_rate;
                 sys5xxRps += r.sparkline_data.server_error_rate;
+                sysOtherRps += (r.sparkline_data.informational_rate || 0) + (r.sparkline_data.redirection_rate || 0);
             }
         });
-        const sysRpsTotal = sys2xxRps + sys4xxRps + sys5xxRps;
+        const sysRpsTotal = sys2xxRps + sys4xxRps + sys5xxRps + sysOtherRps;
 
         // The combined sparkline sums every route's buffer; routes share one interval only when
         // they share the global SimpleMetrics, which is the common setup.
         const firstRouteWithSparkline = (data.route_metrics || []).find(m => m.sparkline_data);
         const bufferSize = firstRouteWithSparkline ? firstRouteWithSparkline.sparkline_data.success.length : 0;
-        const sysSparkline = {metadata: null, success: [], client_error: [], server_error: []};
+        const CLASSES = ['informational', 'success', 'redirection', 'client_error', 'server_error'];
+        const sysSparkline = {metadata: null};
+        CLASSES.forEach(k => sysSparkline[k] = []);
         if (bufferSize > 0) {
             sysSparkline.metadata = firstRouteWithSparkline.sparkline_data.metadata;
-            for (let i = 0; i < bufferSize; i++) {
-                sysSparkline.success[i] = 0;
-                sysSparkline.client_error[i] = 0;
-                sysSparkline.server_error[i] = 0;
-            }
+            CLASSES.forEach(k => sysSparkline[k] = new Array(bufferSize).fill(0));
             (data.route_metrics || []).forEach(m => {
                 if (m.sparkline_data && m.sparkline_data.success.length === bufferSize) {
                     for (let i = 0; i < bufferSize; i++) {
-                        sysSparkline.success[i] += (m.sparkline_data.success[i] || 0);
-                        sysSparkline.client_error[i] += (m.sparkline_data.client_error[i] || 0);
-                        sysSparkline.server_error[i] += (m.sparkline_data.server_error[i] || 0);
+                        CLASSES.forEach(k => sysSparkline[k][i] += ((m.sparkline_data[k] || [])[i] || 0));
                     }
                 }
             });
@@ -2022,7 +2019,8 @@
             const r2xxRps = r.sparkline_data ? r.sparkline_data.success_rate : 0;
             const r4xxRps = r.sparkline_data ? r.sparkline_data.client_error_rate : 0;
             const r5xxRps = r.sparkline_data ? r.sparkline_data.server_error_rate : 0;
-            const rRpsTotal = r2xxRps + r4xxRps + r5xxRps;
+            const rOtherRps = r.sparkline_data ? (r.sparkline_data.informational_rate || 0) + (r.sparkline_data.redirection_rate || 0) : 0;
+            const rRpsTotal = r2xxRps + r4xxRps + r5xxRps + rOtherRps;
 
             // Any target a health check has taken out of rotation is worth seeing without clicking in
             const health = data.upstream_health?.[config.id] || {};
