@@ -370,11 +370,13 @@ mod tests {
             stage: "test",
         };
         let (tx, rx) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
         let stuck = std::thread::spawn(move || {
             call(at, || {
                 let slot = SLOT.with(Arc::clone);
                 tx.send(slot).expect("sent");
-                std::thread::sleep(STUCK + Duration::from_millis(300));
+                // Held until the assertions below are done, however late they run
+                let _ = released.recv();
             });
         });
         let slot = rx.recv().expect("received");
@@ -388,6 +390,7 @@ mod tests {
             "reported while it holds the thread"
         );
         assert_eq!(count("Stuck"), 1, "counted while it holds the thread");
+        release.send(()).expect("released");
         stuck.join().expect("joined");
         assert_eq!(count("Stuck"), 1);
     }
