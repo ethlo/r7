@@ -174,6 +174,15 @@ impl Filter for PerRoute {
     fn new(_: Nothing) -> Result<Self, String> {
         Ok(Self)
     }
+
+    /// Blocks before it has a future to return, when asked to.
+    fn on_upstream_request(
+        &self,
+        exchange: &mut UpstreamRequest<'_>,
+    ) -> impl std::future::Future<Output = Result<(), Answer>> + Send {
+        blocks_in(&exchange.request(), "before its future");
+        std::future::ready(Ok(()))
+    }
 }
 
 struct HasHeader(String);
@@ -620,8 +629,9 @@ fn a_call_that_holds_the_worker_is_counted_by_name_and_stage() {
         count("Tenant", "on_client_request"),
         count("HasHeader", "test"),
         count("Teapot", "test"),
+        count("PerRoute", "on_upstream_request"),
     );
-    for stage in ["client request", "predicate"] {
+    for stage in ["client request", "predicate", "before its future"] {
         // A path of its own: other tests look for what they sent by theirs
         let answer = gateway.send("/held", &format!("X-Key: key-of-acme\r\nX-Block: {stage}\r\n"));
         assert!(answer.starts_with("http/1.1 200 "), "{stage}: {answer}");
@@ -630,6 +640,7 @@ fn a_call_that_holds_the_worker_is_counted_by_name_and_stage() {
     assert!(answer.starts_with("http/1.1 418 "), "{answer}");
     assert!(count("Tenant", "on_client_request") > before.0);
     assert!(count("HasHeader", "test") > before.1);
+    assert!(count("PerRoute", "on_upstream_request") > before.3);
     gateway.stop();
     assert!(count("Teapot", "test") > before.2);
 }

@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering::{AcqRel, Acquire, Release};
+use std::sync::atomic::Ordering::SeqCst;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
@@ -40,9 +40,17 @@ struct Slot {
     thread: String,
     /// When the call began, in nanoseconds since [`EPOCH`] and one more, so that 0 means none.
     since: AtomicU64,
-    /// The `since` of the call the watchdog has reported, so that its end is reported too.
-    reported: AtomicU64,
-    call: Mutex<Option<Call>>,
+    /// The `since` of a call the watchdog is deciding on, or has decided on, while it holds
+    /// `state`: the call's end then waits for the decision instead of racing it.
+    flagged: AtomicU64,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    call: Option<Call>,
+    /// The `since` of the call the watchdog has reported, and counted, as stuck.
+    reported: u64,
 }
 
 static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
@@ -59,8 +67,8 @@ fn new_slot() -> Arc<Slot> {
     let slot = Arc::new(Slot {
         thread: std::thread::current().name().unwrap_or("unnamed").to_owned(),
         since: AtomicU64::new(0),
-        reported: AtomicU64::new(0),
-        call: Mutex::new(None),
+        flagged: AtomicU64::new(0),
+        state: Mutex::default(),
     });
     locked(&SLOTS).push(Arc::clone(&slot));
     WATCHDOG.get_or_init(|| {
@@ -104,8 +112,8 @@ impl Entered {
         let started = Instant::now();
         let since = since_epoch(started);
         SLOT.with(|slot| {
-            *locked(&slot.call) = Some(call);
-            slot.since.store(since, Release);
+            locked(&slot.state).call = Some(call);
+            slot.since.store(since, SeqCst);
         });
         Some(Self { call, started, since })
     }
@@ -116,8 +124,10 @@ impl Drop for Entered {
         let held = self.started.elapsed();
         INSIDE.set(false);
         let (reported, thread) = SLOT.with(|slot| {
-            slot.since.store(0, Release);
-            let reported = slot.reported.swap(0, AcqRel) == self.since;
+            // Sequentially consistent with the watchdog's flag and its second look at `since`: it
+            // sees this call ended, or this sees its flag and waits for what it decided
+            slot.since.store(0, SeqCst);
+            let reported = slot.flagged.load(SeqCst) == self.since && locked(&slot.state).reported == self.since;
             let thread = (reported || held >= SLOW).then(|| slot.thread.clone());
             (reported, thread)
         });
@@ -165,28 +175,38 @@ static TOLD: LazyLock<Mutex<HashMap<Call, Told>>> = LazyLock::new(Mutex::default
 const ADVICE: &str = "work that blocks belongs in tokio::task::spawn_blocking";
 
 fn slow(call: Call, thread: &str, held: Duration, reported: bool) {
-    let mut told = locked(&TOLD);
-    let told = told.entry(call).or_default();
-    told.total += 1;
     let Call { name, stage } = call;
     if reported {
-        // The watchdog said it was stuck; that it has ended is always said
+        // The watchdog said it was stuck, and counted it; that it has ended is always said
         tracing::warn!("{name} gave thread {thread} back after {} in {stage}", shown(held));
         return;
     }
+    let mut told = locked(&TOLD);
+    let told = told.entry(call).or_default();
+    told.total += 1;
+    let now = Instant::now();
     match &mut told.quiet {
-        Some((since, more, longest)) if since.elapsed() < QUIET => {
+        Some((since, more, longest)) if now.duration_since(*since) < QUIET => {
             *more += 1;
             *longest = (*longest).max(held);
         }
+        Some((since, more, longest)) if *more > 0 => {
+            // The quiet minute is over: this call goes in its summary, and another minute begins
+            summed(call, *more + 1, (*longest).max(held));
+            *since = now;
+            *more = 0;
+            *longest = Duration::ZERO;
+        }
         quiet => {
-            if let Some((_, more, longest)) = quiet.take() {
-                summed(call, more, longest);
-            }
             tracing::warn!("{name} held thread {thread} for {} in {stage}: {ADVICE}", shown(held));
-            *quiet = Some((Instant::now(), 0, Duration::ZERO));
+            *quiet = Some((now, 0, Duration::ZERO));
         }
     }
+}
+
+/// Counts a call the watchdog found stuck; its end is not counted again.
+fn stuck(call: Call) {
+    locked(&TOLD).entry(call).or_default().total += 1;
 }
 
 fn summed(call: Call, more: u64, longest: Duration) {
@@ -194,7 +214,7 @@ fn summed(call: Call, more: u64, longest: Duration) {
         let Call { name, stage } = call;
         let times = if more == 1 { "time" } else { "times" };
         tracing::warn!(
-            "{name} held a worker {more} more {times} in {stage} in the last minute, longest {}: {ADVICE}",
+            "{name} held a worker {more} more {times} in {stage} since its last warning, longest {}: {ADVICE}",
             shown(longest)
         );
     }
@@ -229,21 +249,28 @@ fn look() {
     let now = Instant::now();
     let slots: Vec<Arc<Slot>> = locked(&SLOTS).clone();
     for slot in slots {
-        let since = slot.since.load(Acquire);
-        if since == 0 || slot.reported.load(Acquire) == since {
+        let since = slot.since.load(SeqCst);
+        if since == 0 || Duration::from_nanos(since_epoch(now).saturating_sub(since)) < STUCK {
             continue;
         }
-        let held = Duration::from_nanos(since_epoch(now).saturating_sub(since));
-        if held < STUCK {
+        let mut state = locked(&slot.state);
+        if state.reported == since {
             continue;
         }
-        let call = *locked(&slot.call);
-        slot.reported.store(since, Release);
-        // The call may have ended meanwhile; then its end has been timed, and that is enough
-        if let Some(Call { name, stage }) = call
-            && slot.since.load(Acquire) == since
-        {
-            let thread = &slot.thread;
+        slot.flagged.store(since, SeqCst);
+        // Ended meanwhile: then its end has been timed and counted, and that is enough
+        if slot.since.load(SeqCst) != since {
+            continue;
+        }
+        state.reported = since;
+        if let Some(call) = state.call {
+            stuck(call);
+            let Call { name, stage } = call;
+            let (thread, held) = (
+                &slot.thread,
+                now.duration_since(*EPOCH + Duration::from_nanos(since - 1)),
+            );
+            // Said while `state` is held, so that the call's end is said after it
             tracing::warn!(
                 "{name} has held thread {thread} for {} in {stage} and still does: {ADVICE}",
                 shown(held)
@@ -254,7 +281,8 @@ fn look() {
         if let Some((since, more, longest)) = told.quiet
             && now.duration_since(since) >= QUIET
         {
-            told.quiet = None;
+            // A summary starts a quiet minute of its own; a minute with nothing to sum up ends
+            told.quiet = (more > 0).then_some((now, 0, Duration::ZERO));
             summed(*call, more, longest);
         }
     }
@@ -296,7 +324,7 @@ mod tests {
         assert!(caught.is_err());
         assert_eq!(count("Panics"), 1);
         assert!(!INSIDE.get());
-        SLOT.with(|slot| assert_eq!(slot.since.load(Acquire), 0));
+        SLOT.with(|slot| assert_eq!(slot.since.load(SeqCst), 0));
     }
 
     #[test]
@@ -352,11 +380,15 @@ mod tests {
         let slot = rx.recv().expect("received");
         std::thread::sleep(STUCK + Duration::from_millis(100));
         look();
-        let since = slot.since.load(Acquire);
+        let since = slot.since.load(SeqCst);
         assert_ne!(since, 0);
-        assert_eq!(slot.reported.load(Acquire), since, "reported while it holds the thread");
+        assert_eq!(
+            locked(&slot.state).reported,
+            since,
+            "reported while it holds the thread"
+        );
+        assert_eq!(count("Stuck"), 1, "counted while it holds the thread");
         stuck.join().expect("joined");
-        assert_eq!(slot.reported.load(Acquire), 0, "its end took the report");
         assert_eq!(count("Stuck"), 1);
     }
 }

@@ -629,17 +629,15 @@ impl<F: Filter> AnyFilter for F {
     }
 
     fn on_client_request<'a>(&'a self, exchange: &'a mut ClientRequest<'_>) -> Stage<'a> {
-        Box::pin(held::timed(
-            at::<F>("on_client_request"),
-            Filter::on_client_request(self, exchange),
-        ))
+        // Called inside the first poll: a plug-in may block before it returns its future
+        let stage = async move { Filter::on_client_request(self, exchange).await };
+        Box::pin(held::timed(at::<F>("on_client_request"), stage))
     }
 
     fn on_upstream_request<'a>(&'a self, exchange: &'a mut UpstreamRequest<'_>) -> Stage<'a> {
-        Box::pin(held::timed(
-            at::<F>("on_upstream_request"),
-            Filter::on_upstream_request(self, exchange),
-        ))
+        // Called inside the first poll: a plug-in may block before it returns its future
+        let stage = async move { Filter::on_upstream_request(self, exchange).await };
+        Box::pin(held::timed(at::<F>("on_upstream_request"), stage))
     }
 
     fn on_client_response(&self, exchange: &mut ClientResponse<'_>) {
