@@ -1,0 +1,22 @@
+bench=bench.sh --rust --image ghcr.io/ethlo/r7-gateway:main --gc default
+gateway=ghcr.io/ethlo/r7-gateway@sha256:0db2924610e65d44dd6d3affde6de12b883a4b4dce4aa82707b69393699b5c0f
+image_jdk=OpenJDK Runtime Environment Temurin-27+35 (build 27+35)
+rust_image=ghcr.io/ethlo/r7@sha256:198d5afd175cd9d2993cb7ac1945c2eb87cdc1e4b9f8de144839a1f6e2030286
+wrk_commit=a211dd5a7050b1f9e8a9870b95513060e72ac4a0 wrk2_commit=44a94c17d8e6a0bac8559b53da76848e430cb7a7
+git=df396b2c dirty=no
+layout: os=0 backend=2 gateway=8,10 load=4,6
+tuning=smt=off turbo=off governor=performance sysctls isolation=systemd(os=0)
+not_tuned=none
+cpu=12th Gen Intel(R) Core(TM) i5-12500
+kernel=7.0.0-56-generic
+cmdline=BOOT_IMAGE=/boot/vmlinuz-7.0.0-56-generic root=UUID=6a799996-dff5-42a1-9b9e-591e7ed5bbd0 ro video=HDMI-A-3:3840x2160@60 crashkernel=2G-4G:320M,4G-32G:512M,32G-64G:1024M,64G-128G:2048M,128G-:4096M
+isolcpus=
+smt=off
+no_turbo=1
+boost=n/a
+governors=6 performance
+online=0,2,4,6,8,10
+memory=61 GiB
+systemd=yes
+cgroup_v2=yes
+docker_cgroup_driver=systemd

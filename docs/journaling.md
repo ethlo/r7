@@ -1,9 +1,10 @@
 # Journal Tailing and Observability
 
-r7 writes request/response traffic straight to memory-mapped binary files (journals) on disk
-instead of serializing logs to text or making network calls on the request thread — that's what
-keeps the hot path fast. To get that data into Grafana, ELK, ClickHouse or a WARC archive, you
-run a **Tailer**: a separate process/sidecar that reads the journals asynchronously.
+r7 writes request/response traffic straight to binary files (journals) on local disk instead
+of serializing logs to text or making network calls while the client waits; that is what keeps
+the request path fast. To get that data into Grafana, ELK, ClickHouse or a WARC archive, you
+run the **tailer**: the same `r7` program started as `r7 tail`, in a container of its own, that
+reads the journals as they are written.
 
 ```mermaid
 graph LR
@@ -45,7 +46,7 @@ route above):
 ```yaml title="docker-compose.yaml"
 services:
   r7-api:
-    image: ghcr.io/ethlo/r7-gateway:1.0.0-beta.2
+    image: ghcr.io/ethlo/r7:1.0.0-beta.3
     ports:
       - "8888:8888"
     environment:
@@ -56,7 +57,8 @@ services:
       - r7-journals:/journals:rw
 
   r7-tailer:
-    image: ghcr.io/ethlo/r7-tailer:1.0.0-beta.2
+    image: ghcr.io/ethlo/r7:1.0.0-beta.3
+    command: ["tail"]
     volumes:
       - r7-journals:/journals:ro
       - r7-warc:/warc:rw
@@ -95,7 +97,7 @@ pretty-printed for reading. Every field is listed under [The JSON line](#the-jso
 ```
 
 The `/warc` files are standard WARC; see [the tailer](#3-the-tailer). Journals grow until
-something deletes them: before sustained use, add the reaper from [Retention](#4-retention-the-reaper). Everything else on this page is reference for tuning this
+something deletes them: before sustained use, set the gateway's [retention](#4-retention). Everything else on this page is reference for tuning this
 setup: the journal levels, redaction, every tailer property, other output layouts and retention.
 
 ## 1. Journal levels and redaction
@@ -237,17 +239,16 @@ unkeyed, truncated SHA-256) and `id:hmac:`; nothing rewrites them.
 Gateway and tailer share the `journal_dir` volume: the gateway writes, the tailer only reads.
 
 !!! warning "Mount `journal_dir` read-only on the tailer"
-    The tailer never deletes a segment; it only reads. Deciding when a fully read segment can
-    be removed is the reaper's job (`ghcr.io/ethlo/r7-reaper`, see
-    [§4 below](#4-retention-the-reaper)), and the reaper is the only container that needs write
-    access to `journal_dir`. The tailer keeps its progress in its own `checkpoint_dir`, which
-    the reaper reads to learn which segments the tailer is done with.
+    The tailer never deletes a segment; it only reads. Deleting a segment once the tailers are
+    done with it is the gateway's job ([§4 below](#4-retention)). The tailer keeps its progress
+    in its own `checkpoint_dir`, which the gateway reads, read-only, to learn which segments the
+    tailer is done with.
 
 ---
 
 ## 3. The tailer
 
-**Image:** `ghcr.io/ethlo/r7-tailer:1.0.0-beta.2`
+**Image:** `ghcr.io/ethlo/r7:1.0.0-beta.3`, started with the argument `tail`
 
 The tailer reads the journals once and writes each exchange to one or both of two outputs:
 
@@ -283,7 +284,7 @@ that have a captured body in WARC files under `/warc`.
 | Field            | Default        | Meaning |
 |------------------|----------------|---------|
 | `journal_dir`    | `/journals`    | Directory the tailer reads binary journals from |
-| `checkpoint_dir` | `/checkpoints` | Directory `.r7_checkpoints` is read from and written to; a volume of its own, outside `journal_dir` (mounted `:ro`) and the outputs, since the reaper reads it and has no business in the archive |
+| `checkpoint_dir` | `/checkpoints` | Directory `.r7_checkpoints` is read from and written to; a volume of its own, outside `journal_dir` (mounted `:ro`) and the outputs, since the gateway reads it and has no business in the archive |
 | `poll_interval`  | `1s`           | The longest the tailer waits between reads. It wakes as soon as the gateway commits an entry (the gateway bumps a counter in `shard-<id>.ctl` beside the segments), so on the same host an exchange is read within microseconds to about a millisecond; this interval only matters where that file is not shared, such as across hosts. Supports `ms`, `s`, `m`, `h`, `d` |
 | `warc`           |                | The WARC output; see below |
 | `json`           |                | The JSON output; see below |
@@ -533,106 +534,11 @@ json:
     output_dir: /bodies
 ```
 
-## 4. Retention: The Reaper
+## 4. Retention
 
-**Image:** `ghcr.io/ethlo/r7-reaper:1.0.0-beta.2`
+The tailer is read-only by design (see §2's warning), so the gateway deletes its own segments. It
+keeps a segment until every tailer you list has read it, however long that takes:
 
-The tailer is read-only by design (see §2's warning) — something else has to delete a
-sealed segment once it is no longer needed, or `journal_dir` grows without bound. That something
-is the reaper: a small standalone process whose only job is deleting old segments from a shared
-journal volume.
-
-!!! warning "`ttl` deletes whether or not a segment was read"
-    With `tailers` listed, a segment is deleted early once every one of them is done with it
-    (see the table below). Whatever the tailers say, a sealed (`.r7f`) segment is deleted once
-    it has existed for longer than `ttl`, read or not: that is the bound on disk use. Set `ttl` comfortably
-    longer than the slowest tailer's realistic lag — including time to recover from a restart —
-    or a slow or temporarily-down tailer will lose data it never got a chance to read. A
-    segment the gateway's recovery quarantined (`*.corrupt`, see
-    `design/journal-invariants.md`) is reaped under the same `ttl`, since nothing will ever read
-    it. A segment a *tailer* cannot read keeps its name: the tailer records that in its own
-    checkpoint file and logs it, because the journal directory is read-only to it, and the
-    file is reaped like any other sealed segment. Active (`.flux`) segments are never reaped, at any age — they belong exclusively to the
-    gateway process that may still be writing to them.
-
-    Age is read from the timestamp embedded in the segment's own filename, never from the
-    file's filesystem last-modified time: mtime is reset by a backup restore, an `rsync` run
-    without `-a`, or a volume migration, any of which would otherwise silently defeat `ttl`. A
-    segment whose name the reaper cannot parse is left alone rather than guessed at from
-    mtime — it is simply never a deletion candidate.
-
-**Configuration:** same YAML config mechanism as the tailers — `reaper.yaml` by default,
-overridable via the `REAPER_CONFIG` env var. A file the variable names must exist; without the
-variable and without a `reaper.yaml`, every field takes its default.
-
-| Field           | Default     | Meaning                                                                 |
-|------------------|-------------|--------------------------------------------------------------------------|
-| `journal_dir`     | `/journals` | Directory the reaper scans (and deletes from) — mount this read-write, unlike every tailer |
-| `ttl`             | `7d`        | How long a sealed segment is kept, counted from the last-event timestamp embedded in its filename (see the warning above), before it is deleted, read or not. Supports `ms`, `s`, `m`, `h`, `d` |
-| `tailers`         | none        | Checkpoint directories of the tailers that must all be done with a segment before it is deleted ahead of `ttl` (mount them read-only). A segment is done for a tailer when its checkpoint file says it was read to the end and everything in it delivered, and the tailer does not need it to rebuild an exchange still open. A listed tailer with no readable checkpoint file stops early deletion, so a tailer that is down keeps everything for up to `ttl` |
-| `min_age`         | `1h`        | How old a segment must be before it is deleted ahead of `ttl`. A tailer counts a segment as done once its output reached the OS, not the disk; keep this above the tailers' `max_file_age` (15 minutes by default), after which their output files are fsync'd, so a power loss cannot take both copies |
-| `poll_interval`   | `1m`        | Delay between sweeps. Supports `ms`, `s`, `m`, `h`, `d`                  |
-
-**Example `config/reaper.yaml`:**
-
-```yaml title="reaper.yaml"
-journal_dir: /journals
-ttl: 7d
-# Delete as soon as the tailer is done with a segment (and it is an hour old), not after 7 days
-tailers:
-  - /checkpoints/tailer
-```
-
-**Who may write what.** Each component writes only what it owns and reads the rest, and the
-mounts enforce it:
-
-| | `r7-journals` | a tailer's checkpoints | a tailer's output |
-| --- | --- | --- | --- |
-| gateway | writes (segments, `.seq`, `.ctl`, `gateway.lock`) | — | — |
-| tailer | reads | writes its own | writes its own |
-| reaper | deletes sealed and quarantined segments | reads | — |
-
-So the reaper can delete what the gateway wrote, a tailer cannot, and the reaper cannot touch
-anything a tailer wrote. The one thing that crosses a boundary, the reaper trusting a tailer's
-checkpoint file, can only keep a segment longer: anything short of "done" leaves it for `ttl`.
-
-**Example Docker Compose Integration:**
-
-```yaml title="docker-compose.yaml"
-services:
-  r7-api:
-    image: ghcr.io/ethlo/r7-gateway:1.0.0-beta.2
-    volumes:
-      - r7-journals:/journals:rw
-
-  r7-tailer:
-    image: ghcr.io/ethlo/r7-tailer:1.0.0-beta.2
-    volumes:
-      - ./config/tailer.yaml:/app/config/tailer.yaml:ro
-      - r7-journals:/journals:ro                # reads only; retention is the reaper's job
-      - r7-warc:/warc:rw
-      - r7-tailer-checkpoints:/checkpoints:rw   # its own progress
-
-  r7-reaper:
-    image: ghcr.io/ethlo/r7-reaper:1.0.0-beta.2
-    volumes:
-      - ./config/reaper.yaml:/app/config/reaper.yaml:ro
-      - r7-journals:/journals:rw                         # the only container that deletes from it
-      - r7-tailer-checkpoints:/checkpoints/tailer:ro    # read to learn what the tailer is done with; never its output
-
-volumes:
-  r7-journals:
-  r7-warc:
-  r7-tailer-checkpoints:
-
-```
-
-### In the Rust gateway
-
-The [Rust gateway](rust.md) deletes its own segments, and there is no reaper beside it. It keeps a segment until every
-tailer you list has read it, however long that takes:
-
-<!-- docs-check: skip -->
 ```yaml title="server.yaml"
 storage:
   retention:
@@ -642,8 +548,8 @@ storage:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `tailers` | none | The checkpoint directories of the tailers that must all be done with a segment before it is deleted, as in `reaper.yaml`. The gateway mounts them read-only and writes nothing there. |
-| `min_age` | `1h` | How old a segment must be before it is deleted because the tailers are done with it, as in `reaper.yaml`. |
+| `tailers` | none | The checkpoint directories of the tailers that must all be done with a segment before it is deleted. A segment is done for a tailer when its checkpoint file says it was read to the end and everything in it delivered, and the tailer does not need it to rebuild an exchange still open. The gateway mounts them read-only and writes nothing there. |
+| `min_age` | `1h` | How old a segment must be before it is deleted because the tailers are done with it. A tailer counts a segment as done once its output reached the OS, not the disk; keep this above the tailers' `max_file_age` (15 minutes by default), after which their output files are fsync'd, so a power loss cannot take both copies. |
 | `ttl` | none | Deletes a segment once it is older than this, **read or not**. Only with this set does the gateway delete what a tailer has not read, or what recovery quarantined (`*.corrupt`). With `tailers` listed, the log has a warning for each one deleted unread. |
 
 With neither `tailers` nor `ttl`, nothing is deleted, and the gateway warns of that when it starts.
@@ -659,6 +565,45 @@ restart makes room on a full disk.
 
 The dashboard shows how many segments it deleted and when it last looked. What it could not do, such as read a
 tailer's checkpoints, is in the log and in `journaling.retention.problem` of the status JSON.
+
+**Example Docker Compose integration:**
+
+```yaml title="docker-compose.yaml"
+services:
+  r7-api:
+    image: ghcr.io/ethlo/r7:1.0.0-beta.3
+    environment:
+      R7_FINGERPRINT_KEY: ${R7_FINGERPRINT_KEY:?set it in .env}
+    volumes:
+      - ./config:/app/config:ro                 # routes.yaml, and server.yaml with storage.retention
+      - r7-journals:/journals:rw                # the only container that writes or deletes there
+      - r7-tailer-checkpoints:/checkpoints:ro   # read to learn what the tailer is done with
+
+  r7-tailer:
+    image: ghcr.io/ethlo/r7:1.0.0-beta.3
+    command: ["tail"]
+    volumes:
+      - ./config/tailer.yaml:/app/config/tailer.yaml:ro
+      - r7-journals:/journals:ro                # reads only
+      - r7-warc:/warc:rw
+      - r7-tailer-checkpoints:/checkpoints:rw   # its own progress
+
+volumes:
+  r7-journals:
+  r7-warc:
+  r7-tailer-checkpoints:
+```
+
+**Who may write what.** Each component writes only what it owns and reads the rest, and the
+mounts enforce it:
+
+| | `r7-journals` | a tailer's checkpoints | a tailer's output |
+| --- | --- | --- | --- |
+| gateway | writes and deletes (segments, `.seq`, `.ctl`, `gateway.lock`) | reads | — |
+| tailer | reads | writes its own | writes its own |
+
+The one thing that crosses a boundary, the gateway trusting a tailer's checkpoint file, can only
+keep a segment longer: anything short of "done" leaves it in place.
 
 ## 5. Where the data goes next
 

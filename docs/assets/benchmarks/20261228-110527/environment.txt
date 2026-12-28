@@ -1,0 +1,35 @@
+mode=docker
+threads=2 connections=200 duration=15s latency_duration=30s
+warmup=30s rewarm=15s
+rate=20000 repeat=3 latency_repeat=1 restart_per_repeat=0
+scenarios=baseline,passthrough,journal,peers,startup workloads=api-get,browser tools=wrk,wrk2
+sweep_rates=auto sweep_percent=50,75,90,100,110 sweep_levels=NONE,FULL sweep_workloads=api-get,browser
+journal_levels=METADATA
+host=Linux 7.0.0-56-generic x86_64 cpus=6
+image=ghcr.io/ethlo/r7-gateway@sha256:0db2924610e65d44dd6d3affde6de12b883a4b4dce4aa82707b69393699b5c0f user=65532:65532
+wrk=wrk a211dd5 [epoll] Copyright (C) 2012 Will Glozer
+n/a
+wrk2=wrk 4.0.0 [epoll] Copyright (C) 2012 Will Glozer
+n/a
+jar=
+jvm_opts=
+r7_poller_mode=default
+backend_image=nginx:alpine@sha256:df221db836e1754089190208cee7eeda94f233197056426eda74a43ab1abeac2
+peers=r7-rust,r7-rust-METADATA peer_nginx_image=nginx:alpine@sha256:df221db836e1754089190208cee7eeda94f233197056426eda74a43ab1abeac2 peer_cloud_gateway_image=ethlocom/cloud-gateway:1.7.9@sha256:87a2e2d3f4895aba73d4fd80301dce6ea12aab9a3b369e69c10a776a8907b9e7 peer_r7_rust_image=ghcr.io/ethlo/r7@sha256:198d5afd175cd9d2993cb7ac1945c2eb87cdc1e4b9f8de144839a1f6e2030286
+ports=gateway:8888 management:18890 backend:11111
+pinning=systemd backend_cpus=2 gateway_cpus=8,10 load_cpus=4,6
+git=df396b2c
+date=2026-12-28T11:05:28+01:00
+peer_r7_rust_image_resolved=ghcr.io/ethlo/r7@sha256:198d5afd175cd9d2993cb7ac1945c2eb87cdc1e4b9f8de144839a1f6e2030286
+effective_cpus_backend=2
+effective_cpus_load=4,6
+effective_cpus_gateway=8,10
+gc_gateway=G1
+mem_passthrough_NONE=idle_rss_kb=153844 idle_held_kb=101336 peak_rss_kb=329100 peak_held_kb=276536
+journal_bytes_passthrough_NONE=24576
+mem_journal_METADATA=idle_rss_kb=154516 idle_held_kb=101880 peak_rss_kb=718072 peak_held_kb=310816
+journal_bytes_journal_METADATA=419463168
+mem_peer-r7-rust_-=idle_rss_kb=19224 idle_held_kb=11020 peak_rss_kb=49616 peak_held_kb=41412
+mem_peer-r7-rust-METADATA_METADATA=idle_rss_kb=21388 idle_held_kb=13116 peak_rss_kb=63488 peak_held_kb=55152
+startup_ms_r7=761.9,648.4,765.2,668.5,706.6
+startup_ms_r7-rust=32.8,52.7,52.4,44.3,49.2
