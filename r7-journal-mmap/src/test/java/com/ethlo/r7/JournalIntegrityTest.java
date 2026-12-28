@@ -72,7 +72,7 @@ class JournalIntegrityTest
      * decodes, and the damage is reported.
      * <p>
      * The rest of the block goes because the reader resumes only at block boundaries, the one
-     * place it can trust to hold framing (FORMAT.md 6.1). The count is checked exactly, so a
+     * place it can trust to hold framing (design/journal-format.md 6.1). The count is checked exactly, so a
      * reader that lost more, or one that resumed inside the block, would both fail here.
      */
     @Test
@@ -250,7 +250,7 @@ class JournalIntegrityTest
     /**
      * A backward sequence means the file is not a valid append-only segment. Continuing
      * would replay duplicate or out-of-order events into the reassembler and build
-     * exchanges that never happened, so FORMAT.md §6 requires the reader to stop.
+     * exchanges that never happened, so design/journal-format.md §6 requires the reader to stop.
      */
     @Test
     void sequenceRegressionStopsDecoding() throws IOException
@@ -437,7 +437,7 @@ class JournalIntegrityTest
 
     /**
      * A hole far larger than one page. The reader used to abandon the rest of the file
-     * after a megabyte of scanning, which contradicted FORMAT.md §6 and discarded entries
+     * after a megabyte of scanning, which contradicted design/journal-format.md §6 and discarded entries
      * whose framing and CRC were perfectly intact.
      */
     @Test
@@ -520,7 +520,7 @@ class JournalIntegrityTest
      * Compression is no longer a phase of a segment's life — it is one thing a consumer may
      * do with a sealed segment — so a {@code .zst} sitting in the journal directory belongs
      * to whoever put it there. The tailer must not read it, quarantine it or delete it, and
-     * `FORMAT.md` 3.1 says so. This test exists to fail if anything ever puts a non-segment
+     * `design/journal-format.md` 3.1 says so. This test exists to fail if anything ever puts a non-segment
      * extension back into the tailer's filter.
      */
     @Test
@@ -650,7 +650,7 @@ class JournalIntegrityTest
                 .isEqualTo(4L);
 
         // The entries after it still carry their original numbering, which now steps
-        // backwards. That is reported and decoding stops, per FORMAT.md 6 - incidental
+        // backwards. That is reported and decoding stops, per design/journal-format.md 6 - incidental
         // here, but asserted so the test fails loudly if that behaviour changes.
         assertThat(sink.sequenceRegressions).hasSize(1);
     }

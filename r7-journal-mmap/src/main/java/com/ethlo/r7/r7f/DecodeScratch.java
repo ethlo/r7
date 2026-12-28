@@ -8,7 +8,7 @@ import com.github.luben.zstd.ZstdDecompressCtx;
 
 /**
  * The working memory a {@link FragmentReader} needs beyond the segment itself: the zstd
- * decompression context for batches (FORMAT.md 4.4), the buffer a batch is inflated into, and
+ * decompression context for batches (design/journal-format.md 4.4), the buffer a batch is inflated into, and
  * the buffer a split entry is reassembled in.
  * <p>
  * Kept apart from the reader because a reader is bound to one segment, while a tailer reads

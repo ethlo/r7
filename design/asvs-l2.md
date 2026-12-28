@@ -98,7 +98,7 @@ Also recorded:
 | V1.3.9 | 2 | Memcache injection | N/A | No memcache. |
 | V1.3.10 | 2 | Format string safety | Met | Logging uses SLF4J `{}` placeholders; no request data reaches a format string. |
 | V1.3.11 | 2 | SMTP/IMAP injection | N/A | No mail. |
-| V1.4.1 | 2 | Memory-safe buffers | Partial | Java bounds-checks heap access, but the journal uses `MappedByteBuffer` and off-heap reads, and the decoder parses untrusted bytes on recovery. Bounds are enforced by the format (`FORMAT.md`) and `JournalIntegrityTest`. Fuzzing the decoder and recovery with Jazzer closes this (roadmap). |
+| V1.4.1 | 2 | Memory-safe buffers | Partial | Java bounds-checks heap access, but the journal uses `MappedByteBuffer` and off-heap reads, and the decoder parses untrusted bytes on recovery. Bounds are enforced by the format (`journal-format.md`) and `JournalIntegrityTest`. Fuzzing the decoder and recovery with Jazzer closes this (roadmap). |
 | V1.4.2 | 2 | Prevent integer overflow | Partial | Sizes and counts are `long`; config bounds are validated (`LimitsConfigValidationTest`, `StorageConfigValidationTest`). Length fields read from journal segments need the same fuzzing as V1.4.1 (roadmap). |
 | V1.4.3 | 2 | Release resources, no dangling references | Met | Segments are unmapped and deleted only with proof (`design/journal-invariants.md`, `JournalLifecycleTest`); upstream connections are closed on abort ([#44](https://github.com/ethlo/r7/pull/44)). |
 | V1.5.1 | 1 | XML parsers without external entities | N/A | r7 parses no XML. YAML is read by Jackson, which has no entity expansion. |
