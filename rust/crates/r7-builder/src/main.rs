@@ -28,14 +28,16 @@ const OUT: &str = "/out";
 const NAME: &str = "r7-with-plugins";
 /// The beginning of the name of a plug-in's place in the workspace while its tests run
 const TESTED: &str = "tested-plugin-";
+/// Where `r7-build test` compiles: the template's Dockerfile mounts a cache there
+const TEST_TARGET: &str = "/src/rust/target-test";
 
-const USAGE: &str = "Usage: r7-build [test | new <name>]\n  builds /out/r7 with the plug-ins of /plugins/plugins.toml\n  test        runs the tests of the plug-ins listed by path instead\n  new <name>  writes a plug-in to start from into /plugins, a crate named <name>\n";
+const USAGE: &str = "Usage: r7-build [test [cargo test arguments] | new <name>]\n  builds /out/r7 with the plug-ins of /plugins/plugins.toml\n  test        runs the tests of the plug-ins listed by path instead, as `test -- --nocapture`\n  new <name>  writes a plug-in to start from into /plugins, a crate named <name>\n";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let done = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [] => run(),
-        ["test"] => test(),
+        ["test", ..] => test(&args[1..]),
         ["new", name] => new(name, Path::new(PLUGINS)),
         _ => {
             eprint!("{USAGE}");
@@ -166,7 +168,7 @@ fn new(name: &str, directory: &Path) -> Result<(), String> {
 
 /// Runs `cargo test` for each plug-in listed by path. Each becomes a member of r7's workspace for
 /// it, so its dev-dependencies resolve there, and its `r7` is this one by the workspace's patch.
-fn test() -> Result<(), String> {
+fn test(extra: &[String]) -> Result<(), String> {
     let plugins = Path::new(PLUGINS);
     let file = plugins.join(FILE);
     let text = std::fs::read_to_string(&file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
@@ -186,6 +188,10 @@ fn test() -> Result<(), String> {
         std::os::unix::fs::symlink(path, &member).map_err(|e| format!("cannot link {}: {e}", member.display()))?;
         args.extend(["-p".to_owned(), package.clone()]);
     }
+    // Apart from the release build's: a cache mount there keeps test builds between runs without
+    // hiding what the image compiled
+    args.extend(["--target-dir".to_owned(), TEST_TARGET.to_owned()]);
+    args.extend(extra.iter().cloned());
     let status = Command::new("cargo")
         .current_dir(WORKSPACE)
         .args(&args)

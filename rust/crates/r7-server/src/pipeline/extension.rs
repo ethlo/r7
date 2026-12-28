@@ -336,7 +336,20 @@ macro_rules! common {
             }
 
             /// What filters hand to later ones, by its type, such as the user one of them
-            /// authenticated. Nothing of it is sent or journaled.
+            /// authenticated. Nothing of it is sent or journaled. It is an
+            /// [`http::Extensions`]: a value inserted in `on_client_request` is there in
+            /// `on_upstream_request`, the response stage and [`Completed::attachments`].
+            ///
+            /// ```ignore
+            /// #[derive(Clone)]
+            /// struct Tenant(String);
+            /// // on_client_request
+            /// exchange.attachments().insert(Tenant("tenant-a".to_owned()));
+            /// // on_upstream_request
+            /// if let Some(Tenant(name)) = exchange.attachments().get::<Tenant>().cloned() {
+            ///     exchange.set_header("X-Tenant", &name);
+            /// }
+            /// ```
             pub fn attachments(&mut self) -> &mut http::Extensions {
                 &mut self.0.attachments
             }
@@ -371,7 +384,10 @@ impl ClientRequest<'_> {
         self.0.body_limit = self.0.body_limit.min(bytes);
     }
 
-    /// Who the filter found the client to be, for the journal. `scheme` says how: `api_key`.
+    /// Who the filter found the client to be, for the journal. `scheme` says how, in your own
+    /// words (`api_key`); `subject` is who (`tenant-a`); `username`, if any, the name they gave.
+    /// The tailer's JSON line then has
+    /// `"identity":{"scheme":"api_key","subject":"tenant-a"}`, with `"username"` when given.
     ///
     /// # Panics
     /// With a scheme that is not in ASCII. The request is then answered with 500.
@@ -400,6 +416,8 @@ impl ClientRequest<'_> {
 pub struct UpstreamRequest<'a>(pub(super) &'a mut Exchange);
 common!(UpstreamRequest);
 
+/// Header names compare without regard to case here too: `remove_header("x-tenant")` removes
+/// `X-Tenant`. A name spelled with `_` for `-` is another name.
 impl UpstreamRequest<'_> {
     /// The path as it stands, percent-encoded.
     pub fn path(&self) -> &str {

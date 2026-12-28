@@ -391,7 +391,7 @@ and your coding agent.
 
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/plugins" ghcr.io/ethlo/r7-builder:main r7-build new tenant-gate
-docker build --target test .    # its tests
+docker build --target test --output type=cacheonly .    # its tests
 docker build -t my-r7 .          # the image
 ```
 
@@ -499,7 +499,7 @@ check an `Err` from `new` with its line. `TestGateway::upstream()` answers with 
 got, which shows what `on_upstream_request` changed, and `journal()` stops the gateway and returns
 its record as the tailer's JSON lines. A test binary registers one set of filters and predicates,
 as the gateway does. Run the tests against the r7 the builder compiles with a `test` stage, as the
-example's Dockerfile has it: `docker build --target test .` runs `r7-build test`, which tests each
+example's Dockerfile has it: `docker build --target test --output type=cacheonly .` runs `r7-build test`, which tests each
 plug-in that `plugins.toml` lists by `path`.
 
 ### Building the image
