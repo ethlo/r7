@@ -10,8 +10,8 @@ while the client waits. One `routes.yaml`, checked before it serves a single req
 
 - **[Every exchange on record.](journaling.md)** Headers or full bodies, chosen per route, with
   secrets stored as fingerprints.
-- **[Performance you can measure.](benchmarks.md#against-other-gateways)** 3.1–4.7× the throughput
-  of Spring Cloud Gateway on the same cores, a p99 within 0.3 ms of nginx, and one command
+- **[Performance you can measure.](benchmarks.md#against-other-gateways)** 3–5 times faster
+  than Spring Cloud Gateway on the same cores, a p99 within 0.3 ms of nginx, and one command
   reproduces it.
 - **[Extensions in plain Rust.](extensibility.md)** Each stage of a request has its own method,
   so a filter can only change what is valid at that point, and it compiles into your own image.
@@ -212,7 +212,7 @@ run the real gateway in the test's process and send it requests, and every type 
 On two gateway cores at 20,000 req/s, an API GET has a p99 of 2.5 ms without the journal and
 2.6 ms with it recording every exchange, next to 2.4 ms for nginx as a reverse proxy. On the same
 cores, r7 sustains 3.1 to 4.7 times the throughput of Spring Cloud Gateway, which cannot hold
-20,000 req/s at all. It starts in under 50 ms and holds about 50 MB at full load. Every result file is
+20,000 req/s at all. It starts in about 50 ms and holds under 60 MB of memory at full load. Every result file is
 published, and `sudo benchmark/bench.sh` repeats the run on your own hardware.
 
 [Benchmarks and method](benchmarks.md)
