@@ -154,6 +154,12 @@ fn new(name: &str, directory: &Path) -> Result<(), String> {
     if name == "r7" {
         return Err("r7 is the gateway itself, not a plug-in".to_owned());
     }
+    // The template's Cargo.toml depends on these, and a crate cannot share a dependency's name
+    if ["serde", "tokio"].contains(&name) {
+        return Err(format!(
+            "{name} is a crate the plug-in depends on: name the plug-in for what it does"
+        ));
+    }
     // The workspace a plug-in is tested in has r7's own crates by these names
     if name.starts_with("r7-") {
         return Err(format!(
@@ -555,6 +561,8 @@ mod tests {
             "r7",
             "r7-core",
             "r7-builder",
+            "serde",
+            "tokio",
             "config",
             "type",
             "filter",
