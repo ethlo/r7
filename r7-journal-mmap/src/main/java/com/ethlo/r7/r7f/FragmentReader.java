@@ -14,7 +14,7 @@ import java.util.zip.CRC32C;
  * block boundaries are only meaningful relative to that. Nothing here reads past
  * {@code limit}, which a caller sets to Data End for a sealed segment.
  * <p>
- * What this class guarantees is FORMAT.md 6.1: it interprets bytes as a fragment header only
+ * What this class guarantees is design/journal-format.md 6.1: it interprets bytes as a fragment header only
  * at a position reached from an entry start through verified lengths, or at a block boundary
  * ({@link #resync}). It has no way to look for a magic anywhere else, so payload bytes are
  * never read as framing.
@@ -121,7 +121,7 @@ final class FragmentReader
         }
 
         // The writer stamps this magic last, behind a release fence, and for a split record
-        // only after every continuation is complete (FORMAT.md 5.1). Pairing an acquire here
+        // only after every continuation is complete (design/journal-format.md 5.1). Pairing an acquire here
         // is what makes all of it visible to this reader, which in production is a different
         // process sharing the mapping.
         VarHandle.acquireFence();
@@ -345,7 +345,7 @@ final class FragmentReader
      * orphaned LAST fragment found at a boundary, or {@code limit} when nothing remains.
      * <p>
      * Only boundaries are examined, because only they are guaranteed to hold a header the
-     * writer placed (FORMAT.md 3.1). The rest of the damaged block is given up even where
+     * writer placed (design/journal-format.md 3.1). The rest of the damaged block is given up even where
      * entries in it are intact; that is the price of never reading payload as framing.
      */
     long resync(final long damagedAt)
@@ -475,7 +475,7 @@ final class FragmentReader
             return -1;
         }
 
-        // On every fragment, continuations included: no flag is defined (FORMAT.md 4.1)
+        // On every fragment, continuations included: no flag is defined (design/journal-format.md 4.1)
         final byte flags = file.get((int) (position + R7fConstants.FRAGMENT_OFF_FLAGS));
         if (flags != 0)
         {

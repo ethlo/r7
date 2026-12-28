@@ -396,7 +396,7 @@ public final class R7fRecoveryManager
         if (version != R7fConstants.CURRENT_VERSION)
         {
             // Quarantined, never deleted: having read nothing from a file is no proof that it
-            // holds nothing (FORMAT.md 11).
+            // holds nothing (design/journal-format.md 11).
             throw new UnreadableSegmentException("unsupported format version " + version
                     + " (this build writes and reads version " + R7fConstants.CURRENT_VERSION + ")");
         }
@@ -422,7 +422,7 @@ public final class R7fRecoveryManager
      * but a power loss can leave a gap anywhere, with perfectly good entries after it —
      * stopping at the first anomaly and sealing there would strand those entries before anyone
      * could see that they were separated from the rest by a hole. So the scan resumes at the
-     * next block boundary, the only places it can trust to hold framing (FORMAT.md 6), and
+     * next block boundary, the only places it can trust to hold framing (design/journal-format.md 6), and
      * keeps going. The file is later sealed at the end of the <em>last</em> valid entry found,
      * not the first anomaly.
      * <p>
@@ -670,7 +670,7 @@ public final class R7fRecoveryManager
      * recoverFile}, so a listener that throws does not merely fail to be notified — it
      * rewrites the conclusion. There is nothing for a caller to retry and nothing to undo,
      * which is what separates these from a consumer refusing an <em>entry</em>: there, a
-     * throw means "offer it again" and the decoder can (FORMAT.md §6).
+     * throw means "offer it again" and the decoder can (design/journal-format.md §6).
      * <p>
      * Deliberately not implemented with a lambda per method or a shared catch at the call
      * site: the point is that the guarantee holds for every method on the interface,
