@@ -341,6 +341,13 @@ async fn an_unreachable_endpoint_is_503() {
     assert_eq!(check(&filter, "gateway:s3cret").await, Verdict::Unavailable);
 }
 
+/// A port no socket can have passes the URL checks and fails here, without the URL in the error.
+#[tokio::test]
+async fn a_token_url_that_cannot_be_connected_to_is_503() {
+    let filter = filter_with(settings("http://127.0.0.1:65536/token?key=k3y"));
+    assert_eq!(check(&filter, "gateway:s3cret").await, Verdict::Unavailable);
+}
+
 #[tokio::test]
 async fn an_oversized_token_response_is_503() {
     let endpoint = answering("200 OK", format!("{{\"pad\":\"{}\"}}", "x".repeat(64 * 1024)));
@@ -563,24 +570,16 @@ fn the_upstream_gets_the_token_in_place_of_the_credentials() {
         answer
     };
     let answer = ask(&basic("gateway:s3cret"));
-    assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
+    assert!(answer.starts_with("HTTP/1.1 200 "));
     let request = seen.lock().unwrap().clone();
-    assert!(
-        request.contains(&format!("authorization: Bearer {issued}\r\n")),
-        "{request}"
-    );
-    assert_eq!(
-        request.to_ascii_lowercase().matches("authorization:").count(),
-        1,
-        "{request}"
-    );
-    assert!(!request.contains(&STANDARD.encode("gateway:s3cret")), "{request}");
+    assert!(request.contains(&format!("authorization: Bearer {issued}\r\n")));
+    assert_eq!(request.to_ascii_lowercase().matches("authorization:").count(), 1);
+    assert!(!request.contains(&STANDARD.encode("gateway:s3cret")));
     let refused = ask("Bearer something");
-    assert!(refused.starts_with("HTTP/1.1 401 "), "{refused}");
+    assert!(refused.starts_with("HTTP/1.1 401 "));
     assert!(
         refused
             .to_ascii_lowercase()
-            .contains("www-authenticate: basic realm=\"secure area\""),
-        "{refused}"
+            .contains("www-authenticate: basic realm=\"secure area\"")
     );
 }

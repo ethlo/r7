@@ -185,7 +185,10 @@ impl ClientCredentials {
         let Some((client_id, client_secret)) = credentials(encoded) else {
             return Verdict::Unauthorized;
         };
-        let mut waiting = self.inner.join_or_start(key, client_id, client_secret);
+        let mut waiting = match self.inner.join_or_start(key, client_id, client_secret) {
+            Joined::Cached(token) => return Verdict::Accepted(token),
+            Joined::Waiting(waiting) => waiting,
+        };
         let outcome = tokio::time::timeout(EXCHANGE_WAIT, waiting.wait_for(Option::is_some)).await;
         match outcome {
             Ok(Ok(outcome)) => match outcome.as_ref() {
@@ -265,18 +268,18 @@ impl Inner {
     /// The exchange in progress for these credentials, or a new one. The exchange runs in a task
     /// of its own: a request whose client went away drops only its wait, never the exchange
     /// that other requests are waiting on.
-    fn join_or_start(
-        self: &Arc<Self>,
-        key: [u8; 32],
-        client_id: String,
-        client_secret: String,
-    ) -> watch::Receiver<Option<Outcome>> {
+    fn join_or_start(self: &Arc<Self>, key: [u8; 32], client_id: String, client_secret: String) -> Joined {
         let mut in_flight = match self.in_flight.lock() {
             Ok(in_flight) => in_flight,
             Err(poisoned) => poisoned.into_inner(),
         };
         if let Some(waiting) = in_flight.get(&key) {
-            return waiting.clone();
+            return Joined::Waiting(waiting.clone());
+        }
+        // Again under the lock: an exchange that ended since this request missed the cache has
+        // cached its token before it left the map
+        if let Some(token) = self.cached(&key) {
+            return Joined::Cached(token);
         }
         let (done, waiting) = watch::channel(None);
         in_flight.insert(key, waiting.clone());
@@ -295,7 +298,7 @@ impl Inner {
             drop(_in_flight);
             let _ = done.send(Some(outcome));
         });
-        waiting
+        Joined::Waiting(waiting)
     }
 
     async fn exchange(&self, client_id: &str, client_secret: &str) -> Outcome {
@@ -353,9 +356,12 @@ impl Inner {
     /// configuration never named.
     async fn post(&self, client_id: &str, client_secret: &str) -> Result<Answer, String> {
         use http_body_util::BodyExt;
-        let address = crate::upstream::TargetAddress::of(&self.token_url)?;
-        let target = crate::upstream::Target::single(&self.token_url)?;
-        let uri = r7_core::uri::parse(&self.token_url)?;
+        // These errors quote the URL, which a log line must not show whole: its query could
+        // carry a key
+        let unusable = |_| "token_url cannot be connected to (an invalid host or port)".to_owned();
+        let address = crate::upstream::TargetAddress::of(&self.token_url).map_err(unusable)?;
+        let target = crate::upstream::Target::single(&self.token_url).map_err(unusable)?;
+        let uri = r7_core::uri::parse(&self.token_url).map_err(unusable)?;
         let path = match (&uri.path, &uri.query) {
             (p, Some(q)) => format!("{}?{q}", if p.is_empty() { "/" } else { p }),
             (p, None) if p.is_empty() => "/".to_owned(),
@@ -473,6 +479,12 @@ impl Inner {
         }
         Outcome::Unavailable
     }
+}
+
+/// A token another exchange has just cached, or the exchange to wait on.
+enum Joined {
+    Cached(Token),
+    Waiting(watch::Receiver<Option<Outcome>>),
 }
 
 enum Answer {
