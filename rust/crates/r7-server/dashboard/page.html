@@ -411,21 +411,25 @@ footer b { font: 400 0.8rem var(--mono); color: var(--dim); }
         };
     }
 
-    // The gateway's sparkline is the sum of every route's. Routes share one window when they
-    // share the root SimpleMetrics, which is the common setup; when they don't, the chart sums
-    // the routes on the window most of them have, and the current rate still counts every route.
+    // The gateway's sparkline is the sum of every route's, a route removed by a reload included
+    // until its window has passed. Routes share one window when they share the root
+    // SimpleMetrics, which is the common setup; when they don't, the chart sums the routes on
+    // the window (buckets and interval) most of them have, and the current rate counts every route.
     function combinedSpark(metrics) {
         const sparks = metrics.map(m => m.sparkline_data).filter(s => s?.success?.length);
         if (!sparks.length) return null;
+        const shape = (s) => `${s.success.length}|${s.metadata?.interval}`;
         const counts = new Map();
-        for (const s of sparks) counts.set(s.success.length, (counts.get(s.success.length) || 0) + 1);
-        const n = [...counts].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
-        const out = {metadata: sparks.find(s => s.success.length === n).metadata};
+        for (const s of sparks) counts.set(shape(s), (counts.get(shape(s)) || 0) + 1);
+        const common = [...counts].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+        const first = sparks.find(s => shape(s) === common);
+        const n = first.success.length;
+        const out = {metadata: first.metadata};
         CLASSES.forEach(k => { out[k] = new Array(n).fill(0); out[`${k}_rate`] = 0; });
         for (const s of sparks) {
             for (const k of CLASSES) {
                 out[`${k}_rate`] += s[`${k}_rate`] || 0;
-                if (s.success.length !== n) continue;
+                if (shape(s) !== common) continue;
                 for (let i = 0; i < n; i++) out[k][i] += (s[k] || [])[i] || 0;
             }
         }
