@@ -1,5 +1,6 @@
 //! `compat/config/gateway`: `r7 --validate-only` on every case, its exit status and output as
 //! Java's `ConfigCheck` gives them, the case directory written as `<case>`.
+//! `R7_COMPAT_WRITE=1` writes what differs into the cases instead of failing.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -28,6 +29,34 @@ fn comparable(text: &str) -> String {
         .join("\n")
 }
 
+/// Set, a case whose outcome differs gets it written into its `expected.json` instead of
+/// failing: for a change of behaviour that is intended, reviewed as the diff it makes.
+const WRITE: &str = "R7_COMPAT_WRITE";
+
+/// Puts the outcome in the case's first three members, `exit`, `stdout` and `stderr`, each on
+/// its own line as the file has them, and leaves the rest of the file (`effective`) as it is.
+fn rewrite(file: &std::path::Path, exit: i32, stdout: &str, stderr: &str) {
+    let text = std::fs::read_to_string(file).unwrap();
+    let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_owned).collect();
+    let members = [
+        ("exit", exit.to_string()),
+        ("stdout", serde_json::to_string(stdout).unwrap()),
+        ("stderr", serde_json::to_string(stderr).unwrap()),
+    ];
+    for (n, (name, value)) in members.iter().enumerate() {
+        let line = &mut lines[n + 1];
+        assert!(
+            line.starts_with(&format!("  \"{name}\" : ")),
+            "{}: {name} is not on line {}",
+            file.display(),
+            n + 2
+        );
+        let comma = if line.trim_end().ends_with(',') { "," } else { "" };
+        *line = format!("  \"{name}\" : {value}{comma}\n");
+    }
+    std::fs::write(file, lines.concat()).unwrap();
+}
+
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../compat/config")
 }
@@ -52,6 +81,8 @@ fn validate_only_says_what_java_says() {
     }
     dirs.sort();
     let mut failures = Vec::new();
+    let write = std::env::var_os(WRITE).is_some();
+    let mut written = Vec::new();
     for dir in &dirs {
         let expected: Value =
             serde_json::from_str(&std::fs::read_to_string(dir.join("expected.json")).unwrap()).unwrap();
@@ -77,10 +108,19 @@ fn validate_only_says_what_java_says() {
         );
         if got != want {
             let name = dir.file_name().unwrap().to_string_lossy();
-            failures.push(format!("{name}:\n  got  {got:?}\n  want {want:?}"));
+            if write {
+                let err = outcome.err.replace(&case_dir, "<case>");
+                rewrite(&dir.join("expected.json"), outcome.status, &got.1, &err);
+                written.push(name.into_owned());
+            } else {
+                failures.push(format!("{name}:\n  got  {got:?}\n  want {want:?}"));
+            }
         }
     }
     println!("{} cases checked", dirs.len());
+    if !written.is_empty() {
+        println!("{} rewritten: {}", written.len(), written.join(", "));
+    }
     assert!(dirs.len() > 300);
     assert!(
         failures.is_empty(),

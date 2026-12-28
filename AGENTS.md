@@ -70,7 +70,8 @@ is the minimum for believing a small difference.
 
 Every YAML snippet in `docs/` and `README.md` is loaded by the real config loader in the normal
 test run (`DocsConfigSnippetsTest` in `r7-server-blocking`, `r7-tailer` and the reaper; the
-extractor is `r7-config`'s `DocSnippets`). A fence with `title="server.yaml"` (or another config
+extractor is `r7-config`'s `DocSnippets`), and again by the Rust loaders (`rust/crates/r7/tests/docs.rs`,
+which stays when the Java modules go). A fence with `title="server.yaml"` (or another config
 file) is checked as that whole file; an untitled one as part of a `routes.yaml`; a
 `<!-- docs-check: skip -->` line right above a fence skips it. A config change that breaks a doc
 example fails the build: fix the doc in the same change.
@@ -91,7 +92,8 @@ got here: read it for the why, but never as a description of the current code.
 `rust/` is a Cargo workspace (toolchain pinned in `rust/rust-toolchain.toml`) for the Rust port,
 which must read the same config and write the same data as the Java modules. The contract is the
 golden files in `compat/` (see `compat/README.md`): the Java tests write them with
-`-Dr7.compat.write=true`, and the Rust tests read them. Change Java behaviour first, regenerate
+`-Dr7.compat.write=true`, and the Rust tests read them. `R7_COMPAT_WRITE=1 cargo test -p r7-core --test validate_only`
+writes the Rust gateway's `--validate-only` outcome into `compat/config/gateway` cases that differ. Change Java behaviour first, regenerate
 `compat/`, then make the Rust side match. The Java modules stay.
 One thing is Rust's alone: the gateway deletes its own journal segments (`storage.retention`), so there is no Rust
 reaper. The crate `r7` is the one program: the gateway, and the tailer as `r7 tail`.

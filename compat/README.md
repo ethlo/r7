@@ -15,6 +15,13 @@ generated everywhere else.
 ./mvnw test -pl r7-server-blocking -Dtest=GatewayConfigCompatTest -Dr7.compat.write=true
 ```
 
+The Rust gateway's `--validate-only` outcome (`exit`, `stdout` and `stderr` of the
+`config/gateway/` cases) is written the same way from the Rust side, leaving `effective` as it is:
+
+```bash
+cd rust && R7_COMPAT_WRITE=1 cargo test -p r7-core --test validate_only
+```
+
 Without the property the same tests compare and fail on any difference, naming the file and
 showing both versions. Regenerate when the change is intended, and review the diff as part of
 the change: it is the user-visible part of it.
