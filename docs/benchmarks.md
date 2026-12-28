@@ -73,8 +73,8 @@ difference smaller than that spread is not a finding.
 ### Latency at a fixed 20,000 req/s
 
 wrk2 holds the rate and corrects for coordinated omission, so these are the figures to read for
-latency. All runs use 200 connections. 20,000 req/s is at most 34% of what r7 saturates at on two
-cores for the API GET and 30% for the browser page. Milliseconds, p50 / p99 / p99.9:
+latency. All runs use 200 connections. 20,000 req/s is at most 34% of what r7 passthrough saturates at
+on two cores for the API GET and 30% for the browser page; with `METADATA`, 36% and 35%. Milliseconds, p50 / p99 / p99.9:
 
 | Scenario | Browser page GET | API GET |
 | --- | --- | --- |
