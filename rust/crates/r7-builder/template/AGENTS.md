@@ -30,9 +30,10 @@ compiled into the published image by the builder image. You need Docker, not a R
   needs a file, another setting or a value range is checked in `new`, so a bad routes.yaml is
   refused at startup with its line, and on reload the running routes stay.
 - **Never put a secret in `summary()` or a log line.** The management port shows the summary.
-- **Strip what a client could forge.** Before setting a header for the upstream, remove the
-  client's own in every spelling a backend may read as it: `X-Tenant` and `X_Tenant`. Names
-  compare without regard to case, but `_` and `-` are different names.
+- **Strip what a client could forge.** Before setting a header the upstream trusts, call
+  `exchange.remove_header_in_every_spelling("X-Tenant")`: it removes the client's `X-Tenant`,
+  `x-tenant` and `X_Tenant`, which many backends read as one. `remove_header` alone leaves
+  `X_Tenant` behind.
 - **Headers you add are journaled as fingerprints** (`fp:…`) unless the operator lists them in
   `storage.journal_security.additional_safe_request_headers` (config.md). Say so in your README.
 - Other crates are fine: add them to `Cargo.toml`, and the build fetches them, which needs network
