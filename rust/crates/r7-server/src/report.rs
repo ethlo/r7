@@ -350,6 +350,7 @@ impl Report {
         }
         out.routes(&metrics, &histograms);
         out.components(&components);
+        out.held(&crate::held::counts());
         out.metric("r7_process_resident_bytes", "gauge", "Memory the process has in RAM.")
             .sample("r7_process_resident_bytes", &[], process.resident);
         out.metric("r7_process_open_fds", "gauge", "Open file descriptors.")
@@ -587,6 +588,24 @@ impl Text {
                 ];
                 self.sample(value, &labels, number);
             }
+        }
+    }
+}
+
+impl Text {
+    /// Left out until a plug-in has held a worker, as the Java gateway has no such series.
+    fn held(&mut self, counts: &[(crate::held::Call, u64)]) {
+        let name = "r7_extension_blocked_total";
+        if counts.is_empty() {
+            return;
+        }
+        self.metric(
+            name,
+            "counter",
+            "Calls into a plug-in filter or predicate that held their worker thread 10 ms or longer.",
+        );
+        for (call, count) in counts {
+            self.sample(name, &[("extension", call.name), ("stage", call.stage)], count);
         }
     }
 }
