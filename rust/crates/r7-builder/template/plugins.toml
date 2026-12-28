@@ -1,0 +1,3 @@
+# The plug-ins of the gateway to build, each as Cargo's [dependencies] would name it:
+#   geo = { git = "https://github.com/you/r7-geo", tag = "1.2.0" }
+{{name}} = { path = "{{name}}" }

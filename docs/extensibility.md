@@ -385,6 +385,16 @@ same `routes.yaml` and has the same stages, but a program in Rust loads no code 
 extension is a crate, compiled into a gateway of your own; the builder image does that without a
 Rust toolchain on your machine.
 
+Start in an empty folder: the builder image writes a plug-in crate with a filter and its tests,
+`plugins.toml`, a Dockerfile, a route to try it on, and an `AGENTS.md` with the rules below for you
+and your coding agent.
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/plugins" ghcr.io/ethlo/r7-builder:main r7-build new tenant-gate
+docker build --target test --output type=cacheonly .    # its tests
+docker build -t my-r7 .          # the image
+```
+
 Every type and method is in the [reference of the `r7` crate](https://r7.ethlo.com/rust/api/r7/),
 built from the source on each change. A filter implements `Filter`, and of its stages those it works in:
 
@@ -450,7 +460,9 @@ answers from it serves the rewritten path. An `Answer` to `HEAD` carries the bod
 
 A condition implements `Predicate`, or `ResponsePredicate` for the journal's `on_response` rules,
 and is registered with `gateway.predicate::<HasHeader>()` or `gateway.response_predicate::<…>()`.
-Values go from one stage or filter to the next in `exchange.attachments()`, by their type. A filter
+A filter that sets a header the upstream trusts, such as the tenant or the user it found, first
+calls `exchange.remove_header_in_every_spelling("X-Tenant")`: many backends read `X_Tenant` as
+`X-Tenant`, so removing one spelling lets a client send the other. Values go from one stage or filter to the next in `exchange.attachments()`, by their type. A filter
 declares where it may be used in `LEVELS` and reports its health in `status()`.
 
 A filter that panics costs that one
@@ -531,7 +543,7 @@ check an `Err` from `new` with its line. `TestGateway::upstream()` answers with 
 got, which shows what `on_upstream_request` changed, and `journal()` stops the gateway and returns
 its record as the tailer's JSON lines. A test binary registers one set of filters and predicates,
 as the gateway does. Run the tests against the r7 the builder compiles with a `test` stage, as the
-example's Dockerfile has it: `docker build --target test .` runs `r7-build test`, which tests each
+example's Dockerfile has it: `docker build --target test --output type=cacheonly .` runs `r7-build test`, which tests each
 plug-in that `plugins.toml` lists by `path`. Each joins r7's workspace for its run, so a plug-in
 there is one crate, without a `[workspace]` of its own.
 

@@ -303,6 +303,11 @@ fn assert_not_framing(name: &str) {
     );
 }
 
+/// `Content_Length` is removed with `Content-Length`, so it is refused as that is.
+fn assert_no_spelling_frames(name: &str) {
+    assert_not_framing(&crate::headers::canonical_name(name));
+}
+
 /// Response splitting, or a field silently lost, is what an unchecked value would end in.
 fn assert_field(name: &str, value: &str) {
     assert_not_framing(name);
@@ -342,7 +347,20 @@ macro_rules! common {
             }
 
             /// What filters hand to later ones, by its type, such as the user one of them
-            /// authenticated. Nothing of it is sent or journaled.
+            /// authenticated. Nothing of it is sent or journaled. It is an
+            /// [`http::Extensions`]: a value inserted in `on_client_request` is there in
+            /// `on_upstream_request`, the response stage and [`Completed::attachments`].
+            ///
+            /// ```ignore
+            /// #[derive(Clone)]
+            /// struct Tenant(String);
+            /// // on_client_request
+            /// exchange.attachments().insert(Tenant("tenant-a".to_owned()));
+            /// // on_upstream_request
+            /// if let Some(Tenant(name)) = exchange.attachments().get::<Tenant>().cloned() {
+            ///     exchange.set_header("X-Tenant", &name);
+            /// }
+            /// ```
             pub fn attachments(&mut self) -> &mut http::Extensions {
                 &mut self.0.attachments
             }
@@ -377,7 +395,10 @@ impl ClientRequest<'_> {
         self.0.body_limit = self.0.body_limit.min(bytes);
     }
 
-    /// Who the filter found the client to be, for the journal. `scheme` says how: `api_key`.
+    /// Who the filter found the client to be, for the journal. `scheme` says how, in your own
+    /// words (`api_key`); `subject` is who (`tenant-a`); `username`, if any, the name they gave.
+    /// The tailer's JSON line then has
+    /// `"identity":{"scheme":"api_key","subject":"tenant-a"}`, with `"username"` when given.
     ///
     /// # Panics
     /// With a scheme that is not in ASCII. The request is then answered with 500.
@@ -406,6 +427,8 @@ impl ClientRequest<'_> {
 pub struct UpstreamRequest<'a>(pub(super) &'a mut Exchange);
 common!(UpstreamRequest);
 
+/// Header names compare without regard to case here too: `remove_header("x-tenant")` removes
+/// `X-Tenant`. A name spelled with `_` for `-` is another name.
 impl UpstreamRequest<'_> {
     /// The path as it stands, percent-encoded.
     pub fn path(&self) -> &str {
@@ -451,6 +474,23 @@ impl UpstreamRequest<'_> {
     pub fn remove_header(&mut self, name: &str) {
         assert_not_framing(name);
         self.0.headers.remove(name);
+    }
+
+    /// Removes the header in every spelling a backend may read as it: any case, and `_` for
+    /// `-`, so `X-Tenant`, `x-tenant` and `X_Tenant` all go. Many servers cannot tell those
+    /// apart, so a filter that sets a header the backend trusts removes the client's own this
+    /// way first, or a client sends `X_Tenant` and is believed:
+    ///
+    /// ```ignore
+    /// exchange.remove_header_in_every_spelling("X-Tenant");
+    /// exchange.set_header("X-Tenant", &tenant);
+    /// ```
+    ///
+    /// # Panics
+    /// With a header that frames the message, as [`set_header`](Self::set_header).
+    pub fn remove_header_in_every_spelling(&mut self, name: &str) {
+        assert_no_spelling_frames(name);
+        self.0.headers.remove_every_spelling(name);
     }
 
     /// The first value, decoded.
@@ -835,4 +875,16 @@ pub(crate) fn completed(
         duration: kept.started.elapsed(),
     };
     let _ = catch_unwind(AssertUnwindSafe(|| filter.on_completed(&told)));
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn no_spelling_of_a_framing_header_passes() {
+        for name in ["Content_Length", "transfer_encoding", "Keep_Alive", "PROXY_connection"] {
+            let refused = std::panic::catch_unwind(|| super::assert_no_spelling_frames(name));
+            assert!(refused.is_err(), "{name}");
+        }
+        super::assert_no_spelling_frames("X_Tenant");
+    }
 }

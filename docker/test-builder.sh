@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds rust/crates/example-plugin into an r7 image as its Dockerfile does, and runs that:
+# Builds rust/crates/example-plugin into an r7 image as its Dockerfile does, and runs that; then
+# starts a plug-in with `r7-build new` and checks that it tests, builds and validates as written:
 #   docker/test-builder.sh <builder image> <r7 image>
 set -euo pipefail
 
@@ -7,6 +8,7 @@ set -euo pipefail
 example="$(dirname "$0")/../rust/crates/example-plugin"
 name="r7-test-builder-$$"
 settings="$(mktemp -d)"
+fresh="$(mktemp -d)"
 
 finish() {
   local status=$?
@@ -14,12 +16,21 @@ finish() {
     docker logs "$name" >&2 || true
   fi
   docker rm -fv "$name" >/dev/null 2>&1 || true
-  docker image rm "$name" >/dev/null 2>&1 || true
-  rm -rf "$settings"
+  docker image rm "$name" "$name-new" >/dev/null 2>&1 || true
+  rm -rf "$settings" "$fresh"
 }
 trap finish EXIT
 
-# The builder of the Docker daemon itself, which has the images that were just built
+# The template first: what a user starts from must test, build and validate as written. The
+# builder of the Docker daemon itself, which has the images that were just built
+docker run --rm --user "$(id -u):$(id -g)" -v "$fresh:/plugins" "$1" r7-build new tenant-gate
+docker buildx build --builder default --build-arg "BUILDER=$1" --target test "$fresh"
+docker buildx build --builder default --build-arg "BUILDER=$1" --build-arg "R7=$2" --load -t "$name-new" "$fresh"
+chmod -R a+rX "$fresh"
+docker run --rm -v "$fresh/config:/app/config:ro" -e R7_FINGERPRINT_KEY="only-for-this-test-and-long-enough" \
+  "$name-new" --validate-only
+echo "ok: a new plug-in tests, builds and validates"
+
 docker buildx build --builder default --build-arg "BUILDER=$1" --target test "$example"
 echo "ok: the example's tests pass in the builder"
 docker buildx build --builder default --build-arg "BUILDER=$1" --build-arg "R7=$2" --load -t "$name" "$example"

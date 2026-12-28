@@ -200,11 +200,17 @@ impl RunningGateway {
     }
 
     /// Sends `request` on a connection of its own; its URI is the target, a path with an
-    /// optional query. The body is sent with its length.
+    /// optional query. The body is sent with its length, and `Host: app.example.com` unless it
+    /// has a `Host`.
     ///
     /// # Panics
     /// When the gateway does not answer, which fails the test.
-    pub fn request(&self, request: http::Request<Vec<u8>>) -> http::Response<Vec<u8>> {
+    pub fn request(&self, mut request: http::Request<Vec<u8>>) -> http::Response<Vec<u8>> {
+        if !request.headers().contains_key(http::header::HOST) {
+            request
+                .headers_mut()
+                .insert(http::header::HOST, http::HeaderValue::from_static("app.example.com"));
+        }
         let address = self.address;
         let tokio = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -233,7 +239,10 @@ impl RunningGateway {
 
     /// Stops the gateway and returns its journal as the tailer's JSON lines, one exchange each,
     /// in the order they were recorded. What a route journals follows its `journal` settings, as
-    /// in production.
+    /// in production: give the route `journal: {request: {level: METADATA}, response: {level:
+    /// METADATA}}` to have a line for each exchange. A line holds, among the rest,
+    /// `"status":403`, the `"identity"` a filter set, and headers not on the journal's safe list
+    /// as fingerprints (`"X-Api-Key":["fp:…"]`); the format is in the journaling guide.
     ///
     /// # Panics
     /// When the journal cannot be read, which fails the test.

@@ -1,0 +1,19 @@
+[package]
+name = "{{name}}"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# The builder uses its own r7 for this, whatever the branch or tag
+r7 = { git = "https://github.com/ethlo/r7" }
+serde = { version = "1", features = ["derive"] }
+# For tokio::task::spawn_blocking; compiled against the gateway's own
+tokio = { version = "1", features = ["rt"] }
+
+[dev-dependencies]
+# The gateway in the test's process: r7::testing
+r7 = { git = "https://github.com/ethlo/r7", features = ["testing"] }
+
+[lints.rust]
+unsafe_code = "forbid"
