@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["DeclarationLevel","Health","UpstreamOutcome"],"struct":["Allocator","Answer","ClientRequest","ClientResponse","Completed","ComponentStatus","Gateway","Request","Response","UpstreamRequest"],"trait":["Filter","Predicate","ResponsePredicate"]};
