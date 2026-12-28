@@ -439,13 +439,23 @@ the builder uses its own version of r7 for it, whatever the branch or tag.
 `register` only names what the crate adds. It runs at every start of the program, `r7 tail` and
 `--validate-only` included, so anything that needs a setting or a file belongs in `new`.
 
+`exchange.request().path()` is decoded, without the query, and has passed the
+[ambiguous path](config.md#ambiguous-paths) check: a request with a `..` segment, `%2e%2e` or an
+encoded slash is refused with 400 before any route or filter sees it. In `on_upstream_request`,
+`exchange.path()` is the path r7 will send, percent-encoded, with the changes of the filters before
+it, such as `StripPathPrefix`. That stage runs on a route without `targets` too, so a filter that
+answers from it serves the rewritten path. An `Answer` to `HEAD` carries the body it would give
+`GET`: r7 sends its `Content-Length` and no body.
+
 A condition implements `Predicate`, or `ResponsePredicate` for the journal's `on_response` rules,
 and is registered with `gateway.predicate::<HasHeader>()` or `gateway.response_predicate::<…>()`.
 Values go from one stage or filter to the next in `exchange.attachments()`, by their type. A filter
 declares where it may be used in `LEVELS` and reports its health in `status()`.
 
 The gateway serves many requests on each thread. `await` a call to another service; put work that
-blocks or keeps a core busy in `tokio::task::spawn_blocking`. A filter that panics costs that one
+blocks or keeps a core busy in `tokio::task::spawn_blocking`. `r7` does not re-export tokio: add
+`tokio = { version = "1", features = ["rt"] }` to the crate's dependencies, and the builder compiles
+it against the gateway's own. A filter that panics costs that one
 request, which is answered with 500 and journaled. A predicate that panics while a route is sought
 does the same, under the `unrouted` section with the reason `failed`; in a journal rule it only
 keeps that rule from firing.
@@ -478,6 +488,14 @@ COPY --from=build /out/r7 /app/r7
 ```
 
 `docker build -t my-r7 .` makes an image that runs as the published one does, `tail` included, with the names
-`BlockToken` and whatever `geo` registers known to `routes.yaml`. Use one version for both images. A
+`BlockToken` and whatever `geo` registers known to `routes.yaml`. Check a `routes.yaml` with it as with the published
+image; without a `server.yaml`, r7 needs [`R7_FINGERPRINT_KEY`](config.md#journal-redaction-storagejournal_security)
+for that too:
+
+```bash
+docker run --rm -v "$PWD/config:/app/config:ro" -e R7_FINGERPRINT_KEY my-r7 --validate-only
+```
+
+An error names the file and line, also for a setting your plug-in's `new` refused. Use one version for both images. A
 complete example is in
 [`rust/crates/example-plugin`](https://github.com/ethlo/r7/tree/main/rust/crates/example-plugin).
