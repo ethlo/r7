@@ -165,7 +165,7 @@ $defs:
               description: "The scope requested with each exchange, as space-separated scope names. Without it, the identity provider grants the client's default scopes."
             token_url:
               type: string
-              description: "The OAuth token endpoint the credentials are exchanged at, such as 'https://auth.example.com/realms/tenant-a/protocol/openid-connect/token'. Must be https, except on a loopback host: the client's secret is sent to it."
+              description: "The OAuth token endpoint the credentials are exchanged at, such as 'https://auth.example.com/realms/tenant-a/protocol/openid-connect/token'. Must be https, except on a loopback host, without a query or fragment: the client's secret is sent to it."
           required:
           - token_url
           - issuer

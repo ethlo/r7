@@ -1133,6 +1133,14 @@ impl FilterConfig for ClientCredentials {
                     Some(REDACTED),
                     "Must not contain '@': credentials in the URL would show in diagnostics",
                 );
+            } else if url.contains(['?', '#']) {
+                // Refused rather than masked: a token endpoint takes its parameters in the body,
+                // and a key in the query would show wherever the URL is shown
+                v.invalid_text(
+                    "token_url",
+                    Some(REDACTED),
+                    "Must not have a query or fragment: the grant's parameters go in the request body",
+                );
             } else {
                 validate_http_url(v, "token_url", url);
             }

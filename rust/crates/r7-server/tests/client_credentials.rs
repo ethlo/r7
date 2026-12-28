@@ -341,10 +341,10 @@ async fn an_unreachable_endpoint_is_503() {
     assert_eq!(check(&filter, "gateway:s3cret").await, Verdict::Unavailable);
 }
 
-/// A port no socket can have passes the URL checks and fails here, without the URL in the error.
+/// A port no socket can have passes the URL checks and fails here.
 #[tokio::test]
 async fn a_token_url_that_cannot_be_connected_to_is_503() {
-    let filter = filter_with(settings("http://127.0.0.1:65536/token?key=k3y"));
+    let filter = filter_with(settings("http://127.0.0.1:65536/token"));
     assert_eq!(check(&filter, "gateway:s3cret").await, Verdict::Unavailable);
 }
 

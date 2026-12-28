@@ -844,7 +844,7 @@ Legacy clients often speak only Basic authentication, while the services behind 
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `token_url` | String | Yes | The token endpoint. `https`, or `http` on a loopback host only, and without credentials or any `@` in it: the client's secret is sent to it. |
+| `token_url` | String | Yes | The token endpoint. `https`, or `http` on a loopback host only, without credentials or any `@` in it, and without a query or fragment: the client's secret is sent to it. |
 | `issuer` | String | Yes | The `iss` the returned token must carry. |
 | `audience` | String | Yes | A value the returned token's `aud` must contain. |
 | `jwks_url` | String | No | The JWKS endpoint the returned token is verified against, with the same rules as `JwtAuth`'s. Defaults to the issuer followed by `/protocol/openid-connect/certs`, where Keycloak publishes a realm's keys. |

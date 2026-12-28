@@ -32,3 +32,11 @@ routes:
           audience: billing
           scope: 'say "hi"'
           max_concurrent_exchanges: 1025
+      - ClientCredentials:
+          token_url: "https://auth.example.com/token?key=k3y"
+          issuer: https://auth.example.com/realms/a
+          audience: billing
+      - ClientCredentials:
+          token_url: "http://auth.example.com/token#k3y"
+          issuer: https://auth.example.com/realms/a
+          audience: billing
