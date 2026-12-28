@@ -56,13 +56,13 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
   staged and placed a batch at a time, so a crash loses what is staged: at most 64 KB of plain
   entries per shard, the last 10 ms of them at low traffic. A tailer sees an entry about 10 ms
   after its write returns: the flush interval plus the time to place its batch. A full disk stops the shard until restart rather than failing the
-  requests whose entries were staged (`r7-journal-mmap/README.md` §4.0 and §8).
+  requests whose entries were staged (`design/journal-storage.md` §4.0 and §8).
 - **Damage costs up to a block.** After a hole or a bad checksum, a reader resumes at the next
   block boundary, so up to 32 KB of intact entries per damaged region are lost
-  (`r7-journal-mmap/FORMAT.md` §6). Compressed, a damaged batch costs all of its entries, about
+  (`design/journal-format.md` §6). Compressed, a damaged batch costs all of its entries, about
   32 KB of them before compression.
 - **CRC32C is not a MAC.** The format resists forged entries in payloads, but not a party that
-  can write segment files (`FORMAT.md` §6.1 and §9). Nothing is signed: an archive kept as
+  can write segment files (`journal-format.md` §6.1 and §9). Nothing is signed: an archive kept as
   evidence belongs on write-once storage ([`docs/where-r7-fits.md`](../docs/where-r7-fits.md#the-archive-the-warc-files)).
   A signed segment chain was designed and parked as too risky (ethlo/r7#192).
 - **Unrouted rules see the request only on a route miss.** Under `unrouted`, a rule that

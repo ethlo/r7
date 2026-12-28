@@ -289,7 +289,7 @@ The ClickHouse loader does **not** belong in the r7 umbrella. WARC readers are e
 ClickHouse ingest is a commodity; the specific combination is probably ~100 lines of glue
 rather than something to install, which is exactly why it is not r7's problem.
 
-What *does* belong in the umbrella is the **WARC profile**: a `WARC.md` beside `FORMAT.md`
+What *does* belong in the umbrella is the **WARC profile**: a `WARC.md` beside `journal-format.md`
 specifying which `WARC-R7-*` headers exist, what the sequence field means, how request and
 response records are paired, the open/sealed extensions, and which fields are guaranteed
 present at which `JournalLevel`. If consumers are external, the file is the contract. Without
