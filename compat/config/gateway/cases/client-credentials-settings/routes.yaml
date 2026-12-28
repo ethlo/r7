@@ -1,0 +1,34 @@
+routes:
+  - id: legacy
+    match:
+      - PathPrefix: {prefix: /legacy}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
+    filters:
+      - ClientCredentials:
+          token_url: "https://gateway:s3cret@auth.example.com/realms/a/protocol/openid-connect/token"
+          issuer: https://auth.example.com/realms/a
+          audience: billing
+      - ClientCredentials:
+          token_url: "https://auth example.com/t@ken"
+          issuer: https://auth.example.com/realms/a
+          audience: billing
+      - ClientCredentials:
+          token_url: http://auth.example.com/realms/a/protocol/openid-connect/token
+          issuer: http://auth.example.com/realms/a
+          audience: billing
+      - ClientCredentials:
+          token_url: ftp://auth.example.com/token
+          issuer: https://auth.example.com/realms/a
+          jwks_url: http://auth.example.com/certs
+          audience: billing
+          scope: "billing.read  billing.write"
+          realm: "Legacy\u0001"
+          max_concurrent_exchanges: 0
+      - ClientCredentials:
+          token_url: http://127.0.0.1:8080/token
+          issuer: https://auth.example.com/realms/a
+          audience: billing
+          scope: 'say "hi"'
+          max_concurrent_exchanges: 1025

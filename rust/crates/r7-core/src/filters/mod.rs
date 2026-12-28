@@ -37,13 +37,14 @@ impl DeclarationLevel {
 pub const ALL_LEVELS: &[DeclarationLevel] = &[DeclarationLevel::Root, DeclarationLevel::Group, DeclarationLevel::Route];
 
 /// Every filter of r7's own by name, sorted, as the unknown-filter message lists them.
-pub const NAMES: [&str; 33] = [
+pub const NAMES: [&str; 34] = [
     "AddCorrelationId",
     "AddQueryParameter",
     "AddRequestHeader",
     "AddResponseHeader",
     "BasicAuth",
     "CircuitBreaker",
+    "ClientCredentials",
     "Cors",
     "InjectBasicAuth",
     "JwtAuth",
@@ -162,6 +163,7 @@ pub fn create(name: &str, args: &Node, v: &mut Validation) -> Option<Filter> {
         }
         "BasicAuth" => check::<BasicAuth>(name, args, v),
         "CircuitBreaker" => check::<CircuitBreaker>(name, args, v),
+        "ClientCredentials" => check::<ClientCredentials>(name, args, v),
         "Cors" => check::<Cors>(name, args, v),
         "InjectBasicAuth" => check::<InjectBasicAuth>(name, args, v),
         "JwtAuth" => check::<JwtAuth>(name, args, v),

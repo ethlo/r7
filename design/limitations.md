@@ -27,6 +27,9 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
   per-upstream trust store or pinning. The JVM trust store decides which certificates are
   trusted ([`asvs-l2.md`](asvs-l2.md), V12.3.4 and V13.2.1); the Rust gateway has Mozilla's roots,
   or the ones `SSL_CERT_FILE` and `SSL_CERT_DIR` name.
+- **A `ClientCredentials` token outlives its revocation.** A client disabled at the identity
+  provider keeps its cached token until 30 seconds before that token expires. Short access-token
+  lifetimes at the identity provider bound the window (`docs/config.md`, "ClientCredentials").
 - **No lockout in `BasicAuth`.** Put a `RateLimiter` in front of it on any route that untrusted
   clients can reach (`docs/config.md`, "Password guessing").
 - **The journal fingerprints sensitive values and never removes them.** A header or query
