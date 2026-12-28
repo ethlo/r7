@@ -444,7 +444,12 @@ footer b { font: 400 0.8rem var(--mono); color: var(--dim); }
         ['server_error', 'rgba(239,68,68,0.55)']
     ];
 
+    // A window of one bucket (period equal to interval) draws as a level band across the chart
+    const widen = (spark) => Object.fromEntries(Object.entries(spark)
+        .map(([k, v]) => [k, Array.isArray(v) && v.length === 1 ? [v[0], v[0]] : v]));
+
     function stackedPaths(spark, w, h, top = 0) {
+        if ((spark.success || []).length === 1) spark = widen(spark);
         const n = (spark.success || []).length;
         if (n < 2) return {paths: '', max: 0};
         const series = BANDS.map(([k]) => Array.from({length: n}, (_, i) => (spark[k] || [])[i] || 0));
@@ -489,8 +494,12 @@ footer b { font: 400 0.8rem var(--mono); color: var(--dim); }
         const el = $(id);
         const w = Math.max(200, el ? el.clientWidth : 800);
         const h = 190, axis = 18, ch = h - axis;
-        charts[id] = {spark, latency, w};
         const win = windowOf(spark);
+        if (spark?.success?.length === 1) {
+            spark = widen(spark);
+            if (latency?.length === 1) latency = [latency[0], latency[0]];
+        }
+        charts[id] = {spark, latency, w};
         let svg = '';
         for (let i = 1; i <= 3; i++) {
             const y = (ch / 4) * i;
@@ -890,7 +899,10 @@ footer b { font: 400 0.8rem var(--mono); color: var(--dim); }
                <td class="r num ${errorClass(win.s5, win.total)}">${pct(win.s5, win.total)}</td>
                <td class="r num opt2">${lat?.window_samples ? `<span class="dim">${micros(lat.p50_micros)}</span> / <span class="${latencyClass(lat.p99_micros)}">${micros(lat.p99_micros)}</span>` : '<span class="faint">--</span>'}</td>
                <td class="r num opt dim">${compact(s.total || 0)}</td>`
-            : `<td colspan="5" class="unmeasured" title="${NOT_MEASURED}">Not measured</td>`;
+            // The same cells as a measured row, so the columns line up when narrow screens hide some
+            : `<td class="opt2">${sparkSvg(null)}</td>
+               <td colspan="2" class="unmeasured" title="${NOT_MEASURED}">Not measured</td>
+               <td class="opt2"></td><td class="opt"></td>`;
         return `<tr class="route${c.group ? ' in-group' : ''}" data-route-id="${esc(c.id)}">
             <td><div class="rname">${dot}<span class="id" title="${esc(c.id)}">${esc(c.id)}</span><span class="ord">#${c.order}</span></div>
                 <div class="rmatch" title="${esc(matchLine(c))}">${esc(matchLine(c))}</div></td>
