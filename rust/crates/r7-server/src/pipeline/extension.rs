@@ -170,7 +170,8 @@ impl<'a> Request<'a> {
         self.0.headers.all(name)
     }
 
-    /// Every header as name and value, in the order they came.
+    /// Every header as name and value. The values of one name keep the order they came in;
+    /// the names may not.
     pub fn headers(&self) -> impl Iterator<Item = (&'a str, &'a str)> + use<'a> {
         self.0.headers.iter()
     }
@@ -232,7 +233,8 @@ impl<'a> Response<'a> {
 /// upstream; the response filters run on it, and the exchange is journaled as any other.
 ///
 /// The body is held whole. For `HEAD`, give the body you would give `GET`: r7 sends its
-/// `Content-Length` and no body.
+/// `Content-Length` and no body, unless the status the response filters leave is 204, 205 or
+/// 304, which have no length to send.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
     status: u16,
@@ -514,8 +516,10 @@ pub struct ClientResponse<'a>(pub(super) &'a mut Exchange);
 common!(ClientResponse);
 
 impl ClientResponse<'_> {
-    /// The status the client will get: the upstream's, or that of the answer that ended the
-    /// exchange early.
+    /// The status as the response filters before this one left it: the upstream's, or that of
+    /// the answer that ended the exchange early, unless one of them set another. Filters after
+    /// this one can change it again; [`upstream_status`](Self::upstream_status) is the
+    /// upstream's own.
     pub fn status(&self) -> u16 {
         self.0.status
     }
