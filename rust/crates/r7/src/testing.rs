@@ -259,26 +259,54 @@ impl Drop for RunningGateway {
     }
 }
 
-/// Installs `extensions`, once in a process; later ones must name the same.
+/// Installs `extensions`, once in a process; later ones must be the same.
 fn install(extensions: Extensions) -> Result<(), String> {
-    static INSTALLED: OnceLock<Result<Vec<&'static str>, String>> = OnceLock::new();
-    let names = names(&extensions);
-    let installed = INSTALLED.get_or_init(|| extensions.install().map(|()| names.clone()));
+    static INSTALLED: OnceLock<Result<Vec<Registered>, String>> = OnceLock::new();
+    let these = registered(&extensions);
+    let installed = INSTALLED.get_or_init(|| extensions.install().map(|()| these.clone()));
     match installed {
-        Ok(first) if *first == names => Ok(()),
+        Ok(first) if *first == these => Ok(()),
         Ok(first) => Err(format!(
-            "this test binary registered {first:?} already, and a process knows one set of filters \
-             and predicates: register {names:?} in every TestGateway of it, or test them in another file under tests/"
+            "this test binary registered {} already, and a process knows one set of filters \
+             and predicates: register {} in every TestGateway of it, or test them in another file under tests/",
+            listed(first),
+            listed(&these)
         )),
         Err(message) => Err(message.clone()),
     }
 }
 
-fn names(extensions: &Extensions) -> Vec<&'static str> {
-    let filters = extensions.filters.iter().map(|f| f.name);
-    let mut names: Vec<_> = filters.chain(extensions.predicates.iter().map(|p| p.name)).collect();
-    names.sort_unstable();
-    names
+/// What a registration is: its kind, its name and the code that makes it, as two types of one
+/// name are not the same.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Registered {
+    kind: &'static str,
+    name: &'static str,
+    create: usize,
+}
+
+fn registered(extensions: &Extensions) -> Vec<Registered> {
+    let filters = extensions.filters.iter().map(|f| Registered {
+        kind: "filter",
+        name: f.name,
+        create: f.create as usize,
+    });
+    let predicates = extensions.predicates.iter().map(|p| Registered {
+        kind: if p.response { "response predicate" } else { "predicate" },
+        name: p.name,
+        create: p.create as usize,
+    });
+    let mut all: Vec<_> = filters.chain(predicates).collect();
+    all.sort_unstable();
+    all
+}
+
+fn listed(registered: &[Registered]) -> String {
+    let each: Vec<_> = registered
+        .iter()
+        .map(|r| format!("the {} {}", r.kind, r.name))
+        .collect();
+    format!("[{}]", each.join(", "))
 }
 
 /// The process's environment, with a fingerprint key.
@@ -314,22 +342,27 @@ fn echo(mut stream: std::net::TcpStream) {
         if head.ends_with(b"\r\n\r\n") {
             // A body the request says it has is read and left out of the answer
             let text = String::from_utf8_lossy(&head).to_ascii_lowercase();
-            let length = text
-                .lines()
-                .find_map(|line| line.strip_prefix("content-length:"))
-                .and_then(|value| value.trim().parse::<usize>().ok())
-                .unwrap_or(0);
-            let mut body = vec![0; length];
-            if stream.read_exact(&mut body).is_err() {
+            let field = |name: &str| text.lines().find_map(|line| line.strip_prefix(name).map(str::trim));
+            let read = if field("transfer-encoding:").is_some_and(|v| v.contains("chunked")) {
+                skip_chunks(&mut stream)
+            } else {
+                let length = field("content-length:")
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(0);
+                stream.read_exact(&mut vec![0; length])
+            };
+            if read.is_err() {
                 return;
             }
             let answer = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\n\r\n",
                 head.len()
             );
+            // The answer to HEAD has the length of the GET's body, and none
+            let body: &[u8] = if text.starts_with("head ") { &[] } else { &head };
             if stream
                 .write_all(answer.as_bytes())
-                .and_then(|()| stream.write_all(&head))
+                .and_then(|()| stream.write_all(body))
                 .is_err()
             {
                 return;
@@ -337,6 +370,35 @@ fn echo(mut stream: std::net::TcpStream) {
             head.clear();
         }
     }
+}
+
+/// Reads a chunked body to its end, trailers too.
+fn skip_chunks(stream: &mut std::net::TcpStream) -> std::io::Result<()> {
+    loop {
+        let size = crlf_line(stream)?;
+        let size = size.split(';').next().unwrap_or_default().trim();
+        let size =
+            usize::from_str_radix(size, 16).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        if size == 0 {
+            // Trailers, up to the empty line
+            while !crlf_line(stream)?.is_empty() {}
+            return Ok(());
+        }
+        // The chunk and the CRLF after it
+        stream.read_exact(&mut vec![0; size + 2])?;
+    }
+}
+
+/// One line, without its CRLF.
+fn crlf_line(stream: &mut std::net::TcpStream) -> std::io::Result<String> {
+    let mut line = Vec::new();
+    let mut byte = [0];
+    while !line.ends_with(b"\r\n") {
+        stream.read_exact(&mut byte)?;
+        line.push(byte[0]);
+    }
+    line.truncate(line.len() - 2);
+    Ok(String::from_utf8_lossy(&line).into_owned())
 }
 
 /// The JSON lines the tailer makes of the sealed journal in `dir`.
@@ -377,4 +439,28 @@ fn json_lines(dir: &Path) -> std::io::Result<Vec<String>> {
         lines.extend(text.lines().map(str::to_owned));
     }
     Ok(lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+
+    #[test]
+    fn the_echo_upstream_reads_chunks_and_answers_head_without_a_body() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bound");
+        let address = listener.local_addr().expect("there");
+        std::thread::spawn(move || super::echo(listener.accept().expect("accepted").0));
+        let mut client = std::net::TcpStream::connect(address).expect("connected");
+        let chunked = "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\nX-T: 1\r\n\r\n";
+        let head = "HEAD / HTTP/1.1\r\nHost: a\r\n\r\n";
+        client.write_all(format!("{chunked}{head}").as_bytes()).expect("sent");
+        client.shutdown(std::net::Shutdown::Write).expect("shut");
+        let mut answers = String::new();
+        client.read_to_string(&mut answers).expect("read");
+        // The POST's head echoed, then HEAD's answer with a length and no body
+        assert_eq!(answers.matches("HTTP/1.1 200 OK").count(), 2, "{answers}");
+        let head_length = format!("Content-Length: {}\r\n\r\n", head.len());
+        assert!(answers.ends_with(&head_length), "{answers}");
+        assert!(!answers.contains("abc"), "{answers}");
+    }
 }
