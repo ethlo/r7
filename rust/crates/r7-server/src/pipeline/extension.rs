@@ -301,6 +301,11 @@ fn assert_not_framing(name: &str) {
     );
 }
 
+/// `Content_Length` is removed with `Content-Length`, so it is refused as that is.
+fn assert_no_spelling_frames(name: &str) {
+    assert_not_framing(&crate::headers::canonical_name(name));
+}
+
 /// Response splitting, or a field silently lost, is what an unchecked value would end in.
 fn assert_field(name: &str, value: &str) {
     assert_not_framing(name);
@@ -482,7 +487,7 @@ impl UpstreamRequest<'_> {
     /// # Panics
     /// With a header that frames the message, as [`set_header`](Self::set_header).
     pub fn remove_header_in_every_spelling(&mut self, name: &str) {
-        assert_not_framing(name);
+        assert_no_spelling_frames(name);
         self.0.headers.remove_every_spelling(name);
     }
 
@@ -866,4 +871,16 @@ pub(crate) fn completed(
         duration: kept.started.elapsed(),
     };
     let _ = catch_unwind(AssertUnwindSafe(|| filter.on_completed(&told)));
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn no_spelling_of_a_framing_header_passes() {
+        for name in ["Content_Length", "transfer_encoding", "Keep_Alive", "PROXY_connection"] {
+            let refused = std::panic::catch_unwind(|| super::assert_no_spelling_frames(name));
+            assert!(refused.is_err(), "{name}");
+        }
+        super::assert_no_spelling_frames("X_Tenant");
+    }
 }
