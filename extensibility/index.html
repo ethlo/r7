@@ -1471,6 +1471,13 @@ the file. Declare the crate's dependency on r7 as <code>r7 = { git = "https://gi
 the builder uses its own version of r7 for it, whatever the branch or tag.</p>
 <p><code>register</code> only names what the crate adds. It runs at every start of the program, <code>r7 tail</code> and
 <code>--validate-only</code> included, so anything that needs a setting or a file belongs in <code>new</code>.</p>
+<p><code>exchange.request().path()</code> is decoded, without the query, and has passed the
+<a href="../config/#ambiguous-paths">ambiguous path</a> check: a request with a <code>..</code> segment, <code>%2e%2e</code> or an
+encoded slash is refused with 400 before any route or filter sees it. In <code>on_upstream_request</code>,
+<code>exchange.path()</code> is the path r7 will send, percent-encoded, with the changes of the filters before
+it, such as <code>StripPathPrefix</code>. That stage runs on a route without <code>targets</code> too, so a filter that
+answers from it serves the rewritten path. An <code>Answer</code> to <code>HEAD</code> carries the body it would give
+<code>GET</code>: r7 sends its <code>Content-Length</code> and no body.</p>
 <p>A condition implements <code>Predicate</code>, or <code>ResponsePredicate</code> for the journal's <code>on_response</code> rules,
 and is registered with <code>gateway.predicate::&lt;HasHeader&gt;()</code> or <code>gateway.response_predicate::&lt;…&gt;()</code>.
 Values go from one stage or filter to the next in <code>exchange.attachments()</code>, by their type. A filter
@@ -1491,6 +1498,8 @@ worker serves other connections until the answer is there.</p>
 <li><code>await</code> an async client, and <code>tokio::fs</code> for files;</li>
 <li>put what has no async form, and long computations, in <code>tokio::task::spawn_blocking</code> and <code>await</code> it.</li>
 </ul>
+<p><code>r7</code> does not re-export tokio: add <code>tokio = { version = "1", features = ["rt"] }</code> (and <code>"fs"</code> for
+<code>tokio::fs</code>) to the crate's dependencies, and the builder compiles it against the gateway's own.</p>
 <div class="language-rust highlight"><pre><span></span><code><span id="True-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kd">let</span><span class="w"> </span><span class="n">matches</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">tokio</span><span class="p">::</span><span class="n">task</span><span class="p">::</span><span class="n">spawn_blocking</span><span class="p">(</span><span class="k">move</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">bcrypt</span><span class="p">::</span><span class="n">verify</span><span class="p">(</span><span class="n">password</span><span class="p">,</span><span class="w"> </span><span class="o">&amp;</span><span class="n">hash</span><span class="p">).</span><span class="n">unwrap_or</span><span class="p">(</span><span class="kc">false</span><span class="p">))</span>
 </span><span id="True-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">    </span><span class="p">.</span><span class="k">await</span>
 </span><span id="True-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="w">    </span><span class="p">.</span><span class="n">unwrap_or</span><span class="p">(</span><span class="kc">false</span><span class="p">);</span>
@@ -1522,7 +1531,12 @@ image:</p>
 </span><span id="True-15-6"><a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>build<span class="w"> </span>/out/r7<span class="w"> </span>/app/r7
 </span></code></pre></div>
 <p><code>docker build -t my-r7 .</code> makes an image that runs as the published one does, <code>tail</code> included, with the names
-<code>BlockToken</code> and whatever <code>geo</code> registers known to <code>routes.yaml</code>. Use one version for both images. A
+<code>BlockToken</code> and whatever <code>geo</code> registers known to <code>routes.yaml</code>. Check a <code>routes.yaml</code> with it as with the published
+image; without a <code>server.yaml</code>, r7 needs <a href="../config/#journal-redaction-storagejournal_security"><code>R7_FINGERPRINT_KEY</code></a>
+for that too:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="True-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/config:/app/config:ro"</span><span class="w"> </span>-e<span class="w"> </span>R7_FINGERPRINT_KEY<span class="w"> </span>my-r7<span class="w"> </span>--validate-only
+</span></code></pre></div>
+<p>An error names the file and line, also for a setting your plug-in's <code>new</code> refused. Use one version for both images. A
 complete example is in
 <a href="https://github.com/ethlo/r7/tree/main/rust/crates/example-plugin"><code>rust/crates/example-plugin</code></a>.</p>
 
