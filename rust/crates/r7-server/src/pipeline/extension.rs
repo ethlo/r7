@@ -206,7 +206,8 @@ impl<'a> Response<'a> {
         }
     }
 
-    /// The status the client got, or gets.
+    /// The status of the response the rule reads: the upstream's with `leg: upstream`, which a
+    /// filter may since have changed for the client, otherwise the client's.
     pub fn status(&self) -> u16 {
         self.status
     }
@@ -258,8 +259,10 @@ impl Answer {
         Self::new(status).body(super::TEXT_PLAIN_UTF8, text.into())
     }
 
-    /// Sets the body and its `Content-Type`.
-    pub fn body(self, content_type: &str, body: impl Into<Vec<u8>>) -> Self {
+    /// Sets the body and its `Content-Type`, in place of any set before.
+    pub fn body(mut self, content_type: &str, body: impl Into<Vec<u8>>) -> Self {
+        self.headers
+            .retain(|(name, _)| !name.eq_ignore_ascii_case("content-type"));
         let mut answer = self.header("Content-Type", content_type);
         answer.body = body.into();
         answer
@@ -418,7 +421,8 @@ impl UpstreamRequest<'_> {
         self.0.upstream_uri = Some(crate::filters::encode_path(path));
     }
 
-    /// The first value of a header r7 will send, with the changes of the filters before this one.
+    /// The first value of a header as the filters left it so far. Forwarding then sets `Host`
+    /// and the `X-Forwarded-*` headers, as the route says, which this does not show.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.0.headers.first(name)
     }
