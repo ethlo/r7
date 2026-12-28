@@ -58,10 +58,12 @@ five times. The report opens with a "Java and Rust" table: saturation throughput
 CPU per request at the fixed rate, peak memory, startup to first answer and idle memory.
 
 `--local` measures a change before it is released: it builds the image from the checkout the
-way the published one is built (`Dockerfile.rust`, profile-guided) and measures that.
+way the published one is built (`Dockerfile.rust`, profile-guided) and measures that. A
+`--local` run is never publishable: the image has no registry digest, so nobody else can pull
+the same one.
 
 The report starts with a verdict. It says **PUBLISHABLE** only when the gateway was a
-pulled image (or a `--local` build), the working tree was clean, every tuning step applied,
+pulled image with a registry digest, the working tree was clean, every tuning step applied,
 every planned run produced a valid result, every wrk2 run reported its p99 and p99.9 and,
 outside the sweep, reached 95% of its target rate unless its configuration saturates below
 that rate (marked `capacity`), the backend cleared every r7 row by 10% (a peer at the
