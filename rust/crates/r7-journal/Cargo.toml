@@ -1,6 +1,6 @@
 [package]
 name = "r7-journal"
-description = "r7's journal: r7f v2 segments (FORMAT.md), written and read"
+description = "r7's journal: r7f v2 segments (design/journal-format.md), written and read"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

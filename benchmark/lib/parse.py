@@ -227,6 +227,191 @@ def repeats_floor(agg):
     return min(compared or [a["n"] for a in agg.values()])
 
 
+# ---------------------------------------------------------------- startup and memory
+
+
+def environment(d):
+    """environment.txt as a dict; a key written twice keeps its last value."""
+    env = {}
+    try:
+        with open(os.path.join(d, "environment.txt")) as fh:
+            for line in fh:
+                k, sep, v = line.rstrip("\n").partition("=")
+                if sep:
+                    env[k] = v
+    except OSError:
+        pass
+    return env
+
+
+def startups(env):
+    """{gateway: [ms, ...]} from the startup scenario's startup_ms_<gateway> lines."""
+    out = {}
+    for k, v in env.items():
+        if k.startswith("startup_ms_") and v:
+            try:
+                out[k[len("startup_ms_"):]] = [float(x) for x in v.split(",")]
+            except ValueError:
+                pass
+    return out
+
+
+def mem_lines(d):
+    """Every mem_ line of environment.txt as (key, value), duplicates included."""
+    out = []
+    try:
+        with open(os.path.join(d, "environment.txt")) as fh:
+            for line in fh:
+                k, sep, v = line.rstrip("\n").partition("=")
+                if sep and k.startswith("mem_"):
+                    out.append((k, v))
+    except OSError:
+        pass
+    return out
+
+
+def memories(d):
+    """{(scenario, level): {"idle_rss_kb": n, ...}} from run.sh's mem_<scenario>_<level> lines."""
+    out = {}
+    for k, v in mem_lines(d):
+        if not k.startswith("mem_"):
+            continue
+        scenario, _, level = k[len("mem_"):].rpartition("_")
+        try:
+            m = {f: int(n) for f, _, n in (x.partition("=") for x in v.split())}
+        except ValueError:
+            continue
+        # environment() keeps one line per key; mem_lines() hands over every one, since
+        # --restart-per-repeat writes one per JVM: the peaks are the highest of them.
+        old = out.get((scenario, level))
+        if old:
+            for f in ("peak_rss_kb", "peak_held_kb"):
+                m[f] = max(m.get(f, 0), old.get(f, 0))
+        out[(scenario, level)] = m
+    return out
+
+
+def mb(kb):
+    return "-" if not kb else "%.0f" % (kb / 1024)
+
+
+def gateway_name(scenario):
+    if scenario.startswith("peer-"):
+        return scenario[len("peer-"):]
+    return "r7"
+
+
+def startup_tsv(d):
+    lines = ["\t".join(["gateway", "starts", "median_ms", "min_ms", "max_ms"])]
+    for g, v in sorted(startups(environment(d)).items()):
+        lines.append("\t".join([g, str(len(v)), "%.1f" % statistics.median(v),
+                                "%.1f" % min(v), "%.1f" % max(v)]))
+    return "\n".join(lines) + "\n" if len(lines) > 1 else ""
+
+
+def startup_memory_section(d):
+    env = environment(d)
+    st, mem = startups(env), memories(d)
+    out = []
+    if st:
+        lines = [[g, str(len(v)), fmt(statistics.median(v), 1), fmt(min(v), 1), fmt(max(v), 1)]
+                 for g, v in sorted(st.items())]
+        out += ["", "### Startup", ""] + table(["gateway", "starts", "median ms", "min", "max"], lines)
+        out += ["", "From the gateway's exec (container setup not counted) to its first 2xx through a",
+                "route, journal off, fresh journal directory per start."]
+    if mem:
+        lines = [[gateway_name(s), s, lv, mb(m.get("idle_held_kb")), mb(m.get("idle_rss_kb")),
+                  mb(m.get("peak_held_kb")), mb(m.get("peak_rss_kb"))]
+                 for (s, lv), m in sorted(mem.items())]
+        out += ["", "### Memory", ""] + table(
+            ["gateway", "scenario", "journal", "idle held MB", "idle RSS MB", "peak held MB", "peak RSS MB"], lines)
+        out += ["", "Idle is 5 s after the gateway is ready, before any load; peak is the highest",
+                "sample (every second) over the scenario's runs, at %s connections. Held is" % env.get(
+                    "threads", "").partition("connections=")[2].split(" ")[0],
+                "anonymous plus shared memory (heap, ZGC's included, stacks and buffers), which the",
+                "process cannot give back; RSS also counts mapped journal pages, which the kernel",
+                "can drop."]
+    return out
+
+
+def comparison_note(sat, fixed, rows):
+    """The detail table's verdict on a pair of rows, for the summary: INVALID if either has
+    invalid runs, capacity if the fixed-rate run asked for more than the configuration
+    saturates at, else ok."""
+    if (sat and sat["errors"]) or (fixed and fixed["errors"]):
+        return "INVALID"
+    if fixed and above_capacity(fixed["meta"], rows):
+        return "capacity"
+    return "ok"
+
+
+def rust_comparison_section(d, agg, rows):
+    """Java r7 next to the Rust port, when the run has r7-rust peers: per workload and journal
+    level, saturation throughput, latency and CPU at the fixed rate, and memory."""
+    if not any(is_peer(a["meta"]) and a["meta"]["scenario"].startswith("peer-r7-rust") for a in agg.values()):
+        return []
+    env = environment(d)
+    mem, st = memories(d), startups(env)
+
+    def find(scenario, level, workload, tool):
+        for a in agg.values():
+            m = a["meta"]
+            if (m.get("scenario"), m.get("workload"), m.get("tool")) == (scenario, workload, tool) \
+                    and (m.get("journal") or "-") == level:
+                return a
+        return None
+
+    levels = ["NONE"] + sorted({a["meta"].get("journal") for a in agg.values()
+                                if a["meta"].get("scenario") == "journal"})
+    workloads = sorted({a["meta"].get("workload") for a in agg.values()
+                        if a["meta"].get("scenario", "").startswith("peer-r7-rust")})
+    lines, rate = [], None
+    for w in workloads:
+        for lv in levels:
+            java = ("passthrough", "NONE") if lv == "NONE" else ("journal", lv)
+            rust = ("peer-r7-rust", "-") if lv == "NONE" else ("peer-r7-rust-" + lv, lv)
+            if not find(*java, w, "wrk") and not find(*java, w, "wrk2"):
+                continue
+            if not find(*rust, w, "wrk") and not find(*rust, w, "wrk2"):
+                continue
+            java_rps = (find(*java, w, "wrk") or {}).get("rps")
+            base = find("baseline", "-", w, "wrk")
+            for name, (s, j) in (("Java", java), ("Rust", rust)):
+                sat, fixed = find(s, j, w, "wrk"), find(s, j, w, "wrk2")
+                rate = rate or (fixed or {}).get("meta", {}).get("rate")
+                m = mem.get((s, j), {})
+                # At the backend's limit the gateway's own is higher still: "at least".
+                at_least = "≥ " if sat and backend_bound(sat, base) else ""
+                lines.append([w, lv, name, at_least + fmt((sat or {}).get("rps"), 0),
+                              delta((sat or {}).get("rps"), java_rps) if name == "Rust" else "-",
+                              fmt((fixed or {}).get("p50_ms"), 2), fmt((fixed or {}).get("p99_ms"), 2),
+                              fmt((fixed or {}).get("cpu_us"), 1), mb(m.get("peak_held_kb")),
+                              comparison_note(sat, fixed, rows)])
+    if not lines:
+        return []
+    out = ["", "### Java and Rust", ""] + table(
+        ["workload", "journal", "r7", "max req/s", "vs Java", "p50 ms", "p99 ms", "cpu µs/req",
+         "peak held MB", "note"], lines)
+    out += ["", "`max req/s` is wrk's saturation throughput (median of repeats), `≥` where it reached",
+            "the backend's limit; p50, p99 and CPU per request are wrk2's at a fixed %s req/s, the" % (rate or "-"),
+            "same load for both. Peak held is the highest held memory over the scenario (see Memory).",
+            "`note` carries the detail table's `bad` for the fixed-rate run: `capacity` (above what",
+            "that configuration saturates at, so its latency is a queue) or `INVALID`; quote",
+            "neither."]
+    java_st, rust_st = st.get("r7"), st.get("r7-rust")
+    java_idle, rust_idle = mem.get(("passthrough", "NONE"), {}), mem.get(("peer-r7-rust", "-"), {})
+    if java_st or rust_st or java_idle or rust_idle:
+        out += [""] + table(["", "Java", "Rust"], [
+            ["startup to first answer, median ms",
+             fmt(statistics.median(java_st), 1) if java_st else "-",
+             fmt(statistics.median(rust_st), 1) if rust_st else "-"],
+            ["idle memory, held / RSS MB",
+             "%s / %s" % (mb(java_idle.get("idle_held_kb")), mb(java_idle.get("idle_rss_kb"))),
+             "%s / %s" % (mb(rust_idle.get("idle_held_kb")), mb(rust_idle.get("idle_rss_kb")))],
+        ])
+    return out
+
+
 # ---------------------------------------------------------------- reporting
 
 
@@ -263,7 +448,11 @@ def report(d, fmt_kind="md"):
     rows = load_results(d)
     agg = group(rows)
     if not agg:
-        return "No results in %s\n" % d
+        # A startup-only run has no load results, only its own section.
+        if fmt_kind == "tsv":
+            return startup_tsv(d) or "No results in %s\n" % d
+        extra = startup_memory_section(d)
+        return "\n".join(extra[1:]) + "\n" if extra else "No results in %s\n" % d
 
     # Reference rows. baseline = no gateway. passthrough = r7 in path, no
     # filters, journal off - the honest denominator for filter and journal cost,
@@ -324,6 +513,8 @@ def report(d, fmt_kind="md"):
             fmt(a["p999_ms"], 3), fmt(a["max_ms"], 2), bad,
         ])
 
+    rust, extra = rust_comparison_section(d, agg, rows), startup_memory_section(d)
+
     if fmt_kind == "tsv":
         out = []
         if main:
@@ -332,11 +523,13 @@ def report(d, fmt_kind="md"):
             out += [""] + ["\t".join(sweep_hdr)] + ["\t".join(x) for x in sweep]
         return "\n".join(out) + "\n"
 
-    out = []
+    # The comparison first: it is what a run with Rust peers is for.
+    out = rust[1:] + [""] if rust else []
     if main:
         out += table(main_hdr, main)
     if sweep:
         out += ["", "### Rate sweep (wrk2)", ""] + table(sweep_hdr, sweep)
+    out += extra
 
     problems = []
     for k, a in agg.items():

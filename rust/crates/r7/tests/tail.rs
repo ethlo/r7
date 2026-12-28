@@ -1,11 +1,14 @@
-//! The `r7-tailer` program: its configuration, and stops, kills and restarts while the journal is
+//! `r7 tail`: its configuration, and stops, kills and restarts while the journal is
 //! written.
 
+#[path = "../../r7-tailer/tests/common/mod.rs"]
 mod common;
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use common::*;
@@ -32,8 +35,8 @@ impl Program {
         Program { dir, journal }
     }
 
-    fn start(&self) -> Child {
-        command(&self.dir).spawn().expect("started")
+    fn start(&self) -> Running {
+        Running(command(&self.dir).spawn().expect("started"))
     }
 
     fn write(&self, ids: std::ops::Range<usize>) {
@@ -56,9 +59,33 @@ impl Program {
     }
 }
 
+/// Does not outlive a test that fails.
+struct Running(Child);
+
+impl std::ops::Deref for Running {
+    type Target = Child;
+
+    fn deref(&self) -> &Child {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Running {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.0
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 fn command(dir: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_r7-tailer"));
-    command.current_dir(dir).env_clear();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_r7"));
+    command.arg("tail").current_dir(dir).env_clear();
     command.stdout(Stdio::piped()).stderr(Stdio::null());
     command
 }
@@ -161,12 +188,12 @@ fn no_exchange_is_lost_to_a_kill() {
             running.wait().expect("waited");
         });
     }
-    let running = program.start();
+    let mut running = program.start();
     let all = ids(0..4 * EACH);
     let last = all.last().expect("some");
     wait_until("the last line is written", || program.lines_in_files().contains(last));
     send(&running, Signal::TERM);
-    assert_eq!(running.wait_with_output().expect("waited").status.code(), Some(143));
+    assert_eq!(running.wait().expect("waited").code(), Some(143));
 
     let lines = program.lines_in_files();
     let missing: Vec<&String> = all.iter().filter(|id| !lines.contains(id)).collect();
@@ -190,6 +217,24 @@ fn settings_that_are_wrong_end_the_program_with_what_is_wrong() {
         String::from_utf8_lossy(&out.stderr),
         "mine.yaml:2:3: json.output: expected one of stdout, file, got 'kafka'\nmine.yaml: 1 error\n"
     );
+    let checked = command.arg("--validate-only").output().expect("ended");
+    assert_eq!((checked.status.code(), checked.stderr), (Some(1), out.stderr));
+}
+
+#[test]
+fn settings_are_checked_without_reading_a_journal() {
+    let dir = TempDir::new("program-check");
+    let mut check = command(&dir);
+    check.arg("--validate-only").stderr(Stdio::piped());
+    let mut says = |expected: &str| {
+        let out = check.output().expect("ended");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+    };
+    says("The built-in defaults OK (no tailer.yaml)\n");
+    std::fs::write(dir.join("tailer.yaml"), "json:\n  output: stdout\n").expect("written");
+    says("tailer.yaml OK\n");
+    assert_eq!(files(&dir).len(), 1, "nothing is opened");
 }
 
 /// Not at the pace the gateway writes, which wakes a tailer that has nothing else to wait for.
@@ -203,8 +248,17 @@ fn what_fails_is_tried_again_each_interval() {
             &format!("program-retried-{name}"),
             "warc:\n  output_dir: warc\n  max_file_size: 64KB\njson:\n  enabled: false\n",
         );
-        let mut running = command(&program.dir).stderr(Stdio::piped()).spawn().expect("started");
+        let mut running = Running(command(&program.dir).stderr(Stdio::piped()).spawn().expect("started"));
         let stderr = BufReader::new(running.stderr.take().expect("piped"));
+        let failed = Arc::new(AtomicUsize::new(0));
+        let counted = failed.clone();
+        let reader = std::thread::spawn(move || {
+            for line in stderr.lines() {
+                if line.expect("read").contains(told) {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        });
         program.write(0..1);
         for directory in ["warc", "checkpoints"] {
             let directory = program.dir.join(directory);
@@ -212,6 +266,7 @@ fn what_fails_is_tried_again_each_interval() {
         }
         // The file is still open, and will be full. The checkpoints are written as a segment is
         // finished. No name can be given to one without its directory
+        let moved = Instant::now();
         std::fs::rename(program.dir.join(name), program.dir.join("away")).expect("moved");
         let mut state = 1_u64;
         for id in 0..40 {
@@ -226,6 +281,8 @@ fn what_fails_is_tried_again_each_interval() {
             end(&program.journal, &id);
         }
 
+        // Not at once on a disk that takes its time to sync
+        wait_until("it is tried again", || failed.load(Ordering::SeqCst) > 1);
         let begun = Instant::now();
         let mut id = 0;
         while begun.elapsed() < Duration::from_millis(600) {
@@ -237,14 +294,11 @@ fn what_fails_is_tried_again_each_interval() {
             std::thread::sleep(Duration::from_millis(1));
         }
         running.kill().expect("killed");
-        let intervals = usize::try_from(begun.elapsed().as_millis() / 50).expect("few") + 2;
+        let intervals = usize::try_from(moved.elapsed().as_millis() / 50).expect("few") + 2;
         running.wait().expect("waited");
-        let lines = stderr.lines().map(|l| l.expect("read"));
-        let failed = lines.filter(|l| l.contains(told)).count();
-        assert!(
-            (1..=intervals).contains(&failed),
-            "{name}: {failed} times in {intervals} intervals"
-        );
+        reader.join().expect("read to the end");
+        let failed = failed.load(Ordering::SeqCst);
+        assert!(failed <= intervals, "{name}: {failed} times in {intervals} intervals");
     }
 }
 

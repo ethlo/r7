@@ -79,7 +79,7 @@ class JsonLinesWriterTest
                 .isInstanceOf(RuntimeException.class);
         assertThat(real.toByteArray()).as("nothing reaches the real sink from a failed attempt").isEmpty();
 
-        // A retry, exactly as the reassembler performs for a refused record (FORMAT.md §6).
+        // A retry, exactly as the reassembler performs for a refused record (design/journal-format.md §6).
         writer.onComplete(exchange);
 
         final List<String> lines = linesOf(real);

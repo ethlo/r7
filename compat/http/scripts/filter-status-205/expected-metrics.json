@@ -1,0 +1,14 @@
+{
+  "f-reset-content.client_statuses.205" : 2,
+  "f-reset-content.egress.body_bytes" : 4,
+  "f-reset-content.egress.header_bytes" : 84,
+  "f-reset-content.egress.total_bytes" : 88,
+  "f-reset-content.ingress.header_bytes" : 144,
+  "f-reset-content.ingress.total_bytes" : 144,
+  "f-reset-content.total" : 2,
+  "f-reset-content.upstream" : 2,
+  "f-reset-content.upstream_statuses.200" : 2,
+  "listener.bytes_received" : 144,
+  "listener.bytes_sent" : 88,
+  "listener.request_count" : 2
+}

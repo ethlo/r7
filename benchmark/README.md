@@ -19,6 +19,7 @@ benchmark/bench.sh --check        # show the core layout and host state, change 
 sudo benchmark/bench.sh --quick   # the whole pipeline with short runs
 sudo benchmark/bench.sh           # the publishable profile (about 50 minutes)
 sudo benchmark/bench.sh --local   # build and measure this checkout instead of the image
+sudo benchmark/bench.sh --rust    # r7 against the Rust port (about 20 minutes)
 ```
 
 `bench.sh` makes the run repeatable on any host:
@@ -49,6 +50,16 @@ sudo benchmark/bench.sh --local   # build and measure this checkout instead of t
    is the noise floor every cost is read against; wrk2 runs once for 30s at the fixed rate.
    The sweep climbs the api-get workload at 50, 75, 90 and 100% of its saturation
    throughput, once per point.
+
+`--rust` swaps the fixed profile for a comparison of r7 with the Rust port
+(`ghcr.io/ethlo/r7:main`, resolved to its digest like the gateway; `--rust-image` picks
+another, and with `--local` both are built from the checkout, the Rust one by
+`Dockerfile.rust` with its profile-guided build). Both run on the same cores and memory limit (with `--local`, the JVM on the host gets
+`-XX:MaxRAM=990m`, so its heap and collector are sized for the container's limit),
+with the journal off and at `METADATA`, on api-get and browser, with the warmups and repeats
+above; then each is started five times. The report opens with a "Java and Rust" table:
+saturation throughput, p50, p99 and CPU per request at the fixed rate, peak memory, startup to
+first answer and idle memory.
 
 `--local` measures a change before it is released. It downloads Temurin JDK 27 (what the
 image runs and CI builds with), checked against a SHA-256 sum in the script, builds the
@@ -108,8 +119,16 @@ cpu,alloc,syscalls,jit`). Its header comment explains the method;
 | `passthrough` | r7 in the path, no filters, journaling off. The irreducible cost of proxying — **and the denominator for everything below**. |
 | `filtered` | Same route shape, through `AddCorrelationId` + request/response header rewrites. The cost of the filter chain. |
 | `journal` | `METADATA` → `HEADERS` → `FULL`, fresh JVM per level. The real cost of the mmap journal. `NONE` is deliberately absent: it is identical to `passthrough`, so selecting `journal` implies `passthrough` and reuses that run. |
-| `peers` | Other gateways in r7's place, measured the way `passthrough` is: same port, same cores, same memory limit, same backend, same workloads. `nginx` is nginx as a reverse proxy with upstream keep-alive and no access log (`peers/nginx-proxy.conf`); `cloud-gateway` is [ethlo cloud-gateway](https://github.com/ethlo/cloud-gateway), Spring Cloud Gateway on WebFlux, with capture off (`peers/cloud-gateway.yaml`). Both images are pinned by digest. `--peers` picks them; `vs r7` compares them with `passthrough`. Opt-in; `bench.sh` runs it. |
+| `peers` | Other gateways in r7's place, measured the way `passthrough` is: same port, same cores, same memory limit, same backend, same workloads. `nginx` is nginx as a reverse proxy with upstream keep-alive and no access log (`peers/nginx-proxy.conf`); `cloud-gateway` is [ethlo cloud-gateway](https://github.com/ethlo/cloud-gateway), Spring Cloud Gateway on WebFlux, with capture off (`peers/cloud-gateway.yaml`). Both images are pinned by digest. `r7-rust` is the Rust port with the journal off, and `r7-rust-METADATA` (or `-HEADERS`, `-FULL`) the same at that level, whose `journal` column then names it, to compare with r7's `journal` row. `--peers` picks them; `vs r7` compares them with `passthrough`. Opt-in; `bench.sh` runs it. |
+| `startup` | Each gateway started `--startup-runs` times (default 5), journal off, with a fresh journal directory: r7, then every peer in `--peers` (the journal-level variants left out). The time runs from the gateway's exec, which `lib/startup.py` sees in `/proc` (so container setup is not counted), to the first 2xx through a route, asked every millisecond. Opt-in; `bench.sh --rust` runs it. |
 | `sweep` | wrk2 at a ladder of fixed rates against `NONE` and `FULL`: by default 50, 75, 90, 100 and 110% of the wrk throughput this host measured for that level and workload (`passthrough` for `NONE`; `journal` for `FULL` when that scenario ran, otherwise `passthrough`), so the ladder brackets the knee on any core count. `--sweep-percent` changes the ladder, `--sweep-workload` limits the workloads it climbs, and `--sweep-rates` takes a fixed list instead. p99 versus offered load — the curve that actually characterises a gateway. Opt-in; not in the default suite. |
+
+Every gateway run also records its memory, as `mem_<scenario>_<level>` in `environment.txt`
+and in the report's Memory table: resident and held memory of the process tree 5 s after it is
+ready (idle), and the peaks of one-second samples over its runs (`lib/mem.py`). Held memory is
+anonymous plus shared memory (`RssAnon` + `RssShmem`, since ZGC maps the Java heap as shared
+memory): what the process cannot give back. RSS also counts the journal's mapped pages, which
+the kernel can drop.
 
 ### Two delta columns, and only one of them is trustworthy
 

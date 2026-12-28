@@ -21,7 +21,7 @@ audits them into memory-mapped binary journals. Pre-release. Docs source lives i
 ```
 
 - `r7-journal-mmap` runs `bin/flatc` (checked into the repo) over
-  `src/main/flatbuffers/journal.fbs` at `generate-sources`. Editing the `.fbs` regenerates the
+  `rust/crates/r7-journal-fbs/journal.fbs` at `generate-sources`. Editing the `.fbs` regenerates the
   Java tables under `target/generated-sources/flatbuffers` — never hand-edit those.
 - Filters and predicates are registered by `@AutoService`, which needs annotation processing
   enabled (configured in `r7-core/pom.xml`). A new factory that does not show up in YAML is
@@ -53,7 +53,8 @@ a fat jar: the AOT cache cannot hold classes from nested jars.
 
 Data plane defaults to `:8888`, management/status/dashboard to `:18888`.
 
-Images: every merge to main publishes `ghcr.io/ethlo/r7-{gateway,tailer,reaper}:main`. A release
+Images: every merge to main publishes `ghcr.io/ethlo/r7-{gateway,tailer,reaper}:main`, and
+`ghcr.io/ethlo/r7:main` with `r7-builder:main` from `rust/` (`Dockerfile.rust`). A release
 is a `v1.0.0-beta.1`-style tag on a main commit: `build-push.yml` sets the version from the tag for
 that build (the pom stays `1.0-SNAPSHOT`), runs every test (as every main build does), pushes the images under that exact
 version and creates the GitHub release. Pre-releases never get `latest` or other floating tags.
@@ -92,6 +93,8 @@ which must read the same config and write the same data as the Java modules. The
 golden files in `compat/` (see `compat/README.md`): the Java tests write them with
 `-Dr7.compat.write=true`, and the Rust tests read them. Change Java behaviour first, regenerate
 `compat/`, then make the Rust side match. The Java modules stay.
+One thing is Rust's alone: the gateway deletes its own journal segments (`storage.retention`), so there is no Rust
+reaper. The crate `r7` is the one program: the gateway, and the tailer as `r7 tail`.
 
 ```bash
 cd rust && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
@@ -176,11 +179,11 @@ variable with no default fails validation. Header matching is case-insensitive t
 This is the most intricate part of the system and it has its own written specifications. Read
 them before changing anything in `r7-journal-mmap` or `ShardedJournalWriter`/`StatefulJournal`:
 
-- `r7-journal-mmap/FORMAT.md` — the r7f on-disk format (version 2): 1024-byte preamble, 32 KB
+- `design/journal-format.md` — the r7f on-disk format (version 2): 1024-byte preamble, 32 KB
   blocks holding big-endian, CRC-checked fragments, seal record, `RETAIN` flag, `.flux` → `.r7f`
   lifecycle. `design/history/journal-format-v2.md` records why the format is shaped this way. Payloads are FlatBuffers
-  (little-endian) per `src/main/flatbuffers/journal.fbs`.
-- `r7-journal-mmap/README.md` — write-path semantics, no-fsync durability model, backpressure,
+  (little-endian) per `rust/crates/r7-journal-fbs/journal.fbs`.
+- `design/journal-storage.md` — write-path semantics, no-fsync durability model, backpressure,
   and `ExchangeReassembler`/`ReassemblyOptions` tuning and consumer-callback contract.
 - `design/journal-invariants.md` — the four invariants and the test names that enforce each. If
   a change touches recovery, deletion, checkpointing or eviction, find the invariant it belongs
@@ -198,7 +201,7 @@ The rules most easily broken by a well-intentioned local fix:
   store-store fence. Zero where a magic belongs means "no committed entry".
 - **Never scan for a magic.** After damage a reader resumes only at a block boundary, the one
   place guaranteed to hold a header the writer put there. Reading payload as framing is how a
-  request body could forge entries (`FORMAT.md` §6.1). Block arithmetic lives in `R7fFraming`
+  request body could forge entries (`design/journal-format.md` §6.1). Block arithmetic lives in `R7fFraming`
   and fragment parsing in `FragmentReader`, shared by writer, decoder and recovery; do not
   re-derive either.
 - **A reader must either advance or prove end-of-data**, on every exit path including the loop

@@ -80,7 +80,7 @@
                                 <argument>--java</argument>
                                 <argument>-o</argument>
                                 <argument>${project.build.directory}/generated-sources/flatbuffers</argument>
-                                <argument>${project.basedir}/src/main/flatbuffers/journal.fbs</argument>
+                                <argument>${maven.multiModuleProjectDirectory}/rust/crates/r7-journal-fbs/journal.fbs</argument>
                             </arguments>
                         </configuration>
                     </execution>

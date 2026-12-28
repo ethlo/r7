@@ -413,6 +413,15 @@ public final class UpstreamRelay
             commitToClient(exchange, false);
             return !head.close;
         }
+        if (head.status == 205)
+        {
+            // It has no content (RFC 9110 §15.3.6). Its framing is read as any other's, so what an
+            // upstream sent with it all the same is left on the connection, which ends here.
+            response.headers().set("Content-Length", "0");
+            exchange.onUpstreamResponseEnd();
+            commitToClient(exchange, false);
+            return !head.close && head.contentLength == 0;
+        }
         if (!head.chunked && head.contentLength >= 0)
         {
             response.headers().set("Content-Length", Long.toString(head.contentLength));

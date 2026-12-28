@@ -588,7 +588,7 @@ mounts enforce it:
 
 | | `r7-journals` | a tailer's checkpoints | a tailer's output |
 | --- | --- | --- | --- |
-| gateway | writes (segments, `.seq`, `.ctl`) | — | — |
+| gateway | writes (segments, `.seq`, `.ctl`, `gateway.lock`) | — | — |
 | tailer | reads | writes its own | writes its own |
 | reaper | deletes sealed and quarantined segments | reads | — |
 
@@ -626,6 +626,39 @@ volumes:
   r7-tailer-checkpoints:
 
 ```
+
+### In the Rust gateway
+
+The [Rust gateway](rust.md) deletes its own segments, and there is no reaper beside it. It keeps a segment until every
+tailer you list has read it, however long that takes:
+
+<!-- docs-check: skip -->
+```yaml title="server.yaml"
+storage:
+  retention:
+    tailers:
+      - /checkpoints
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `tailers` | none | The checkpoint directories of the tailers that must all be done with a segment before it is deleted, as in `reaper.yaml`. The gateway mounts them read-only and writes nothing there. |
+| `min_age` | `1h` | How old a segment must be before it is deleted because the tailers are done with it, as in `reaper.yaml`. |
+| `ttl` | none | Deletes a segment once it is older than this, **read or not**. Only with this set does the gateway delete what a tailer has not read, or what recovery quarantined (`*.corrupt`). With `tailers` listed, the log has a warning for each one deleted unread. |
+
+With neither `tailers` nor `ttl`, nothing is deleted, and the gateway warns of that when it starts.
+
+A tailer that has stopped keeps its segments, so the disk fills up until it runs again. The gateway's health turns to `WARN`,
+in `/health`, `/metrics`, the dashboard and the log, once the disk has less room than two more segments for each shard.
+Once it is full, the gateway fails the exchanges it cannot record, with a `503` before the upstream is asked or a `500` when
+only the response was to be journaled ([Paths](config.md#paths)), until it restarts with room again. Alert on
+`r7_gateway_health`, and give the disk room for the longest time a tailer may be down.
+
+The gateway looks every minute, or as often as a `ttl` that is shorter, and at start before it opens the journal, so that a
+restart makes room on a full disk.
+
+The dashboard shows how many segments it deleted and when it last looked. What it could not do, such as read a
+tailer's checkpoints, is in the log and in `journaling.retention.problem` of the status JSON.
 
 ## 5. Where the data goes next
 

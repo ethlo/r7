@@ -37,6 +37,8 @@ pub struct Completion {
     pub journal: Option<Arc<Finished>>,
     /// Whether the client gets the upstream's response, and not r7's own
     pub relayed: bool,
+    /// Whether the client has all it gets, whatever still comes of the upstream's body
+    pub sent: bool,
     /// What the route's `SimpleMetrics` count, if it has any
     pub counted: Option<Counted>,
     /// What an extension is shown of it, if the route has any
@@ -138,7 +140,7 @@ impl Completion {
                         counted.count(filter, metrics, &self);
                     }
                 }
-                RtFilter::Extension(filter) => extension::completed(filter.as_ref(), &self, outcome),
+                RtFilter::Extension(filter) => extension::completed(filter.as_ref(), &self, outcome, ending),
                 _ => {}
             }
         }
@@ -153,6 +155,8 @@ pub struct Completing {
     /// The response carries no body on the wire (`HEAD`, `1xx`, `204`, `304`), so hyper drops
     /// it unread: that is the exchange delivered, not a client gone
     bodiless: bool,
+    /// The same for a `205`, for which hyper would read it
+    hidden: bool,
     /// Whether what is read of it is this exchange's, and counts
     counts: bool,
     /// What was read of the body and is more than the journal takes at once
@@ -161,23 +165,33 @@ pub struct Completing {
 
 impl Completing {
     pub fn wrap(inner: RtBody, record: Completion, bodiless: bool) -> RtBody {
-        Self::boxed(inner, record, bodiless, true)
+        Self::boxed(inner, record, bodiless, true, false)
+    }
+
+    /// A body the client does not get, though hyper would send one.
+    pub fn hidden(inner: RtBody, record: Completion) -> RtBody {
+        Self::boxed(inner, record, true, true, true)
     }
 
     /// A body that r7's own answer went out in place of, to be read to its end.
     pub fn unsent(inner: RtBody, record: Completion) -> RtBody {
-        Self::boxed(inner, record, false, false)
+        Self::boxed(inner, record, false, false, false)
     }
 
-    fn boxed(inner: RtBody, record: Completion, bodiless: bool, counts: bool) -> RtBody {
+    fn boxed(inner: RtBody, record: Completion, bodiless: bool, counts: bool, hidden: bool) -> RtBody {
         RtBody::new(Self {
             inner,
             record: Some(record),
             waiting: Waiting::default(),
             bodiless,
+            hidden,
             counts,
             rest: Bytes::new(),
         })
+    }
+
+    fn is_read(&self) -> bool {
+        self.rest.is_empty() && self.inner.is_end_stream()
     }
 
     fn end(&mut self, ending: Ending) {
@@ -189,13 +203,14 @@ impl Completing {
 
 impl Drop for Completing {
     fn drop(&mut self) {
-        if self.is_end_stream() {
+        if self.is_read() {
             self.end(Ending::Delivered);
         } else if self.bodiless {
             // The client gets no body, but the upstream may still be sending one (a response
             // filter set 204 or 304): read it to its end, as Java does, so the verdict is the
             // upstream's and its connection can be used again
-            let Some(record) = self.record.take() else { return };
+            let Some(mut record) = self.record.take() else { return };
+            record.sent = true;
             match tokio::runtime::Handle::try_current() {
                 Ok(handle) => {
                     let rest = Completing {
@@ -203,6 +218,7 @@ impl Drop for Completing {
                         record: Some(record),
                         waiting: Waiting::default(),
                         bodiless: false,
+                        hidden: false,
                         counts: self.counts,
                         rest: std::mem::take(&mut self.rest),
                     };
@@ -234,6 +250,9 @@ impl Body for Completing {
 
     fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
         let this = &mut *self;
+        if this.hidden {
+            return Poll::Ready(None);
+        }
         if let Some(journal) = this.record.as_ref().and_then(|r| r.journal.as_ref()) {
             ready!(journal.recorder().poll_ready(cx, &mut this.waiting));
         }
@@ -281,10 +300,13 @@ impl Body for Completing {
     }
 
     fn is_end_stream(&self) -> bool {
-        self.rest.is_empty() && self.inner.is_end_stream()
+        self.hidden || self.is_read()
     }
 
     fn size_hint(&self) -> SizeHint {
+        if self.hidden {
+            return SizeHint::with_exact(0);
+        }
         with_rest(&self.inner.size_hint(), &self.rest)
     }
 }

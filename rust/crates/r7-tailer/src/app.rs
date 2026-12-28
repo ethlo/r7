@@ -1,10 +1,16 @@
-//! The tailer as a program: the outputs its settings ask for, and reading until it is stopped.
+//! The tailer as a program, `r7 tail`: the outputs its settings ask for, and reading until it is
+//! stopped.
 
 use std::io;
 use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI32, Ordering};
 
 use r7_config::tailer::{self as config, Exchanges, Files, Output, TailerConfig};
+use r7_config::{load::Environment, logging};
+use signal_hook::consts::{SIGINT, SIGTERM};
+use signal_hook::iterator::Signals;
 
 use crate::bodies::BodyFiles;
 use crate::integrity::{Integrity, Logged};
@@ -15,6 +21,30 @@ use crate::rolling::Rollover;
 use crate::stdout::Stdout;
 use crate::tailer::{Stop, Tailer};
 use crate::warc::{WarcOptions, WarcWriter};
+
+/// Runs as `tailer.yaml` says until SIGTERM or SIGINT, and says which it was.
+pub fn main(env: Environment) -> Result<i32, String> {
+    logging::start(env)?;
+    let config = config::find(env).map_err(|e| e.to_string())?;
+
+    // Before anything is opened: a signal nobody waits for ends the process at once
+    let stop = Stop::default();
+    let signalled = Arc::new(AtomicI32::new(0));
+    let mut signals = Signals::new([SIGTERM, SIGINT]).map_err(|e| format!("cannot listen for signals: {e}"))?;
+    let (stopping, first) = (stop.clone(), signalled.clone());
+    std::thread::Builder::new()
+        .name("r7-tailer-signals".to_owned())
+        .spawn(move || {
+            for signal in signals.forever() {
+                let _ = first.compare_exchange(0, signal, Ordering::Relaxed, Ordering::Relaxed);
+                stopping.stop();
+            }
+        })
+        .map_err(|e| format!("cannot start a thread: {e}"))?;
+
+    run(&config, &stop).map_err(|e| e.to_string())?;
+    Ok(signalled.load(Ordering::Relaxed))
+}
 
 /// Opens the outputs, which finishes files an earlier run left open.
 pub fn outputs(config: &TailerConfig, stop: &Stop) -> io::Result<Outputs> {

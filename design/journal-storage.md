@@ -127,7 +127,7 @@ Population:
 
 ## 4.0 Compression
 
-By default (`storage.compression: zstd`) entries are compressed in batches (FORMAT.md §4.4).
+By default (`storage.compression: zstd`) entries are compressed in batches (journal-format.md §4.4).
 A request thread encodes its entry and copies it into its shard's stage, holding a lock only
 for that copy. One writer thread per shard swaps a stage out when it is full (32 KB of plain
 entries) or 10 ms after its first entry, assigns the entries their Sequences, compresses them
@@ -324,7 +324,7 @@ CRC32C is an integrity check, not an authenticity one, and the format does not n
 one. Fragments never cross a block boundary, so every boundary holds a header the writer put
 there, and resynchronising never reads payload bytes as framing: a request or response body
 crafted to look like entries is stepped over with the rest of its block, never delivered
-(FORMAT.md §6.1).
+(journal-format.md §6.1).
 
 ---
 

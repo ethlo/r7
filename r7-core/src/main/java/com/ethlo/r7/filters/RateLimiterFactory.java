@@ -10,7 +10,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.StringJoiner;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
 
 import com.ethlo.r7.config.HumanUnits;
@@ -52,6 +51,7 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
 {
     private static final byte[] REJECT_PAYLOAD = "Rate limit exceeded".getBytes(StandardCharsets.UTF_8);
     private static final String FILTER_NAME = "RateLimiter";
+    private static final long NANOS_PER_SECOND = 1_000_000_000L;
     private static final StateKey<Remaining> REMAINING_TOKENS_KEY = new StateKey<>("remaining_tokens");
 
     /**
@@ -322,8 +322,7 @@ public final class RateLimiterFactory implements GatewayFilterFactory<RateLimite
             if (!probe.isConsumed())
             {
                 this.rejected.increment();
-                final long waitNanos = probe.getNanosToWaitForRefill();
-                final long waitSeconds = TimeUnit.NANOSECONDS.toSeconds(waitNanos) + 1L;
+                final long waitSeconds = Math.max(1L, Math.ceilDiv(probe.getNanosToWaitForRefill(), NANOS_PER_SECOND));
 
                 final MutableGatewayHeaders headers = new MutableFastGatewayHeaders(4)
                         .set(HttpHeaders.CONTENT_TYPE, MediaTypes.TEXT_PLAIN_UTF8)

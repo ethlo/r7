@@ -20,7 +20,7 @@ jobs:
       - name: Delete superseded images
         uses: snok/container-retention-policy@d3bdcf5ce9b05f685154e4a16c39233b245e3d53 # v3.1.0
         with:
-          image-names: r7-gateway r7-tailer r7-reaper
+          image-names: r7 r7-builder r7-gateway r7-tailer r7-reaper
           tag-selection: untagged
           cut-off: 3 days
           account: user

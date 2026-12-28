@@ -1,0 +1,11 @@
+{
+  "listener.bytes_received" : 147,
+  "listener.bytes_sent" : 322,
+  "listener.request_count" : 2,
+  "static-reset-content.client_statuses.205" : 2,
+  "static-reset-content.egress.header_bytes" : 322,
+  "static-reset-content.egress.total_bytes" : 322,
+  "static-reset-content.ingress.header_bytes" : 147,
+  "static-reset-content.ingress.total_bytes" : 147,
+  "static-reset-content.total" : 2
+}

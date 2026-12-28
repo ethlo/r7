@@ -25,6 +25,8 @@ import com.ethlo.r7.config.RouteGenerationListener;
 import com.ethlo.r7.config.RouteRegistry;
 import com.ethlo.r7.core.StandardErrorHandler;
 import com.ethlo.r7.r7f.JournalFiles;
+import com.ethlo.r7.journal.api.JournalNotStoppedException;
+import com.ethlo.r7.r7f.JournalLock;
 import com.ethlo.r7.r7f.R7fJournal;
 import com.ethlo.r7.r7f.R7fJournalProvider;
 import com.ethlo.r7.r7f.R7fRecoveryManager;
@@ -58,6 +60,7 @@ public final class BlockingGateway implements AutoCloseable
 
     private final ServerConfig serverConfig;
     private final GatewayPipeline pipeline;
+    private final JournalLock journalLock;
     private final ShardedJournalWriter<R7fJournal> journalWriter;
     private final GatewayScheduler scheduler;
     private final MetricsRegistry metricsRegistry;
@@ -79,6 +82,7 @@ public final class BlockingGateway implements AutoCloseable
         requireRoutesFile(routesFile);
         final RouteRegistry routeRegistry = new RouteRegistry();
         this.scheduler = new GatewayScheduler(5);
+        JournalLock lock = null;
         FutureTask<ShardedJournalWriter<R7fJournal>> journalOpening = null;
         try
         {
@@ -91,6 +95,9 @@ public final class BlockingGateway implements AutoCloseable
             final ServerConfig.StorageConfig storage = this.serverConfig.storage();
             final Path workDir = Paths.get(storage.workDir());
             JournalFiles.createDirectories(workDir);
+            // Before recovery, which seals or deletes the segments another gateway there is writing
+            lock = JournalLock.acquire(workDir);
+            this.journalLock = lock;
             R7fRecoveryManager.cleanAndRecover(workDir);
             // Opened while the routes load, not before: opening proves zstd works (loading its native
             // library and binding it through FFM), which takes about as long as loading the routes.
@@ -125,8 +132,12 @@ public final class BlockingGateway implements AutoCloseable
         {
             // Nothing of a gateway that failed to start may keep running: a servlet container
             // retries a failed deploy in the same JVM.
-            abandon(journalOpening);
+            final boolean stopped = abandon(journalOpening);
             this.scheduler.shutdown();
+            if (lock != null && stopped)
+            {
+                lock.close();
+            }
             throw e;
         }
     }
@@ -144,25 +155,43 @@ public final class BlockingGateway implements AutoCloseable
     }
 
     /**
-     * Shuts down the journal of a gateway that failed to start, once it has finished opening.
+     * Shuts down the journal of a gateway that failed to start, once it has finished opening. An
+     * interrupt does not cut that short, and is kept for the caller.
+     *
+     * @return whether nothing writes to it any more
      */
-    private static void abandon(final FutureTask<ShardedJournalWriter<R7fJournal>> journalOpening)
+    static boolean abandon(final FutureTask<ShardedJournalWriter<R7fJournal>> journalOpening)
     {
         if (journalOpening == null)
         {
-            return;
+            return true;
         }
+        boolean interrupted = Thread.interrupted();
         try
         {
-            journalOpening.get().shutdown();
+            while (true)
+            {
+                try
+                {
+                    return journalOpening.get().shutdown();
+                }
+                catch (final InterruptedException e)
+                {
+                    interrupted = true;
+                }
+            }
         }
         catch (final ExecutionException e)
         {
-            // It never opened, so there is nothing to shut down
+            // It never opened, and says so if it could not close what it had
+            return !(e.getCause() instanceof JournalNotStoppedException);
         }
-        catch (final InterruptedException e)
+        finally
         {
-            Thread.currentThread().interrupt();
+            if (interrupted)
+            {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -389,8 +418,15 @@ public final class BlockingGateway implements AutoCloseable
             return;
         }
         this.managementEndpoint.close();
-        this.journalWriter.shutdown();
+        final boolean stopped = this.journalWriter.shutdown();
         this.metricsRegistry.close();
         this.scheduler.shutdown();
+        // Whoever takes the directory next must find nothing here still writing to it. So it is let
+        // go last, and not at all if the journal did not stop: then it stays taken until this
+        // process ends.
+        if (stopped)
+        {
+            this.journalLock.close();
+        }
     }
 }

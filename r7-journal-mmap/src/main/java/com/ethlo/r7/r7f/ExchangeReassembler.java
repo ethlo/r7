@@ -226,7 +226,7 @@ public class ExchangeReassembler implements JournalEventListener
         catch (final RuntimeException e)
         {
             // The consumer refused this exchange, so the decoder will offer the end entry
-            // again (FORMAT.md §6). Hold the assembled exchange until then: everything before
+            // again (design/journal-format.md §6). Hold the assembled exchange until then: everything before
             // the end event — the start line, the headers, every body fragment — lives only
             // here, and a retry against an empty map would report an orphaned end and hand
             // the consumer a record missing everything but its final metrics.

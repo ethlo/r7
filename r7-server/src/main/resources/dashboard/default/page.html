@@ -1132,6 +1132,9 @@
         const onJvm = mem && mem.heap_used !== undefined;
         const src = data.route_source || {};
 
+        // Beside the JVM gateway the reaper deletes them
+        const retention = data.journaling?.retention;
+
         const live = `
         ${panelHeader('SYSTEM', 'CONFIGURATION')}
 
@@ -1160,6 +1163,9 @@
             false, '', mem.max_fds > 0 ? mem.max_fds.toLocaleString() + ' MAX' : '--')}
                 ${onJvm ? mRow('TOTAL GC TIME', mem.gc_time_ms.toLocaleString() + ' ms', false, '', formatGcActivity()) : ''}
                 ${mRow('JOURNAL DISK FREE', data.journaling?.available_space != null ? formatBytes(data.journaling.available_space) : '--', false)}
+                ${retention ? mRow('SEGMENTS DELETED',
+            `<span title="${esc(retention.problem ?? '')}">${retention.segments_deleted.toLocaleString()}</span>`,
+            false, retention.problem ? 'text-warn' : '', retention.last_sweep ? timeAgo(retention.last_sweep) : '--') : ''}
             ` : `<div class="sub text-dim" style="padding: 4px;">Resource data pending...</div>`}
         </div>`;
 
