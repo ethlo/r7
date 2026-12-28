@@ -1035,6 +1035,13 @@ IFS=',' read -ra PLAN_TL <<< "$TOOLS"
   true
 } > "$OUT/plan.tsv"
 
+# The Rust image once, before any run: a cold build takes minutes, which must not land inside
+# a timed start, and every start then uses the same image.
+if [[ ",$PEERS," == *",r7-rust"* ]] && { has "$SCENARIOS" peers || has "$SCENARIOS" startup; }; then
+  PEER_R7_RUST_IMAGE="$(r7_rust_image)"
+  echo "peer_r7_rust_image_resolved=$PEER_R7_RUST_IMAGE" >> "$OUT/environment.txt"
+fi
+
 start_backend
 {
   echo "effective_cpus_backend=$(container_cpus r7-bench-backend)"

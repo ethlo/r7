@@ -54,7 +54,8 @@ sudo benchmark/bench.sh --rust    # r7 against the Rust port (about 20 minutes)
 `--rust` swaps the fixed profile for a comparison of r7 with the Rust port
 (`ghcr.io/ethlo/r7:main`, resolved to its digest like the gateway; `--rust-image` picks
 another, and with `--local` both are built from the checkout, the Rust one by
-`Dockerfile.rust` with its profile-guided build). Both run on the same cores and memory limit,
+`Dockerfile.rust` with its profile-guided build). Both run on the same cores and memory limit (with `--local`, the JVM on the host gets
+`-XX:MaxRAM=990m`, so its heap and collector are sized for the container's limit),
 with the journal off and at `METADATA`, on api-get and browser, with the warmups and repeats
 above; then each is started five times. The report opens with a "Java and Rust" table:
 saturation throughput, p50, p99 and CPU per request at the fixed rate, peak memory, startup to

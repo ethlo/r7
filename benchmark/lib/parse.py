@@ -256,17 +256,38 @@ def startups(env):
     return out
 
 
-def memories(env):
+def mem_lines(d):
+    """Every mem_ line of environment.txt as (key, value), duplicates included."""
+    out = []
+    try:
+        with open(os.path.join(d, "environment.txt")) as fh:
+            for line in fh:
+                k, sep, v = line.rstrip("\n").partition("=")
+                if sep and k.startswith("mem_"):
+                    out.append((k, v))
+    except OSError:
+        pass
+    return out
+
+
+def memories(d):
     """{(scenario, level): {"idle_rss_kb": n, ...}} from run.sh's mem_<scenario>_<level> lines."""
     out = {}
-    for k, v in env.items():
+    for k, v in mem_lines(d):
         if not k.startswith("mem_"):
             continue
         scenario, _, level = k[len("mem_"):].rpartition("_")
         try:
-            out[(scenario, level)] = {f: int(n) for f, _, n in (x.partition("=") for x in v.split())}
+            m = {f: int(n) for f, _, n in (x.partition("=") for x in v.split())}
         except ValueError:
-            pass
+            continue
+        # environment() keeps one line per key; mem_lines() hands over every one, since
+        # --restart-per-repeat writes one per JVM: the peaks are the highest of them.
+        old = out.get((scenario, level))
+        if old:
+            for f in ("peak_rss_kb", "peak_anon_kb"):
+                m[f] = max(m.get(f, 0), old.get(f, 0))
+        out[(scenario, level)] = m
     return out
 
 
@@ -280,9 +301,17 @@ def gateway_name(scenario):
     return "r7"
 
 
+def startup_tsv(d):
+    lines = ["\t".join(["gateway", "starts", "median_ms", "min_ms", "max_ms"])]
+    for g, v in sorted(startups(environment(d)).items()):
+        lines.append("\t".join([g, str(len(v)), "%.1f" % statistics.median(v),
+                                "%.1f" % min(v), "%.1f" % max(v)]))
+    return "\n".join(lines) + "\n" if len(lines) > 1 else ""
+
+
 def startup_memory_section(d):
     env = environment(d)
-    st, mem = startups(env), memories(env)
+    st, mem = startups(env), memories(d)
     out = []
     if st:
         lines = [[g, str(len(v)), fmt(statistics.median(v), 1), fmt(min(v), 1), fmt(max(v), 1)]
@@ -310,7 +339,7 @@ def rust_comparison_section(d, agg):
     if not any(is_peer(a["meta"]) and a["meta"]["scenario"].startswith("peer-r7-rust") for a in agg.values()):
         return []
     env = environment(d)
-    mem, st = memories(env), startups(env)
+    mem, st = memories(d), startups(env)
 
     def find(scenario, level, workload, tool):
         for a in agg.values():
@@ -404,6 +433,8 @@ def report(d, fmt_kind="md"):
     agg = group(rows)
     if not agg:
         # A startup-only run has no load results, only its own section.
+        if fmt_kind == "tsv":
+            return startup_tsv(d) or "No results in %s\n" % d
         extra = startup_memory_section(d)
         return "\n".join(extra[1:]) + "\n" if extra else "No results in %s\n" % d
 

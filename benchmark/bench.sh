@@ -535,6 +535,9 @@ if (( RUST )); then
     (( RUST_PULLED )) || docker image inspect "$RUST_IMAGE" >/dev/null 2>&1 || die "cannot pull $RUST_IMAGE"
     RUST_REPO="${RUST_IMAGE%@*}"
     [[ "${RUST_REPO##*/}" == *:* ]] && RUST_REPO="${RUST_REPO%:*}"
+    # Docker Hub repositories in Docker's short form, as for the gateway above.
+    RUST_REPO="${RUST_REPO#docker.io/}"; RUST_REPO="${RUST_REPO#index.docker.io/}"
+    RUST_REPO="${RUST_REPO#library/}"
     RUST_REF="$(docker inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$RUST_IMAGE" \
       | awk -v p="$RUST_REPO@" 'index($0, p) == 1 { print; exit }')"
     if [[ -z "$RUST_REF" ]] || (( ! RUST_PULLED )); then
@@ -599,7 +602,11 @@ fi
 # would hold the signal until run.sh finished, hours later, with the host still tuned.
 PINS=(--backend-cpus "$BACKEND_CPUS" --gateway-cpus "$GATEWAY_CPUS" --load-cpus "$LOAD_CPUS")
 if (( LOCAL )); then
-  PATH="$RUN_JDK/bin:$PATH" JVM_OPTS="-XX:AOTCache=$TRAIN/r7.aot $JVM_GC $JVM_FLAGS" \
+  # Next to the Rust container (--rust), the JVM on the host sizes its heap and picks its
+  # collector as if it had the container's memory limit (run.sh's 990M), not the host's RAM.
+  JVM_MEM=""
+  (( RUST )) && JVM_MEM="-XX:MaxRAM=990m"
+  PATH="$RUN_JDK/bin:$PATH" JVM_OPTS="-XX:AOTCache=$TRAIN/r7.aot $JVM_GC $JVM_MEM $JVM_FLAGS" \
     "$HERE/run.sh" --mode jvm-local --jar "$JAR" --out "$OUT" "${PINS[@]}" "${PROFILE[@]}" 9>&- &
 else
   # The image's own entrypoint flags and AOT cache; JVM_OPTS only adds the collector choice.
