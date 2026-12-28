@@ -193,16 +193,21 @@ fn read(root: &Path, source: &Path) -> Vec<Snippet> {
 }
 
 /// The snippet cut into its top-level keys, each with its lines; comments and blank lines go
-/// with the key below them, or the last one at the end.
+/// with the key below them, or the last one at the end. Indented and indentless block styles
+/// both, as the docs write YAML; a flow mapping at the top is not looked into.
 fn top_level(snippet: &Snippet) -> Result<Vec<(String, String)>, String> {
     let mut blocks: Vec<(String, String)> = Vec::new();
     let mut pending = String::new();
     for line in snippet.yaml.lines() {
+        // Document markers carry nothing of the mapping, and the completed file is one document
+        if line == "---" || line.starts_with("--- ") || line == "..." {
+            continue;
+        }
         let filler = line.trim().is_empty() || line.trim_start().starts_with('#');
-        if !filler && !line.starts_with(' ') {
-            if line.starts_with('-') {
-                return Err(format!("{snippet} is not a YAML mapping"));
-            }
+        // An indentless sequence (`filters:` then `- SimpleMetrics` at column 0) belongs to
+        // the key above it
+        let continues = line.starts_with(' ') || line.starts_with('-');
+        if !filler && !continues {
             let key = line
                 .split_once(':')
                 .map(|(k, _)| k.trim().to_owned())
@@ -425,6 +430,17 @@ fn completes_a_route_fragment_and_keeps_a_whole_file() {
         yaml: "filters: []\nroutes: []\n".into(),
     };
     assert_eq!(routes_file(&whole).unwrap(), "filters: []\nroutes: []\n");
+    let indentless = Snippet {
+        source: "t".into(),
+        line: 1,
+        title: None,
+        yaml: "---\nfilters:\n- SimpleMetrics\nid: mine\n".into(),
+    };
+    assert_eq!(
+        routes_file(&indentless).unwrap(),
+        "routes:\n  - match:\n      - PathPrefix:\n          prefix: /\n    upstream:\n      targets:\n        - url: \
+         http://127.0.0.1:9\n    filters:\n    - SimpleMetrics\n    id: mine\n"
+    );
     let root_only = Snippet {
         source: "t".into(),
         line: 1,
