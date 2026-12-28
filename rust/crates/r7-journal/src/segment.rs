@@ -298,6 +298,26 @@ fn highest_existing_sequence(dir: &Path, shard: u32) -> io::Result<u64> {
     Ok(highest)
 }
 
+/// Sees to it that `shard` never numbers a segment `sequence` again, before the one that has the
+/// number is deleted. Its counter says so already, unless it was lost or segments were restored
+/// without it. The caller holds the directory for this process.
+pub fn count(dir: &Path, shard: u32, sequence: u64) -> io::Result<()> {
+    count_with(dir, shard, sequence, sync_directory)
+}
+
+fn count_with(dir: &Path, shard: u32, sequence: u64, sync: fn(&Path) -> io::Result<()>) -> io::Result<()> {
+    if read_persisted_sequence(&sequence_path(dir, shard))? < sequence {
+        write_sequence(dir, shard, sequence)?;
+    }
+    // Also of one that was high enough: it may be from a write whose own sync failed
+    sync(dir)
+}
+
+/// The directory's entries, so that what was renamed into it survives a power loss.
+fn sync_directory(dir: &Path) -> io::Result<()> {
+    File::open(dir)?.sync_all()
+}
+
 fn read_persisted_sequence(path: &Path) -> io::Result<u64> {
     match fs::read_to_string(path) {
         Ok(text) => text.trim().parse().map_err(|_| {
@@ -315,6 +335,11 @@ fn read_persisted_sequence(path: &Path) -> io::Result<u64> {
 }
 
 fn persist_sequence(dir: &Path, shard: u32, sequence: u64) -> io::Result<()> {
+    write_sequence(dir, shard, sequence)?;
+    sync_directory(dir)
+}
+
+fn write_sequence(dir: &Path, shard: u32, sequence: u64) -> io::Result<()> {
     let path = sequence_path(dir, shard);
     let tmp = dir.join(format!("shard-{shard}.seq.tmp"));
     let _ = fs::remove_file(&tmp);
@@ -326,9 +351,7 @@ fn persist_sequence(dir: &Path, shard: u32, sequence: u64) -> io::Result<()> {
             .open(&tmp)?;
         file.write_all(sequence.to_string().as_bytes())?;
         file.sync_all()?;
-        fs::rename(&tmp, &path)?;
-        // The directory entry, so the marker survives a power loss
-        File::open(dir)?.sync_all()
+        fs::rename(&tmp, &path)
     })();
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -381,5 +404,27 @@ impl CommitSignal {
             self.count += 1;
             let _ = file.write_all_at(&self.count.to_be_bytes(), 8);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_number_counts_only_once_the_directory_is_synced() {
+        let dir = std::env::temp_dir().join(format!("r7-journal-count-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("a directory");
+        let broken = |_: &Path| Err(io::Error::other("no sync"));
+        // The first try writes the counter, and the second finds it written
+        for _ in 0..2 {
+            count_with(&dir, 0, 5, broken).expect_err("not synced");
+            assert_eq!(read_persisted_sequence(&sequence_path(&dir, 0)).expect("read"), 5);
+        }
+        count(&dir, 0, 5).expect("synced");
+        count(&dir, 0, 3).expect("synced");
+        assert_eq!(read_persisted_sequence(&sequence_path(&dir, 0)).expect("read"), 5);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

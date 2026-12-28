@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds rust/crates/example-plugin into a gateway image as its Dockerfile does, and runs that:
-#   docker/test-builder.sh <builder image> <gateway image>
+# Builds rust/crates/example-plugin into an r7 image as its Dockerfile does, and runs that:
+#   docker/test-builder.sh <builder image> <r7 image>
 set -euo pipefail
 
-[[ $# == 2 ]] || { echo "Usage: $0 <builder image> <gateway image>" >&2; exit 2; }
+[[ $# == 2 ]] || { echo "Usage: $0 <builder image> <r7 image>" >&2; exit 2; }
 example="$(dirname "$0")/../rust/crates/example-plugin"
 name="r7-test-builder-$$"
 settings="$(mktemp -d)"
@@ -20,7 +20,7 @@ finish() {
 trap finish EXIT
 
 # The builder of the Docker daemon itself, which has the images that were just built
-docker buildx build --builder default --build-arg "BUILDER=$1" --build-arg "GATEWAY=$2" --load -t "$name" "$example"
+docker buildx build --builder default --build-arg "BUILDER=$1" --build-arg "R7=$2" --load -t "$name" "$example"
 
 cat > "$settings/routes.yaml" <<'YAML'
 routes:
@@ -54,3 +54,5 @@ expect() {
 expect 404
 expect 200 -H 'X-Key: mine'
 expect 403 -H 'X-Key: stolen'
+# It is the tailer too, and does all else that the published image does
+"$(dirname "$0")/test-image.sh" "$name"

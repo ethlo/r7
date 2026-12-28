@@ -14,7 +14,7 @@ true:
   saying what has changed since.
 
 User-facing contracts live in `docs/` (configuration, journaling, extensibility). The journal's
-normative file format is [`r7-journal-mmap/FORMAT.md`](../r7-journal-mmap/FORMAT.md).
+normative file format is [`journal-format.md`](journal-format.md).
 
 ## Current
 
@@ -27,6 +27,7 @@ normative file format is [`r7-journal-mmap/FORMAT.md`](../r7-journal-mmap/FORMAT
 | [`warc.md`](warc.md) | The WARC sidecar: why WARC, the record shape, and what it must carry over |
 | [`tailers.md`](tailers.md) | The tailer's two outputs, and what every tailer and every file-writing tailer shares |
 | [`asvs-l2.md`](asvs-l2.md) | OWASP ASVS 5.0 Level 2 self-assessment |
+| [`asvs-l2-rust.md`](asvs-l2-rust.md) | The same for the Rust gateway: the rows with evidence of their own |
 | [`native-image.md`](native-image.md) | Decision: no native image |
 
 ## Plans

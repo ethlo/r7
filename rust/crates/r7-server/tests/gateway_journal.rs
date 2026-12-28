@@ -412,9 +412,10 @@ fn compressed(dir: &std::path::Path) -> r7_config::server::ServerConfig {
 
 /// Gives the journal so much to write that it holds back whoever asks, as long as its disk is
 /// stalled.
+/// One past what the journal lets wait: its writer may yet take one, before it finds the disk stalled.
 fn fill_backlog(gateway: &Running) {
     let shard = &gateway.journal.shards()[0];
-    while shard.backlog() < BACKLOG {
+    while shard.backlog() <= BACKLOG {
         gateway
             .journal
             .response_body("filler", &[b'f'; STAGE_SIZE])
@@ -556,6 +557,44 @@ fn a_stopped_journal_refuses_what_it_cannot_record() {
     assert!(asked.load(Ordering::SeqCst) - before < 5, "the circuit opened");
 }
 
+/// On a full disk the shards can only open in the space it makes.
+#[test]
+fn what_is_due_is_deleted_before_the_shards_open() {
+    let dir = std::env::temp_dir().join(format!("r7-gateway-journal-due-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    r7_journal::segment::create_directories(&dir).expect("created");
+    let names = || {
+        let entries = std::fs::read_dir(&dir).expect("listed");
+        let mut names: Vec<_> = entries
+            .map(|e| e.expect("read").file_name().into_string().expect("ASCII"))
+            .filter(|n| n.starts_with("shard-"))
+            .collect();
+        names.sort();
+        names
+    };
+    // The counters do not know of segment 8, as when it was restored without them; shard 1 is not opened
+    for shard in [0, 1] {
+        std::fs::write(dir.join(format!("shard-{shard}.seq")), "7").expect("written");
+        for sequence in [6, 7, 8] {
+            std::fs::write(dir.join(format!("shard-{shard}-1000-{sequence}-1000-2000.r7f")), "").expect("written");
+        }
+    }
+
+    let journaling = Journaling::open(&configured(&dir, "retention: {ttl: 7d}"), &env).expect("the journal opens");
+    assert_eq!(journaling.retention.swept().deleted, 6);
+    let left = names();
+    assert!(!left.iter().any(|n| n.ends_with(".r7f")), "{left:?}");
+    assert!(
+        left.iter().any(|n| n.ends_with("-9.flux")),
+        "8 is not given again: {left:?}"
+    );
+    let counted = std::fs::read_to_string(dir.join("shard-1.seq")).expect("read");
+    assert_eq!(counted, "8", "nor by shard 1, should it be opened one day");
+
+    let _ = journaling.journal.close();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Two gateways on one directory would seal and delete each other's segments.
 #[test]
 fn a_directory_another_gateway_journals_to_is_refused() {
@@ -570,6 +609,49 @@ fn a_directory_another_gateway_journals_to_is_refused() {
     r7_journal::segment::create_directories(&dir).expect("created");
     assert!(Journaling::open(&config(&dir), &env).is_ok(), "free again");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The Java gateway holds `gateway.lock` with a POSIX lock, which only another process can see.
+#[test]
+fn a_directory_a_java_gateway_journals_to_is_refused() {
+    let dir = std::env::temp_dir().join(format!("r7-gateway-journal-java-{}", std::process::id()));
+    r7_journal::segment::create_directories(&dir).expect("created");
+    let mut java = std::process::Command::new(std::env::current_exe().expect("this test"))
+        .args(["--exact", "a_java_gateway_for_another_test", "--ignored", "--nocapture"])
+        .env("R7_TEST_LOCKED_DIRECTORY", &dir)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("started");
+    let mut lines = BufReader::new(java.stdout.take().expect("its output")).lines();
+    assert!(
+        lines.any(|line| line.is_ok_and(|line| line.ends_with("held"))),
+        "it holds the lock"
+    );
+
+    let refused = Journaling::open(&config(&dir), &env).err().expect("refused");
+    assert!(
+        refused.starts_with("another gateway is using the journal in "),
+        "{refused}"
+    );
+
+    java.kill().expect("killed");
+    java.wait().expect("ended");
+    assert!(Journaling::open(&config(&dir), &env).is_ok(), "free again");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Locks the file as Java's `FileChannel.tryLock` does, until it is killed.
+#[test]
+#[ignore = "started by a_directory_a_java_gateway_journals_to_is_refused"]
+fn a_java_gateway_for_another_test() {
+    let Some(dir) = std::env::var_os("R7_TEST_LOCKED_DIRECTORY") else {
+        return;
+    };
+    let file = std::fs::File::create(PathBuf::from(dir).join("gateway.lock")).expect("the lock file");
+    rustix::fs::fcntl_lock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive).expect("locked");
+    println!("held");
+    let _ = std::io::stdin().read(&mut [0]);
 }
 
 /// One piece of a body can be larger than a whole segment.

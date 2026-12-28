@@ -28,7 +28,7 @@ directory. The gateway's entire job for a segment is write, seal, rename.
 ## 1. The magic is the commit
 
 A writer assembles an entry and stamps its magic last, behind a release fence
-(`FORMAT.md` §5.1). The layout is unchanged — the magic is still the first field — but the
+(`journal-format.md` §5.1). The layout is unchanged — the magic is still the first field — but the
 *store order* is now normative, and a reader pairs it with an acquire fence.
 
 So a zero where a magic belongs means "no committed entry here", whether that is the end of
@@ -47,17 +47,17 @@ End and Seal Flags are written first, the Seal Magic last, behind the same fence
 It rests on two things the implementation must keep true: segments are pre-allocated
 zero-filled, and a segment is never reused.
 
-Format version 2 splits an entry that does not fit the rest of its block (`FORMAT.md` §4.3),
+Format version 2 splits an entry that does not fit the rest of its block (`journal-format.md` §4.3),
 and the rule extends without a second mechanism: the continuations are written first, magics
 and all, and the FIRST fragment's magic is the one stamped last. A reader stops at that zero
 and never reaches continuations it could mistake for anything, and recovery treats complete
 continuations behind an uncommitted FIRST as the ordinary tail of a crash, not as damage.
 
-A compressed journal commits a batch of entries at a time (`FORMAT.md` §4.4), and the rule is
+A compressed journal commits a batch of entries at a time (`journal-format.md` §4.4), and the rule is
 the same rule at batch scale: the batch is framed like an entry and its magic is stamped last.
 Entries still staged in memory are not in the segment at all, so they are invisible for the
 simplest reason. What batching adds is a second place an entry can be before its commit, and
-that place does not survive a crash (`r7-journal-mmap/README.md` §8.1).
+that place does not survive a crash (`design/journal-storage.md` §8.1).
 
 *Checked by* `partialTrailingEntryInAnActiveSegmentIsRetriedNotConsumed`,
 `recoverySealsAtAnUnpublishedEntryWithoutReportingDamage`,
@@ -151,7 +151,7 @@ and that answer belongs next to the policy, not at each site that might be holdi
 With batches a checkpoint can fall inside a record: a refusal stops the reader on an entry
 whose batch began earlier. The checkpoint is then the batch's offset and the Sequence to
 deliver next, and the reader passes over the batch's leading entries on the retry, in the
-first batch it reads and only where that Sequence falls inside it (`FORMAT.md` §4.4). The
+first batch it reads and only where that Sequence falls inside it (`journal-format.md` §4.4). The
 replay that rebuilds open exchanges after a restart stops at that Sequence, not at the
 offset, or it would lose the batch's entries before it.
 
@@ -233,7 +233,7 @@ fails open.
 
 **A reader only interprets bytes the writer placed as framing.** Version 1 resynchronised
 after damage by scanning for the next magic and trusting what parsed there, so a request or
-response body could carry a forged entry that resync would deliver as genuine (`FORMAT.md`
+response body could carry a forged entry that resync would deliver as genuine (`journal-format.md`
 §6.1). Version 2 resumes only at block boundaries, which a fragment never crosses, so payload
 bytes are never in a position where they are read as a header. The cost is stated, not hidden:
 damage now loses the rest of its block, and the tests count exactly that much, so a reader

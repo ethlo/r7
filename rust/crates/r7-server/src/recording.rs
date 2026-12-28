@@ -4,6 +4,7 @@
 
 use std::cell::Cell;
 use std::net::IpAddr;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll};
@@ -20,6 +21,7 @@ use crate::headers::Headers;
 use crate::journaling::{Attributes, ExchangeJournal, JournalSecurity, Policy, journal_text};
 use crate::matching::RequestView;
 use crate::remote;
+use crate::retention::Retention;
 use crate::rules::{ResponseView, RuleInput};
 
 pub const UNROUTED_REASON_KEY: &str = "gateway.unrouted.reason";
@@ -38,19 +40,54 @@ const IDENTITY_USERNAME_KEY: &str = "gateway.identity.username";
 pub struct Journaling {
     pub journal: Arc<Journal>,
     pub security: Arc<JournalSecurity>,
+    /// What keeps the journal from filling the disk.
+    pub retention: Arc<Retention>,
     /// Holds the directory for as long as this lives, or the process.
-    _lock: std::fs::File,
+    _lock: Lock,
+}
+
+/// The file in the journal's directory that the Java and the Rust gateway both lock.
+const LOCK_FILE: &str = "gateway.lock";
+
+/// The journal's directory, held for this process alone. The file's lock is let go first, while the
+/// directory's still keeps another journal of this process out: that one's lock on the file would
+/// go with it.
+struct Lock {
+    _file: std::fs::File,
+    _directory: std::fs::File,
 }
 
 /// Takes the journal's directory for this process alone: recovery would seal or delete the
 /// segments another gateway is writing.
-fn lock(dir: &std::path::Path) -> Result<std::fs::File, String> {
-    use rustix::fs::{FlockOperation, flock};
+///
+/// Two locks, as each misses something. The one on the directory tells two journals of one
+/// process apart, but Java can only lock a file. The one on the file, of the kind Java takes, is
+/// the process's: a second one here would be granted, and closing it would release the first. So
+/// the directory comes first.
+fn lock(dir: &std::path::Path) -> Result<Lock, String> {
+    use rustix::fs::{FlockOperation, fcntl_lock, flock};
+    let failed = |e: std::io::Error| format!("cannot open the journal in {}: {e}", dir.display());
+    let directory = std::fs::File::open(dir).map_err(failed)?;
+    held(dir, flock(&directory, FlockOperation::NonBlockingLockExclusive))?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o640)
+        .open(dir.join(LOCK_FILE))
+        .map_err(failed)?;
+    held(dir, fcntl_lock(&file, FlockOperation::NonBlockingLockExclusive))?;
+    Ok(Lock {
+        _file: file,
+        _directory: directory,
+    })
+}
+
+fn held(dir: &std::path::Path, locked: rustix::io::Result<()>) -> Result<(), String> {
     use rustix::io::Errno;
-    let held = std::fs::File::open(dir).map_err(|e| format!("cannot open the journal in {}: {e}", dir.display()))?;
-    match flock(&held, FlockOperation::NonBlockingLockExclusive) {
-        Ok(()) => Ok(held),
-        Err(Errno::WOULDBLOCK) => Err(format!(
+    match locked {
+        Ok(()) => Ok(()),
+        Err(Errno::WOULDBLOCK | Errno::ACCESS) => Err(format!(
             "another gateway is using the journal in {}: give each its own storage.work_dir",
             dir.display()
         )),
@@ -60,13 +97,14 @@ fn lock(dir: &std::path::Path) -> Result<std::fs::File, String> {
                 "the journal in {} cannot be locked ({e}): make sure no other gateway uses it",
                 dir.display()
             );
-            Ok(held)
+            Ok(())
         }
     }
 }
 
 impl Journaling {
-    /// Recovers what an earlier run left unsealed in the work directory, then opens the shards.
+    /// Recovers what an earlier run left unsealed in the work directory, deletes what is due, then
+    /// opens the shards.
     pub fn open(config: &ServerConfig, env: Environment<'_>) -> Result<Arc<Journaling>, String> {
         let storage = config.storage();
         let dir = PathBuf::from(storage.work_dir(env));
@@ -90,6 +128,8 @@ impl Journaling {
                 recovery::Event::Quarantined { .. } => {}
             }
         }
+        let retention = Retention::new(&storage, env);
+        retention.before_open();
         let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
         let journal = Journal::open(&JournalConfig {
             dir: dir.clone(),
@@ -106,6 +146,7 @@ impl Journaling {
         Ok(Arc::new(Journaling {
             _lock: lock,
             journal: Arc::new(journal),
+            retention: Arc::new(retention),
             security: Arc::new(JournalSecurity {
                 safe_request_headers: security.safe_request_headers(),
                 safe_response_headers: security.safe_response_headers(),

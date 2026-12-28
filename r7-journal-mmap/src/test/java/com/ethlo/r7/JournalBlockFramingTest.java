@@ -32,7 +32,7 @@ import com.ethlo.r7.util.FastGatewayAttributes;
 import com.ethlo.r7.util.MutableFastGatewayHeaders;
 
 /**
- * Format version 2's block framing (FORMAT.md 3.1, 4.3, 6): entries split across blocks,
+ * Format version 2's block framing (design/journal-format.md 3.1, 4.3, 6): entries split across blocks,
  * padding, and what damage costs once the reader resumes only at block boundaries.
  * <p>
  * The arithmetic here is the test's own, from the spec, so that a writer and a reader that
@@ -198,7 +198,7 @@ class JournalBlockFramingTest
     }
 
     /**
-     * FORMAT.md 6.1: payload bytes are never read as framing.
+     * design/journal-format.md 6.1: payload bytes are never read as framing.
      * <p>
      * A request body carries complete, CRC-valid fragments for an exchange that never
      * happened, placed right after damage in the same block. Version 1 resynchronised by
@@ -324,7 +324,7 @@ class JournalBlockFramingTest
     }
 
     /**
-     * A segment of another format version is refused (FORMAT.md 11) and set aside, never
+     * A segment of another format version is refused (design/journal-format.md 11) and set aside, never
      * deleted: having read nothing from it is no proof that it holds nothing.
      */
     @Test

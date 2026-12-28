@@ -1,9 +1,11 @@
 # Dockerfile.rust
 #
-# The gateway, the tailer and the reaper in Rust, one target each, and the builder for a gateway
-# with plug-ins:
-#   docker build -f Dockerfile.rust --target gateway .
-# They take the place of the Java images as they are: the same ports, mounts, user and variables.
+# r7 in Rust, one program and one image: it runs the gateway, and `tail` as its argument runs the
+# tailer. And the builder for an r7 with plug-ins:
+#   docker build -f Dockerfile.rust .
+#   docker build -f Dockerfile.rust --target builder .
+# The image takes the place of the Java gateway's and the Java tailer's: the same ports, mounts,
+# user and variables. There is no reaper: the gateway deletes its own segments (storage.retention).
 # Builds from the sources alone, for the platform it runs on: a profile of the program at work goes
 # into the build, so cross-building needs a machine (or a slow emulation) of the other kind.
 
@@ -16,14 +18,14 @@ COPY rust ./
 COPY r7-server/src/main/resources/dashboard /src/r7-server/src/main/resources/dashboard
 RUN cargo fetch --locked
 
-# Profile-guided optimisation: the gateway and the tailer are built to count what they do, run on
-# the kind of traffic the benchmark measures, and built again with what they counted. Worth 5-10%
+# Profile-guided optimisation: r7 is built to count what it does, run as gateway and
+# as tailer on the kind of traffic the benchmark measures, and built again with what they counted. Worth 5-10%
 # of the gateway's CPU a request. --target keeps the counting out of build scripts and macros.
 FROM source AS profile
 RUN target="$(rustc -vV | sed -n 's/^host: //p')" \
-    && RUSTFLAGS="-Cprofile-generate=/profile" cargo build --locked --release --target "$target" --target-dir /counting -p r7 -p r7-tailer \
+    && RUSTFLAGS="-Cprofile-generate=/profile" cargo build --locked --release --target "$target" --target-dir /counting -p r7 \
     && cargo build --locked --target-dir /training -p r7-training \
-    && /training/debug/r7-training "/counting/$target/release/r7" "/counting/$target/release/r7-tailer" /tmp/training \
+    && /training/debug/r7-training "/counting/$target/release/r7" /tmp/training \
     && "$(rustc --print sysroot)/lib/rustlib/$target/bin/llvm-profdata" merge -o /r7.profdata /profile
 
 FROM source AS build
@@ -32,10 +34,10 @@ COPY --from=profile /r7.profdata /r7.profdata
 ARG R7_VERSION
 ENV R7_VERSION=${R7_VERSION} RUSTFLAGS=-Cprofile-use=/r7.profdata
 RUN target="$(rustc -vV | sed -n 's/^host: //p')" \
-    && cargo build --locked --release --target "$target" -p r7 -p r7-tailer -p r7-reaper \
-    && mkdir /app && cd "target/$target/release" && mv r7 r7-tailer r7-reaper /app/
+    && cargo build --locked --release --target "$target" -p r7 \
+    && mkdir /app && mv "target/$target/release/r7" /app/
 
-# Builds a gateway with plug-ins, on top of everything compiled above: rust/crates/example-plugin has a
+# Builds an r7 with plug-ins, on top of everything compiled above: rust/crates/example-plugin has a
 # Dockerfile that uses it, and docs/extensibility.md explains it. The example itself goes: a copy
 # of it under the same name could not be built beside it
 FROM build AS builder
@@ -50,41 +52,31 @@ WORKDIR /plugins
 FROM busybox:stable@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662 AS dirs
 RUN mkdir -p /journals /checkpoints /warc /json /bodies && chown 65532:65532 /journals /checkpoints /warc /json /bodies
 
-# glibc, libgcc and CA certificates, and nothing else
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS runtime
+# Last, so that it is what a build without --target makes. glibc, libgcc and CA certificates, and
+# nothing else
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS r7
 USER 65532:65532
 # Settings are read from the working directory, where the docs mount them. A file that is named
-# (R7_ROUTES_CONFIG, R7_SERVER_CONFIG, TAILER_CONFIG, REAPER_CONFIG) still wins.
+# (R7_ROUTES_CONFIG, R7_SERVER_CONFIG, TAILER_CONFIG) still wins.
 WORKDIR /app/config
-
-FROM runtime AS tailer
-COPY --from=build /app/r7-tailer /app/r7-tailer
+COPY --from=build /app/r7 /app/r7
+# /journals:    written and deleted from by the gateway; mount it read-only for the tailer.
+# /checkpoints: the tailer's progress; mount it read-only for the gateway, whose
+#               storage.retention.tailers may name it.
+# /warc, /json, /bodies: where the tailer's files go unless tailer.yaml says otherwise.
+# Not a VOLUME, any of them: each gateway would get a volume for the tailer's, and the reverse.
 COPY --from=dirs --chown=65532:65532 /journals /journals
 COPY --from=dirs --chown=65532:65532 /checkpoints /checkpoints
 COPY --from=dirs --chown=65532:65532 /warc /warc
 COPY --from=dirs --chown=65532:65532 /json /json
 COPY --from=dirs --chown=65532:65532 /bodies /bodies
-# /journals:    the volume shared with the gateway; mount it read-only.
-# /checkpoints: the tailer's progress, which the reaper reads.
-# /warc, /json, /bodies: where the files go unless tailer.yaml says otherwise.
-VOLUME ["/journals", "/checkpoints", "/warc", "/json", "/bodies"]
-ENTRYPOINT ["/app/r7-tailer"]
-
-FROM runtime AS reaper
-COPY --from=build /app/r7-reaper /app/r7-reaper
-COPY --from=dirs --chown=65532:65532 /journals /journals
-# Read-write here, and here alone besides the gateway: this is what deletes from it
-VOLUME ["/journals"]
-ENTRYPOINT ["/app/r7-reaper"]
-
-# Last, so that it is what a build without --target makes
-FROM runtime AS gateway
-COPY --from=build /app/r7 /app/r7
-COPY --from=dirs --chown=65532:65532 /journals /journals
 # All interfaces inside the container, where loopback could not be published: publish the port on
 # loopback (127.0.0.1:19999:18888), not on every interface of the host. management.host in
 # server.yaml wins.
 ENV R7_MANAGEMENT_HOST=0.0.0.0
 # The mount point the docs use. storage.work_dir in server.yaml wins.
 ENV R7_JOURNAL_DIR=/journals
+# The base image names its own list of public authorities here. r7 has that list, and what a user
+# names in this variable or SSL_CERT_DIR is to be all that is trusted
+ENV SSL_CERT_FILE=
 ENTRYPOINT ["/app/r7"]

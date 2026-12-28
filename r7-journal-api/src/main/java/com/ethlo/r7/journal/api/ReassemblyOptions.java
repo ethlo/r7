@@ -7,7 +7,7 @@ import java.time.Duration;
  * <p>
  * These settings trade memory against how long the reader is willing to wait for the
  * remaining events of an exchange. Both directions have consequences that are easy to
- * misread, so see {@code r7-journal-mmap/README.md} §11 before changing them.
+ * misread, so see {@code design/journal-storage.md} §11 before changing them.
  *
  * @param maxAge              how long an exchange may be held by the reader without its
  *                            EndExchange before being abandoned. Note that this measures

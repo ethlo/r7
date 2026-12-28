@@ -12,13 +12,21 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
 - **The management port is unauthenticated.** It binds to 127.0.0.1 by default. The container
   images bind it to all interfaces so that a published port works, and keeping it off untrusted
   networks is the operator's job (`docs/config.md`, "Management configuration").
-- **JVM only.** There is no native image ([`native-image.md`](native-image.md)).
+- **No native image of the JVM gateway** ([`native-image.md`](native-image.md)). The gateway in
+  `rust/` is a native program.
+- **No HTTP/2 in the Rust gateway.** `http.enable_http2: true` is refused.
+- **Regular expressions in the Rust gateway** are read as `java.util.regex` reads them, apart from
+  rare corners: `(?i)` and `\b` know letters outside ASCII without `(?u)` and `(?U)`, `$` is the
+  very end of the text and not also the place before a last line break, and `\X`, `\N{…}`,
+  `\p{java…}`, `\p{In…}`, an `&&` with nothing after it, a blank inside an escape under `(?x)` (`\x 41`) and a reference to
+  a group the pattern does not have are refused at startup (`compat/vectors/regexes.json`).
 - **HTTP/1.1 to upstreams.** Clients may use h2c, but the upstream hop is always HTTP/1.1.
   There is no HTTP/3, because neither Níma nor the JDK has an HTTP/3 server
   ([`upstream.md`](upstream.md)).
 - **Static credentials towards upstreams.** There is no mTLS or token exchange, and no
   per-upstream trust store or pinning. The JVM trust store decides which certificates are
-  trusted ([`asvs-l2.md`](asvs-l2.md), V12.3.4 and V13.2.1).
+  trusted ([`asvs-l2.md`](asvs-l2.md), V12.3.4 and V13.2.1); the Rust gateway has Mozilla's roots,
+  or the ones `SSL_CERT_FILE` and `SSL_CERT_DIR` name.
 - **No lockout in `BasicAuth`.** Put a `RateLimiter` in front of it on any route that untrusted
   clients can reach (`docs/config.md`, "Password guessing").
 - **The journal fingerprints sensitive values and never removes them.** A header or query
@@ -38,8 +46,8 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
   "The lock on Níma").
 - **Page cache fills a container's memory limit within seconds at full load.** It is
   reclaimable on disk, but journals on tmpfs (`emptyDir: {medium: Memory}`, `--tmpfs`) are not.
-  The gateway does not delete segments itself, so on tmpfs, without a reaper or tailer
-  deleting sealed segments, the container is OOM-killed. `pre_fault` loses 30 to 40% of
+  The reaper, and the Rust gateway for itself, delete sealed segments once a minute, which on
+  tmpfs does not keep up with full load: the container is OOM-killed. `pre_fault` loses 30 to 40% of
   throughput under a memory limit, which is why it is off by default
   (`docs/performance_tuning.md`).
 - **Fault-ahead needs Linux 5.14 or later.** Elsewhere the writer takes its page faults while
@@ -48,13 +56,13 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
   staged and placed a batch at a time, so a crash loses what is staged: at most 64 KB of plain
   entries per shard, the last 10 ms of them at low traffic. A tailer sees an entry about 10 ms
   after its write returns: the flush interval plus the time to place its batch. A full disk stops the shard until restart rather than failing the
-  requests whose entries were staged (`r7-journal-mmap/README.md` §4.0 and §8).
+  requests whose entries were staged (`design/journal-storage.md` §4.0 and §8).
 - **Damage costs up to a block.** After a hole or a bad checksum, a reader resumes at the next
   block boundary, so up to 32 KB of intact entries per damaged region are lost
-  (`r7-journal-mmap/FORMAT.md` §6). Compressed, a damaged batch costs all of its entries, about
+  (`design/journal-format.md` §6). Compressed, a damaged batch costs all of its entries, about
   32 KB of them before compression.
 - **CRC32C is not a MAC.** The format resists forged entries in payloads, but not a party that
-  can write segment files (`FORMAT.md` §6.1 and §9). Nothing is signed: an archive kept as
+  can write segment files (`journal-format.md` §6.1 and §9). Nothing is signed: an archive kept as
   evidence belongs on write-once storage ([`docs/where-r7-fits.md`](../docs/where-r7-fits.md#the-archive-the-warc-files)).
   A signed segment chain was designed and parked as too risky (ethlo/r7#192).
 - **Unrouted rules see the request only on a route miss.** Under `unrouted`, a rule that

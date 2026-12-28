@@ -1,4 +1,4 @@
-//! `r7-build`, the program of the builder image: a gateway with the plug-ins that
+//! `r7-build`, the program of the builder image: an r7 whose gateway has the plug-ins that
 //! `/plugins/plugins.toml` lists, each line a crate as Cargo's `[dependencies]` names one.
 //!
 //! It writes one more crate into r7's own workspace, a `main` that registers every plug-in, and
@@ -54,12 +54,8 @@ fn run() -> Result<(), String> {
     }
 
     let target = host()?;
-    // The tailer and reaper beside it are built already. They are named because Cargo chooses the
-    // features of what they share for all it is asked to build: without them those crates would
-    // be others than the compiled ones, and than those the profile was made of
-    let build = ["build", "--locked", "--release", "--target", &target];
-    let packages = ["-p", NAME, "-p", "r7-tailer", "-p", "r7-reaper"];
-    cargo(&[&build[..], &packages].concat(), Stdio::inherit())?;
+    let build = ["build", "--locked", "--release", "--target", &target, "-p", NAME];
+    cargo(&build, Stdio::inherit())?;
     let built = Path::new(WORKSPACE)
         .join("target")
         .join(&target)
@@ -82,7 +78,7 @@ fn cargo(args: &[&str], stdout: Stdio) -> Result<(), String> {
         .status()
         .map_err(|e| format!("cannot run cargo: {e}"))?;
     if !status.success() {
-        return Err("the gateway did not build; the messages above say why".to_owned());
+        return Err("r7 did not build; the messages above say why".to_owned());
     }
     Ok(())
 }
@@ -166,7 +162,7 @@ fn generate(text: &str, directory: &Path) -> Result<Generated, String> {
         names,
         manifest: manifest.to_string(),
         main: format!(
-            "fn main() -> std::process::ExitCode {{\n    let mut gateway = r7::Gateway::new();\n{calls}    gateway.run()\n}}\n"
+            "#[global_allocator]\nstatic ALLOCATOR: r7::Allocator = r7::Allocator;\n\nfn main() -> std::process::ExitCode {{\n    let mut gateway = r7::Gateway::new();\n{calls}    gateway.run()\n}}\n"
         ),
     })
 }

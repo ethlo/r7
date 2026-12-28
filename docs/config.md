@@ -1336,6 +1336,7 @@ While the snapshot is fresh, both paths answer with the gateway's health, so one
 | `r7_connections_active` | gauge | | Open client connections to the gateway port. |
 | `r7_journal_available_bytes` | gauge | | Free space for journals in `work_dir`. |
 | `r7_journal_bytes_total` | counter | `shard` | Bytes the journal placed in its segments, after compression. |
+| `r7_journal_segments_deleted_total` | counter | | The Rust gateway only: segments `storage.retention` deleted since it started. |
 | `r7_route_requests_total` | counter | `route`, `code` | Responses sent to clients. |
 | `r7_route_upstream_responses_total` | counter | `route`, `code` | Responses received from upstreams. A proxied request no upstream answered is not counted here; its `502`, `503` or `504` is r7's, in `r7_route_requests_total`. |
 | `r7_route_active_requests` | gauge | `route` | Requests in progress. |
@@ -1344,6 +1345,7 @@ While the snapshot is fresh, both paths answer with the gateway's health, so one
 | `r7_route_request_duration_seconds` | histogram | `route` | Time from request to response. Bucket bounds are powers of two from 256µs to about 16.8s. |
 | `r7_component_health` | gauge | `route`, `component`, `position` | A filter's or upstream's status: `0` OK, `1` WARN, `2` ERROR. |
 | `r7_component_value` | gauge | `route`, `component`, `position`, `name` | A number a filter or upstream reports, such as a circuit breaker's `rejected_requests`. |
+| `r7_extension_blocked_total` | counter | `extension`, `stage` | The Rust gateway only, once there is one: calls into an extension that held their worker thread 10 ms or longer (see [Never block a worker](extensibility.md#never-block-a-worker)). |
 | `r7_jvm_heap_used_bytes`, `r7_jvm_heap_max_bytes` | gauge | | Heap in use, and its limit. |
 | `r7_jvm_direct_used_bytes` | gauge | | Direct buffer memory in use. |
 | `r7_jvm_gc_seconds_total` | counter | | Time spent in garbage collection. |
@@ -1403,12 +1405,13 @@ Configures the disk-backed storage mechanism used for high-speed request and res
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `work_dir` | String | The directory path where the memory-mapped journal files are stored. Defaults to `journals` (relative to the working directory), or to the `R7_JOURNAL_DIR` environment variable when set; the container images set it to `/journals`. Created with mode `0750`, and journal segments with `0640` (owner read-write, group read): a sidecar tailer running as another user needs to share the gateway's group. The umask can only narrow these; an existing directory or file keeps its mode. |
+| `work_dir` | String | The directory path where the memory-mapped journal files are stored. Defaults to `journals` (relative to the working directory), or to the `R7_JOURNAL_DIR` environment variable when set; the container images set it to `/journals`. Created with mode `0750`, and journal segments with `0640` (owner read-write, group read): a sidecar tailer running as another user needs to share the gateway's group. The umask can only narrow these; an existing directory or file keeps its mode. One gateway to a directory: it holds a lock on `gateway.lock` in it, and a second one refuses to start. A file system without locks (some network ones) cannot tell: the gateway logs an error and starts, and keeping others out is up to you. |
 | `shard_size` | Size | The target size limit for a single journal shard (e.g., `200MB`). Must be a whole number of 32KB journal blocks, from 64KB to just under 2GB; any whole number of megabytes qualifies. |
 | `shard_count` | Integer | The number of shards (files) to split the journal across, to reduce lock contention. Defaults to one per CPU, rounded down to a power of two, from `2` to `16`; must be a power of two. See [Performance tuning](performance_tuning.md#journal-storage-shard_count-pre_fault-and-where-segments-live). |
 | `pre_fault` | Boolean | Touch every page of each segment before the writer gets it. Defaults to `false`, and best left so on Linux 5.14 and later. See [Performance tuning](performance_tuning.md#journal-storage-shard_count-pre_fault-and-where-segments-live). |
 | `compression` | String | `zstd` (the default) or `none`. Where zstd's native library cannot be loaded, the journal is written uncompressed and a warning is logged. See [Performance tuning](performance_tuning.md#journal-compression-compression-and-compression_level). |
 | `compression_level` | Integer | zstd level, `1` to `19`. Defaults to `1`. Ignored when `compression` is `none`. |
+| `retention` | Object | The Rust gateway only: when it deletes journal segments. Unless set, it deletes none. See [Retention](journaling.md#in-the-rust-gateway). |
 | `journal_security` | Object | Which header and query parameter values are journaled in plain text, and the fingerprint key. See below. |
 
 #### Journal Redaction (`storage.journal_security`)
