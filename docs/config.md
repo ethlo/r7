@@ -1272,7 +1272,7 @@ r7 --validate-only
 ```bash
 docker run --rm --env-file .env \
   -v "$PWD/routes.yaml:/app/config/routes.yaml:ro" \
-  ghcr.io/ethlo/r7:1.0.0-beta.3 --validate-only
+  ghcr.io/ethlo/r7:1.0.0-beta.4 --validate-only
 ```
 
 A valid configuration prints one line on stdout and exits `0`:
