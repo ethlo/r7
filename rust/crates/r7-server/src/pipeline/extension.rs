@@ -1,6 +1,10 @@
 //! Filters and predicates of a user's own: the traits a crate implements, what each stage of an
 //! exchange lets it read and change, and how r7 runs them. The stages are those of the Java API;
 //! what a stage may not change, it has no method for.
+//!
+//! This is the plug-in API: its documentation is published as the `r7` crate's, so every public
+//! item here carries a comment.
+#![warn(missing_docs)]
 
 use std::any::Any;
 use std::future::Future;
@@ -93,6 +97,7 @@ pub trait Filter: Send + Sync + Sized + 'static {
 /// A condition on the request, by the name routes.yaml gives it. It may be tested more than once
 /// for a request, so it has no side effects and always gives the same answer.
 pub trait Predicate: Send + Sync + Sized + 'static {
+    /// See [`Filter::NAME`].
     const NAME: &'static str;
     /// See [`Filter::Config`].
     type Config: DeserializeOwned;
@@ -105,20 +110,27 @@ pub trait Predicate: Send + Sync + Sized + 'static {
         Self::NAME.to_owned()
     }
 
+    /// Whether the request matches. Called on the worker thread for every request it is tested
+    /// on, so it neither blocks nor waits.
     fn test(&self, request: &Request<'_>) -> bool;
 }
 
 /// A condition on a response, for the journal's `on_response` rules; otherwise as [`Predicate`].
 pub trait ResponsePredicate: Send + Sync + Sized + 'static {
+    /// See [`Filter::NAME`].
     const NAME: &'static str;
+    /// See [`Filter::Config`].
     type Config: DeserializeOwned;
 
+    /// See [`Filter::new`].
     fn new(config: Self::Config) -> Result<Self, String>;
 
+    /// See [`Filter::summary`].
     fn summary(&self) -> String {
         Self::NAME.to_owned()
     }
 
+    /// Whether the response matches, as [`Predicate::test`].
     fn test(&self, response: &Response<'_>) -> bool;
 }
 
@@ -133,6 +145,7 @@ impl<'a> Request<'a> {
         Self(view)
     }
 
+    /// `GET`, `POST`, as the client sent it.
     pub fn method(&self) -> &'a str {
         self.0.method
     }
@@ -152,10 +165,13 @@ impl<'a> Request<'a> {
         self.0.headers.first(name)
     }
 
+    /// Every value of the name, in the order they came.
     pub fn header_values(&self, name: &'a str) -> impl Iterator<Item = &'a str> + use<'a> {
         self.0.headers.all(name)
     }
 
+    /// Every header as name and value. The values of one name keep the order they came in;
+    /// the names may not.
     pub fn headers(&self) -> impl Iterator<Item = (&'a str, &'a str)> + use<'a> {
         self.0.headers.iter()
     }
@@ -165,10 +181,12 @@ impl<'a> Request<'a> {
         self.0.query.get_first(name)
     }
 
+    /// Every value of the query parameter, decoded, in the order they came.
     pub fn query_values(&self, name: &'a str) -> impl Iterator<Item = &'a str> + use<'a> {
         self.0.query.get_all(name)
     }
 
+    /// The value of the cookie of that name in the `Cookie` header.
     pub fn cookie(&self, name: &str) -> Option<String> {
         params::cookie(&params::cookies(self.0.headers), name).map(str::to_owned)
     }
@@ -189,24 +207,34 @@ impl<'a> Response<'a> {
         }
     }
 
+    /// The status of the response the rule reads: the upstream's with `leg: upstream`, which a
+    /// filter may since have changed for the client, otherwise the client's.
     pub fn status(&self) -> u16 {
         self.status
     }
 
+    /// The first value. Header names compare without regard to case.
     pub fn header(&self, name: &str) -> Option<&'a str> {
         self.headers.first(name)
     }
 
+    /// Every value of the name, in order.
     pub fn header_values(&self, name: &'a str) -> impl Iterator<Item = &'a str> + use<'a> {
         self.headers.all(name)
     }
 
+    /// Every header as name and value, in order.
     pub fn headers(&self) -> impl Iterator<Item = (&'a str, &'a str)> + use<'a> {
         self.headers.iter()
     }
 }
 
-/// A filter's own answer to the client.
+/// A filter's own answer to the client, returned as the `Err` of a request stage. Nothing goes
+/// upstream; the response filters run on it, and the exchange is journaled as any other.
+///
+/// The body is held whole. For `HEAD`, give the body you would give `GET`: r7 sends its
+/// `Content-Length` and no body, unless the status the response filters leave is 204, 205 or
+/// 304, which have no length to send.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
     status: u16,
@@ -215,6 +243,10 @@ pub struct Answer {
 }
 
 impl Answer {
+    /// An answer with that status and no body.
+    ///
+    /// # Panics
+    /// With a status that is not from 200 to 599, which answers the request with 500.
     pub fn new(status: u16) -> Self {
         assert_final(status);
         Self {
@@ -229,7 +261,10 @@ impl Answer {
         Self::new(status).body(super::TEXT_PLAIN_UTF8, text.into())
     }
 
-    pub fn body(self, content_type: &str, body: impl Into<Vec<u8>>) -> Self {
+    /// Sets the body and its `Content-Type`, in place of any set before.
+    pub fn body(mut self, content_type: &str, body: impl Into<Vec<u8>>) -> Self {
+        self.headers
+            .retain(|(name, _)| !name.eq_ignore_ascii_case("content-type"));
         let mut answer = self.header("Content-Type", content_type);
         answer.body = body.into();
         answer
@@ -388,6 +423,8 @@ impl UpstreamRequest<'_> {
         self.0.upstream_uri = Some(crate::filters::encode_path(path));
     }
 
+    /// The first value of a header as the filters left it so far. Forwarding then sets `Host`
+    /// and the `X-Forwarded-*` headers, as the route says, which this does not show.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.0.headers.first(name)
     }
@@ -421,14 +458,17 @@ impl UpstreamRequest<'_> {
         self.0.query.get_first(name)
     }
 
+    /// Replaces every value of the query parameter. Give it decoded; r7 encodes it.
     pub fn set_query(&mut self, name: &str, value: &str) {
         self.0.query.set(name, value);
     }
 
+    /// Adds a value of the query parameter, after any it has. Give it decoded.
     pub fn add_query(&mut self, name: &str, value: &str) {
         self.0.query.add(name, value);
     }
 
+    /// Removes every value of the query parameter.
     pub fn remove_query(&mut self, name: &str) {
         self.0.query.remove(name);
     }
@@ -447,6 +487,7 @@ impl UpstreamRequest<'_> {
         params::set_cookie(&mut self.0.headers, name, value);
     }
 
+    /// Removes the cookie of that name from the `Cookie` header r7 sends.
     pub fn remove_cookie(&mut self, name: &str) {
         params::remove_cookie(&mut self.0.headers, name);
     }
@@ -457,6 +498,10 @@ pub struct ClientResponse<'a>(pub(super) &'a mut Exchange);
 common!(ClientResponse);
 
 impl ClientResponse<'_> {
+    /// The status as the response filters before this one left it: the upstream's, or that of
+    /// the answer that ended the exchange early, unless one of them set another. Filters after
+    /// this one can change it again; [`upstream_status`](Self::upstream_status) is the
+    /// upstream's own.
     pub fn status(&self) -> u16 {
         self.0.status
     }
@@ -478,6 +523,7 @@ impl ClientResponse<'_> {
         self.0.upstream_head.map(|(_, status)| status)
     }
 
+    /// The first value of a response header, with the changes of the filters before this one.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.0.response.first(name)
     }
@@ -556,6 +602,7 @@ pub struct Completed<'a> {
 }
 
 impl Completed<'_> {
+    /// The request as the client sent it.
     pub fn request(&self) -> Request<'_> {
         Request(RequestView {
             method: self.kept.method.as_str(),
@@ -585,10 +632,12 @@ impl Completed<'_> {
         &self.kept.route
     }
 
+    /// The exchange's id, as the journal has it.
     pub fn request_id(&self) -> &str {
         &self.kept.request_id
     }
 
+    /// What the earlier stages attached to the exchange, by type.
     pub fn attachments(&self) -> &http::Extensions {
         &self.kept.attachments
     }
@@ -614,6 +663,8 @@ impl Completed<'_> {
 type Stage<'a> = Pin<Box<dyn Future<Output = Result<(), Answer>> + Send + 'a>>;
 
 /// A [`Filter`] without its type.
+// r7's own, not part of the plug-in API
+#[doc(hidden)]
 pub trait AnyFilter: Send + Sync {
     fn name(&self) -> &'static str;
     fn on_client_request<'a>(&'a self, exchange: &'a mut ClientRequest<'_>) -> Stage<'a>;
@@ -666,6 +717,8 @@ fn at<F: Filter>(stage: &'static str) -> held::Call {
 }
 
 /// A [`Predicate`] without its type.
+// r7's own, not part of the plug-in API
+#[doc(hidden)]
 pub trait AnyPredicate: Send + Sync {
     fn test(&self, request: &Request<'_>) -> bool;
 }
@@ -681,6 +734,8 @@ impl<P: Predicate> AnyPredicate for P {
 }
 
 /// A [`ResponsePredicate`] without its type.
+// r7's own, not part of the plug-in API
+#[doc(hidden)]
 pub trait AnyResponsePredicate: Send + Sync {
     fn test(&self, response: &Response<'_>) -> bool;
 }
@@ -723,6 +778,8 @@ pub(crate) fn running<T: ?Sized + Send + Sync + 'static>(instance: &Instance) ->
         .ok_or_else(|| "an extension of another kind".to_owned())
 }
 
+/// Registers it, as the `r7` crate's `Gateway` does.
+#[doc(hidden)]
 pub fn filter<F: Filter>(to: &mut Extensions) {
     to.filters.push(FilterType {
         name: F::NAME,
@@ -735,6 +792,8 @@ pub fn filter<F: Filter>(to: &mut Extensions) {
     });
 }
 
+/// Registers it, as the `r7` crate's `Gateway` does.
+#[doc(hidden)]
 pub fn predicate<P: Predicate>(to: &mut Extensions) {
     to.predicates.push(PredicateType {
         name: P::NAME,
@@ -747,6 +806,8 @@ pub fn predicate<P: Predicate>(to: &mut Extensions) {
     });
 }
 
+/// Registers it, as the `r7` crate's `Gateway` does.
+#[doc(hidden)]
 pub fn response_predicate<P: ResponsePredicate>(to: &mut Extensions) {
     to.predicates.push(PredicateType {
         name: P::NAME,

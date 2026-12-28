@@ -33,6 +33,10 @@
 //!     Gateway::new().filter::<BlockToken>().run()
 //! }
 //! ```
+//!
+//! A plug-in crate is built into the published image by the builder image, without this
+//! program's `main`: see [the plug-in guide](https://r7.ethlo.com/extensibility/).
+#![warn(missing_docs)]
 
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -43,6 +47,7 @@ pub use http;
 use r7_core::check;
 use r7_core::extensions::Extensions;
 use r7_server::extension;
+#[doc(inline)]
 pub use r7_server::extension::{
     Answer, ClientRequest, ClientResponse, Completed, ComponentStatus, DeclarationLevel, Filter, Health, Predicate,
     Request, Response, ResponsePredicate, UpstreamOutcome, UpstreamRequest,
@@ -77,20 +82,24 @@ pub struct Gateway {
 }
 
 impl Gateway {
+    /// r7 with its own filters and predicates, and nothing else yet.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Makes the filter's `NAME` known to routes.yaml.
     pub fn filter<F: Filter>(&mut self) -> &mut Self {
         extension::filter::<F>(&mut self.extensions);
         self
     }
 
+    /// Makes the predicate's `NAME` known to routes.yaml, for a route's `match`.
     pub fn predicate<P: Predicate>(&mut self) -> &mut Self {
         extension::predicate::<P>(&mut self.extensions);
         self
     }
 
+    /// Makes the predicate's `NAME` known to the journal's `on_response` rules.
     pub fn response_predicate<P: ResponsePredicate>(&mut self) -> &mut Self {
         extension::response_predicate::<P>(&mut self.extensions);
         self

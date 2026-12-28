@@ -180,7 +180,7 @@ impl SimpleMetrics {
         self.interval.map_or(Duration::from_secs(1), |i| i.0)
     }
 
-    /// How many intervals the window holds: at most [`MAX_TICKS`] once validated.
+    /// How many intervals the window holds: at most 3600 once validated.
     pub fn ticks(&self) -> usize {
         let ticks = self.period().as_nanos().checked_div(self.interval().as_nanos());
         ticks.and_then(|t| usize::try_from(t).ok()).unwrap_or(1)

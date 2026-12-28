@@ -15,12 +15,16 @@ use crate::predicates::closest_within_five;
 /// Where a filter is declared: one instance for everything beneath it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DeclarationLevel {
+    /// Under `filters` at the top of routes.yaml: every route.
     Root,
+    /// In a group: every route of the group.
     Group,
+    /// In one route.
     Route,
 }
 
 impl DeclarationLevel {
+    /// The level in words, as r7's messages name it: "the root", "a group" or "a route".
     pub fn label(self) -> &'static str {
         match self {
             DeclarationLevel::Root => "the root",
