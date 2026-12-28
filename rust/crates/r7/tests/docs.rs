@@ -199,9 +199,24 @@ fn top_level(snippet: &Snippet) -> Result<Vec<(String, String)>, String> {
     let mut blocks: Vec<(String, String)> = Vec::new();
     let mut pending = String::new();
     for line in snippet.yaml.lines() {
-        // Document markers carry nothing of the mapping, and the completed file is one document
-        if line == "---" || line.starts_with("--- ") || line == "..." {
-            continue;
+        // Document markers carry nothing of the mapping, and the completed file is one document;
+        // a node on the marker's own line would be dropped with it, so that form is refused
+        if let Some(rest) = line.strip_prefix("---").or_else(|| line.strip_prefix("...")) {
+            let rest = rest.trim();
+            if rest.is_empty() || rest.starts_with('#') {
+                continue;
+            }
+            if line.starts_with("--- ") || line.starts_with("... ") {
+                return Err(format!(
+                    "{snippet}: put the mapping on the line after the document marker"
+                ));
+            }
+        }
+        // A flow mapping at the top is a mapping this check would not see into
+        if line.starts_with('{') {
+            return Err(format!(
+                "{snippet}: write the snippet in block style, or give it a title"
+            ));
         }
         let filler = line.trim().is_empty() || line.trim_start().starts_with('#');
         // An indentless sequence (`filters:` then `- SimpleMetrics` at column 0) belongs to
@@ -451,6 +466,15 @@ fn completes_a_route_fragment_and_keeps_a_whole_file() {
         yaml: "version: 1\n---\nroutes: []\n".into(),
     };
     assert!(routes_file(&two_documents).is_err());
+    for refused in ["--- {\"routez\": []}\n", "{\"routez\": []}\n"] {
+        let snippet = Snippet {
+            source: "t".into(),
+            line: 1,
+            title: None,
+            yaml: refused.into(),
+        };
+        assert!(routes_file(&snippet).is_err(), "{refused}");
+    }
     let root_only = Snippet {
         source: "t".into(),
         line: 1,
