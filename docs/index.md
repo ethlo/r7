@@ -51,7 +51,7 @@ docker run --rm -p 8888:8888 -p 127.0.0.1:18888:18888 \
   --env-file .env \
   -v "$PWD/routes.yaml:/app/config/routes.yaml:ro" \
   -v r7-journals:/journals \
-  ghcr.io/ethlo/r7:1.0.0-beta.3
+  ghcr.io/ethlo/r7:1.0.0-beta.4
 ```
 
 Requests to `http://localhost:8888/api/...` now reach your service on port 3000, and every one of
@@ -191,7 +191,7 @@ impl Filter for BlockToken {
 One command starts a plug-in with its tests, and two build and test the image:
 
 ```bash
-docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/plugins" ghcr.io/ethlo/r7-builder:1.0.0-beta.3 r7-build new tenant-gate
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/plugins" ghcr.io/ethlo/r7-builder:1.0.0-beta.4 r7-build new tenant-gate
 docker build --target test --output type=cacheonly .
 docker build -t my-r7 .
 ```
