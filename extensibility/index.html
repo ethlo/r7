@@ -846,6 +846,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#testing-a-plug-in" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Testing a plug-in
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#building-the-image" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1439,10 +1450,10 @@ built from the source on each change. A filter implements <code>Filter</code>, a
 </span><span id="True-11-6"><a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a><span class="w">    </span><span class="n">gateway</span><span class="p">.</span><span class="n">filter</span><span class="p">::</span><span class="o">&lt;</span><span class="n">BlockToken</span><span class="o">&gt;</span><span class="p">();</span>
 </span><span id="True-11-7"><a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a><span class="p">}</span>
 </span><span id="True-11-8"><a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a>
-</span><span id="True-11-9"><a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a><span class="k">struct</span><span class="w"> </span><span class="nc">BlockToken</span><span class="p">(</span><span class="n">BlockTokenConfig</span><span class="p">);</span>
+</span><span id="True-11-9"><a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a><span class="k">pub</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">BlockToken</span><span class="p">(</span><span class="n">BlockTokenConfig</span><span class="p">);</span>
 </span><span id="True-11-10"><a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a>
 </span><span id="True-11-11"><a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a><span class="cp">#[derive(Deserialize)]</span>
-</span><span id="True-11-12"><a id="__codelineno-11-12" name="__codelineno-11-12" href="#__codelineno-11-12"></a><span class="k">struct</span><span class="w"> </span><span class="nc">BlockTokenConfig</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-11-12"><a id="__codelineno-11-12" name="__codelineno-11-12" href="#__codelineno-11-12"></a><span class="k">pub</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">BlockTokenConfig</span><span class="w"> </span><span class="p">{</span>
 </span><span id="True-11-13"><a id="__codelineno-11-13" name="__codelineno-11-13" href="#__codelineno-11-13"></a><span class="w">    </span><span class="n">token_header</span><span class="p">:</span><span class="w"> </span><span class="nb">String</span><span class="p">,</span>
 </span><span id="True-11-14"><a id="__codelineno-11-14" name="__codelineno-11-14" href="#__codelineno-11-14"></a><span class="w">    </span><span class="n">blocked_token</span><span class="p">:</span><span class="w"> </span><span class="nb">String</span><span class="p">,</span>
 </span><span id="True-11-15"><a id="__codelineno-11-15" name="__codelineno-11-15" href="#__codelineno-11-15"></a><span class="p">}</span>
@@ -1517,25 +1528,54 @@ lasts, and again when it ends. Each such call is counted in <code>r7_extension_b
 author knows which are secrets. <code>summary()</code> is the line to show there instead.</p>
 <p>Log with <code>r7::tracing::warn!("…")</code>. <code>R7_LOG</code> sets what is logged: <code>info</code> unless set, or by crate as
 in <code>info,block_token=debug</code>.</p>
+<h3 id="testing-a-plug-in">Testing a plug-in</h3>
+<p><code>r7::testing</code> runs the gateway in the test's process, with your filters registered and a
+<code>routes.yaml</code> given as text, and sends it requests over HTTP. A test sees what a client gets,
+through the same checks, filter order and journal as production. Add it under
+<code>[dev-dependencies]</code>:</p>
+<div class="language-toml highlight"><span class="filename">Cargo.toml</span><pre><span></span><code><span id="True-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="k">[dev-dependencies]</span>
+</span><span id="True-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="n">r7</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">git</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://github.com/ethlo/r7"</span><span class="p">,</span><span class="w"> </span><span class="n">features</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"testing"</span><span class="p">]</span><span class="w"> </span><span class="p">}</span>
+</span></code></pre></div>
+<div class="language-rust highlight"><span class="filename">tests/block_token.rs</span><pre><span></span><code><span id="True-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="k">use</span><span class="w"> </span><span class="n">r7</span><span class="p">::</span><span class="n">testing</span><span class="p">::</span><span class="n">TestGateway</span><span class="p">;</span>
+</span><span id="True-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>
+</span><span id="True-15-3"><a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="cp">#[test]</span>
+</span><span id="True-15-4"><a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="k">fn</span><span class="w"> </span><span class="nf">the_blocked_token_is_refused</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-15-5"><a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a><span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">routes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="fm">format!</span><span class="p">(</span>
+</span><span id="True-15-6"><a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a><span class="w">        </span><span class="s">"routes:</span><span class="se">\n</span><span class="s">  - id: api</span><span class="se">\n</span><span class="s">    match:</span><span class="se">\n</span><span class="s">      - PathPrefix:</span><span class="se">\n</span><span class="s">          prefix: /</span><span class="se">\n</span><span class="s">    filters:</span><span class="se">\n</span><span class="s">      - BlockToken:</span><span class="se">\n</span><span class="s">          token_header: X-Key</span><span class="se">\n</span><span class="s">          blocked_token: stolen</span><span class="se">\n</span><span class="s">    upstream:</span><span class="se">\n</span><span class="s">      targets:</span><span class="se">\n</span><span class="s">        - url: {}</span><span class="se">\n</span><span class="s">"</span><span class="p">,</span>
+</span><span id="True-15-7"><a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a><span class="w">        </span><span class="n">TestGateway</span><span class="p">::</span><span class="n">upstream</span><span class="p">()</span>
+</span><span id="True-15-8"><a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a><span class="w">    </span><span class="p">);</span>
+</span><span id="True-15-9"><a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a><span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">gateway</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">TestGateway</span><span class="p">::</span><span class="n">new</span><span class="p">().</span><span class="n">filter</span><span class="p">::</span><span class="o">&lt;</span><span class="n">my_plugin</span><span class="p">::</span><span class="n">BlockToken</span><span class="o">&gt;</span><span class="p">().</span><span class="n">start</span><span class="p">(</span><span class="o">&amp;</span><span class="n">routes</span><span class="p">).</span><span class="n">expect</span><span class="p">(</span><span class="s">"routes.yaml"</span><span class="p">);</span>
+</span><span id="True-15-10"><a id="__codelineno-15-10" name="__codelineno-15-10" href="#__codelineno-15-10"></a><span class="w">    </span><span class="kd">let</span><span class="w"> </span><span class="n">request</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">r7</span><span class="p">::</span><span class="n">http</span><span class="p">::</span><span class="n">Request</span><span class="p">::</span><span class="n">get</span><span class="p">(</span><span class="s">"/"</span><span class="p">).</span><span class="n">header</span><span class="p">(</span><span class="s">"Host"</span><span class="p">,</span><span class="w"> </span><span class="s">"app.example.com"</span><span class="p">).</span><span class="n">header</span><span class="p">(</span><span class="s">"X-Key"</span><span class="p">,</span><span class="w"> </span><span class="s">"stolen"</span><span class="p">).</span><span class="n">body</span><span class="p">(</span><span class="nb">Vec</span><span class="p">::</span><span class="n">new</span><span class="p">()).</span><span class="n">unwrap</span><span class="p">();</span>
+</span><span id="True-15-11"><a id="__codelineno-15-11" name="__codelineno-15-11" href="#__codelineno-15-11"></a><span class="w">    </span><span class="fm">assert_eq!</span><span class="p">(</span><span class="n">gateway</span><span class="p">.</span><span class="n">request</span><span class="p">(</span><span class="n">request</span><span class="p">).</span><span class="n">status</span><span class="p">(),</span><span class="w"> </span><span class="mi">403</span><span class="p">);</span>
+</span><span id="True-15-12"><a id="__codelineno-15-12" name="__codelineno-15-12" href="#__codelineno-15-12"></a><span class="p">}</span>
+</span></code></pre></div>
+<p><code>start</code> returns what <code>--validate-only</code> would print when the routes are refused, so a test can
+check an <code>Err</code> from <code>new</code> with its line. <code>TestGateway::upstream()</code> answers with the request head it
+got, which shows what <code>on_upstream_request</code> changed, and <code>journal()</code> stops the gateway and returns
+its record as the tailer's JSON lines. A test binary registers one set of filters and predicates,
+as the gateway does. Run the tests against the r7 the builder compiles with a <code>test</code> stage, as the
+example's Dockerfile has it: <code>docker build --target test .</code> runs <code>r7-build test</code>, which tests each
+plug-in that <code>plugins.toml</code> lists by <code>path</code>. Each joins r7's workspace for its run, so a plug-in
+there is one crate, without a <code>[workspace]</code> of its own.</p>
 <h3 id="building-the-image">Building the image</h3>
 <p>List the crates in <code>plugins.toml</code>, each as Cargo's <code>[dependencies]</code> names one:</p>
-<div class="language-toml highlight"><span class="filename">plugins.toml</span><pre><span></span><code><span id="True-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="n">block-token</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"block-token"</span><span class="w"> </span><span class="p">}</span>
-</span><span id="True-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="n">geo</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">git</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://github.com/you/r7-geo"</span><span class="p">,</span><span class="w"> </span><span class="n">tag</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"1.2.0"</span><span class="w"> </span><span class="p">}</span>
+<div class="language-toml highlight"><span class="filename">plugins.toml</span><pre><span></span><code><span id="True-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="n">block-token</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"block-token"</span><span class="w"> </span><span class="p">}</span>
+</span><span id="True-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="n">geo</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">git</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://github.com/you/r7-geo"</span><span class="p">,</span><span class="w"> </span><span class="n">tag</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"1.2.0"</span><span class="w"> </span><span class="p">}</span>
 </span></code></pre></div>
 <p>Beside it, a Dockerfile that builds them into r7 and puts the result in the published
 image:</p>
-<div class="language-dockerfile highlight"><span class="filename">Dockerfile</span><pre><span></span><code><span id="True-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7-builder:main</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">build</span>
-</span><span id="True-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="k">COPY</span><span class="w"> </span>.<span class="w"> </span>/plugins
-</span><span id="True-15-3"><a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="k">RUN</span><span class="w"> </span>r7-build
-</span><span id="True-15-4"><a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a>
-</span><span id="True-15-5"><a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7:main</span>
-</span><span id="True-15-6"><a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>build<span class="w"> </span>/out/r7<span class="w"> </span>/app/r7
+<div class="language-dockerfile highlight"><span class="filename">Dockerfile</span><pre><span></span><code><span id="True-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7-builder:main</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">build</span>
+</span><span id="True-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="k">COPY</span><span class="w"> </span>.<span class="w"> </span>/plugins
+</span><span id="True-17-3"><a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="k">RUN</span><span class="w"> </span>r7-build
+</span><span id="True-17-4"><a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a>
+</span><span id="True-17-5"><a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7:main</span>
+</span><span id="True-17-6"><a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>build<span class="w"> </span>/out/r7<span class="w"> </span>/app/r7
 </span></code></pre></div>
 <p><code>docker build -t my-r7 .</code> makes an image that runs as the published one does, <code>tail</code> included, with the names
 <code>BlockToken</code> and whatever <code>geo</code> registers known to <code>routes.yaml</code>. Check a <code>routes.yaml</code> with it as with the published
 image; without a <code>server.yaml</code>, r7 needs <a href="../config/#journal-redaction-storagejournal_security"><code>R7_FINGERPRINT_KEY</code></a>
 for that too:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="True-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/config:/app/config:ro"</span><span class="w"> </span>-e<span class="w"> </span>R7_FINGERPRINT_KEY<span class="w"> </span>my-r7<span class="w"> </span>--validate-only
+<div class="language-bash highlight"><pre><span></span><code><span id="True-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/config:/app/config:ro"</span><span class="w"> </span>-e<span class="w"> </span>R7_FINGERPRINT_KEY<span class="w"> </span>my-r7<span class="w"> </span>--validate-only
 </span></code></pre></div>
 <p>An error names the file and line, also for a setting your plug-in's <code>new</code> refused. Use one version for both images. A
 complete example is in

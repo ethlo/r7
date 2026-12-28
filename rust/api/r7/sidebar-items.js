@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["DeclarationLevel","Health","UpstreamOutcome"],"struct":["Allocator","Answer","ClientRequest","ClientResponse","Completed","ComponentStatus","Gateway","Request","Response","UpstreamRequest"],"trait":["Filter","Predicate","ResponsePredicate"]};
+window.SIDEBAR_ITEMS = {"enum":["DeclarationLevel","Health","UpstreamOutcome"],"mod":["testing"],"struct":["Allocator","Answer","ClientRequest","ClientResponse","Completed","ComponentStatus","Gateway","Request","Response","UpstreamRequest"],"trait":["Filter","Predicate","ResponsePredicate"]};

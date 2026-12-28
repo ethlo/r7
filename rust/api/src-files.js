@@ -1,2 +1,2 @@
-createSrcSidebar('[["r7",["",[],["lib.rs"]]]]');
-//{"start":19,"fragment_lengths":[25]}
+createSrcSidebar('[["r7",["",[],["lib.rs","testing.rs"]]]]');
+//{"start":19,"fragment_lengths":[38]}
