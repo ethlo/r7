@@ -25,7 +25,8 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install
 
-      # The r7 crate is what a plug-in depends on; a broken link or a missing comment fails here
+      # The r7 crate is what a plug-in depends on; a missing comment fails here, and Rust CI checks
+      # the links in the crates that define what it re-exports
       - name: Build the reference
         env:
           RUSTDOCFLAGS: -D warnings
