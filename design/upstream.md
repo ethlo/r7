@@ -58,7 +58,8 @@ When an upstream body fails part-way, the server aborts the client connection
 - **Bounded waiting.** Per target, `max_connections_per_target` requests are in flight and
   `max_queue_size` wait; past that the answer is 503. `max_request_time` bounds the exchange
   up to the response head, pool wait included, enforced by one sweeper thread that closes
-  overdue connections; the response body is bounded only by the read timeout. Idle pooled connections expire after `ttl`.
+  overdue connections; the response body is bounded only by the read timeout. An idle pooled
+  connection is closed once it has waited for `ttl`.
 - **https upstreams** use `SSLSocket` from the JVM's default `SSLContext`, with SNI, and
   verify the certificate chain and the host name.
 - **HTTP/2 to HTTP/1.1.** The client side can be h2c (`http.enable_http2`, off by default);
