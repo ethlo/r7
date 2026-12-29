@@ -27,24 +27,43 @@ fn is_sample(line: &str) -> bool {
     if line.starts_with("# HELP ") || line.starts_with("# TYPE ") {
         return true;
     }
-    let name = line.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
-    let mut rest = &line[name.unwrap_or(line.len())..];
-    if let Some(labels) = rest.strip_prefix('{') {
-        let mut quoted = false;
-        let mut chars = labels.char_indices();
-        let end = loop {
-            match chars.next() {
-                Some((_, '\\')) if quoted => match chars.next() {
-                    Some((_, 'n' | '"' | '\\')) => {}
-                    _ => return false,
+    /// What is after a name at the start of `text`, if there is one
+    fn after_name(text: &str) -> Option<&str> {
+        let end = text
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(text.len());
+        (end > 0 && !text.starts_with(|c: char| c.is_ascii_digit())).then(|| &text[end..])
+    }
+    /// What is after `name="value"`
+    fn after_label(text: &str) -> Option<&str> {
+        let value = after_name(text)?.strip_prefix("=\"")?;
+        let mut chars = value.char_indices();
+        loop {
+            match chars.next()? {
+                (_, '\\') => {
+                    chars.next().filter(|(_, c)| matches!(c, 'n' | '"' | '\\'))?;
+                }
+                (at, '"') => return Some(&value[at + 1..]),
+                _ => {}
+            }
+        }
+    }
+    let Some(mut rest) = after_name(line) else {
+        return false;
+    };
+    if let Some(mut labels) = rest.strip_prefix('{') {
+        rest = loop {
+            let Some(after) = after_label(labels) else {
+                return false;
+            };
+            match after.strip_prefix(',') {
+                Some(next) => labels = next,
+                None => match after.strip_prefix('}') {
+                    Some(after) => break after,
+                    None => return false,
                 },
-                Some((_, '"')) => quoted = !quoted,
-                Some((at, '}')) if !quoted => break at,
-                Some(_) => {}
-                None => return false,
             }
         };
-        rest = &labels[end + 1..];
     }
     rest.strip_prefix(' ').is_some_and(|value| value.parse::<f64>().is_ok())
 }
@@ -59,7 +78,10 @@ pub fn management(data: &[u8]) {
     let served = gateway::served();
     if !traffic.is_empty() {
         gateway::request(traffic);
-        served.report.render();
+        // A panic in it is caught, and seen only on a thread of the gateway's name
+        let render = std::thread::Builder::new().name(gateway::GATEWAY_THREADS.to_owned());
+        let rendering = render.spawn(|| served.report.render()).expect("a thread");
+        rendering.join().expect("rendered");
     }
     let answer = gateway::ask(served.management, sent);
     let (asked, whole) = requests(sent);
@@ -106,5 +128,31 @@ pub fn management(data: &[u8]) {
     let metrics = own("/metrics", "*/*");
     if let Some(line) = metrics.lines().find(|line| !is_sample(line)) {
         panic!("not a sample: {line:?}");
+    }
+}
+
+#[test]
+fn a_sample_is_told_from_what_is_none() {
+    for good in [
+        "m 1",
+        "m_2 0.5",
+        "m{a=\"b\"} 1",
+        "m{a=\"\\\"}\",b=\"\"} +Inf",
+        "# TYPE m gauge",
+    ] {
+        assert!(is_sample(good), "{good}");
+    }
+    for bad in [
+        "",
+        " 1",
+        "1 2",
+        "m",
+        "m{a=b} 1",
+        "m{a=\"b\"",
+        "m{a=\"b\"b=\"c\"} 1",
+        "m{a=\"\\x\"} 1",
+        "m x",
+    ] {
+        assert!(!is_sample(bad), "{bad}");
     }
 }

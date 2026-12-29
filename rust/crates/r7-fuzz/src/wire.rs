@@ -125,29 +125,40 @@ impl<'a> Reader<'a> {
 
     /// The body as the fields frame it; `None` when they do not say.
     fn body(&mut self, message: &mut Message) -> Read<bool> {
-        let codings: Vec<&[u8]> = message.all("transfer-encoding").collect();
-        let lengths: Vec<&[u8]> = message.all("content-length").collect();
-        match (&codings[..], &lengths[..]) {
-            ([], []) => Ok(false),
-            ([coding], []) if coding.eq_ignore_ascii_case(b"chunked") => {
+        match framing(message)? {
+            Framing::None => return Ok(false),
+            Framing::Chunked => {
                 message.body = self.chunks()?;
                 message.trailers = self.fields()?;
-                Ok(true)
             }
-            ([], [length]) => {
-                if length.is_empty() || length.len() > 18 || !length.iter().all(u8::is_ascii_digit) {
-                    return Err(Malformed("a Content-Length"));
-                }
-                let length = std::str::from_utf8(length)
-                    .ok()
-                    .and_then(|l| l.parse().ok())
-                    .unwrap_or(usize::MAX);
-                message.body = self.take(length)?.to_vec();
-                Ok(true)
-            }
-            (_, []) => Err(Malformed("a Transfer-Encoding that is not one chunked")),
-            _ => Err(Malformed("more than one framing")),
+            Framing::Length(length) => message.body = self.take(length)?.to_vec(),
         }
+        Ok(true)
+    }
+}
+
+enum Framing {
+    None,
+    Chunked,
+    Length(usize),
+}
+
+/// How the fields frame a body, if they do.
+fn framing(message: &Message) -> Read<Framing> {
+    let codings: Vec<&[u8]> = message.all("transfer-encoding").collect();
+    let lengths: Vec<&[u8]> = message.all("content-length").collect();
+    match (&codings[..], &lengths[..]) {
+        ([], []) => Ok(Framing::None),
+        ([coding], []) if coding.eq_ignore_ascii_case(b"chunked") => Ok(Framing::Chunked),
+        ([], [length]) => {
+            if length.is_empty() || length.len() > 18 || !length.iter().all(u8::is_ascii_digit) {
+                return Err(Malformed("a Content-Length"));
+            }
+            let length = std::str::from_utf8(length).ok().and_then(|l| l.parse().ok());
+            Ok(Framing::Length(length.unwrap_or(usize::MAX)))
+        }
+        (_, []) => Err(Malformed("a Transfer-Encoding that is not one chunked")),
+        _ => Err(Malformed("more than one framing")),
     }
 }
 
@@ -209,11 +220,8 @@ pub fn response(bytes: &[u8], method: &str, closed: bool) -> Read<(Message, usiz
     if message.line[0] != "HTTP/1.1" || message.line[1].len() != 3 || !(100..1000).contains(&status) {
         return Err(Malformed("a status line"));
     }
-    let framed = message.all("transfer-encoding").count() + message.all("content-length").count();
-    if framed > 1 {
-        return Err(Malformed("more than one framing"));
-    }
-    if framed > 0 && matches!(status, 100..=199 | 204) {
+    let framed = framing(&message)?;
+    if !matches!(framed, Framing::None) && matches!(status, 100..=199 | 204) {
         return Err(Malformed("a length where there can be no body (RFC 9110 section 8.6)"));
     }
     if method == "HEAD" || matches!(status, 100..=199 | 204 | 304) {
@@ -226,6 +234,9 @@ pub fn response(bytes: &[u8], method: &str, closed: bool) -> Read<(Message, usiz
         message.until_close = true;
         message.body = bytes[reader.at..].to_vec();
         reader.at = bytes.len();
+    }
+    if status == 205 && !message.body.is_empty() {
+        return Err(Malformed("a body in a 205 (RFC 9110 section 15.3.6)"));
     }
     Ok((message, reader.at))
 }

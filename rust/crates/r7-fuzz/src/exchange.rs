@@ -49,17 +49,16 @@ storage:
 const CANARY: &str = "/echo/canary-";
 const CANARY_HOST: &str = "canary.example.com";
 
-/// A route that takes any path, or what is no path: last, and for a host of its own
+/// A route that takes any path, or what is no path: first, so that everything for its host is its own
 const ANY: &str = "
   - id: any
     match:
       - Host: { hosts: [any.example.com] }
     upstream:
       targets:
-        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}/any
-";
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}/any";
 
-/// The routes of compat/http, and [`ANY`], with everything journaled whole: a route's own `journal` left out.
+/// The routes of compat/http, and [`ANY`] before them, with everything journaled whole: a route's own `journal` left out.
 fn routes() -> String {
     let text = std::fs::read_to_string(compat_http().join("routes.yaml")).expect("routes.yaml");
     let mut out = String::with_capacity(text.len());
@@ -72,10 +71,13 @@ fn routes() -> String {
         skipping = line == "    journal:";
         if !skipping {
             out.push_str(line);
+            if line == "routes:" {
+                out.push_str(ANY);
+            }
             out.push('\n');
         }
     }
-    out.push_str(ANY);
+    assert!(out.contains(ANY), "no routes in compat/http's routes.yaml");
     out
 }
 
@@ -145,6 +147,7 @@ impl Harness {
             .name(crate::gateway::GATEWAY_THREADS.to_owned())
             .spawn(move || {
                 let tokio = tokio::runtime::Builder::new_current_thread()
+                    .thread_name(crate::gateway::GATEWAY_THREADS)
                     .enable_all()
                     .build()
                     .expect("a runtime");
@@ -491,16 +494,20 @@ fn compare(
     seen: &[Message],
     journaled: &[Exchange],
 ) -> Result<(), String> {
-    // Written as they end, and one whose client is not sent the upstream's body ends after its answer
-    let mut entries: Vec<&Exchange> = journaled.iter().collect();
-    entries.sort_by_key(|e| e.end.as_ref().map_or(i64::MAX, |end| end.client_start));
-    let mut entries = entries.into_iter();
+    let mut entries: VecDeque<&Exchange> = journaled.iter().collect();
     let mut seen = seen.iter();
     for (request, answer) in asked.iter().zip(answered) {
-        if is_unjournaled(answer) {
+        // Written as they end, and one whose client is not sent the upstream's body ends after its
+        // answer: so not always in the order they were asked in
+        let own = entries.iter().position(|e| {
+            let [method, target, _] = line_of(&e.client_request);
+            let status = e.end.as_ref().map(|end| end.status);
+            method == request.line[0] && path(&target) == path(&request.line[1]) && status == Some(answer.status())
+        });
+        if own.is_none() && is_unjournaled(answer) {
             continue;
         }
-        let Some(entry) = entries.next() else {
+        let Some(entry) = entries.remove(own.unwrap_or(0)) else {
             return Err(format!(
                 "not in the journal: {:?}, answered {:?}",
                 request.line, answer.line
@@ -567,7 +574,7 @@ fn compare(
             }
         }
     }
-    let unanswered = entries.count();
+    let unanswered = entries.len();
     if unanswered > usize::from(cut) {
         return Err(format!(
             "{unanswered} exchanges in the journal that nobody was answered"
