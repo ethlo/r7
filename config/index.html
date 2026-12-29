@@ -3053,7 +3053,7 @@
 </tbody>
 </table>
 <h4 id="setrequestheader">SetRequestHeader</h4>
-<p>Sets an HTTP header before forwarding the request upstream, in place of any the client sent under that name. A name with <code>_</code> for <code>-</code> (<code>X_Tenant</code> for <code>X-Tenant</code>) is the same header here, as it is to backends that read headers from a CGI-style environment.</p>
+<p>Replaces an existing HTTP header before forwarding the request upstream.</p>
 <table>
 <thead>
 <tr>
@@ -3131,7 +3131,8 @@
 </tbody>
 </table>
 <h4 id="removerequestheader">RemoveRequestHeader</h4>
-<p>Deletes a specified HTTP header from the client request before it is forwarded, also where its name is spelled with <code>_</code> for <code>-</code>.</p>
+<p>Deletes a specified HTTP header from the client request before it is forwarded.</p>
+<p><code>SetRequestHeader</code> and <code>RemoveRequestHeader</code> act on exactly the name you write, in any case: <code>X-Tenant</code> and <code>X_Tenant</code> are two headers. Some backends, mostly CGI and WSGI ones, read both as <code>HTTP_X_TENANT</code>. In front of one of those, remove the <code>X_Tenant</code> spelling as well.</p>
 <table>
 <thead>
 <tr>
@@ -3146,7 +3147,7 @@
 <td><code>name</code></td>
 <td>String</td>
 <td>Yes</td>
-<td>The name of the header to remove.</td>
+<td>The exact name of the header to remove.</td>
 </tr>
 </tbody>
 </table>
