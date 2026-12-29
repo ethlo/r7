@@ -154,7 +154,10 @@ them.
 
 **Segment Sequence** is a counter, not a clock. It MUST increase by one per segment within
 a shard, and MUST NOT be derived from wall-clock time, which can step backwards under NTP
-correction, VM migration or manual adjustment.
+correction, VM migration or manual adjustment. Only where a shard starts to count is free: a
+writer that finds neither segments nor a high-water mark for the shard SHOULD start at a random
+number, so as not to repeat those an earlier writer of the directory used, which consumers may
+still have checkpoints for.
 
 **Created** is wall-clock deliberately: it names a point in time that has to survive a
 restart and mean something to a human reading a file name. Durations and ordering within a
