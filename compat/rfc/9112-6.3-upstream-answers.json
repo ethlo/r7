@@ -6,11 +6,8 @@
       "level": "must",
       "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n\r\n",
       "upstream": "HTTP/1.1 200 OK\r\nX-A : b\r\nContent-Length: 2\r\n\r\nok",
-      "status": 200,
-      "answer_has": [
-        "x-a: b"
-      ],
-      "deviation": "answered 502 instead: nothing can take it for another field then"
+      "status": 502,
+      "deviation": "a gateway removes the whitespace; r7 answers 502, and nothing can take it for another field then"
     },
     {
       "name": "a folded field, which may also become one line",
@@ -76,30 +73,58 @@
       "status": 200
     },
     {
-      "name": "304 with a length has no body",
+      "name": "304 with a length has no body, and the next one follows its head",
       "level": "must",
-      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\nIf-None-Match: \"a\"\r\n\r\n",
-      "upstream": "HTTP/1.1 304 Not Modified\r\nETag: \"a\"\r\nContent-Length: 5\r\n\r\n",
-      "status": 304
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\nIf-None-Match: \"a\"\r\n\r\nGET /next HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": [
+        "HTTP/1.1 304 Not Modified\r\nETag: \"a\"\r\nContent-Length: 5\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nnext"
+      ],
+      "status": [
+        304,
+        200
+      ],
+      "bodies": [
+        "",
+        "next"
+      ],
+      "upstream_connections": 1
     },
     {
-      "name": "an answer to HEAD has no body, whatever its framing",
+      "name": "an answer to HEAD has no body, whatever its framing, and the next one follows its head",
       "level": "must",
-      "request": "HEAD /x HTTP/1.1\r\nHost: a.example\r\n\r\n",
-      "upstream": "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",
-      "status": 200
+      "request": "HEAD /x HTTP/1.1\r\nHost: a.example\r\n\r\nGET /next HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": [
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nnext"
+      ],
+      "status": [
+        200,
+        200
+      ],
+      "bodies": [
+        "",
+        "next"
+      ],
+      "upstream_connections": 1
     },
     {
       "name": "data after the answer is not the next answer",
       "level": "must",
       "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n\r\nGET /second HTTP/1.1\r\nHost: a.example\r\n\r\n",
-      "upstream": "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nokHTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nEVIL",
-      "status": 200,
-      "answers": 2,
-      "upstream_requests": 2,
-      "answer_lacks": [
-        "EVIL"
-      ]
+      "upstream": [
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nokHTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nEVIL",
+        "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nnext"
+      ],
+      "status": [
+        200,
+        200
+      ],
+      "bodies": [
+        "ok",
+        "next"
+      ],
+      "upstream_requests": 2
     }
   ]
 }

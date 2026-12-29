@@ -26,12 +26,15 @@ struct Case {
     name: String,
     level: Level,
     request: String,
-    /// The upstream's answer to every request, a plain 200 unless given
-    upstream: Option<String>,
-    /// The status of the answer, of each when there are more
-    status: u16,
-    #[serde(default = "one")]
-    answers: usize,
+    /// The upstream's answer to every request or to each in turn, a plain 200 unless given
+    upstream: Option<Each<String>>,
+    /// The status of the answer, or of each in turn
+    status: Each<u16>,
+    /// The body of each answer
+    bodies: Option<Vec<String>>,
+    /// Whether the connection ends after the last answer
+    #[serde(default)]
+    closes: bool,
     /// Lines the upstream request has, and texts it has nowhere
     #[serde(default)]
     upstream_has: Vec<String>,
@@ -45,8 +48,25 @@ struct Case {
     upstream_connections: Option<usize>,
     /// How many requests reached the upstream whole, once the client has heard nothing for a while
     upstream_requests: Option<usize>,
-    /// Why r7 does otherwise on purpose: the case must not hold then
-    deviation: Option<String>,
+    /// What the RFC asks and why r7 does otherwise on purpose: the case says what r7 does
+    #[serde(rename = "deviation")]
+    _deviation: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Each<T> {
+    One(T),
+    Many(Vec<T>),
+}
+
+impl<T> Each<T> {
+    fn all(&self) -> &[T] {
+        match self {
+            Each::One(one) => std::slice::from_ref(one),
+            Each::Many(many) => many,
+        }
+    }
 }
 
 #[derive(Deserialize, Debug, Clone, Copy)]
@@ -55,10 +75,6 @@ enum Level {
     Must,
     Should,
     May,
-}
-
-fn one() -> usize {
-    1
 }
 
 /// One character per byte, both ways.
@@ -74,7 +90,8 @@ fn text(bytes: &[u8]) -> String {
 
 #[derive(Default)]
 struct Seen {
-    answer: Vec<u8>,
+    /// What to answer each request with, the last to all that follow
+    answers: Vec<Vec<u8>>,
     requests: Vec<String>,
     connections: usize,
 }
@@ -93,8 +110,9 @@ fn upstream(seen: Arc<Mutex<Seen>>) -> SocketAddr {
                 while let Some(head) = request(&mut stream, &mut unread) {
                     let answer = {
                         let mut seen = seen.lock().unwrap();
+                        let at = seen.requests.len().min(seen.answers.len() - 1);
                         seen.requests.push(head);
-                        seen.answer.clone()
+                        seen.answers[at].clone()
                     };
                     if stream.write_all(&answer).is_err() {
                         return;
@@ -145,53 +163,120 @@ fn read_more(stream: &mut TcpStream, into: &mut Vec<u8>) -> Option<()> {
     }
 }
 
-fn statuses_of(answer: &[u8]) -> Vec<u16> {
-    text(answer)
-        .split("HTTP/1.1 ")
-        .skip(1)
-        .filter_map(|a| a.get(..3)?.parse().ok())
-        .collect()
+struct Answer {
+    status: u16,
+    head: String,
+    body: String,
 }
 
-/// The statuses answered and the first head, until there are as many as the case expects or the client gives up.
-fn send(gateway: SocketAddr, case: &Case) -> (Vec<u16>, String) {
+/// The next answer, to a request with this method; `None` when it does not come whole.
+fn answer(client: &mut TcpStream, unread: &mut Vec<u8>, method: &str) -> Option<Answer> {
+    let end = read_until(client, unread, b"\r\n\r\n")?;
+    let head = text(&unread[..end - 4]);
+    unread.drain(..end);
+    let status = head.strip_prefix("HTTP/1.")?.get(2..5)?.parse().ok()?;
+    let field = |name: &str| {
+        head.split("\r\n")
+            .skip(1)
+            .filter_map(|line| line.split_once(':'))
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.trim().to_ascii_lowercase())
+    };
+    let mut body = Vec::new();
+    if status < 200 || matches!(status, 204 | 304) || method == "HEAD" {
+        // Ends with its head
+    } else if field("Transfer-Encoding").is_some_and(|coding| coding == "chunked") {
+        loop {
+            let end = read_until(client, unread, b"\r\n")?;
+            let size = usize::from_str_radix(&text(&unread[..end - 2]), 16).ok()?;
+            unread.drain(..end);
+            let chunk = take(client, unread, size + 2)?;
+            body.extend_from_slice(&chunk[..size]);
+            if size == 0 {
+                break;
+            }
+        }
+    } else if let Some(length) = field("Content-Length") {
+        body = take(client, unread, length.parse().ok()?)?;
+    } else {
+        while read_more(client, unread).is_some() {}
+        body.append(unread);
+    }
+    Some(Answer {
+        status,
+        head,
+        body: text(&body),
+    })
+}
+
+fn take(stream: &mut TcpStream, unread: &mut Vec<u8>, length: usize) -> Option<Vec<u8>> {
+    while unread.len() < length {
+        read_more(stream, unread)?;
+    }
+    Some(unread.drain(..length).collect())
+}
+
+/// Whether the other side ends the connection, with nothing more sent on it.
+fn ends(client: &mut TcpStream) -> bool {
+    match client.read(&mut [0]) {
+        Ok(n) => n == 0,
+        Err(e) => e.kind() == std::io::ErrorKind::ConnectionReset,
+    }
+}
+
+/// The answers, as many as the case expects or until one does not come, and what else is wrong.
+fn send(gateway: SocketAddr, case: &Case) -> (Vec<Answer>, Vec<String>) {
     let mut client = TcpStream::connect(gateway).expect("connected");
     client
         .set_read_timeout(Some(Duration::from_secs(5)))
         .expect("a timeout");
     client.write_all(&bytes(&case.request)).expect("sent");
-    let mut answer = Vec::new();
-    let mut statuses = Vec::new();
-    while statuses.len() < case.answers || !text(&answer).contains("\r\n\r\n") {
-        if read_more(&mut client, &mut answer).is_none() {
-            break;
+    let mut methods = case
+        .request
+        .split("\r\n")
+        .filter_map(|line| line.strip_suffix(" HTTP/1.1")?.split(' ').next());
+    let mut unread = Vec::new();
+    let mut answers = Vec::new();
+    for _ in case.status.all() {
+        match answer(&mut client, &mut unread, methods.next().unwrap_or("")) {
+            Some(answer) => answers.push(answer),
+            None => break,
         }
-        statuses = statuses_of(&answer);
+    }
+    let mut problems = Vec::new();
+    if case.closes && unread.is_empty() && !ends(&mut client) {
+        problems.push("the connection stays open, or more came on it".to_owned());
     }
     if case.upstream_requests.is_some() {
         client
             .set_read_timeout(Some(Duration::from_millis(200)))
             .expect("a timeout");
-        while read_more(&mut client, &mut answer).is_some() {}
-        statuses = statuses_of(&answer);
+        while read_more(&mut client, &mut unread).is_some() {}
     }
-    let answer = text(&answer);
-    let head = answer.split_once("\r\n\r\n").map_or("", |(head, _)| head);
-    (statuses, head.to_owned())
+    if !unread.is_empty() {
+        problems.push(format!("more came after the answers: {:?}", text(&unread)));
+    }
+    (answers, problems)
 }
 
 /// What of the case does not hold.
-fn problems(case: &Case, statuses: &[u16], answer: &str, seen: &Seen) -> Vec<String> {
+fn problems(case: &Case, answers: &[Answer], seen: &Seen) -> Vec<String> {
     let mut problems = Vec::new();
-    if statuses != vec![case.status; case.answers] {
-        problems.push(format!(
-            "answered {statuses:?}, expected {} x {}",
-            case.status, case.answers
-        ));
+    let expected = case.status.all();
+    let statuses: Vec<u16> = answers.iter().map(|a| a.status).collect();
+    if statuses != expected {
+        problems.push(format!("answered {statuses:?}, expected {expected:?}"));
     }
-    if matches!(case.status, 400 | 404) && !seen.requests.is_empty() {
+    if let Some(expected) = &case.bodies {
+        let bodies: Vec<&str> = answers.iter().map(|a| a.body.as_str()).collect();
+        if bodies != *expected {
+            problems.push(format!("answered the bodies {bodies:?}, expected {expected:?}"));
+        }
+    }
+    if expected.iter().all(|status| matches!(status, 400 | 404)) && !seen.requests.is_empty() {
         problems.push(format!("reached the upstream: {:?}", seen.requests));
     }
+    let answer = answers.first().map_or("", |a| a.head.as_str());
     let request = seen.requests.first().map_or("", String::as_str);
     for (what, head, has, lacks) in [
         ("upstream request", request, &case.upstream_has, &case.upstream_lacks),
@@ -277,23 +362,24 @@ fn rfc_cases() {
         for case in &section.cases {
             // A gateway and an upstream each, so that no connection of another case is left over
             let seen = Arc::new(Mutex::new(Seen {
-                answer: bytes(case.upstream.as_deref().unwrap_or(OK)),
+                answers: match &case.upstream {
+                    Some(answers) => answers.all().iter().map(|a| bytes(a)).collect(),
+                    None => vec![bytes(OK)],
+                },
                 ..Seen::default()
             }));
             let upstream = upstream(seen.clone());
             let gateway = gateway(&routes.replace("{upstream}", &upstream.to_string()));
-            let (statuses, answer) = send(gateway, case);
-            let problems = problems(case, &statuses, &answer, &seen.lock().unwrap());
+            let (answers, mut wrong) = send(gateway, case);
+            wrong.extend(problems(case, &answers, &seen.lock().unwrap()));
             let name = format!(
                 "{}: {} ({:?})",
                 file.file_name().unwrap().display(),
                 case.name,
                 case.level
             );
-            match (&case.deviation, problems.is_empty()) {
-                (None, true) | (Some(_), false) => {}
-                (None, false) => failures.push(format!("{name}\n  {}\n  {}", problems.join("\n  "), section.rule)),
-                (Some(why), true) => failures.push(format!("{name}\n  holds now, though it says: {why}")),
+            if !wrong.is_empty() {
+                failures.push(format!("{name}\n  {}\n  {}", wrong.join("\n  "), section.rule));
             }
         }
     }

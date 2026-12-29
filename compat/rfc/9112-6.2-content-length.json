@@ -51,8 +51,10 @@
       "name": "on GET, and the next request starts after it",
       "level": "must",
       "request": "GET /x HTTP/1.1\r\nHost: a.example\r\nContent-Length: 3\r\n\r\nabcGET /smuggled HTTP/1.1\r\nHost: a.example\r\n\r\n",
-      "status": 200,
-      "answers": 2,
+      "status": [
+        200,
+        200
+      ],
       "upstream_requests": 2,
       "upstream_has": [
         "content-length: 3"

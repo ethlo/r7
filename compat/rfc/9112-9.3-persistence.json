@@ -5,15 +5,36 @@
       "name": "close in the third of four",
       "level": "must",
       "request": "GET /1 HTTP/1.1\r\nHost: a.example\r\n\r\nGET /2 HTTP/1.1\r\nHost: a.example\r\n\r\nGET /3 HTTP/1.1\r\nHost: a.example\r\nConnection: close\r\n\r\nGET /4 HTTP/1.1\r\nHost: a.example\r\n\r\n",
-      "status": 200,
-      "answers": 3,
+      "upstream": [
+        "HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n1",
+        "HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n2",
+        "HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n3"
+      ],
+      "status": [
+        200,
+        200,
+        200
+      ],
+      "bodies": [
+        "1",
+        "2",
+        "3"
+      ],
+      "closes": true,
       "upstream_requests": 3
     },
     {
       "name": "close in any case, in a list",
       "level": "must",
       "request": "GET /1 HTTP/1.1\r\nHost: a.example\r\nConnection: foo, CLOSE\r\n\r\nGET /2 HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": [
+        "HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n1"
+      ],
       "status": 200,
+      "bodies": [
+        "1"
+      ],
+      "closes": true,
       "upstream_requests": 1
     }
   ]

@@ -107,16 +107,20 @@
       "name": "refused, the connection is not used again",
       "level": "may",
       "request": "GET /x HTTP/1.1\r\nHost: only.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\nGET /next HTTP/1.1\r\nHost: only.example\r\n\r\n",
-      "status": 200,
-      "answers": 2,
+      "status": [
+        200,
+        200
+      ],
       "upstream_connections": 2
     },
     {
       "name": "never asked, the connection is used again",
       "level": "may",
       "request": "GET /next HTTP/1.1\r\nHost: only.example\r\n\r\nGET /next HTTP/1.1\r\nHost: only.example\r\n\r\n",
-      "status": 200,
-      "answers": 2,
+      "status": [
+        200,
+        200
+      ],
       "upstream_connections": 1
     }
   ]

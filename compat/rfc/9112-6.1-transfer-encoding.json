@@ -51,15 +51,17 @@
     },
     {
       "name": "an empty member",
-      "level": "may",
+      "level": "must",
       "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: , chunked\r\n\r\n0\r\n\r\n",
-      "status": 501
+      "status": 501,
+      "deviation": "an empty member counts for nothing, so this is chunked; refused, as the safer reading of an odd framing"
     },
     {
       "name": "a second line that is empty",
-      "level": "may",
+      "level": "must",
       "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: \r\n\r\n0\r\n\r\n",
-      "status": 400
+      "status": 400,
+      "deviation": "an empty line counts for nothing, so this is chunked; refused, as the safer reading of an odd framing"
     },
     {
       "name": "in upper case",
@@ -81,10 +83,11 @@
       "level": "must",
       "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\nContent-Length: 100\r\n\r\n0\r\n\r\nGET /smuggled HTTP/1.1\r\nHost: a.example\r\n\r\n",
       "status": 200,
-      "upstream_requests": 1,
+      "closes": true,
       "upstream_lacks": [
         "content-length"
-      ]
+      ],
+      "upstream_requests": 1
     }
   ]
 }
