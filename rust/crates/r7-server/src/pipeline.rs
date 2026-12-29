@@ -1978,10 +1978,8 @@ async fn exchange_with(
             // A pooled connection the upstream had closed: sent again on a new one when it
             // never left, or when it carries no body and may be repeated
             let unsent = error.take_message();
-            let closed =
-                error.error().is_incomplete_message() || error.error().is_canceled() || error.error().is_closed();
             let again = conn.reused
-                && closed
+                && upstream::is_closed(error.error())
                 && (unsent.is_some() || (!has_body && upstream::is_idempotent(ex.method.as_str())))
                 && outcome.get() == ClientFailure::None;
             if !again {

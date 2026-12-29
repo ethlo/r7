@@ -466,6 +466,23 @@ impl std::fmt::Display for Reason<'_> {
     }
 }
 
+/// Whether an exchange failed because its connection was closed. One that the upstream closed just
+/// before a request reached it answers with a reset, not with an end.
+pub fn is_closed(error: &hyper::Error) -> bool {
+    use std::io::ErrorKind;
+    let reset = || {
+        std::error::Error::source(error)
+            .and_then(|cause| cause.downcast_ref::<std::io::Error>())
+            .is_some_and(|e| {
+                matches!(
+                    e.kind(),
+                    ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe
+                )
+            })
+    };
+    error.is_incomplete_message() || error.is_canceled() || error.is_closed() || reset()
+}
+
 /// Whether a method may be sent again after the first try reached the upstream.
 pub fn is_idempotent(method: &str) -> bool {
     matches!(method, "GET" | "HEAD" | "OPTIONS" | "TRACE" | "PUT" | "DELETE")

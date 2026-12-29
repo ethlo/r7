@@ -319,6 +319,61 @@ fn a_request_header_is_set_and_removed_by_its_exact_name() {
     gateway.stop();
 }
 
+/// Closed with bytes still to read, a socket sends a reset and not an end: what a request gets that
+/// crosses with the upstream's own close of an idle connection.
+#[test]
+fn a_pooled_connection_that_is_reset_is_replaced_where_the_request_may_be_repeated() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+    let port = listener.local_addr().expect("bound").port();
+    let opened = Arc::new(AtomicUsize::new(0));
+    let reset = Arc::new(AtomicUsize::new(0));
+    let counters = (opened.clone(), reset.clone());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.expect("accepted");
+            counters.0.fetch_add(1, Ordering::SeqCst);
+            let reset = counters.1.clone();
+            // One answer a connection; of the next request, only its first byte is read
+            std::thread::spawn(move || {
+                let mut reader = BufReader::with_capacity(1, stream.try_clone().expect("cloned"));
+                let mut request = String::new();
+                while !request.ends_with("\r\n\r\n") {
+                    if reader.read_line(&mut request).unwrap_or(0) == 0 {
+                        return;
+                    }
+                }
+                respond(&mut stream, "200 OK", "hello");
+                // The peek waits for a byte that is left unread
+                if matches!(stream.read(&mut [0]), Ok(1)) && matches!(stream.peek(&mut [0]), Ok(1)) {
+                    reset.fetch_add(1, Ordering::SeqCst);
+                }
+            });
+        }
+    });
+    let gateway = start("reset", &format!("routes:\n{}", route("to", port, "")));
+    for _ in 0..5 {
+        assert_eq!(gateway.get("/to"), (200, "hello".into()));
+    }
+    let counts = || (opened.load(Ordering::SeqCst), reset.load(Ordering::SeqCst));
+    assert_eq!(counts(), (5, 4));
+    // The upstream may have acted on a POST before it closed, and a body has been sent
+    let mut resets = 4;
+    for request in [
+        "POST /to HTTP/1.1\r\nContent-Length: 0",
+        "PUT /to HTTP/1.1\r\nContent-Length: 4",
+    ] {
+        let body = if request.ends_with('4') { "sent" } else { "" };
+        let request = format!("{request}\r\nHost: api.example.com\r\nConnection: close\r\n\r\n{body}");
+        assert_eq!(gateway.send(&request).0, 502, "{request}");
+        resets += 1;
+        assert_eq!(counts(), (resets, resets));
+        // Leaves a connection for the next one
+        assert_eq!(gateway.get("/to").0, 200);
+        assert_eq!(counts(), (resets + 1, resets));
+    }
+    gateway.stop();
+}
+
 #[test]
 fn connect_has_no_route_and_an_asterisk_stays_under_the_target_url() {
     let (port, asked) = upstream(|request, stream| {
