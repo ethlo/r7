@@ -1302,7 +1302,7 @@ Defines the gateway's listening interface and port, and how many connections it 
 | `host` | String | The IP address or interface the primary gateway binds to (e.g., `0.0.0.0` for all interfaces). |
 | `port` | Integer | The primary port the gateway listens on for incoming traffic. |
 | `max_connections` | Integer | When this many client connections are open, the gateway stops accepting new ones; they wait in the accept backlog. Defaults to `20000`. Keep it below the process's open-file limit, less what upstream connections and journals need. |
-| `idle_timeout` | Duration | Closes a connection that sits between requests for this long, and a WebSocket that carries nothing either way for this long - a client that keeps a quiet WebSocket open must ping more often. Defaults to `30s`; at most `24d`. |
+| `idle_timeout` | Duration | Closes a connection that sits between requests for this long, and a WebSocket that carries nothing either way for this long - a client that keeps a quiet WebSocket open must ping more often. A client that takes nothing of what r7 is sending it for this long is disconnected too; a slow download that keeps moving is not. Defaults to `30s`; at most `24d`. |
 | `backlog` | Integer | Length of the kernel's accept backlog. Defaults to `1000`. |
 
 None of the three can be turned off: a listener without them lets a client hold file descriptors until the gateway stops accepting traffic.
@@ -1318,7 +1318,7 @@ Defines the interfaces for the internal status and metrics endpoints.
 | `host` | String | The interface for the internal management server. Defaults to `127.0.0.1`, or to the `R7_MANAGEMENT_HOST` environment variable when set; the container images set it to `0.0.0.0` so the published status port works. The endpoint has no authentication: publish it only on a private network. |
 | `port` | Integer | The port for the internal management server. |
 | `request_parse_timeout` | Duration | Time allowed to receive a complete request head. Defaults to `2s`. |
-| `idle_timeout` | Duration | Closes a connection that sits between requests for this long. Defaults to `30s`. |
+| `idle_timeout` | Duration | Closes a connection that sits between requests, or whose client takes nothing of its answer, for this long. Defaults to `30s`. |
 | `max_connections` | Integer | Connections the management port accepts at once; more wait in the accept backlog until one closes. Defaults to `64`. |
 | `allowed_hosts` | List of Strings | Host names, besides `localhost` and `host`, that a request's `Host` header may name. Empty by default. |
 
