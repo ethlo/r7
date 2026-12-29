@@ -182,5 +182,19 @@
     "address" : "10.0.0.1",
     "source" : "SOCKET",
     "trusted_peer" : true
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ "", "" ],
+    "x_real_ip" : [ ],
+    "address" : null,
+    "source" : "UNKNOWN",
+    "trusted_peer" : true
+  }, {
+    "peer" : "10.0.0.1",
+    "x_forwarded_for" : [ ],
+    "x_real_ip" : [ "", "" ],
+    "address" : null,
+    "source" : "UNKNOWN",
+    "trusted_peer" : true
   } ]
 }

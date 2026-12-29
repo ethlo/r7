@@ -931,6 +931,22 @@ impl Drop for Exchange {
     }
 }
 
+/// Whose request it is, saying so when a trusted proxy names nobody r7 can make out.
+fn client_address(rt: &Runtime, ex: &Exchange) -> RemoteInfo {
+    let remote = rt.settings.resolver.resolve(Some(ex.peer.ip()), &ex.headers);
+    if remote.address.is_none() {
+        static NAMELESS: Paced = Paced::new();
+        if let Some(left_out) = NAMELESS.due() {
+            tracing::warn!(
+                "The trusted proxy {} names a client whose address r7 cannot read in X-Forwarded-For or X-Real-IP: \
+                 no RemoteAddr matches the request{left_out}",
+                remote::format(ex.peer.ip())
+            );
+        }
+    }
+    remote
+}
+
 /// `GatewayPipeline.handle`.
 async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
     if !transfer_encoding_acceptable(&ex.headers) {
@@ -950,18 +966,7 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
     if paths::check(&ex.decoded_path).is_some() {
         return refuse_unrouted(rt, ex, 400, AMBIGUOUS_PATH, UnroutedReason::AmbiguousPath).await;
     }
-    let remote = rt.settings.resolver.resolve(Some(ex.peer.ip()), &ex.headers);
-    if remote.address.is_none() {
-        static NAMELESS: Paced = Paced::new();
-        if let Some(left_out) = NAMELESS.due() {
-            tracing::warn!(
-                "The trusted proxy {} names a client whose address r7 cannot read in X-Forwarded-For or X-Real-IP: \
-                 no RemoteAddr matches the request{left_out}",
-                remote::format(ex.peer.ip())
-            );
-        }
-    }
-    ex.remote = Some(remote);
+    ex.remote = Some(client_address(rt, ex));
     // A predicate that is not r7's own can panic. It only reads, so nothing is left half done
     let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.routes.find(&ex.view())));
     let Ok(found) = found else {
@@ -1022,7 +1027,7 @@ async fn refuse_unrouted(
         return ex.send_own(status, body);
     };
     if ex.remote.is_none() {
-        ex.remote = Some(rt.settings.resolver.resolve(Some(ex.peer.ip()), &ex.headers));
+        ex.remote = Some(client_address(rt, ex));
     }
     if let Some(refused) = ex.open(rt, &route, Some(reason)).await {
         return refused;

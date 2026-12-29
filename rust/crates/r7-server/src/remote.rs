@@ -64,15 +64,18 @@ impl RemoteAddressResolver {
             trusted_peer: true,
         };
         let xff: Vec<&str> = headers.all("X-Forwarded-For").collect();
-        if xff.iter().any(|line| !line.trim().is_empty()) {
+        // Several lines are one list (RFC 9110 5.3), and a list of nothing is no address
+        let chain = xff.join(",");
+        if !chain.trim().is_empty() {
             // X-Real-IP is not asked for what this chain does not say: a proxy that writes the one
             // may pass on the client's own other
-            return named(self.resolve_chain(&xff.join(",")), IpSource::XForwardedFor);
+            return named(self.resolve_chain(&chain), IpSource::XForwardedFor);
         }
         let real: Vec<&str> = headers.all("X-Real-IP").collect();
         match real.as_slice() {
             // Neither header, or an empty one: the proxy speaks for itself
-            real if real.iter().all(|line| line.trim().is_empty()) => socket(true),
+            [] => socket(true),
+            [one] if one.trim().is_empty() => socket(true),
             [one] => named(parse_literal(one.trim()), IpSource::XRealIp),
             // One of them may be the client's
             _ => named(None, IpSource::XRealIp),
