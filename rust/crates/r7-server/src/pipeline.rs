@@ -832,11 +832,23 @@ fn host_ok(host: &[u8]) -> bool {
         }
         _ => host,
     };
-    let is_name = |b: &u8| b.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=%".contains(b);
-    match name {
-        [b'[', address @ .., b']'] => address.iter().all(|b| is_name(b) || *b == b':'),
-        name => name.iter().all(is_name),
+    let Ok(name) = std::str::from_utf8(name) else {
+        return false;
+    };
+    let is_name = |b: u8| b.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=".contains(&b);
+    match name.strip_prefix('[').and_then(|name| name.strip_suffix(']')) {
+        Some(address) => address.parse::<std::net::Ipv6Addr>().is_ok() || is_future_address(address, is_name),
+        None => name.bytes().all(|b| is_name(b) || b == b'%') && escapes_ok(name),
     }
+}
+
+/// `v`, a version in hex, `.` and an address: how one newer than IPv6 is written (RFC 3986 §3.2.2).
+fn is_future_address(address: &str, is_name: impl Fn(u8) -> bool) -> bool {
+    let Some((version, address)) = address.strip_prefix(['v', 'V']).and_then(|a| a.split_once('.')) else {
+        return false;
+    };
+    let hex = !version.is_empty() && version.bytes().all(|b| b.is_ascii_hexdigit());
+    hex && !address.is_empty() && address.bytes().all(|b| is_name(b) || b == b':')
 }
 
 /// Escapes are `%` and two hex digits.
@@ -2208,11 +2220,35 @@ mod tests {
             "a:",
             "127.0.0.1",
             "%61",
+            "[::ffff:127.0.0.1]",
+            "[v1.a:b]:80",
         ] {
             assert!(host_ok(host.as_bytes()), "{host}");
         }
         for host in [
-            "a b", "a/b", "u:p@a", "a:80x", "a?b", "a#b", "::1", "[::1", "a\u{e9}", "a\\b", "a:80:80", "[::1]a",
+            "a b",
+            "a/b",
+            "u:p@a",
+            "a:80x",
+            "a?b",
+            "a#b",
+            "::1",
+            "[::1",
+            "a\u{e9}",
+            "a\\b",
+            "a:80:80",
+            "[::1]a",
+            "[]",
+            "[a]",
+            "[1:2:3]",
+            "[127.0.0.1]",
+            "[::1%25eth0]",
+            "[v1.]",
+            "[v.a]",
+            "[vx.a]",
+            "%",
+            "%GG",
+            "a%2",
         ] {
             assert!(!host_ok(host.as_bytes()), "{host}");
         }
