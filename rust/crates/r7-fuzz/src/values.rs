@@ -225,7 +225,12 @@ pub fn regex(data: &[u8]) {
         assert!(r7_core::regex::whole_input(pattern).is_err(), "{pattern}");
         return;
     };
-    let whole = r7_core::regex::whole_input(pattern).expect("a pattern that compiles");
+    let whole = match r7_core::regex::whole_input(pattern) {
+        Ok(whole) => whole,
+        // Just below the engine's size limit without the anchors and above it with them
+        Err(why) if why.contains("building NFA") => return,
+        Err(why) => panic!("{pattern} compiles and is refused with its anchors: {why}"),
+    };
     let started = Instant::now();
     let matched = whole.is_match(input);
     let seen = found.is_match(input);
