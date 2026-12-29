@@ -125,6 +125,11 @@ def free_ports(count):
     return ports
 
 
+def reset_on_close(s):
+    """Closing it sends a TCP reset, not an orderly end."""
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+
+
 async def head(reader):
     """The start line, and the headers by lower-case name; None at the end of the connection."""
     try:
@@ -180,6 +185,7 @@ class Upstream:
             return False
         sent = await body(reader, headers)
         if kind == "reset":
+            reset_on_close(writer.get_extra_info("socket"))
             writer.transport.abort()
             return False
         if kind == "hang":
@@ -379,7 +385,7 @@ class Clients:
     def leave(self, s):
         """Half of them politely, half with a reset."""
         if random.random() < 0.5:
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            reset_on_close(s)
         s.close()
 
     async def leaves_early(self):
@@ -850,7 +856,7 @@ def main():
     soak.dir.mkdir(parents=True)        # never one that exists: what is in it is another run's
     try:
         asyncio.run(soak.run())
-    except Exception as e:
+    except (Exception, SystemExit) as e:    # the latter from a container that did not start
         traceback.print_exc()
         soak.problem("script", f"{type(e).__name__} {e}")
     finally:
