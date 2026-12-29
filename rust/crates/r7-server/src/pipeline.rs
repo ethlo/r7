@@ -950,7 +950,18 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
     if paths::check(&ex.decoded_path).is_some() {
         return refuse_unrouted(rt, ex, 400, AMBIGUOUS_PATH, UnroutedReason::AmbiguousPath).await;
     }
-    ex.remote = Some(rt.settings.resolver.resolve(Some(ex.peer.ip()), &ex.headers));
+    let remote = rt.settings.resolver.resolve(Some(ex.peer.ip()), &ex.headers);
+    if remote.address.is_none() {
+        static NAMELESS: Paced = Paced::new();
+        if let Some(left_out) = NAMELESS.due() {
+            tracing::warn!(
+                "The trusted proxy {} names a client whose address r7 cannot read in X-Forwarded-For or X-Real-IP: \
+                 no RemoteAddr matches the request{left_out}",
+                remote::format(ex.peer.ip())
+            );
+        }
+    }
+    ex.remote = Some(remote);
     // A predicate that is not r7's own can panic. It only reads, so nothing is left half done
     let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.routes.find(&ex.view())));
     let Ok(found) = found else {
@@ -1821,10 +1832,6 @@ fn upstream_request(ex: &Exchange, path: String, headers: Headers, body: RtBody)
 
 /// The fields an upstream is sent for this exchange; `None` when they cannot be sent.
 fn forward_headers(ex: &Exchange, target: &Target, preserve_host: bool, forward_target: &str) -> Option<Headers> {
-    let forwarded_for = match &ex.remote {
-        Some(r) if r.address.is_some() => ex.peer_forwarded.clone(),
-        _ => http::HeaderValue::from_static("unknown"),
-    };
     upstream::request_headers(
         target,
         preserve_host,
@@ -1832,7 +1839,7 @@ fn forward_headers(ex: &Exchange, target: &Target, preserve_host: bool, forward_
             method: ex.method.as_str(),
             target: forward_target,
             headers: &ex.headers,
-            forwarded_for: &forwarded_for,
+            forwarded_for: &ex.peer_forwarded,
             forwarded_proto: "http",
         },
     )

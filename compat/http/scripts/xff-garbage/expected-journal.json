@@ -4,8 +4,7 @@
   "start" : "<time>",
   "end" : "<time>",
   "duration" : "<duration>",
-  "remote_address" : "127.0.0.1",
-  "remote_address_source" : "SOCKET",
+  "remote_address_source" : "UNKNOWN",
   "client_request" : {
     "level" : "FULL",
     "method" : "GET",
