@@ -1,0 +1,147 @@
+{
+  "rule": "RFC 9112 sections 2.2, 5 and 6.3: a gateway answers 502 to an upstream response it cannot frame, and never takes what comes after one for the next",
+  "cases": [
+    {
+      "name": "whitespace before a colon is removed",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": "HTTP/1.1 200 OK\r\nX-A : b\r\nContent-Length: 2\r\n\r\nok",
+      "status": 502,
+      "deviation": "a gateway removes the whitespace; r7 answers 502, and nothing can take it for another field then"
+    },
+    {
+      "name": "a folded field, which may also become one line",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": "HTTP/1.1 200 OK\r\nX-A: b\r\n c\r\nContent-Length: 2\r\n\r\nok",
+      "status": 502
+    },
+    {
+      "name": "an invalid Content-Length, and the connection is not used again",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n\r\nGET /next HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": [
+        "HTTP/1.1 200 OK\r\nContent-Length: 2x\r\n\r\nok",
+        "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nnext"
+      ],
+      "status": [
+        502,
+        200
+      ],
+      "upstream_connections": 2
+    },
+    {
+      "name": "two lengths, and the connection is not used again",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n\r\nGET /next HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": [
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\nok",
+        "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nnext"
+      ],
+      "status": [
+        502,
+        200
+      ],
+      "upstream_connections": 2
+    },
+    {
+      "name": "an unknown coding",
+      "level": "should",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": "HTTP/1.1 200 OK\r\nTransfer-Encoding: foo\r\nConnection: close\r\n\r\nok",
+      "status": 502
+    },
+    {
+      "name": "Transfer-Encoding in HTTP/1.0",
+      "level": "may",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": "HTTP/1.0 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n2\r\nok\r\n0\r\n\r\n",
+      "status": 502
+    },
+    {
+      "name": "a status under 100",
+      "level": "should",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": "HTTP/1.1 099 Odd\r\nContent-Length: 2\r\n\r\nok",
+      "status": 502
+    },
+    {
+      "name": "a CR in a value",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": "HTTP/1.1 200 OK\r\nX-A: a\rb\r\nContent-Length: 2\r\n\r\nok",
+      "status": 502
+    },
+    {
+      "name": "a NUL in a value",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": "HTTP/1.1 200 OK\r\nX-A: a\u0000b\r\nContent-Length: 2\r\n\r\nok",
+      "status": 502
+    },
+    {
+      "name": "an HTTP/1.0 answer",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": "HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok",
+      "status": 200
+    },
+    {
+      "name": "304 with a length has no body, and the next one follows its head",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\nIf-None-Match: \"a\"\r\n\r\nGET /next HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": [
+        "HTTP/1.1 304 Not Modified\r\nETag: \"a\"\r\nContent-Length: 5\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nnext"
+      ],
+      "status": [
+        304,
+        200
+      ],
+      "bodies": [
+        "",
+        "next"
+      ],
+      "upstream_connections": 1
+    },
+    {
+      "name": "an answer to HEAD has no body, whatever its framing, and the next one follows its head",
+      "level": "must",
+      "request": "HEAD /x HTTP/1.1\r\nHost: a.example\r\n\r\nGET /next HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": [
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nnext"
+      ],
+      "status": [
+        200,
+        200
+      ],
+      "bodies": [
+        "",
+        "next"
+      ],
+      "upstream_connections": 1
+    },
+    {
+      "name": "data after the answer is not the next answer",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n\r\nGET /second HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": [
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nokHTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nEVIL",
+        "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nnext"
+      ],
+      "status": [
+        200,
+        200
+      ],
+      "bodies": [
+        "ok",
+        "next"
+      ],
+      "upstream_requests": [
+        "GET /x HTTP/1.1",
+        "GET /second HTTP/1.1"
+      ]
+    }
+  ]
+}

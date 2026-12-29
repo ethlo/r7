@@ -88,6 +88,7 @@ a value that fails holds `error`, the message, instead of a result.
 | `regexes.json` | What `java.util.regex` means by the syntax that other engines read differently (`\h`, `\p{Alnum}`, `.`, hyphens in a class): the characters each pattern matches, and whether it is found in a text. Left out are a case-insensitive match and `\b` beside letters outside ASCII, which the Rust gateway reads by Unicode, and what a newer Unicode version adds |
 | `redacted-queries.json` | A query string as the journal records it, with `page` and `q` safe, case-insensitive and case-sensitive |
 | `remote-addresses.json` | The client address r7 resolves from the peer and the lines of `X-Forwarded-For` and `X-Real-IP`, with `10.0.0.0/8` and `::1/128` trusted; no address and `UNKNOWN` when a trusted proxy names one that cannot be read |
+| `signed-tokens.json` | Whether a token's signature may be accepted with a set of keys, from Project Wycheproof. Tokens are split at their dots, so that scanners for leaked secrets do not take them for real ones |
 
 ## Journals (`journal/`)
 
@@ -240,12 +241,16 @@ on Thu, 01 Jan 2026 00:00:00 GMT, with the `ETag` `"10-6955b900"`.
 | --- | --- |
 | `name`, `level` | What the case shows, and whether the RFC says `must`, `should` or `may` |
 | `request` | What the client sends, one character per byte |
-| `upstream` | Optional: the upstream's answer. Without it, a `200` with a small body |
-| `status`, `answers` | The status of the answer, and how many answers with it, `1` unless given. A `400` or `404` must not have reached the upstream |
-| `upstream_has`, `upstream_lacks` | Optional: header lines the first upstream request has, in any case, and texts it has nowhere |
+| `upstream` | Optional: the upstream's answer to every request, or a list, one for each request in turn. Without it, a `200` with a small body |
+| `status` | The status of the answer, or a list, one for each answer in turn. When all are `400` or `404`, nothing must have reached the upstream |
+| `bodies` | Optional: the body of each answer, in turn |
+| `closes` | Optional: `true` when r7 must close the connection after the last answer |
+| `upstream_has`, `upstream_lacks` | Optional: header lines the first upstream request has, in any case and each the only one of its name, and texts it has nowhere |
 | `answer_has`, `answer_lacks` | The same of the first answer's head |
 | `upstream_connections` | Optional: how many connections the requests took |
-| `deviation` | Optional: why r7 does otherwise on purpose. The test fails once such a case holds |
+| `upstream_requests` | Optional: the request lines of what reached the upstream whole, however many answers there were |
+| `upstream_bodies` | Optional: the body of each of those requests |
+| `deviation` | Optional: what the RFC asks and why r7 does otherwise on purpose. The rest of the case then says what r7 does |
 
 ## Management port (`management/`)
 

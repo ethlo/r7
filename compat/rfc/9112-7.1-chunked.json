@@ -1,0 +1,110 @@
+{
+  "rule": "RFC 9112 section 7.1: a chunk is a size in hexadecimal, CRLF, the data and CRLF, and trailers are fields",
+  "cases": [
+    {
+      "name": "an extension that ends in LF",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n3;a\nabc\r\n0\r\n\r\n",
+      "status": 400,
+      "closes": true
+    },
+    {
+      "name": "a CR in an extension",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n3;a\rx\r\nabc\r\n0\r\n\r\n",
+      "status": 400,
+      "closes": true
+    },
+    {
+      "name": "a trailer that is no field, and what follows is not read",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\nbad line\r\n\r\nGET /smuggled HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 400,
+      "closes": true,
+      "upstream_requests": []
+    },
+    {
+      "name": "a size with 0x",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n0x3\r\nabc\r\n0\r\n\r\n",
+      "status": 400,
+      "closes": true
+    },
+    {
+      "name": "a negative size",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n-3\r\nabc\r\n0\r\n\r\n",
+      "status": 400,
+      "closes": true
+    },
+    {
+      "name": "a space before the size",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n 3\r\nabc\r\n0\r\n\r\n",
+      "status": 400,
+      "closes": true
+    },
+    {
+      "name": "a space after the size",
+      "level": "may",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n3 \r\nabc\r\n0\r\n\r\n",
+      "status": 200,
+      "upstream_bodies": [
+        "abc"
+      ],
+      "deviation": "a server may refuse it; hyper reads past it, and r7 frames the upstream request itself"
+    },
+    {
+      "name": "an underscore in the size",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n1_0\r\naaaaaaaaaaaaaaaa\r\n0\r\n\r\n",
+      "status": 400,
+      "closes": true
+    },
+    {
+      "name": "no size",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n\r\nabc\r\n0\r\n\r\n",
+      "status": 400,
+      "closes": true
+    },
+    {
+      "name": "LF after the size",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n3\nabc\r\n0\r\n\r\n",
+      "status": 400,
+      "closes": true
+    },
+    {
+      "name": "LF after the data",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\n0\r\n\r\n",
+      "status": 400,
+      "closes": true
+    },
+    {
+      "name": "more data than the size",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabcd\r\n0\r\n\r\n",
+      "status": 400,
+      "closes": true
+    },
+    {
+      "name": "LF at the end, and what follows is not read",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\nGET /smuggled HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 400,
+      "closes": true,
+      "upstream_requests": []
+    },
+    {
+      "name": "leading zeros",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n0000000000000000000003\r\nabc\r\n000\r\n\r\n",
+      "status": 200,
+      "upstream_bodies": [
+        "abc"
+      ]
+    }
+  ]
+}

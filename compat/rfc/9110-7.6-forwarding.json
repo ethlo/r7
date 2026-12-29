@@ -1,0 +1,86 @@
+{
+  "rule": "RFC 9110 sections 7.6 and 15.2: what a gateway removes, changes and adds when it forwards",
+  "cases": [
+    {
+      "name": "a field Connection names",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\nConnection: X-Foo, close\r\nX-Foo: 1\r\nX-Bar: 2\r\n\r\n",
+      "status": 200,
+      "upstream_has": [
+        "x-bar: 2"
+      ],
+      "upstream_lacks": [
+        "x-foo"
+      ]
+    },
+    {
+      "name": "a cookie Connection names",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\nConnection: Cookie\r\nCookie: 1\r\n\r\n",
+      "status": 200,
+      "upstream_lacks": [
+        "cookie"
+      ]
+    },
+    {
+      "name": "a field the answer's Connection names",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": "HTTP/1.1 200 OK\r\nConnection: X-Foo\r\nX-Foo: 1\r\nX-Bar: 2\r\nContent-Length: 2\r\n\r\nok",
+      "status": 200,
+      "answer_has": [
+        "x-bar: 2"
+      ],
+      "answer_lacks": [
+        "x-foo"
+      ]
+    },
+    {
+      "name": "Via",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\nVia: 1.1 other\r\n\r\n",
+      "status": 200,
+      "upstream_has": [
+        "via: 1.1 other"
+      ],
+      "deviation": "a gateway adds itself to Via; r7 does not, which would tell upstreams and clients about the setup"
+    },
+    {
+      "name": "OPTIONS with Max-Forwards of zero",
+      "level": "must",
+      "request": "OPTIONS /x HTTP/1.1\r\nHost: a.example\r\nMax-Forwards: 0\r\n\r\n",
+      "status": 200,
+      "upstream_has": [
+        "max-forwards: 0"
+      ],
+      "upstream_requests": [
+        "OPTIONS /x HTTP/1.1"
+      ],
+      "deviation": "a gateway answers this itself; r7 passes Max-Forwards on unchanged, as other gateways do"
+    },
+    {
+      "name": "OPTIONS with Max-Forwards of five",
+      "level": "must",
+      "request": "OPTIONS /x HTTP/1.1\r\nHost: a.example\r\nMax-Forwards: 5\r\n\r\n",
+      "status": 200,
+      "upstream_has": [
+        "max-forwards: 5"
+      ],
+      "deviation": "a gateway counts it down to 4; r7 passes Max-Forwards on unchanged, as other gateways do"
+    },
+    {
+      "name": "103 Early Hints before the answer",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "upstream": "HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+      "status": 200,
+      "bodies": [
+        "ok"
+      ],
+      "upstream_requests": [
+        "GET /x HTTP/1.1"
+      ],
+      "deviation": "a gateway relays the 103 first; r7 relays no interim answers"
+    }
+  ]
+}

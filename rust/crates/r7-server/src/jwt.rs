@@ -1156,6 +1156,58 @@ fn resolve(current: &str, location: &str, secure: bool) -> Result<String, String
 mod tests {
     use super::*;
 
+    /// `compat/vectors/signed-tokens.json`
+    #[test]
+    fn signed_tokens_of_wycheproof() {
+        use base64::Engine;
+        let vectors: Value =
+            serde_json::from_str(include_str!("../../../../compat/vectors/signed-tokens.json")).expect("vectors");
+        // The vectors sign plain text, and a token of r7's holds claims: these are read in its place
+        let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode("{}");
+        let accepted = |keys: &Arc<KeySet>, parts: &[&str]| {
+            let [head, body, signature] = parts[..] else {
+                return Parsed::of(&parts.join(".")).is_some();
+            };
+            let Some(parsed) = Parsed::of(&format!("{head}.{claims}.{signature}")) else {
+                return false;
+            };
+            let input = format!("{head}.{body}");
+            base64url(body).is_some()
+                && parsed
+                    .header
+                    .is_some_and(|h| verified(&h, std::slice::from_ref(keys), input.as_bytes(), &parsed.signature))
+        };
+        let (mut valid, mut wrong) = (0, Vec::new());
+        for group in vectors["groups"].as_array().expect("groups") {
+            assert!(
+                group["keys"].as_array().is_some_and(|keys| !keys.is_empty()),
+                "{}: no keys",
+                group["comment"]
+            );
+            let keys = serde_json::json!({ "keys": group["keys"] }).to_string();
+            let keys = KeySet::parse(&keys).map(Arc::new);
+            for test in group["tests"].as_array().expect("tests") {
+                let parts: Vec<&str> = test["parts"]
+                    .as_array()
+                    .expect("parts")
+                    .iter()
+                    .map(|part| part.as_str().expect("a part"))
+                    .collect();
+                let accepted = keys.as_ref().is_ok_and(|keys| accepted(keys, &parts));
+                valid += usize::from(accepted);
+                let expected = test["valid"].as_bool().expect("valid") != test["differs"].is_string();
+                if accepted != expected {
+                    wrong.push(format!(
+                        "{} ({}, {}): accepted {accepted}",
+                        test["id"], group["comment"], test["comment"]
+                    ));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+        assert!(valid > 20, "only {valid} accepted: the keys are not read");
+    }
+
     #[test]
     fn redirects_resolve_relative_references_and_stay_on_https() {
         let base = "https://auth.example.com/realms/tenant-a/certs";
