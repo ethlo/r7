@@ -301,7 +301,7 @@ class Clients:
         while self.loading:
             begun = time.monotonic()
             try:
-                await asyncio.wait_for(kind(rate) if kind == self.steady else kind(), 120)
+                await (kind(rate) if kind == self.steady else asyncio.wait_for(kind(), 120))
                 self.done[kind.__name__] += 1
             except (Failed, OSError, asyncio.IncompleteReadError, TimeoutError, ValueError) as e:
                 self.problem("traffic", f"{kind.__name__}: {type(e).__name__} {e}")
@@ -317,11 +317,12 @@ class Clients:
     async def exchange(self, reader, writer, path, extra="", method="GET", content=b"", expect=(200,), size=None):
         number = self.book.number()
         writer.write(self.request(path, number, extra, method) + content)
-        first, headers = await head(reader)
-        if first is None:
-            raise Failed(f"{path}: closed without an answer")
+        async with asyncio.timeout(60):
+            first, headers = await head(reader)
+            if first is None:
+                raise Failed(f"{path}: closed without an answer")
+            got = await body(reader, headers)
         status = int(first.split(" ")[1])
-        got = await body(reader, headers)
         self.book.answered(number, status, len(got))
         if status not in expect:
             raise Failed(f"{path}: {status}, expected {expect}")
