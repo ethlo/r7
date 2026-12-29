@@ -4,19 +4,31 @@
 //!
 //! - [`config`]: routes.yaml and server.yaml as written by anyone, through the whole build.
 //! - [`request`]: raw bytes on a connection to a gateway serving compat/http's routes.
+//! - [`exchange`]: raw bytes from the client and raw bytes from the upstream, what each side then
+//!   gets, and what the journal says of it.
+//! - [`management`]: raw bytes to the gateway, then to its management port, and what that reports.
 //! - [`jwt`]: JWKS documents, and tokens whose header and payload are fuzzed but signed, so the
 //!   claim rules are reached and not only the signature check.
 //! - [`paths`]: request-target decoding, the ambiguous-path guard and query strings.
+//! - [`regex`]: patterns as the config takes them, and texts to match.
+//! - [`values`]: the parsers of single values, from `X-Forwarded-For` to a tailer's checkpoints.
 //! - [`journal`]: segments and entries of a journal, through the tailer to its lines and files.
 
 pub mod corpus;
+mod exchange;
 mod gateway;
 pub mod journal;
+mod management;
 mod tokens;
+mod values;
+mod wire;
 
+pub use exchange::exchange;
 pub use gateway::request;
 pub use journal::journal;
+pub use management::management;
 pub use tokens::jwt;
+pub use values::{regex, values};
 
 use std::path::Path;
 

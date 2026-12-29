@@ -69,7 +69,7 @@ V1.4.1 and V1.4.2 are Met in Rust and Partial in Java. The Partial rows both hav
 |---|---|---|---|---|
 | V4.1.1 | 1 | Content-Type with charset on every body | Operator | As in Java (`the_port_answers_as_java_s`, scripts `no-route`, `static-files-lookup`). |
 | V4.1.3 | 2 | Intermediary-set headers cannot be overridden by clients | Met | `sanitize` takes forwarding headers off a request from an untrusted peer (`strips_what_java_strips`, scripts `forwarded-header`, `xff-spoofed-prefix`, `identity-header-spellings`). |
-| V4.2.1 | 2 | Message boundaries (request smuggling) | Met | hyper frames requests by RFC 9112. r7 refuses a transfer coding other than `chunked` and conflicting lengths, never forwards the client's framing headers, and writes its own (scripts `cl-*`, `te-*`, `chunk-*`, `space-before-colon`). A chunked body that breaks off is never completed towards the upstream. HTTP/2 does not run at all. Raw requests are fuzzed. |
+| V4.2.1 | 2 | Message boundaries (request smuggling) | Met | hyper frames requests by RFC 9112. r7 refuses a transfer coding other than `chunked` and conflicting lengths, never forwards the client's framing headers, and writes its own (scripts `cl-*`, `te-*`, `chunk-*`, `space-before-colon`). A chunked body that breaks off is never completed towards the upstream. HTTP/2 does not run at all. Raw requests and raw upstream answers are fuzzed, and what each side is then sent is held to RFC 9112 (`rust/fuzz`, `exchange`). |
 | V4.4.2 | 2 | WebSocket Origin checked | Operator | As in Java; scripts `websocket-upgrade`, `websocket-bad-version`. |
 
 ## V5 File Handling
