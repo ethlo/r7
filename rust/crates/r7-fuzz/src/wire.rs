@@ -107,8 +107,8 @@ impl<'a> Reader<'a> {
     fn chunks(&mut self) -> Read<Vec<u8>> {
         let mut body = Vec::new();
         loop {
-            let line = self.line()?;
-            let size = line.split(|&b| b == b';').next().unwrap_or_default();
+            // Also no extension: r7 frames each body anew and writes none
+            let size = self.line()?;
             if size.is_empty() || size.len() > 8 || !size.iter().all(u8::is_ascii_hexdigit) {
                 return Err(Malformed("a chunk size"));
             }
@@ -217,8 +217,12 @@ pub fn response(bytes: &[u8], method: &str, closed: bool) -> Read<(Message, usiz
     let fields = reader.fields()?;
     let mut message = started(line, fields)?;
     let status = message.status();
+    // Up to 999, as r7 passes on the number that an upstream chose
     if message.line[0] != "HTTP/1.1" || message.line[1].len() != 3 || !(100..1000).contains(&status) {
         return Err(Malformed("a status line"));
+    }
+    if message.line[2].chars().any(|c| c.is_ascii_control() && c != '\t') {
+        return Err(Malformed("a control character in a reason"));
     }
     let framed = framing(&message)?;
     if !matches!(framed, Framing::None) && matches!(status, 100..=199 | 204) {

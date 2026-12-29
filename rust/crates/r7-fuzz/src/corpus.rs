@@ -67,7 +67,8 @@ fn journals() -> Vec<Vec<u8>> {
 /// Each script behind an upstream that answers plainly, and one request behind each of some answers
 /// an upstream should not give, or that r7 has to frame anew.
 fn exchanges() -> Vec<Vec<u8>> {
-    const ANSWERS: [&[u8]; 14] = [
+    const ANSWERS: [&[u8]; 15] = [
+        b"HTTP/1.1 600 X\r\nContent-Length: 0\r\n\r\n",
         b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\nX-Trailer: t\r\n\r\n",
         b"HTTP/1.1 200 OK\r\n\r\nuntil the end",
         b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
@@ -104,18 +105,22 @@ fn exchanges() -> Vec<Vec<u8>> {
             .flat_map(|answer| ASKED.iter().map(|asked| input(answer, asked))),
     );
     out.extend(ASKED.iter().map(|asked| input(b"", asked)));
+    // Over the limit, and answered without a word as it is a HEAD
+    let large = b"HEAD /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 70000\r\n\r\n";
+    out.push(input(b"", &[&large[..], &[b'x'; 70_000]].concat()));
     out
 }
 
 /// What compat/management asks and more of it, alone and after some of the scripts to the gateway.
 fn managed() -> Vec<Vec<u8>> {
-    const ASKED: [&[u8]; 6] = [
+    const ASKED: [&[u8]; 7] = [
         b"GET / HTTP/1.1\r\nHost: localhost\r\nAccept: application/json\r\n\r\nGET /health HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n",
         b"GET /metrics HTTP/1.1\r\nHost: [::1]\r\n\r\nHEAD /ready HTTP/1.1\r\nHost: localhost\r\n\r\n",
         b"GET / HTTP/1.1\r\nHost: evil.example.com\r\n\r\n",
         b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1\r\n\r\nx",
         b"GET http://evil/ HTTP/1.1\r\nHost: localhost\r\n\r\n",
         b"OPTIONS * HTTP/1.0\r\n\r\n",
+        b"GET /health HTTP/1.1\r\nHost: localhost :80\r\n\r\n",
     ];
     let input = |traffic: &[u8], asked: &[u8]| {
         let length = u16::try_from(traffic.len()).unwrap_or(u16::MAX);

@@ -18,7 +18,7 @@ const SECURITY: [&str; 5] = [
 /// port must not answer to it (DNS rebinding).
 fn foreign(host: &[u8]) -> bool {
     let host = String::from_utf8_lossy(host).to_lowercase();
-    let name = host.split(':').next().unwrap_or_default().trim_end_matches('.');
+    let name = host.split(':').next().unwrap_or_default().trim().trim_end_matches('.');
     !host.starts_with('[') && name != "localhost" && name.contains(|c: char| c.is_ascii_alphabetic())
 }
 

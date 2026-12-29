@@ -472,12 +472,12 @@ pub fn answers(mut bytes: &[u8], asked: &[Message]) -> Result<(Vec<Message>, boo
 
 /// Refused before there is an exchange to journal: by hyper or `refused_by_http_layer` without a word, or
 /// by `within_limits`.
-fn is_unjournaled(answer: &Message) -> bool {
+fn is_unjournaled(method: &str, answer: &Message) -> bool {
     let closes = answer.all("connection").any(|c| c == b"close");
     match answer.status() {
         400 | 414 | 501 | 505 => answer.body.is_empty() && closes,
         431 => closes,
-        413 => closes && answer.body == b"Request Entity Too Large",
+        413 => closes && (method == "HEAD" || answer.body == b"Request Entity Too Large"),
         _ => false,
     }
 }
@@ -504,7 +504,7 @@ fn compare(
             let status = e.end.as_ref().map(|end| end.status);
             method == request.line[0] && path(&target) == path(&request.line[1]) && status == Some(answer.status())
         });
-        if own.is_none() && is_unjournaled(answer) {
+        if own.is_none() && is_unjournaled(&request.line[0], answer) {
             continue;
         }
         let Some(entry) = entries.remove(own.unwrap_or(0)) else {
