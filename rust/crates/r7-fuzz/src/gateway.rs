@@ -10,12 +10,14 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
+use r7_server::management::Management;
+use r7_server::reload::Gateway;
 
 /// Longer than any timeout in compat/http's server.yaml would let a connection live once the
 /// client has nothing more to send
 const ANSWER_DEADLINE: Duration = Duration::from_secs(10);
 
-const GATEWAY_THREADS: &str = "r7-fuzz-gateway";
+pub const GATEWAY_THREADS: &str = "r7-fuzz-gateway";
 
 pub fn compat_http() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../compat/http")
@@ -33,9 +35,37 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-fn gateway() -> SocketAddr {
-    static GATEWAY: OnceLock<SocketAddr> = OnceLock::new();
-    *GATEWAY.get_or_init(|| {
+/// What compat/http's routes.yaml and server.yaml refer to, in a directory of this process's own
+pub fn compat_env(name: &str, gateway_port: u16, upstream_port: u16) -> HashMap<&'static str, String> {
+    // Ports nothing listens on: the dead target, and management (served on another)
+    let free = || {
+        let socket = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        socket.local_addr().expect("address").port()
+    };
+    let (dead_port, management_port) = (free(), free());
+    let work = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    let static_dir = work.join("static");
+    copy_dir(&compat_http().join("static"), &static_dir);
+    HashMap::from([
+        ("COMPAT_GATEWAY_PORT", gateway_port.to_string()),
+        ("COMPAT_MANAGEMENT_PORT", management_port.to_string()),
+        ("COMPAT_UPSTREAM_PORT", upstream_port.to_string()),
+        ("COMPAT_DEAD_PORT", dead_port.to_string()),
+        ("COMPAT_WORK_DIR", work.display().to_string()),
+        ("COMPAT_STATIC_DIR", static_dir.display().to_string()),
+    ])
+}
+
+pub struct Served {
+    gateway: SocketAddr,
+    pub management: SocketAddr,
+    pub report: Arc<Management>,
+}
+
+pub fn served() -> &'static Served {
+    static SERVED: OnceLock<Served> = OnceLock::new();
+    SERVED.get_or_init(|| {
         // A panic anywhere in the gateway, its tasks included, is the finding: Tokio would
         // otherwise catch it and only drop the connection
         let report = std::panic::take_hook();
@@ -58,28 +88,10 @@ fn gateway() -> SocketAddr {
         };
         let upstream = bind(&runtime);
         let gateway = bind(&runtime);
+        let management_listener = bind(&runtime);
         let upstream_port = upstream.local_addr().expect("address").port();
         let address = gateway.local_addr().expect("address");
-        // Ports nothing listens on: the dead target, and management (not served yet)
-        let free = || {
-            let socket = bind(&runtime);
-            socket.local_addr().expect("address").port()
-        };
-        let dead_port = free();
-        let management_port = free();
-
-        let work = std::env::temp_dir().join(format!("r7-fuzz-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&work);
-        let static_dir = work.join("static");
-        copy_dir(&compat_http().join("static"), &static_dir);
-        let env: HashMap<&str, String> = HashMap::from([
-            ("COMPAT_GATEWAY_PORT", address.port().to_string()),
-            ("COMPAT_MANAGEMENT_PORT", management_port.to_string()),
-            ("COMPAT_UPSTREAM_PORT", upstream_port.to_string()),
-            ("COMPAT_DEAD_PORT", dead_port.to_string()),
-            ("COMPAT_WORK_DIR", work.display().to_string()),
-            ("COMPAT_STATIC_DIR", static_dir.display().to_string()),
-        ]);
+        let env = compat_env("r7-fuzz", address.port(), upstream_port);
         let routes_path = compat_http().join("routes.yaml");
         let server_path = compat_http().join("server.yaml");
         let routes = std::fs::read_to_string(&routes_path).expect("routes.yaml");
@@ -89,13 +101,26 @@ fn gateway() -> SocketAddr {
             r7_server::runtime::Runtime::load((&routes_path, &routes), (&server_path, Some(&server)), &lookup)
                 .expect("compat/http loads");
 
+        let config = r7_config::server::load(&server_path, Some(&server), &lookup).expect("server.yaml loads");
+        let started = std::time::SystemTime::now();
+        let fixed = r7_server::report::Fixed::new(&config, Some(&server_path), &routes_path, started, &lookup);
+        let shared = Gateway::shared(Arc::new(gateway_runtime));
+        let management = Management::new(shared.clone(), &config, fixed, &lookup).expect("the management port");
+        let management = Arc::new(management);
+        let addresses = Served {
+            gateway: address,
+            management: management_listener.local_addr().expect("address"),
+            report: management.clone(),
+        };
+
         runtime.spawn(serve_upstream(upstream));
         runtime.spawn(async move {
-            let _ = r7_server::server::serve(gateway, Arc::new(gateway_runtime)).await;
+            let _ = r7_server::server::serve_gateway(gateway, shared).await;
         });
+        runtime.spawn(management.serve(management_listener));
         // The runtime lives as long as the process
         std::mem::forget(runtime);
-        address
+        addresses
     })
 }
 
@@ -122,7 +147,11 @@ async fn serve_upstream(listener: tokio::net::TcpListener) {
 /// answer with an HTTP/1 status line or close without a word, and must not hold the connection
 /// open once the client is done. The answer, as read.
 pub fn request(data: &[u8]) -> Vec<u8> {
-    let address = gateway();
+    ask(served().gateway, data)
+}
+
+/// As [`request`], of whichever port of r7's this is.
+pub fn ask(address: SocketAddr, data: &[u8]) -> Vec<u8> {
     let mut stream = TcpStream::connect(address).expect("connect");
     let _ = stream.set_write_timeout(Some(ANSWER_DEADLINE));
     // The gateway may answer and close before reading it all

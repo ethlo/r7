@@ -1,8 +1,9 @@
 name: Fuzz
 
 # Each target in rust/fuzz runs from the compat seeds: a minute on a pull request that touches
-# rust/, a quarter of an hour every night. crates/r7-fuzz's tests already run every target over
-# its seeds on stable in the Rust workflow; this is where libFuzzer explores past them.
+# rust/, a quarter of an hour every night, up to five hours when started by hand. crates/r7-fuzz's
+# tests already run every target over its seeds on stable in the Rust workflow; this is where
+# libFuzzer explores past them.
 on:
   pull_request:
     paths:
@@ -12,6 +13,11 @@ on:
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds to fuzz each target for, at most 18000
+        type: number
+        default: 900
 
 # Nothing by default: each job grants only the permissions it needs.
 permissions:
@@ -26,16 +32,16 @@ jobs:
   fuzz:
     name: Fuzz ${{ matrix.target }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 350 || 40 }}
     strategy:
       fail-fast: false
       matrix:
-        target: [config, request, jwt, paths, journal]
+        target: [config, request, exchange, management, jwt, paths, regex, values, journal]
     defaults:
       run:
         working-directory: rust/fuzz
     env:
-      SECONDS_PER_TARGET: ${{ github.event_name == 'pull_request' && '60' || '900' }}
+      SECONDS_PER_TARGET: ${{ inputs.seconds || (github.event_name == 'pull_request' && '60' || '900') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,11 +61,15 @@ jobs:
       - name: Seeds from compat/
         run: cargo run --locked --manifest-path ../Cargo.toml -p r7-fuzz --bin r7-fuzz-seeds -- corpus
 
-      # -a: arithmetic that overflows is a failure here, where a release build would wrap
+      # -a: arithmetic that overflows is a failure here, where a release build would wrap.
+      # exchange's own threads hold memory while leaks are looked for, which is taken for some
       - name: Fuzz
+        env:
+          ASAN_OPTIONS: ${{ matrix.target == 'exchange' && 'detect_leaks=0' || '' }}
         run: >
           cargo +nightly fuzz run -O -a ${{ matrix.target }} --
           -max_total_time=${SECONDS_PER_TARGET} -rss_limit_mb=4096 -timeout=20
+          ${{ contains(fromJSON('["request", "exchange", "management"]'), matrix.target) && '-dict=http.dict' || '' }}
 
       - name: Keep the input that failed
         if: failure()

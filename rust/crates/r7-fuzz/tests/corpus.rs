@@ -75,6 +75,16 @@ fn request() {
 }
 
 #[test]
+fn exchange() {
+    run("exchange", r7_fuzz::exchange, 100, 2048);
+}
+
+#[test]
+fn management() {
+    run("management", r7_fuzz::management, 100, 2048);
+}
+
+#[test]
 fn jwt() {
     run("jwt", r7_fuzz::jwt, 500, 256);
 }
@@ -87,4 +97,14 @@ fn journal() {
 #[test]
 fn paths() {
     run("paths", r7_fuzz::paths, 2000, 128);
+}
+
+#[test]
+fn regex() {
+    run("regex", r7_fuzz::regex, 500, 64);
+}
+
+#[test]
+fn values() {
+    run("values", r7_fuzz::values, 2000, 64);
 }
