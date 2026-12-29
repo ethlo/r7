@@ -277,7 +277,9 @@ fn send(gateway: SocketAddr, case: &Case) -> (Vec<Answer>, Vec<String>) {
     client
         .set_read_timeout(Some(Duration::from_millis(quiet)))
         .expect("a timeout");
-    while read_more(&mut client, &mut unread).is_some() {}
+    if unread.is_empty() {
+        let _ = read_more(&mut client, &mut unread);
+    }
     if !unread.is_empty() {
         problems.push(format!("more came after the answers: {:?}", text(&unread)));
     }
