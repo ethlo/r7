@@ -1,0 +1,8 @@
+# Commits the secret scan reports that hold no secret. A line is one finding: commit:file:rule:line.
+# Only for a commit that is already pushed; write new test data so that the scan does not match it.
+
+# A request target with a port that is not a number
+95bad912382d30bdc0aea80c9c4a69a0b5083371:compat/http/scripts/absolute-form-port-not-a-number/request.txt:generic-api-key:1
+bbfbf66d52adb48c1f9d3ef9cc42f74326efc196:compat/http/scripts/absolute-form-port-not-a-number/request.txt:generic-api-key:1
+# The Sec-WebSocket-Key from the example in RFC 6455
+de570cedc88d7cf33b43008d1e97ea8e9a79c944:soak/soak.py:generic-api-key:471
