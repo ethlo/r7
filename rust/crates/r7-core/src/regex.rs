@@ -418,27 +418,37 @@ impl Class<'_> {
 /// from 0, `{2,1}` is turned around, and in `a{2}{3}` the second is text.
 fn quantifier(chars: &[char], at: usize, flags: Flags) -> Result<(String, usize), String> {
     let mut end = at + 1;
+    let mut read = chars[at].to_string();
     if chars[at] == '{' {
-        let number = |from: usize| -> (Option<u32>, usize) {
-            let digits: String = chars[from..].iter().take_while(|c| c.is_ascii_digit()).collect();
-            (digits.parse().ok(), from + digits.len())
+        // Its first digit stands right after the `{`. Before any later character blanks and
+        // comments are skipped where `x` is on, between two digits too
+        let number = |mut at: usize, read: &mut String| -> (Option<u32>, usize) {
+            let mut digits = String::new();
+            while let Some(&c) = chars.get(at).filter(|c| c.is_ascii_digit()) {
+                digits.push(c);
+                at = past_blanks(chars, at + 1, flags);
+            }
+            read.push_str(&digits);
+            (digits.parse().ok(), at)
         };
-        let (least, after) = number(end);
+        let (least, after) = number(end, &mut read);
         let least = least.ok_or_else(|| format!("Illegal repetition near index {at}"))?;
         end = after;
         if chars.get(end) == Some(&',') {
-            let (most, after) = number(end + 1);
-            if after > end + 1 && most.is_none_or(|most| most < least) {
-                return Err(format!("Illegal repetition range near index {}", end + 1));
+            read.push(',');
+            let from = past_blanks(chars, end + 1, flags);
+            let (most, after) = number(from, &mut read);
+            if after > from && most.is_none_or(|most| most < least) {
+                return Err(format!("Illegal repetition range near index {from}"));
             }
             end = after;
         }
         if chars.get(end) != Some(&'}') {
             return Err(format!("Unclosed counted closure near index {end}"));
         }
+        read.push('}');
         end += 1;
     }
-    let mut read: String = chars[at..end].iter().collect();
     let suffix = past_blanks(chars, end, flags);
     if let Some(&c @ ('?' | '+')) = chars.get(suffix) {
         read.push(c);
@@ -718,6 +728,8 @@ mod tests {
             "a{2",
             "a{2,",
             "a{99999999999}",
+            "(?x)a{ 2}",
+            "(?x)a{2# c}",
         ] {
             assert!(compile(refused).is_err(), "{refused}");
         }
@@ -742,6 +754,10 @@ mod tests {
             "^a{2}b{2,}?c{2,2}+d*?(e|f){0}$",
             "[{]\\{\\Q{2}\\E}",
             "(?x)a {2} # {",
+            "(?x)a{2 }",
+            "(?x)a{2, 3}",
+            "(?x)a{2# c\n}",
+            "(?x)a{2 , }",
         ] {
             assert!(compile(taken).is_ok(), "{taken}");
         }
@@ -784,6 +800,8 @@ mod tests {
         }
         let regex = compile("^(?x)a* #c\n? (?<id> b{2} )$").unwrap();
         assert!(regex.is_match("aabb").unwrap() && !regex.is_match("ab").unwrap());
+        let regex = compile("^(?x)a{1 #c\n 0 , 1 1 }$").unwrap();
+        assert!(regex.is_match(&"a".repeat(11)).unwrap() && !regex.is_match("a").unwrap());
     }
 
     /// What Java's `Pattern.compile` says of each, from a probe on JDK 27.
