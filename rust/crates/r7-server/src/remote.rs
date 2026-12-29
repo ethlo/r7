@@ -39,6 +39,9 @@ impl RemoteAddressResolver {
         address.is_some_and(|a| self.trusted.iter().any(|r| r.contains(a)))
     }
 
+    /// Whose request it is, as the socket or a trusted proxy says. Where the proxy says something
+    /// that is no address, nobody knows: the address is then `None`, never the proxy's own, which
+    /// a rule for the proxy's network would match.
     pub fn resolve(&self, peer: Option<IpAddr>, headers: &Headers) -> RemoteInfo {
         let socket = |trusted_peer| match peer {
             Some(address) => RemoteInfo {
@@ -55,39 +58,41 @@ impl RemoteAddressResolver {
         if !self.is_trusted(peer) {
             return socket(false);
         }
+        let named = |address: Option<IpAddr>, source| RemoteInfo {
+            address,
+            source: if address.is_some() { source } else { IpSource::Unknown },
+            trusted_peer: true,
+        };
         let xff: Vec<&str> = headers.all("X-Forwarded-For").collect();
-        if !xff.is_empty() {
-            let joined = xff.join(",");
-            if !joined.trim().is_empty() {
-                return self.resolve_chain(&joined).unwrap_or_else(|| socket(true));
-            }
+        // Several lines are one list (RFC 9110 5.3), and a list of nothing is no address
+        let chain = xff.join(",");
+        if !chain.trim().is_empty() {
+            // X-Real-IP is not asked for what this chain does not say: a proxy that writes the one
+            // may pass on the client's own other
+            return named(self.resolve_chain(&chain), IpSource::XForwardedFor);
         }
-        let mut real = headers.all("X-Real-IP");
-        if let (Some(first), None) = (real.next(), real.next())
-            && let Some(candidate) = parse_literal(first.trim()).filter(|_| !first.trim().is_empty())
-        {
-            return RemoteInfo {
-                address: Some(candidate),
-                source: IpSource::XRealIp,
-                trusted_peer: true,
-            };
+        let real: Vec<&str> = headers.all("X-Real-IP").collect();
+        match real.as_slice() {
+            // Neither header, or an empty one: the proxy speaks for itself
+            [] => socket(true),
+            [one] if one.trim().is_empty() => socket(true),
+            [one] => named(parse_literal(one.trim()), IpSource::XRealIp),
+            // One of them may be the client's
+            _ => named(None, IpSource::XRealIp),
         }
-        socket(true)
     }
 
-    fn resolve_chain(&self, xff: &str) -> Option<RemoteInfo> {
-        let parsed: Vec<IpAddr> = xff.split(',').map(|p| parse_literal(p.trim())).collect::<Option<_>>()?;
-        let address = parsed
-            .iter()
-            .rev()
-            .find(|a| !self.is_trusted(Some(**a)))
-            .or(parsed.first())
-            .copied();
-        Some(RemoteInfo {
-            address,
-            source: IpSource::XForwardedFor,
-            trusted_peer: true,
-        })
+    /// The entry of the first hop, from the right, that is not a trusted proxy. What is left of
+    /// it is only what that hop claims, and is not read. The leftmost when all are trusted.
+    fn resolve_chain(&self, xff: &str) -> Option<IpAddr> {
+        let mut address = None;
+        for entry in xff.rsplit(',') {
+            address = parse_literal(entry.trim());
+            if !self.is_trusted(address) {
+                break;
+            }
+        }
+        address
     }
 }
 
@@ -142,8 +147,6 @@ mod tests {
         );
         assert_eq!(r.address, Some("203.0.113.7".parse().unwrap()));
         assert_eq!(r.source, IpSource::XForwardedFor);
-        let garbage = resolver().resolve(peer, &headers(&[("X-Forwarded-For", "not-an-address, 10.1.2.3")]));
-        assert_eq!((garbage.address, garbage.source), (peer, IpSource::Socket));
         let real = resolver().resolve(peer, &headers(&[("X-Real-IP", " 203.0.113.9 ")]));
         assert_eq!(real.source, IpSource::XRealIp);
         let untrusted = resolver().resolve(
@@ -151,5 +154,43 @@ mod tests {
             &headers(&[("X-Real-IP", "203.0.113.9")]),
         );
         assert_eq!((untrusted.source, untrusted.trusted_peer), (IpSource::Socket, false));
+    }
+
+    /// `compat/vectors/remote-addresses.json`
+    #[test]
+    fn the_vectors_hold() {
+        let vectors: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../compat/vectors/remote-addresses.json")).expect("vectors");
+        let texts = |value: &serde_json::Value| -> Vec<String> {
+            let texts = value.as_array().expect("texts").iter();
+            texts.map(|text| text.as_str().expect("text").to_owned()).collect()
+        };
+        let trusted = texts(&vectors["trusted_proxies"]);
+        let resolver = RemoteAddressResolver::new(
+            trusted
+                .iter()
+                .map(|range| CidrRange::parse(range).expect("range"))
+                .collect(),
+        );
+        for case in vectors["cases"].as_array().expect("cases") {
+            let mut headers = Headers::new();
+            for line in texts(&case["x_forwarded_for"]) {
+                headers.add("X-Forwarded-For", line.as_str());
+            }
+            for line in texts(&case["x_real_ip"]) {
+                headers.add("X-Real-IP", line.as_str());
+            }
+            let address = |value: &serde_json::Value| value.as_str().map(|a| a.parse::<IpAddr>().expect("address"));
+            let found = resolver.resolve(address(&case["peer"]), &headers);
+            let source = match found.source {
+                IpSource::Socket => "SOCKET",
+                IpSource::XForwardedFor => "X_FORWARDED_FOR",
+                IpSource::XRealIp => "X_REAL_IP",
+                IpSource::Unknown => "UNKNOWN",
+            };
+            assert_eq!(found.address, address(&case["address"]), "{case}");
+            assert_eq!(case["source"], source, "{case}");
+            assert_eq!(case["trusted_peer"], found.trusted_peer, "{case}");
+        }
     }
 }

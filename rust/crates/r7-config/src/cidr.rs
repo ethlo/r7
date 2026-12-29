@@ -112,9 +112,13 @@ impl fmt::Display for CidrRange {
     }
 }
 
-/// An address literal as Java's `InetAddress.ofLiteral` reads one: never a host name.
+/// An address literal, never a host name. An IPv6 address may stand in brackets, as some proxies
+/// write it in `X-Forwarded-For`.
 pub fn parse_literal(text: &str) -> Option<IpAddr> {
-    text.parse().ok()
+    match text.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+        Some(ipv6) => ipv6.parse().ok().map(IpAddr::V6),
+        None => text.parse().ok(),
+    }
 }
 
 /// Whether `value` is four decimal numbers from 0 to 255 joined by dots, none with a leading

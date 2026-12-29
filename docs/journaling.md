@@ -432,7 +432,7 @@ Fields of the exchange:
 | `end` | timestamp | With an end event: when the response to the client finished |
 | `duration` | number | With an end event: `end` minus `start`, in seconds |
 | `remote_address` | string | When known: the client address |
-| `remote_address_source` | string | With `remote_address`: `SOCKET`, `X_FORWARDED_FOR`, `X_REAL_IP` or `UNKNOWN` |
+| `remote_address_source` | string | Where it came from: `SOCKET`, `X_FORWARDED_FOR` or `X_REAL_IP`; `UNKNOWN`, without `remote_address`, when a [trusted proxy](config.md#limits-configuration-limits) names an address r7 cannot read |
 | `identity` | object | When an auth filter verified the caller: who they are, in plain text; see [The caller's identity](#the-callers-identity) |
 | `identity.scheme` | string | `basic` for [`BasicAuth`](config.md#basicauth), `jwt` for [`JwtAuth`](config.md#jwtauth), `client_credentials` for [`ClientCredentials`](config.md#clientcredentials), or the scheme a plugin sets |
 | `identity.issuer` | string | When the scheme has one: a token's `iss`. In Keycloak, the realm is its last path segment |
