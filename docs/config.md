@@ -1302,7 +1302,7 @@ Defines the gateway's listening interface and port, and how many connections it 
 | `host` | String | The IP address or interface the primary gateway binds to (e.g., `0.0.0.0` for all interfaces). |
 | `port` | Integer | The primary port the gateway listens on for incoming traffic. |
 | `max_connections` | Integer | When this many client connections are open, the gateway stops accepting new ones; they wait in the accept backlog. Defaults to `20000`. Keep it below the process's open-file limit, less what upstream connections and journals need. |
-| `idle_timeout` | Duration | Closes a connection that sits between requests for this long, and a WebSocket that carries nothing either way for this long - a client that keeps a quiet WebSocket open must ping more often. A client that takes nothing of what r7 is sending it for this long is disconnected too; a slow download that keeps moving is not. Defaults to `30s`; at most `24d`. |
+| `idle_timeout` | Duration | Closes a connection that sits between requests for this long, and a WebSocket that carries nothing either way for this long - a client that keeps a quiet WebSocket open must ping more often. A client that takes nothing of what r7 is sending it for this long (at most `15m`) is disconnected too: its side of the connection acknowledges no data and makes no room for more. A slow download that keeps moving is not. Defaults to `30s`; at most `24d`. |
 | `backlog` | Integer | Length of the kernel's accept backlog. Defaults to `1000`. |
 
 None of the three can be turned off: a listener without them lets a client hold file descriptors until the gateway stops accepting traffic.

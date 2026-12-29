@@ -202,6 +202,11 @@ async fn connection(gateway: Arc<Gateway>, stream: TcpStream, peer: SocketAddr, 
     .await;
 }
 
+/// The longest a client may take nothing of its answer, whatever the idle timeout: about how long
+/// Linux keeps sending to a peer that no longer acknowledges anything (`tcp_retries2`).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const MAX_UNTAKEN: Duration = Duration::from_secs(15 * 60);
+
 /// Serves one connection until it ends, one of its clocks does, or `stopping` does: the request
 /// being served is then answered, and nothing after it.
 pub async fn serve_connection<F>(
@@ -215,9 +220,10 @@ pub async fn serve_connection<F>(
     let _ = stream.set_nodelay(true);
     // The idle timeout also covers a client that takes nothing of its answer. The kernel keeps
     // that clock, as only it sees such a client apart from a slow one: what the socket accepts
-    // from r7 moves in steps of up to megabytes
+    // from r7 moves in steps of up to megabytes. Under a longer idle timeout, a client that is
+    // gone is still not waited for longer than Linux does without this
     #[cfg(any(target_os = "linux", target_os = "android"))]
-    if let Err(e) = socket2::SockRef::from(&stream).set_tcp_user_timeout(Some(limits.idle_timeout)) {
+    if let Err(e) = socket2::SockRef::from(&stream).set_tcp_user_timeout(Some(limits.idle_timeout.min(MAX_UNTAKEN))) {
         tracing::debug!("No limit on how long a client may take none of its answer: {e}");
     }
     let mut builder = http1::Builder::new();
@@ -393,6 +399,10 @@ mod tests {
             .write_all(b"GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n")
             .await
             .unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(client.read_u8().await.unwrap());
+        }
         let mut buf = vec![0; 4 << 20];
         let mut got = 0;
         loop {
@@ -411,7 +421,7 @@ mod tests {
                 break;
             }
         }
-        assert!(got > LARGE.len(), "cut short after {got} bytes");
+        assert_eq!(got, LARGE.len());
         served.await.unwrap();
     }
 
