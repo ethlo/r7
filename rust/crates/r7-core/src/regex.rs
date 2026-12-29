@@ -308,8 +308,8 @@ struct Class<'a> {
     at: usize,
     /// How many classes are being read, one in another
     depth: usize,
-    /// How many `&&` were read. Each puts what was read before it one class deeper
-    intersections: usize,
+    /// How deep the class that was read last is as written
+    written: usize,
 }
 
 impl Class<'_> {
@@ -328,8 +328,9 @@ impl Class<'_> {
             return Err(too_deep());
         }
         let mut negated = false;
-        // The union of what was read
+        // The union of what was read, and how deep it is
         let mut read = String::new();
+        let mut deepest = 0;
         loop {
             match self.peek() {
                 None => return Err(format!("Unclosed character class near index {}", self.chars.len() - 1)),
@@ -340,19 +341,20 @@ impl Class<'_> {
                 Some('[') => {
                     self.at += 1;
                     read += &self.read(true)?;
+                    deepest = deepest.max(self.written);
                 }
                 Some(']') if !read.is_empty() => {
                     if bracketed {
                         self.at += 1;
                     }
                     self.depth -= 1;
+                    self.written = deepest + 1;
+                    if self.written > CLASS_NESTING {
+                        return Err(too_deep());
+                    }
                     return Ok(format!("[{}{read}]", if negated { "^" } else { "" }));
                 }
                 Some('&') if self.is_intersection() => {
-                    self.intersections += 1;
-                    if self.intersections > CLASS_NESTING {
-                        return Err(too_deep());
-                    }
                     let mut right = String::new();
                     loop {
                         match self.peek() {
@@ -363,6 +365,12 @@ impl Class<'_> {
                             }
                             Some(_) => right += &self.read(false)?,
                         }
+                        deepest = deepest.max(self.written);
+                    }
+                    // Both sides are put two classes deeper below
+                    deepest += 2;
+                    if deepest > CLASS_NESTING {
+                        return Err(too_deep());
                     }
                     read = match (read.is_empty(), right.is_empty()) {
                         (_, true) => return Err(format!("Bad class syntax near index {}", self.at)),
@@ -565,7 +573,7 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
                     flags,
                     at: i + 1,
                     depth: 0,
-                    intersections: 0,
+                    written: 0,
                 };
                 out.push_str(&class.read(true)?);
                 i = class.at;
@@ -726,7 +734,9 @@ mod tests {
             assert!(compile(&nested).unwrap_err().contains("nested more than"));
         }
         // One after another is not nested
-        assert!(compile(&format!("[{}]", "[a]".repeat(300))).is_ok());
+        for shallow in ["[a]", "[a&&[a]]"] {
+            assert!(compile(&format!("[{}]", shallow.repeat(300))).is_ok());
+        }
         for large in [
             "(?<=(a|b{4000000000}))c",
             "(?<=(a|(?:b{60000}){60000}))c",
