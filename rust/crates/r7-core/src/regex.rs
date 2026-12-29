@@ -34,13 +34,14 @@ const BACKTRACK_LIMIT: usize = 250_000;
 /// How deep one class may be in others. The engine takes no more, and this reader recurses.
 const CLASS_NESTING: usize = 250;
 
-/// How often what a pattern counts may be repeated in all, a count inside another times that one.
-/// The engine writes some counts out before it looks at the size of what it built.
-const MAX_REPEATS: u64 = 1_000_000;
+/// The most bytes one part of a compiled pattern may take: the engine's own default, which it
+/// leaves out for a look-behind of no fixed length.
+const SIZE_LIMIT: usize = 10 << 20;
 
 fn build(pattern: &str) -> Result<fancy_regex::Regex, String> {
     fancy_regex::RegexBuilder::new(pattern)
         .backtrack_limit(BACKTRACK_LIMIT)
+        .delegate_size_limit(SIZE_LIMIT)
         .build()
         .map_err(|e| e.to_string())
 }
@@ -319,12 +320,12 @@ impl Class<'_> {
     /// From the cursor, just after the class's `[` or an `&&`, up to its `]`, which is taken if
     /// `bracketed`.
     fn read(&mut self, bracketed: bool) -> Result<String, String> {
+        let too_deep = || format!("Character classes nested more than {CLASS_NESTING} levels deep");
         self.depth += 1;
         if self.depth > CLASS_NESTING {
-            return Err(format!(
-                "Character classes nested more than {CLASS_NESTING} levels deep"
-            ));
+            return Err(too_deep());
         }
+        let mut intersections = 0;
         let mut negated = false;
         // The union of what was read
         let mut read = String::new();
@@ -347,6 +348,11 @@ impl Class<'_> {
                     return Ok(format!("[{}{read}]", if negated { "^" } else { "" }));
                 }
                 Some('&') if self.is_intersection() => {
+                    // Each puts what was read before it one class deeper
+                    intersections += 1;
+                    if intersections > CLASS_NESTING {
+                        return Err(too_deep());
+                    }
                     let mut right = String::new();
                     loop {
                         match self.peek() {
@@ -429,12 +435,11 @@ impl Class<'_> {
     }
 }
 
-/// The quantifier at `at`, the count it goes up to and what is after it, or why it is refused. The engine reads some that Java
+/// The quantifier at `at` and what is after it, or why it is refused. The engine reads some that Java
 /// refuses or reads in another way: a `{` that begins no count is a character to it, `{,3}` counts
 /// from 0, `{2,1}` is turned around, and in `a{2}{3}` the second is text.
-fn quantifier(chars: &[char], at: usize, flags: Flags) -> Result<(String, u32, usize), String> {
+fn quantifier(chars: &[char], at: usize, flags: Flags) -> Result<(String, usize), String> {
     let mut end = at + 1;
-    let mut count = 1;
     let mut read = chars[at].to_string();
     if chars[at] == '{' {
         // Its first digit stands right after the `{`. Before any later character blanks and
@@ -451,7 +456,6 @@ fn quantifier(chars: &[char], at: usize, flags: Flags) -> Result<(String, u32, u
         let (least, after) = number(end, &mut read);
         let least = least.ok_or_else(|| format!("Illegal repetition near index {at}"))?;
         end = after;
-        count = least;
         if chars.get(end) == Some(&',') {
             read.push(',');
             let from = past_blanks(chars, end + 1, flags);
@@ -459,7 +463,6 @@ fn quantifier(chars: &[char], at: usize, flags: Flags) -> Result<(String, u32, u
             if after > from && most.is_none_or(|most| most < least) {
                 return Err(format!("Illegal repetition range near index {from}"));
             }
-            count = most.unwrap_or(least);
             end = after;
         }
         if chars.get(end) != Some(&'}') {
@@ -476,7 +479,7 @@ fn quantifier(chars: &[char], at: usize, flags: Flags) -> Result<(String, u32, u
     let next = past_blanks(chars, end, flags);
     match chars.get(next) {
         Some(&c @ ('*' | '+' | '?' | '{')) => Err(format!("Dangling meta character '{c}' near index {next}")),
-        _ => Ok((read, count, end)),
+        _ => Ok((read, end)),
     }
 }
 
@@ -497,12 +500,9 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
         Some(&chars[from..from + end])
     };
     let mut out = String::with_capacity(expression.len());
-    // The flags in force and the repeats counted, and what both were outside each open group
+    // The flags in force, and what they were outside each open group
     let mut flags = Flags::default();
-    let mut repeats: u64 = 0;
-    let mut outer: Vec<(Flags, u64)> = Vec::new();
-    // What follows the last group, and the repeats in it
-    let mut closed = (0, 0);
+    let mut outer: Vec<Flags> = Vec::new();
     let past_blanks = |at: usize, flags: Flags| past_blanks(&chars, at, flags);
     // Java repeats the nothing at the start of a branch; the engine reads `{2}` there as text
     let no_count_at = |at: usize, flags: Flags| -> Result<(), String> {
@@ -592,7 +592,7 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
                                 _ => k + 1,
                             };
                             no_count_at(end, flags)?;
-                            outer.push((flags, std::mem::take(&mut repeats)));
+                            outer.push(flags);
                             out.push_str("(?");
                             out.extend(&chars[k..end]);
                             i = end;
@@ -632,7 +632,7 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
                     };
                     if end == ':' {
                         no_count_at(j + 1, now)?;
-                        outer.push((flags, std::mem::take(&mut repeats)));
+                        outer.push(flags);
                     }
                     flags = now;
                     // The engine reads `i`, `m`, `s` and `x` as Java does. `d` (only `\n` ends a
@@ -659,33 +659,24 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
                     continue;
                 }
                 no_count_at(i + 1, flags)?;
-                outer.push((flags, std::mem::take(&mut repeats)));
+                outer.push(flags);
             }
             '|' => no_count_at(i + 1, flags)?,
             '*' | '+' | '?' | '{' => {
-                let (quantifier, count, end) = quantifier(&chars, i, flags)?;
-                // What the group before it holds is counted once already
-                let inside = if closed.0 == i { closed.1 } else { 0 };
-                let copies = u64::from(count).saturating_mul(inside.max(1));
-                repeats = repeats.saturating_add(copies.saturating_sub(inside));
+                let (quantifier, end) = quantifier(&chars, i, flags)?;
                 out.push_str(&quantifier);
                 i = end;
                 continue;
             }
             ')' => {
-                if let Some((was, before)) = outer.pop() {
+                if let Some(was) = outer.pop() {
                     flags = was;
-                    closed = (past_blanks(i + 1, flags), repeats);
-                    repeats = repeats.saturating_add(before);
                 }
             }
             _ => {}
         }
         out.push(c);
         i += 1;
-    }
-    if repeats > MAX_REPEATS {
-        return Err(format!("Repeats more than {MAX_REPEATS} times in all"));
     }
     Ok((out, flags.comments))
 }
@@ -725,34 +716,23 @@ mod tests {
 
     #[test]
     fn a_pattern_too_large_to_build_is_refused_before_it_is_built() {
-        for nested in ["[".repeat(100_000), format!("[a{}]", "&&a".repeat(100_000))] {
+        for nested in [
+            "[".repeat(100_000),
+            format!("[a{}]", "&&a".repeat(100_000)),
+            format!("[[a]{}]", "&&[a]".repeat(100_000)),
+        ] {
             assert!(compile(&nested).unwrap_err().contains("nested more than"));
         }
         // One after another is not nested
         assert!(compile(&format!("[{}]", "[a]".repeat(300))).is_ok());
         for large in [
-            "(?<=(a|b{22222222}))c",
+            "(?<=(a|b{4000000000}))c",
             "(?<=(a|(?:b{60000}){60000}))c",
-            "(?x)(?: b{60000} ) {60000}",
-            "(?:(?:a{1000}b{1000}){1000}){1000}",
-            "a{0,4000000000}",
-            "a{600000}(b{600000})",
-            "(a{600000})(b{600000})",
+            "(?:b{60000}){60000}",
         ] {
-            assert!(compile(large).unwrap_err().starts_with("Repeats more than"), "{large}");
+            assert!(compile(large).unwrap_err().contains("building NFA"), "{large}");
         }
-        // Up to the limit, with nothing counted twice
-        for (pattern, over) in [
-            ("(a{1000}){1000}", false),
-            ("(a{1000}){1000}b{1}", true),
-            ("((a{1000})){1000}", false),
-        ] {
-            let refused = for_the_engine(pattern).is_err();
-            assert_eq!(refused, over, "{pattern}");
-        }
-        for fine in ["a{65535}", "(?:[a-z]{1,63}\\.){1,127}", "(a{100})b{100}(?:c{100}){2}"] {
-            assert!(compile(fine).is_ok(), "{fine}");
-        }
+        assert!(compile("(?<=(a|b{65535}))c").is_ok());
     }
 
     #[test]
