@@ -31,9 +31,17 @@ pub fn required_regexp(v: &mut Validation, field: &str, expression: Option<&str>
 /// largest header.
 const BACKTRACK_LIMIT: usize = 250_000;
 
+/// How deep one class may be in others. The engine takes no more, and this reader recurses.
+const CLASS_NESTING: usize = 250;
+
+/// The most bytes one part of a compiled pattern may take: the engine's own default, which it
+/// leaves out for a look-behind of no fixed length.
+const SIZE_LIMIT: usize = 10 << 20;
+
 fn build(pattern: &str) -> Result<fancy_regex::Regex, String> {
     fancy_regex::RegexBuilder::new(pattern)
         .backtrack_limit(BACKTRACK_LIMIT)
+        .delegate_size_limit(SIZE_LIMIT)
         .build()
         .map_err(|e| e.to_string())
 }
@@ -298,6 +306,10 @@ struct Class<'a> {
     flags: Flags,
     /// The cursor
     at: usize,
+    /// How many classes are being read, one in another
+    depth: usize,
+    /// How deep the class that was read last is as written
+    written: usize,
 }
 
 impl Class<'_> {
@@ -310,9 +322,15 @@ impl Class<'_> {
     /// From the cursor, just after the class's `[` or an `&&`, up to its `]`, which is taken if
     /// `bracketed`.
     fn read(&mut self, bracketed: bool) -> Result<String, String> {
+        let too_deep = || format!("Character classes nested more than {CLASS_NESTING} levels deep");
+        self.depth += 1;
+        if self.depth > CLASS_NESTING {
+            return Err(too_deep());
+        }
         let mut negated = false;
-        // The union of what was read
+        // The union of what was read, and how deep it is
         let mut read = String::new();
+        let mut deepest = 0;
         loop {
             match self.peek() {
                 None => return Err(format!("Unclosed character class near index {}", self.chars.len() - 1)),
@@ -323,10 +341,16 @@ impl Class<'_> {
                 Some('[') => {
                     self.at += 1;
                     read += &self.read(true)?;
+                    deepest = deepest.max(self.written);
                 }
                 Some(']') if !read.is_empty() => {
                     if bracketed {
                         self.at += 1;
+                    }
+                    self.depth -= 1;
+                    self.written = deepest + 1;
+                    if self.written > CLASS_NESTING {
+                        return Err(too_deep());
                     }
                     return Ok(format!("[{}{read}]", if negated { "^" } else { "" }));
                 }
@@ -341,6 +365,12 @@ impl Class<'_> {
                             }
                             Some(_) => right += &self.read(false)?,
                         }
+                        deepest = deepest.max(self.written);
+                    }
+                    // Both sides are put two classes deeper below
+                    deepest += 2;
+                    if deepest > CLASS_NESTING {
+                        return Err(too_deep());
                     }
                     read = match (read.is_empty(), right.is_empty()) {
                         (_, true) => return Err(format!("Bad class syntax near index {}", self.at)),
@@ -542,6 +572,8 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
                     chars: &chars,
                     flags,
                     at: i + 1,
+                    depth: 0,
+                    written: 0,
                 };
                 out.push_str(&class.read(true)?);
                 i = class.at;
@@ -689,6 +721,30 @@ mod tests {
         assert!(m("(?x) a b # comment", "ab"));
         assert!(m("(?i)abc", "ABC"));
         assert!(m("(a)\\1", "aa"));
+    }
+
+    #[test]
+    fn a_pattern_too_large_to_build_is_refused_before_it_is_built() {
+        for nested in [
+            "[".repeat(100_000),
+            format!("[a{}]", "&&a".repeat(100_000)),
+            format!("[[a]{}]", "&&[a]".repeat(100_000)),
+            format!("{}a{}", "[".repeat(200), "&&[a]&&[b]]".repeat(200)),
+        ] {
+            assert!(compile(&nested).unwrap_err().contains("nested more than"));
+        }
+        // One after another is not nested
+        for shallow in ["[a]", "[a&&[a]]"] {
+            assert!(compile(&format!("[{}]", shallow.repeat(300))).is_ok());
+        }
+        for large in [
+            "(?<=(a|b{4000000000}))c",
+            "(?<=(a|(?:b{60000}){60000}))c",
+            "(?:b{60000}){60000}",
+        ] {
+            assert!(compile(large).unwrap_err().contains("building NFA"), "{large}");
+        }
+        assert!(compile("(?<=(a|b{65535}))c").is_ok());
     }
 
     #[test]
