@@ -152,7 +152,7 @@ fn send(gateway: SocketAddr, case: &Case) -> (Vec<u16>, String) {
     client.write_all(&bytes(&case.request)).expect("sent");
     let mut answer = Vec::new();
     let mut statuses = Vec::new();
-    while statuses.len() < case.answers {
+    while statuses.len() < case.answers || !text(&answer).contains("\r\n\r\n") {
         if read_more(&mut client, &mut answer).is_none() {
             break;
         }

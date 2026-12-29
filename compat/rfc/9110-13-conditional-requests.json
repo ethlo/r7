@@ -26,6 +26,18 @@
       "status": 412
     },
     {
+      "name": "If-Match with a comma and an asterisk inside a tag",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Match: \"x,*,y\"\r\n\r\n",
+      "status": 412
+    },
+    {
+      "name": "If-Match after a tag with a comma",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Match: \"x,y\", \"10-6955b900\"\r\n\r\n",
+      "status": 200
+    },
+    {
       "name": "If-Match compares strongly",
       "level": "must",
       "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Match: W/\"10-6955b900\"\r\n\r\n",

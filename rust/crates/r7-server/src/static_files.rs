@@ -492,11 +492,17 @@ fn precondition_failed(headers: &Headers, etag: &str, modified: i64) -> bool {
         .is_some_and(|since| modified > since)
 }
 
-/// The tags a condition lists, over however many lines
+/// The tags a condition lists, over however many lines; a comma inside a quoted tag is part of it
 fn entity_tags<'a>(headers: &'a Headers, name: &'a str) -> impl Iterator<Item = &'a str> {
     headers
         .all(name)
-        .flat_map(|line| line.split(','))
+        .flat_map(|line| {
+            let mut quoted = false;
+            line.split(move |c| {
+                quoted ^= c == '"';
+                c == ',' && !quoted
+            })
+        })
         .map(crate::params::java_trim)
 }
 
@@ -661,7 +667,6 @@ pub fn parse_http_date(text: &str) -> Option<i64> {
 }
 
 fn parse_date(text: &str, now: i64) -> Option<i64> {
-    let full_year;
     let (weekday, day, month, year, time, zone) = if let Some((name, rest)) = text.split_once(", ")
         && let Some(short) = name.strip_suffix("day")
     {
@@ -676,15 +681,21 @@ fn parse_date(text: &str, now: i64) -> Option<i64> {
         if day.len() != 2 || year.len() != 2 || zone != "GMT" {
             return None;
         }
-        // The year with those last digits that is not more than 50 years ahead
-        let latest = civil(now.div_euclid(86_400)).0 + 50;
         let two = year
             .bytes()
             .all(|b| b.is_ascii_digit())
             .then(|| year.parse::<i64>())?
             .ok()?;
-        full_year = format!("{:04}", latest - (latest - two).rem_euclid(100));
-        (Some(weekday), day, month, full_year.as_str(), time, zone)
+        // The latest date with those last digits that is not more than 50 years ahead
+        let (this_year, this_month, today) = civil(now.div_euclid(86_400));
+        let limit = days_from_civil(this_year + 50, this_month, today) * 86_400 + now.rem_euclid(86_400);
+        let year = this_year + 50 - (this_year + 50 - two).rem_euclid(100);
+        let date = |year: i64| format!("{day} {month} {year:04} {time} GMT");
+        let year = match parse_date(&date(year), now) {
+            Some(at) if at <= limit => year,
+            _ => year - 100,
+        };
+        return parse_date(&format!("{}, {}", DAYS[weekday], date(year)), now);
     } else if let Some((name, rest)) = text.split_once(' ')
         && let Some(weekday) = DAYS.iter().position(|d| *d == name)
     {
@@ -915,10 +926,14 @@ mod tests {
         assert_eq!(parse_date("Sun, 06 Nov 1994 08:49:37 GMT", now), Some(date));
         assert_eq!(parse_date("Sunday, 06-Nov-94 08:49:37 GMT", now), Some(date));
         assert_eq!(parse_date("Sun Nov  6 08:49:37 1994", now), Some(date));
-        // Up to 50 years ahead
+        // Up to 50 years ahead, to the second
         assert_eq!(
             parse_date("Wednesday, 01-Jan-76 00:00:00 GMT", now),
             parse_date("Wed, 01 Jan 2076 00:00:00 GMT", now)
+        );
+        assert_eq!(
+            parse_date("Friday, 31-Dec-76 00:00:00 GMT", now),
+            parse_date("Fri, 31 Dec 1976 00:00:00 GMT", now)
         );
         assert_eq!(
             parse_date("Saturday, 01-Jan-77 00:00:00 GMT", now),
