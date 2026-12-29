@@ -813,19 +813,20 @@ fn refused_by_http_layer(request: &Request<Incoming>, max_head_bytes: u64) -> Op
 /// CONNECT's: r7 would read any other method's as a request for no path at all.
 fn target_form_ok(method: &http::Method, uri: &http::Uri) -> bool {
     match (uri.scheme_str(), uri.authority()) {
-        // A user in it would become part of the host an upstream is told of (RFC 9110 §4.2.4)
-        (Some(scheme), Some(authority)) => matches!(scheme, "http" | "https") && !authority.as_str().contains('@'),
+        // It is the host an upstream is told of, so held to the same; a user in it is refused with
+        // that (RFC 9110 §4.2.4)
+        (Some(scheme), Some(authority)) => matches!(scheme, "http" | "https") && host_ok(authority.as_str().as_bytes()),
         (None, Some(_)) => method == http::Method::CONNECT,
         _ => uri.path() != "*" || method == http::Method::OPTIONS,
     }
 }
 
-/// Whether a `Host` is one: a name or an address, and a port if any. Empty is allowed. Upstreams
-/// are sent it in `X-Forwarded-Host`, and build links from it.
+/// Whether a `Host` is one: a name or an address, and a port if any. Empty is allowed, though not
+/// with a port. Upstreams are sent it in `X-Forwarded-Host`, and build links from it.
 fn host_ok(host: &[u8]) -> bool {
     let name = match host.iter().rposition(|&b| b == b':') {
         Some(colon) if !host[colon..].contains(&b']') => {
-            if !host[colon + 1..].iter().all(u8::is_ascii_digit) {
+            if colon == 0 || !host[colon + 1..].iter().all(u8::is_ascii_digit) {
                 return false;
             }
             &host[..colon]
@@ -2238,6 +2239,7 @@ mod tests {
             "a\\b",
             "a:80:80",
             "[::1]a",
+            ":80",
             "[]",
             "[a]",
             "[1:2:3]",
