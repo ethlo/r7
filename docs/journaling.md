@@ -178,9 +178,10 @@ built-in lists hold names such as `host`, `user-agent`, `content-type`, `etag`,
 `set-cookie` or a custom API key header, is written as a fingerprint.
 
 **Query parameters.** The query is part of the request line, which every level records,
-`METADATA` included. Each parameter name is journaled as sent, and its value is written as sent
-only when the name is on `safe_query_parameters`. There is no built-in list, because no
-parameter name is safe everywhere, so with nothing configured every value is fingerprinted:
+`METADATA` included. The name of a parameter with a value is journaled as sent, and the value is
+written as sent only when the name is on `safe_query_parameters`. There is no built-in list,
+because no parameter name is safe everywhere, so with nothing configured every value is
+fingerprinted:
 
 ```
 GET /search?page=2&api_key=s3cret&q=shoes HTTP/1.1                       # as sent
@@ -195,8 +196,10 @@ GET /search?page=2&api_key=fp:R5XU2m_VAik&q=fp:0uCr61zmqQQ HTTP/1.1      # journ
   fingerprint.
 - **Repeats.** Each occurrence of a repeated parameter is redacted on its own; a safe name is
   safe every time it appears.
-- **Bare parameters.** A parameter without `=` (`?s3cret-token`) is fingerprinted whole unless
-  its name is safe. Empty values (`?q=`) stay empty.
+- **Bare parameters.** A parameter without a value (`?s3cret-token`, `?s3cret-token=`) has its
+  name fingerprinted unless the name is safe, since the name may be the secret: Base64 ends in
+  `=`. A parameter that is often sent empty (`?q=`) shows its name when it is on
+  `safe_query_parameters`.
 
 Both request lines are redacted the same way: the one the client sent and the one forwarded
 upstream, after filters such as `SetQueryParameter` have changed it.

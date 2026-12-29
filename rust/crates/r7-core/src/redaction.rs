@@ -185,7 +185,7 @@ fn parse_escape(first: char, second: char) -> Option<u8> {
 }
 
 /// The query with every value not on the safe list fingerprinted, the rest as written. A bare
-/// name (`?token`) is fingerprinted whole: only the safe list could say it is harmless.
+/// name (`?token`, `?token=`) is fingerprinted too: only the safe list could say it is harmless.
 pub fn redact_query(query: &[u8], safe: &QueryNames, fingerprint: &Fingerprint) -> Vec<u8> {
     let decode = |raw: &[u8]| {
         let text = latin1(raw);
@@ -204,7 +204,13 @@ pub fn redact_query(query: &[u8], safe: &QueryNames, fingerprint: &Fingerprint) 
         match eq {
             _ if safe.contains(&decode(name)) => out.extend_from_slice(pair),
             None => out.extend_from_slice(fingerprint.of_text(&decode(name)).as_bytes()),
-            Some(at) if at + 1 == pair.len() => out.extend_from_slice(pair),
+            // A bare name too, or a Base64 value, which may end in `=`
+            Some(at) if pair[at..].iter().all(|&b| b == b'=') => {
+                if !name.is_empty() {
+                    out.extend_from_slice(fingerprint.of_text(&decode(name)).as_bytes());
+                }
+                out.extend_from_slice(&pair[at..]);
+            }
             Some(at) => {
                 out.extend_from_slice(name);
                 out.push(b'=');

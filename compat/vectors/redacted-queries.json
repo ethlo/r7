@@ -41,6 +41,31 @@
     "case_sensitive" : false,
     "redacted" : "q="
   }, {
+    "query" : "s3cret-token=",
+    "safe" : [ "page", "q", "limit", "𐐨", "ᾀ", "straße" ],
+    "case_sensitive" : false,
+    "redacted" : "fp:vQCjN820mVU="
+  }, {
+    "query" : "s3cret-token==",
+    "safe" : [ "page", "q", "limit", "𐐨", "ᾀ", "straße" ],
+    "case_sensitive" : false,
+    "redacted" : "fp:vQCjN820mVU=="
+  }, {
+    "query" : "page=&s3cret-token=&q=1",
+    "safe" : [ "page", "q", "limit", "𐐨", "ᾀ", "straße" ],
+    "case_sensitive" : false,
+    "redacted" : "page=&fp:vQCjN820mVU=&q=1"
+  }, {
+    "query" : "=",
+    "safe" : [ "page", "q", "limit", "𐐨", "ᾀ", "straße" ],
+    "case_sensitive" : false,
+    "redacted" : "="
+  }, {
+    "query" : "q==",
+    "safe" : [ "page", "q", "limit", "𐐨", "ᾀ", "straße" ],
+    "case_sensitive" : false,
+    "redacted" : "q=="
+  }, {
     "query" : "=v",
     "safe" : [ "page", "q", "limit", "𐐨", "ᾀ", "straße" ],
     "case_sensitive" : false,
@@ -270,6 +295,31 @@
     "safe" : [ "page", "q", "limit", "𐐨", "ᾀ", "straße" ],
     "case_sensitive" : true,
     "redacted" : "q="
+  }, {
+    "query" : "s3cret-token=",
+    "safe" : [ "page", "q", "limit", "𐐨", "ᾀ", "straße" ],
+    "case_sensitive" : true,
+    "redacted" : "fp:vQCjN820mVU="
+  }, {
+    "query" : "s3cret-token==",
+    "safe" : [ "page", "q", "limit", "𐐨", "ᾀ", "straße" ],
+    "case_sensitive" : true,
+    "redacted" : "fp:vQCjN820mVU=="
+  }, {
+    "query" : "page=&s3cret-token=&q=1",
+    "safe" : [ "page", "q", "limit", "𐐨", "ᾀ", "straße" ],
+    "case_sensitive" : true,
+    "redacted" : "page=&fp:vQCjN820mVU=&q=1"
+  }, {
+    "query" : "=",
+    "safe" : [ "page", "q", "limit", "𐐨", "ᾀ", "straße" ],
+    "case_sensitive" : true,
+    "redacted" : "="
+  }, {
+    "query" : "q==",
+    "safe" : [ "page", "q", "limit", "𐐨", "ᾀ", "straße" ],
+    "case_sensitive" : true,
+    "redacted" : "q=="
   }, {
     "query" : "=v",
     "safe" : [ "page", "q", "limit", "𐐨", "ᾀ", "straße" ],
