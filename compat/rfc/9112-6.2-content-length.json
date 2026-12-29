@@ -67,6 +67,10 @@
       ],
       "upstream_has": [
         "content-length: 3"
+      ],
+      "upstream_bodies": [
+        "abc",
+        ""
       ]
     }
   ]

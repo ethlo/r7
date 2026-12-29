@@ -1186,11 +1186,11 @@ mod tests {
                     .as_array()
                     .expect("parts")
                     .iter()
-                    .filter_map(Value::as_str)
+                    .map(|part| part.as_str().expect("a part"))
                     .collect();
                 let accepted = keys.as_ref().is_ok_and(|keys| accepted(keys, &parts));
                 valid += usize::from(accepted);
-                let expected = (test["valid"] == true) != test["differs"].is_string();
+                let expected = test["valid"].as_bool().expect("valid") != test["differs"].is_string();
                 if accepted != expected {
                     wrong.push(format!(
                         "{} ({}, {}): accepted {accepted}",

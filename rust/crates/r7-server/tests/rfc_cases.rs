@@ -48,6 +48,8 @@ struct Case {
     upstream_connections: Option<usize>,
     /// The request lines that reached the upstream, once the client has heard nothing for a while
     upstream_requests: Option<Vec<String>>,
+    /// The body of each request that reached the upstream
+    upstream_bodies: Option<Vec<String>>,
     /// What the RFC asks and why r7 does otherwise on purpose: the case says what r7 does
     #[serde(rename = "deviation")]
     _deviation: Option<String>,
@@ -93,6 +95,7 @@ struct Seen {
     /// What to answer each request with, the last to all that follow
     answers: Vec<Vec<u8>>,
     requests: Vec<String>,
+    bodies: Vec<String>,
     connections: usize,
 }
 
@@ -107,11 +110,12 @@ fn upstream(seen: Arc<Mutex<Seen>>) -> SocketAddr {
             let seen = seen.clone();
             std::thread::spawn(move || {
                 let mut unread = Vec::new();
-                while let Some(head) = request(&mut stream, &mut unread) {
+                while let Some((head, body)) = request(&mut stream, &mut unread) {
                     let answer = {
                         let mut seen = seen.lock().unwrap();
                         let at = seen.requests.len().min(seen.answers.len() - 1);
                         seen.requests.push(head);
+                        seen.bodies.push(body);
                         seen.answers[at].clone()
                     };
                     if stream.write_all(&answer).is_err() {
@@ -124,23 +128,41 @@ fn upstream(seen: Arc<Mutex<Seen>>) -> SocketAddr {
     address
 }
 
-/// The next request's head, its body read past.
-fn request(stream: &mut TcpStream, unread: &mut Vec<u8>) -> Option<String> {
+/// The next request's head and body.
+fn request(stream: &mut TcpStream, unread: &mut Vec<u8>) -> Option<(String, String)> {
     let head_end = read_until(stream, unread, b"\r\n\r\n")?;
     let head = text(&unread[..head_end]);
     unread.drain(..head_end);
     let lower = head.to_ascii_lowercase();
-    if lower.contains("transfer-encoding: chunked") {
-        let end = read_until(stream, unread, b"0\r\n\r\n")?;
-        unread.drain(..end);
+    let body = if lower.contains("transfer-encoding: chunked") {
+        chunks(stream, unread)?
     } else if let Some((_, rest)) = lower.split_once("content-length: ") {
-        let length: usize = rest.split("\r\n").next()?.parse().ok()?;
-        while unread.len() < length {
-            read_more(stream, unread)?;
+        take(stream, unread, rest.split("\r\n").next()?.parse().ok()?)?
+    } else {
+        Vec::new()
+    };
+    Some((head, text(&body)))
+}
+
+/// What a chunked body holds, read through its trailers.
+fn chunks(stream: &mut TcpStream, unread: &mut Vec<u8>) -> Option<Vec<u8>> {
+    let mut body = Vec::new();
+    loop {
+        let end = read_until(stream, unread, b"\r\n")?;
+        let line = text(&unread[..end - 2]);
+        unread.drain(..end);
+        let size = line.split_once(';').map_or(line.as_str(), |(size, _)| size.trim_end());
+        let size = usize::from_str_radix(size, 16).ok()?;
+        if size == 0 {
+            break;
         }
-        unread.drain(..length);
+        body.extend(take(stream, unread, size)?);
+        if take(stream, unread, 2)? != b"\r\n" {
+            return None;
+        }
     }
-    Some(head)
+    while read_until(stream, unread, b"\r\n").map(|end| unread.drain(..end).len())? > 2 {}
+    Some(body)
 }
 
 fn read_until(stream: &mut TcpStream, unread: &mut Vec<u8>, end: &[u8]) -> Option<usize> {
@@ -169,8 +191,8 @@ struct Answer {
     body: String,
 }
 
-/// The next answer, to a request with this method; `None` when it does not come whole.
-fn answer(client: &mut TcpStream, unread: &mut Vec<u8>, method: &str) -> Option<Answer> {
+/// The next answer, `None` when it does not come whole.
+fn answer(client: &mut TcpStream, unread: &mut Vec<u8>, to_head: bool) -> Option<Answer> {
     let end = read_until(client, unread, b"\r\n\r\n")?;
     let head = text(&unread[..end - 4]);
     unread.drain(..end);
@@ -183,24 +205,10 @@ fn answer(client: &mut TcpStream, unread: &mut Vec<u8>, method: &str) -> Option<
             .map(|(_, value)| value.trim().to_ascii_lowercase())
     };
     let mut body = Vec::new();
-    if status < 200 || matches!(status, 204 | 304) || method == "HEAD" {
+    if status < 200 || matches!(status, 204 | 304) || to_head {
         // Ends with its head
     } else if field("Transfer-Encoding").is_some_and(|coding| coding == "chunked") {
-        loop {
-            let end = read_until(client, unread, b"\r\n")?;
-            let line = text(&unread[..end - 2]);
-            unread.drain(..end);
-            let size = usize::from_str_radix(line.split(';').next()?, 16).ok()?;
-            if size == 0 {
-                break;
-            }
-            body.extend(take(client, unread, size)?);
-            if take(client, unread, 2)? != b"\r\n" {
-                return None;
-            }
-        }
-        // Trailers, up to an empty line
-        while read_until(client, unread, b"\r\n").map(|end| unread.drain(..end).len())? > 2 {}
+        body = chunks(client, unread)?;
     } else if let Some(length) = field("Content-Length") {
         body = take(client, unread, length.parse().ok()?)?;
     } else {
@@ -237,17 +245,23 @@ fn send(gateway: SocketAddr, case: &Case) -> (Vec<Answer>, Vec<String>) {
         .set_read_timeout(Some(Duration::from_secs(5)))
         .expect("a timeout");
     client.write_all(&bytes(&case.request)).expect("sent");
-    let mut methods = case
-        .request
-        .split("\r\n")
-        .filter_map(|line| line.strip_suffix(" HTTP/1.1")?.split(' ').next());
+    // A body may stand right before the method
+    let mut to_head = case.request.split("\r\n").filter_map(|line| {
+        let target = line.strip_suffix(" HTTP/1.1")?;
+        Some(target.split(' ').next()?.ends_with("HEAD"))
+    });
+    let mut head = to_head.next().unwrap_or(false);
     let mut unread = Vec::new();
     let mut answers = Vec::new();
     for _ in case.status.all() {
-        match answer(&mut client, &mut unread, methods.next().unwrap_or("")) {
-            Some(answer) => answers.push(answer),
-            None => break,
+        let Some(answer) = answer(&mut client, &mut unread, head) else {
+            break;
+        };
+        // An interim answer is to the same request as the next one
+        if answer.status >= 200 {
+            head = to_head.next().unwrap_or(false);
         }
+        answers.push(answer);
     }
     let mut problems = Vec::new();
     if case.closes && unread.is_empty() && !ends(&mut client) {
@@ -307,6 +321,14 @@ fn problems(case: &Case, answers: &[Answer], seen: &Seen) -> Vec<String> {
             problems.push(format!("the upstream got {lines:?}, expected {expected:?}"));
         }
     }
+    if let Some(expected) = &case.upstream_bodies
+        && seen.bodies != *expected
+    {
+        problems.push(format!(
+            "the upstream got the bodies {:?}, expected {expected:?}",
+            seen.bodies
+        ));
+    }
     if let Some(connections) = case.upstream_connections
         && seen.connections != connections
     {
@@ -365,6 +387,8 @@ fn rfc_cases() {
         let section: Section = serde_json::from_str(&std::fs::read_to_string(&file).expect("read"))
             .unwrap_or_else(|e| panic!("{e}: {file:?}"));
         for case in &section.cases {
+            let given = !case.status.all().is_empty() && case.upstream.as_ref().is_none_or(|u| !u.all().is_empty());
+            assert!(given, "{file:?}: {} has an empty list", case.name);
             // A gateway and an upstream each, so that no connection of another case is left over
             let seen = Arc::new(Mutex::new(Seen {
                 answers: match &case.upstream {

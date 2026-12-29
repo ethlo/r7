@@ -85,6 +85,9 @@
       "status": 200,
       "upstream_has": [
         "transfer-encoding: chunked"
+      ],
+      "upstream_bodies": [
+        "abc"
       ]
     },
     {

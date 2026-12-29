@@ -249,6 +249,7 @@ on Thu, 01 Jan 2026 00:00:00 GMT, with the `ETag` `"10-6955b900"`.
 | `answer_has`, `answer_lacks` | The same of the first answer's head |
 | `upstream_connections` | Optional: how many connections the requests took |
 | `upstream_requests` | Optional: the request lines of what reached the upstream whole, however many answers there were |
+| `upstream_bodies` | Optional: the body of each of those requests |
 | `deviation` | Optional: what the RFC asks and why r7 does otherwise on purpose. The rest of the case then says what r7 does |
 
 ## Management port (`management/`)
