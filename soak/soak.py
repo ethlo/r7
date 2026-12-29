@@ -36,6 +36,7 @@ import struct
 import subprocess
 import sys
 import time
+import traceback
 from datetime import datetime
 from pathlib import Path
 
@@ -532,6 +533,7 @@ class Soak:
         self.generation = 0
         self.reloads = 0
         self.names = [f"r7-soak-{part}-{os.getpid()}" for part in ("gateway", "tailer")]
+        self.image = ""
         self.pids = []
         self.floors = [float("inf")] * 2     # the least each process held in this cycle
         self.stopping = asyncio.Event()
@@ -601,22 +603,37 @@ class Soak:
         new.write_text(text if valid else text + "  - id: broken\n")
         new.rename(self.dir / "config/routes.yaml")
 
+    async def guarded(self, task):
+        """A task of this script that fails is a check no longer made: the run cannot pass."""
+        try:
+            await task
+        except Exception as e:
+            self.problem("script", f"{task.__name__} ended: {type(e).__name__} {e}")
+            self.stopping.set()
+
     async def reload(self):
         while True:
             await asyncio.sleep(random.uniform(0.5, 1.5) * self.args.reload)
             if random.random() < 0.2:
                 self.write_routes(valid=False)
                 await asyncio.sleep(5)
-                if await self.get(self.port, "/generation") != str(self.generation):
+                if await self.live() != self.generation:
                     self.problem("reload", "a broken routes.yaml did not leave the routes as they were")
             self.write_routes()
             for _ in range(20):
                 await asyncio.sleep(0.5)
-                if await self.get(self.port, "/generation") == str(self.generation):
+                if await self.live() == self.generation:
                     self.reloads += 1
                     break
             else:
                 self.problem("reload", f"routes.yaml {self.generation} not live after 10 seconds")
+
+    async def live(self):
+        """The generation of the routes that answer; None, and a problem, without an answer."""
+        try:
+            return int(await self.get(self.port, "/generation"))
+        except (OSError, Failed, ValueError, asyncio.IncompleteReadError) as e:
+            self.problem("reload", f"/generation: {type(e).__name__} {e}")
 
     # Measurements
 
@@ -725,12 +742,12 @@ class Soak:
         self.begun = time.monotonic()
         print(f"{self.args.image} on 127.0.0.1:{self.port}, dashboard on http://127.0.0.1:{self.management}, "
               f"results in {self.dir}", flush=True)
-        background = [asyncio.create_task(t) for t in (self.read_lines(), self.sample())]
+        background = [asyncio.create_task(self.guarded(t)) for t in (self.read_lines(), self.sample())]
         await self.quiet()      # what it has before the first request
         self.begun = time.monotonic()
-        while not self.stopping.is_set() and time.monotonic() - self.begun < self.args.duration:
-            reloads = asyncio.create_task(self.reload())
-            await self.clients.load(self.wait(self.args.cycle))
+        while not self.stopping.is_set() and (left := self.begun + self.args.duration - time.monotonic()) > 0:
+            reloads = asyncio.create_task(self.guarded(self.reload()))
+            await self.clients.load(self.wait(min(self.args.cycle, left)))
             reloads.cancel()
             await asyncio.gather(reloads, return_exceptions=True)
             if all(os.path.exists(f"/proc/{pid}") for pid in self.pids):
@@ -754,14 +771,16 @@ class Soak:
             subprocess.run(["docker", "stop", "-t", "20", name], capture_output=True)
             subprocess.run(["docker", "rm", "-f", name], capture_output=True)
         for log in ("gateway.log", "tailer.log"):
-            for line in (self.dir / log).read_text(errors="replace").splitlines():
+            text = (self.dir / log).read_text(errors="replace") if (self.dir / log).exists() else ""
+            for line in text.splitlines():
                 # The broken routes.yaml that reload() writes is refused with an ERROR, as it must be
                 if "panicked" in line or " ERROR " in line and "routes.broken" not in line:
                     self.problem("log", f"{log}: {line[:300]}")
-        for name in ("journals", "warc", "checkpoints"):
-            if not self.problems:       # evidence otherwise
+        verdict = self.report()
+        if not verdict.startswith("FAILED"):    # evidence otherwise
+            for name in ("journals", "warc", "checkpoints"):
                 shutil.rmtree(self.dir / name, ignore_errors=True)
-        return self.report()
+        return verdict
 
     # The verdict
 
@@ -825,12 +844,15 @@ def main():
     # Always the newest `main`, unless it was built here
     if subprocess.run(["docker", "pull", soak.args.image], capture_output=True).returncode:
         print(f"{soak.args.image} not pulled: running the local one", flush=True)
-    verdict = "FAILED: did not run"
+    soak.docker("image", "inspect", soak.args.image)
+    soak.dir.mkdir(parents=True)        # never one that exists: what is in it is another run's
     try:
         asyncio.run(soak.run())
+    except Exception as e:
+        traceback.print_exc()
+        soak.problem("script", f"{type(e).__name__} {e}")
     finally:
-        if soak.dir.exists():
-            verdict = soak.finish()
+        verdict = soak.finish()
     print(f"{verdict}\n{soak.dir}/report.md")
     return 0 if verdict == "PASSED" else 1
 
