@@ -85,17 +85,20 @@ impl TargetAddress {
 }
 
 /// A pooled connection and its slot, lent to an exchange until the response has all arrived.
-/// Released, the connection goes back to its pool; dropped, it closes. The slot comes back
-/// either way.
+/// Released, the connection goes back to its pool unless it was for one exchange only; dropped,
+/// it closes. The slot comes back either way.
 pub struct Lease {
     target: Arc<Target>,
     sender: SendRequest<RtBody>,
+    reusable: bool,
     _permit: OwnedSemaphorePermit,
 }
 
 impl Lease {
     pub fn release(self) {
-        self.target.release(self.sender);
+        if self.reusable {
+            self.target.release(self.sender);
+        }
     }
 }
 
@@ -245,11 +248,12 @@ impl Target {
     }
 
     /// Lends `sender` to one exchange, with its slot: both come back when the lease is
-    /// released or dropped.
-    pub fn lease(self: &Arc<Self>, sender: SendRequest<RtBody>, permit: OwnedSemaphorePermit) -> Lease {
+    /// released or dropped. `reusable`: another exchange may use the connection afterwards.
+    pub fn lease(self: &Arc<Self>, sender: SendRequest<RtBody>, permit: OwnedSemaphorePermit, reusable: bool) -> Lease {
         Lease {
             target: self.clone(),
             sender,
+            reusable,
             _permit: permit,
         }
     }
@@ -651,6 +655,8 @@ pub struct ResponseHead {
     pub relayed: Headers,
     /// The length the upstream declared, when it framed its body by one.
     pub content_length: Option<u64>,
+    /// The protocols a `101` switches to.
+    pub upgrade: Option<String>,
 }
 
 /// The upstream's head as r7 relays it (`Http1.readResponseHead`): hop-by-hop headers and the
@@ -660,6 +666,7 @@ pub fn response_head(status: u16, headers: http::HeaderMap) -> Result<ResponseHe
         status,
         relayed: Headers::with_capacity(headers.len()),
         content_length: None,
+        upgrade: None,
     };
     let mut tokens: Vec<String> = Vec::new();
     let mut length: i64 = -1;
@@ -706,6 +713,13 @@ pub fn response_head(status: u16, headers: http::HeaderMap) -> Result<ResponseHe
             chunked = true;
         } else if name.eq_ignore_ascii_case("Connection") {
             tokens.extend(value.split(',').map(|t| t.trim_matches([' ', '\t']).to_owned()));
+        } else if status == 101 && name.eq_ignore_ascii_case("Upgrade") {
+            // Several lines are one list
+            let to = latin1(wire_value.as_bytes());
+            head.upgrade = Some(match head.upgrade.take() {
+                Some(before) => format!("{before}, {to}"),
+                None => to,
+            });
         }
         if !is_hop_by_hop(name) {
             head.relayed.add_wire(wire_name, wire_value);

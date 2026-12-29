@@ -1,0 +1,116 @@
+{
+  "rule": "RFC 9110 section 7.8: Upgrade counts only when Connection lists it, and a server switches only to a protocol the client asked for",
+  "cases": [
+    {
+      "name": "listed in Connection",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: only.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+      "upstream": "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+      "status": 101,
+      "upstream_has": [
+        "upgrade: websocket",
+        "connection: Upgrade"
+      ]
+    },
+    {
+      "name": "listed among others in any case",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: only.example\r\nConnection: keep-alive, uPGRADE\r\nUpgrade: websocket\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+      "upstream": "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: WebSocket\r\n\r\n",
+      "status": 101
+    },
+    {
+      "name": "Content-Length of zero",
+      "level": "may",
+      "request": "GET /x HTTP/1.1\r\nHost: only.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\nContent-Length: 0\r\n\r\n",
+      "upstream": "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+      "status": 101
+    },
+    {
+      "name": "no Connection",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: only.example\r\nUpgrade: websocket\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+      "status": 200,
+      "upstream_lacks": [
+        "upgrade"
+      ]
+    },
+    {
+      "name": "Connection without upgrade",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: only.example\r\nConnection: close\r\nUpgrade: websocket\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+      "status": 200,
+      "upstream_lacks": [
+        "upgrade"
+      ]
+    },
+    {
+      "name": "with a body",
+      "level": "may",
+      "request": "POST /x HTTP/1.1\r\nHost: only.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\nContent-Length: 5\r\n\r\nhello",
+      "status": 200,
+      "upstream_has": [
+        "content-length: 5"
+      ],
+      "upstream_lacks": [
+        "upgrade"
+      ]
+    },
+    {
+      "name": "with a chunked body",
+      "level": "may",
+      "request": "POST /x HTTP/1.1\r\nHost: only.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "status": 200,
+      "upstream_has": [
+        "transfer-encoding: chunked"
+      ],
+      "upstream_lacks": [
+        "upgrade"
+      ]
+    },
+    {
+      "name": "101 to another protocol",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: only.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+      "upstream": "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: other\r\n\r\n",
+      "status": 502
+    },
+    {
+      "name": "101 to another protocol as well, on a line of its own",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: only.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+      "upstream": "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: other\r\nUpgrade: websocket\r\n\r\n",
+      "status": 502
+    },
+    {
+      "name": "101 that names no protocol",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: only.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+      "upstream": "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\n\r\n",
+      "status": 502
+    },
+    {
+      "name": "101 nobody asked for",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: only.example\r\n\r\n",
+      "upstream": "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+      "status": 502
+    },
+    {
+      "name": "refused, the connection is not used again",
+      "level": "may",
+      "request": "GET /x HTTP/1.1\r\nHost: only.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\nGET /next HTTP/1.1\r\nHost: only.example\r\n\r\n",
+      "status": 200,
+      "answers": 2,
+      "upstream_connections": 2
+    },
+    {
+      "name": "never asked, the connection is used again",
+      "level": "may",
+      "request": "GET /next HTTP/1.1\r\nHost: only.example\r\n\r\nGET /next HTTP/1.1\r\nHost: only.example\r\n\r\n",
+      "status": 200,
+      "answers": 2,
+      "upstream_connections": 1
+    }
+  ]
+}
