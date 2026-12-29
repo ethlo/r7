@@ -356,10 +356,21 @@ fn a_pooled_connection_that_is_reset_is_replaced_where_the_request_may_be_repeat
     }
     let counts = || (opened.load(Ordering::SeqCst), reset.load(Ordering::SeqCst));
     assert_eq!(counts(), (5, 4));
-    // The upstream may have acted on this one before it closed
-    let post = "POST /to HTTP/1.1\r\nHost: api.example.com\r\nConnection: close\r\nContent-Length: 4\r\n\r\nsent";
-    assert_eq!(gateway.send(post).0, 502);
-    assert_eq!(counts(), (5, 5));
+    // The upstream may have acted on a POST before it closed, and a body has been sent
+    let mut resets = 4;
+    for request in [
+        "POST /to HTTP/1.1\r\nContent-Length: 0",
+        "PUT /to HTTP/1.1\r\nContent-Length: 4",
+    ] {
+        let body = if request.ends_with('4') { "sent" } else { "" };
+        let request = format!("{request}\r\nHost: api.example.com\r\nConnection: close\r\n\r\n{body}");
+        assert_eq!(gateway.send(&request).0, 502, "{request}");
+        resets += 1;
+        assert_eq!(counts(), (resets, resets));
+        // Leaves a connection for the next one
+        assert_eq!(gateway.get("/to").0, 200);
+        assert_eq!(counts(), (resets + 1, resets));
+    }
     gateway.stop();
 }
 
