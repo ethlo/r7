@@ -8,7 +8,9 @@
 //! page cache. What this buys over a mapping is that a full disk is an error from a write,
 //! where a mapping would take the process down with `SIGBUS`, and no `unsafe` code.
 
+use std::collections::hash_map::RandomState;
 use std::fs::{self, File, OpenOptions};
+use std::hash::{BuildHasher, Hasher};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -221,10 +223,10 @@ impl Provider {
         let counted = read_persisted_sequence(&sequence_path(dir, shard))?;
         // With neither a counter nor segments, the directory is new, or it was emptied and a tailer
         // may still have its checkpoints: numbers from 1 on would then be those of segments it has
-        // finished. A shard fills fewer than a segment a millisecond, so the time is past them all
+        // finished
         let sequence = highest_existing_sequence(dir, shard)?
             .max(counted)
-            .unwrap_or_else(|| now_millis().unsigned_abs());
+            .unwrap_or_else(random_start);
         Ok(Provider {
             dir: dir.to_path_buf(),
             shard,
@@ -274,6 +276,15 @@ impl Warmed {
         drop(self.file);
         let _ = fs::remove_file(&self.path);
     }
+}
+
+/// Where a shard without a past starts to count: at random rather than from the clock, which may
+/// have been set back since the directory was last used. Past what a shard that began at 1 has
+/// counted to, and below 2^53, which JSON readers keep exact.
+fn random_start() -> u64 {
+    // std's hash keys come from the system's random source
+    let random = RandomState::new().build_hasher().finish();
+    (1 << 40) | (random >> 12)
 }
 
 fn sequence_path(dir: &Path, shard: u32) -> PathBuf {

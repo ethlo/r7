@@ -167,8 +167,8 @@ its checkpoints under it, so a collision means a segment is never read, or a new
 resumed at a dead one's offset and deleted unread. Seeding from the segments on disk is not
 enough — retention deletes them — so the writer persists a high-water mark in `shard-<id>.seq`
 and takes the maximum. With neither, the directory is new or was emptied, and a tailer that keeps
-its checkpoints on another volume may still have the old numbers: the shard then counts from the
-time in milliseconds, which is past anything it can have counted to.
+its checkpoints on another volume may still have the old numbers: the shard then counts from a
+random number between 2^40 and 2^52. Not from the clock, which can have been set back.
 
 That marker is **the one thing in this design that is fsynced** — contents forced before the
 rename, parent directory forced after it. The no-fsync rule is about the write path, where a

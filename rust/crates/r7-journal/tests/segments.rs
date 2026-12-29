@@ -170,34 +170,25 @@ fn small_entries_share_a_batch_until_the_stage_fills() {
     shard.close().expect("closed");
 }
 
-/// The number in a segment's name, `shard-<id>-<created>-<number>-<sealed>-...`.
-fn number_of(path: &std::path::Path) -> u64 {
-    let name = path.file_name().and_then(|name| name.to_str()).expect("a name");
-    let number = name.split('-').nth(3).expect("a number");
-    number.split('.').next().unwrap_or_default().parse().expect("a number")
-}
-
 #[test]
 fn an_emptied_directory_does_not_give_its_numbers_out_again() {
     let dir = temp_dir("emptied");
     written(&dir, 1, 256 * 1024);
-    let before = r7_journal::sealed_segments(&dir).expect("listed");
-    let highest = number_of(before.last().expect("segments"));
+    let before: Vec<u64> = numbers(&dir);
     for file in fs::read_dir(&dir).expect("listed") {
         fs::remove_file(file.expect("entry").path()).expect("removed");
     }
-    std::thread::sleep(std::time::Duration::from_millis(100));
     written(&dir, 1, 256 * 1024);
-    let after = r7_journal::sealed_segments(&dir).expect("listed");
-    assert!(number_of(&after[0]) > highest, "{after:?} after {before:?}");
+    let after = numbers(&dir);
+    assert!(before.iter().all(|n| !after.contains(n)), "{after:?} after {before:?}");
+    assert!([&before, &after].iter().all(|n| (1 << 40..1 << 53).contains(&n[0])));
 
     // A directory that has its counter goes on from it, also an earlier version's, from 1
     fs::remove_dir_all(&dir).expect("removed");
     fs::create_dir_all(&dir).expect("created");
     fs::write(dir.join("shard-3.seq"), "7").expect("written");
     written(&dir, 1, 256 * 1024);
-    let counted = r7_journal::sealed_segments(&dir).expect("listed");
-    assert_eq!(number_of(&counted[0]), 8);
+    assert_eq!(numbers(&dir)[0], 8);
 }
 
 #[test]
@@ -206,7 +197,7 @@ fn the_files_beside_the_segments_are_the_java_writers() {
     written(&dir, 1, 256 * 1024);
     let seq = fs::read_to_string(dir.join("shard-3.seq")).expect("sequence marker");
     let segments = r7_journal::sealed_segments(&dir).expect("listed");
-    let numbers: Vec<u64> = segments.iter().map(|path| number_of(path)).collect();
+    let numbers = numbers(&dir);
     assert!(numbers.windows(2).all(|pair| pair[1] == pair[0] + 1), "{numbers:?}");
     // One more number was taken by the warmed segment no writer used, deleted at close
     assert_eq!(
