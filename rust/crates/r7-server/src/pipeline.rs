@@ -280,7 +280,10 @@ impl Exchange {
         }
         let chunked = headers.contains("Transfer-Encoding");
         let length = headers.first("Content-Length").and_then(java_parse_long).unwrap_or(0);
-        let takes_upgrade = headers.first("Upgrade") == Some("websocket") && !chunked && length == 0;
+        let web_socket = headers
+            .first("Upgrade")
+            .is_some_and(|protocol| protocol.eq_ignore_ascii_case("websocket"));
+        let takes_upgrade = web_socket && !chunked && length == 0;
         let upgrade = takes_upgrade.then(|| (hyper::upgrade::on(&mut request), slot));
         Self {
             method,

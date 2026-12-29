@@ -357,6 +357,32 @@ fn a_tunnel_ends_its_record_when_it_closes_or_the_gateway_stops() {
 }
 
 #[test]
+fn a_tunnel_is_asked_for_in_any_case() {
+    let (port, _) = upstream(|_, stream| {
+        let _ = stream.write_all(SWITCH.as_bytes());
+        let mut ping = [0; 4];
+        if stream.read_exact(&mut ping).is_ok() {
+            let _ = stream.write_all(b"pong");
+        }
+    });
+    let gateway = start("tunnel-case", &format!("routes:\n{}", route("ws", port, "")));
+    let mut client = gateway.connect();
+    write!(
+        client,
+        "GET /ws HTTP/1.1\r\nHost: api.example.com\r\nConnection: upgrade\r\nUpgrade: WebSocket\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    )
+    .expect("sent");
+    let answer = head(&mut client);
+    assert!(answer.starts_with("HTTP/1.1 101 "), "{answer}");
+    client.write_all(b"ping").expect("sent");
+    let mut pong = [0; 4];
+    client.read_exact(&mut pong).expect("echoed");
+    assert_eq!(&pong, b"pong");
+    drop(client);
+    gateway.stop();
+}
+
+#[test]
 fn stopping_answers_what_it_can_and_records_the_rest() {
     let (reached, waiting) = mpsc::channel();
     let reached = std::sync::Mutex::new(reached);
