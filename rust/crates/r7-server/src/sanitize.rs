@@ -72,6 +72,23 @@ fn is_ows(c: char) -> bool {
     c == ' ' || c == '\t'
 }
 
+/// Whether the request asks for a WebSocket: `Upgrade: websocket`, listed in `Connection`
+/// (RFC 9110 §7.8), and no body, which a tunnel has no place for. Any other `Upgrade` goes no
+/// further than r7.
+pub fn asks_for_web_socket(headers: &Headers) -> bool {
+    headers
+        .first("Upgrade")
+        .is_some_and(|protocol| protocol.eq_ignore_ascii_case("websocket"))
+        && headers.all("Connection").any(|line| {
+            line.split(',')
+                .any(|t| t.trim_matches(is_ows).eq_ignore_ascii_case("Upgrade"))
+        })
+        && !headers.contains("Transfer-Encoding")
+        && headers
+            .all("Content-Length")
+            .all(|length| length.trim_matches(is_ows).bytes().all(|b| b == b'0'))
+}
+
 pub fn sanitize(headers: &mut Headers, trusted_peer: bool) {
     // One look to learn what the first Upgrade and every Connection say, then one pass that
     // drops every field the rules or a Connection token name: removing names one at a time
@@ -93,10 +110,7 @@ pub fn sanitize(headers: &mut Headers, trusted_peer: bool) {
     if !any {
         return;
     }
-    let web_socket = upgrade
-        && headers
-            .first("Upgrade")
-            .is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
+    let web_socket = upgrade && asks_for_web_socket(headers);
     let mut named: Vec<String> = Vec::new();
     if connection {
         for line in headers.all("Connection") {

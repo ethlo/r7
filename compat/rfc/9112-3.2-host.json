@@ -1,0 +1,188 @@
+{
+  "rule": "RFC 9112 section 3.2: a server MUST answer 400 to a request that lacks a Host, has more than one, or has one with an invalid value",
+  "cases": [
+    {
+      "name": "space",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a b\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "slash",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: only.example/x\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "user info",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: user@only.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "user info after a port",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: only.example:80@other.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "fragment",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a#b\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "question mark",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a?b\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "backslash",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a\\b\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "port with a letter",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example:80x\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "second colon",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a:1:2\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "port without a name",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: :80\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "open bracket",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: [::1\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "not an address in brackets",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: [a.example]\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "text after the bracket",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: [::1]x\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "half an escape",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a%zz.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "bytes outside ASCII",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: caf\u00e9.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "no Host",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "two Hosts",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\nHost: b.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "no Host beside an absolute target",
+      "level": "must",
+      "request": "GET http://a.example/x HTTP/1.1\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "invalid Host beside an absolute target",
+      "level": "must",
+      "request": "GET http://a.example/x HTTP/1.1\r\nHost: a b\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "valid: name",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 200,
+      "upstream_has": [
+        "x-forwarded-host: a.example"
+      ]
+    },
+    {
+      "name": "valid: name with a port",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example:8080\r\n\r\n",
+      "status": 200,
+      "upstream_has": [
+        "x-forwarded-host: a.example:8080"
+      ]
+    },
+    {
+      "name": "valid: empty port",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example:\r\n\r\n",
+      "status": 200,
+      "upstream_has": [
+        "x-forwarded-host: a.example:"
+      ]
+    },
+    {
+      "name": "valid: address",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: 127.0.0.1:80\r\n\r\n",
+      "status": 200,
+      "upstream_has": [
+        "x-forwarded-host: 127.0.0.1:80"
+      ]
+    },
+    {
+      "name": "valid: IPv6 address",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: [::1]:8080\r\n\r\n",
+      "status": 200,
+      "upstream_has": [
+        "x-forwarded-host: [::1]:8080"
+      ]
+    },
+    {
+      "name": "valid: underscore",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: my_app.example\r\n\r\n",
+      "status": 200,
+      "upstream_has": [
+        "x-forwarded-host: my_app.example"
+      ]
+    },
+    {
+      "name": "valid: escape",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a%2Db.example\r\n\r\n",
+      "status": 200,
+      "upstream_has": [
+        "x-forwarded-host: a%2Db.example"
+      ]
+    },
+    {
+      "name": "valid: empty",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: \r\n\r\n",
+      "status": 200
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "rule": "RFC 9112 section 3.2.2: the authority of an absolute target replaces the Host; RFC 9110 sections 4.2.1 and 4.2.4: an empty host is invalid and user info is not to be trusted",
+  "cases": [
+    {
+      "name": "the authority replaces the Host",
+      "level": "must",
+      "request": "GET http://only.example:81/x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 200,
+      "upstream_has": [
+        "host: only.example:81",
+        "x-forwarded-host: only.example:81"
+      ],
+      "upstream_lacks": [
+        "a.example"
+      ]
+    },
+    {
+      "name": "user info",
+      "level": "should",
+      "request": "GET http://user:secret@only.example/x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "user info that looks like a host",
+      "level": "should",
+      "request": "GET http://only.example:80@other.example/x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "empty host with a port",
+      "level": "must",
+      "request": "GET http://:80/x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "another scheme",
+      "level": "may",
+      "request": "GET ftp://only.example/x HTTP/1.1\r\nHost: only.example\r\n\r\n",
+      "status": 400
+    }
+  ]
+}

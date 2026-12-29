@@ -1,0 +1,26 @@
+{
+  "rule": "RFC 9112 sections 3.2.3 and 3.2.4: an authority alone is only for CONNECT, and an asterisk only for OPTIONS",
+  "cases": [
+    {
+      "name": "OPTIONS with an asterisk",
+      "level": "must",
+      "request": "OPTIONS * HTTP/1.1\r\nHost: only.example\r\n\r\n",
+      "status": 200,
+      "upstream_has": [
+        "OPTIONS * HTTP/1.1"
+      ]
+    },
+    {
+      "name": "GET with an asterisk",
+      "level": "must",
+      "request": "GET * HTTP/1.1\r\nHost: only.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "GET with an authority",
+      "level": "must",
+      "request": "GET only.example:80 HTTP/1.1\r\nHost: only.example\r\n\r\n",
+      "status": 400
+    }
+  ]
+}

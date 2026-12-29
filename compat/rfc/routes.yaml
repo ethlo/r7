@@ -1,0 +1,17 @@
+# The routes the cases beside this file run against; {upstream} is the recording upstream.
+routes:
+  - id: by-host
+    match:
+      - Host:
+          hosts: [only.example]
+    upstream:
+      preserve_host: true
+      targets:
+        - url: http://{upstream}
+  - id: any-path
+    match:
+      - PathPrefix:
+          prefix: /
+    upstream:
+      targets:
+        - url: http://{upstream}

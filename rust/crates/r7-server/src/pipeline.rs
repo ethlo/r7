@@ -280,10 +280,7 @@ impl Exchange {
         }
         let chunked = headers.contains("Transfer-Encoding");
         let length = headers.first("Content-Length").and_then(java_parse_long).unwrap_or(0);
-        let web_socket = headers
-            .first("Upgrade")
-            .is_some_and(|protocol| protocol.eq_ignore_ascii_case("websocket"));
-        let takes_upgrade = web_socket && !chunked && length == 0;
+        let takes_upgrade = crate::sanitize::asks_for_web_socket(&headers);
         let upgrade = takes_upgrade.then(|| (hyper::upgrade::on(&mut request), slot));
         Self {
             method,
@@ -2060,7 +2057,9 @@ async fn exchange_with(
     } else {
         ex.response.extend_from(&head.relayed, |_| true);
     }
-    let lease = target.lease(conn.sender, permit);
+    // An upstream that refused an upgrade may still read what follows on the connection as the
+    // other protocol's: no later request goes there
+    let lease = target.lease(conn.sender, permit, !ex.headers.contains("Upgrade"));
     let upstream_body = UpstreamBody::new(response.into_body(), options.read_timeout, lease);
     let no_body = ex.method.as_str().eq_ignore_ascii_case("HEAD") || status == 204 || status == 304;
     if no_body {
@@ -2133,6 +2132,10 @@ fn switch_protocols(
     let Some(upgrade) = ex.headers.first("Upgrade").map(str::to_owned) else {
         return Attempt::Failed((502, "Upstream failed"));
     };
+    // Only to what the client asked for (RFC 9110 §15.2.2)
+    if head.upgrade.is_empty() || !head.upgrade.iter().all(|to| to.eq_ignore_ascii_case(&upgrade)) {
+        return Attempt::Failed((502, "Upstream switched to a protocol nobody asked for"));
+    }
     let Some((client_side, slot)) = ex.upgrade.take() else {
         return Attempt::Failed((502, "WebSocket tunnelling is not supported by this server"));
     };
@@ -2239,6 +2242,7 @@ mod tests {
             "[]",
             "[a]",
             "[1:2:3]",
+            ":80",
             "[127.0.0.1]",
             "[::1%25eth0]",
             "[v1.]",
