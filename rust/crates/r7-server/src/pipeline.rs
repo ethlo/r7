@@ -2135,11 +2135,7 @@ fn switch_protocols(
         return Attempt::Failed((502, "Upstream failed"));
     };
     // Only to what the client asked for (RFC 9110 §15.2.2)
-    if !head
-        .upgrade
-        .as_deref()
-        .is_some_and(|to| to.eq_ignore_ascii_case(&upgrade))
-    {
+    if head.upgrade.is_empty() || !head.upgrade.iter().all(|to| to.eq_ignore_ascii_case(&upgrade)) {
         return Attempt::Failed((502, "Upstream switched to a protocol nobody asked for"));
     }
     let Some((client_side, slot)) = ex.upgrade.take() else {

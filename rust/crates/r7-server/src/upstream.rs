@@ -656,7 +656,7 @@ pub struct ResponseHead {
     /// The length the upstream declared, when it framed its body by one.
     pub content_length: Option<u64>,
     /// The protocols a `101` switches to.
-    pub upgrade: Option<String>,
+    pub upgrade: Vec<String>,
 }
 
 /// The upstream's head as r7 relays it (`Http1.readResponseHead`): hop-by-hop headers and the
@@ -666,7 +666,7 @@ pub fn response_head(status: u16, headers: http::HeaderMap) -> Result<ResponseHe
         status,
         relayed: Headers::with_capacity(headers.len()),
         content_length: None,
-        upgrade: None,
+        upgrade: Vec::new(),
     };
     let mut tokens: Vec<String> = Vec::new();
     let mut length: i64 = -1;
@@ -714,12 +714,11 @@ pub fn response_head(status: u16, headers: http::HeaderMap) -> Result<ResponseHe
         } else if name.eq_ignore_ascii_case("Connection") {
             tokens.extend(value.split(',').map(|t| t.trim_matches([' ', '\t']).to_owned()));
         } else if status == 101 && name.eq_ignore_ascii_case("Upgrade") {
-            // Several lines are one list
+            // Several lines are one list, and its empty members count for nothing
             let to = latin1(wire_value.as_bytes());
-            head.upgrade = Some(match head.upgrade.take() {
-                Some(before) => format!("{before}, {to}"),
-                None => to,
-            });
+            let members = to.split(',').map(|t| t.trim_matches([' ', '\t']));
+            head.upgrade
+                .extend(members.filter(|t| !t.is_empty()).map(str::to_owned));
         }
         if !is_hop_by_hop(name) {
             head.relayed.add_wire(wire_name, wire_value);

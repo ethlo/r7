@@ -83,6 +83,13 @@
       "status": 502
     },
     {
+      "name": "101 with an empty list member",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: only.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+      "upstream": "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: , websocket,\r\n\r\n",
+      "status": 101
+    },
+    {
       "name": "101 that names no protocol",
       "level": "must",
       "request": "GET /x HTTP/1.1\r\nHost: only.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n",
