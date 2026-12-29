@@ -69,7 +69,9 @@ When an upstream body fails part-way, the server aborts the client connection
   character in a value or target.
 - **WebSocket.** A 101 from the upstream, for a request that asked to upgrade, turns the
   connection into a `Tunnel` that copies bytes both ways until either side closes. It no longer
-  counts against `max_request_time` or the pool. A 101 nobody asked for is refused with 502. On
+  counts against `max_request_time` or the pool. A 101 nobody asked for, or to
+  another protocol, is refused with 502. An upgrade that was answered otherwise closes its
+  upstream connection. On
   Níma, `WebSocketUpgrader` takes the handshake before routing.
 
 The conformance kits hold every server to the same behaviour: `UpstreamConformanceKit`

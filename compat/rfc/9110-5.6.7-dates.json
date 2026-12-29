@@ -1,0 +1,38 @@
+{
+  "rule": "RFC 9110 section 5.6.7: a recipient MUST accept all three date formats and a sender MUST generate the first",
+  "cases": [
+    {
+      "name": "IMF-fixdate",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Modified-Since: Thu, 01 Jan 2026 00:00:00 GMT\r\n\r\n",
+      "status": 304
+    },
+    {
+      "name": "RFC 850",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Modified-Since: Thursday, 01-Jan-26 00:00:00 GMT\r\n\r\n",
+      "status": 304
+    },
+    {
+      "name": "asctime",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Modified-Since: Thu Jan  1 00:00:00 2026\r\n\r\n",
+      "status": 304
+    },
+    {
+      "name": "asctime, a second earlier",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Modified-Since: Wed Dec 31 23:59:59 2025\r\n\r\n",
+      "status": 200
+    },
+    {
+      "name": "sent as IMF-fixdate",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 200,
+      "answer_has": [
+        "last-modified: Thu, 01 Jan 2026 00:00:00 GMT"
+      ]
+    }
+  ]
+}

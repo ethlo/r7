@@ -1,0 +1,280 @@
+//! The cases in `compat/rfc`, each written from a sentence of RFC 9110 or RFC 9112
+//! (`compat/README.md`), run against a gateway in front of a recording upstream.
+
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, UNIX_EPOCH};
+
+use r7_server::reload::Gateway;
+use r7_server::runtime::{Runtime, Shared};
+use serde::Deserialize;
+
+const OK: &str = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Section {
+    rule: String,
+    cases: Vec<Case>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Case {
+    name: String,
+    level: Level,
+    request: String,
+    /// The upstream's answer to every request, a plain 200 unless given
+    upstream: Option<String>,
+    /// The status of the answer, of each when there are more
+    status: u16,
+    #[serde(default = "one")]
+    answers: usize,
+    /// Lines the upstream request has, and texts it has nowhere
+    #[serde(default)]
+    upstream_has: Vec<String>,
+    #[serde(default)]
+    upstream_lacks: Vec<String>,
+    /// The same of the first answer's head
+    #[serde(default)]
+    answer_has: Vec<String>,
+    #[serde(default)]
+    answer_lacks: Vec<String>,
+    upstream_connections: Option<usize>,
+    /// Why r7 does otherwise on purpose: the case must not hold then
+    deviation: Option<String>,
+}
+
+#[derive(Deserialize, Debug, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum Level {
+    Must,
+    Should,
+    May,
+}
+
+fn one() -> usize {
+    1
+}
+
+/// One character per byte, both ways.
+fn bytes(text: &str) -> Vec<u8> {
+    text.chars()
+        .map(|c| u8::try_from(u32::from(c)).expect("a byte"))
+        .collect()
+}
+
+fn text(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| b as char).collect()
+}
+
+#[derive(Default)]
+struct Seen {
+    answer: Vec<u8>,
+    requests: Vec<String>,
+    connections: usize,
+}
+
+/// Records every request head and answers it as the running case says.
+fn upstream(seen: Arc<Mutex<Seen>>) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bound");
+    let address = listener.local_addr().expect("bound");
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.expect("accepted");
+            seen.lock().unwrap().connections += 1;
+            let seen = seen.clone();
+            std::thread::spawn(move || {
+                let mut unread = Vec::new();
+                while let Some(head) = request(&mut stream, &mut unread) {
+                    let answer = {
+                        let mut seen = seen.lock().unwrap();
+                        seen.requests.push(head);
+                        seen.answer.clone()
+                    };
+                    if stream.write_all(&answer).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    address
+}
+
+/// The next request's head, its body read past.
+fn request(stream: &mut TcpStream, unread: &mut Vec<u8>) -> Option<String> {
+    let head_end = read_until(stream, unread, b"\r\n\r\n")?;
+    let head = text(&unread[..head_end]);
+    unread.drain(..head_end);
+    let lower = head.to_ascii_lowercase();
+    if lower.contains("transfer-encoding: chunked") {
+        let end = read_until(stream, unread, b"0\r\n\r\n")?;
+        unread.drain(..end);
+    } else if let Some((_, rest)) = lower.split_once("content-length: ") {
+        let length: usize = rest.split("\r\n").next()?.parse().ok()?;
+        while unread.len() < length {
+            read_more(stream, unread)?;
+        }
+        unread.drain(..length);
+    }
+    Some(head)
+}
+
+fn read_until(stream: &mut TcpStream, unread: &mut Vec<u8>, end: &[u8]) -> Option<usize> {
+    loop {
+        if let Some(at) = unread.windows(end.len()).position(|w| w == end) {
+            return Some(at + end.len());
+        }
+        read_more(stream, unread)?;
+    }
+}
+
+fn read_more(stream: &mut TcpStream, into: &mut Vec<u8>) -> Option<()> {
+    let mut buffer = [0; 4096];
+    match stream.read(&mut buffer) {
+        Ok(0) | Err(_) => None,
+        Ok(n) => {
+            into.extend_from_slice(&buffer[..n]);
+            Some(())
+        }
+    }
+}
+
+/// The statuses answered and the first head, until there are as many as the case expects or the client gives up.
+fn send(gateway: SocketAddr, case: &Case) -> (Vec<u16>, String) {
+    let mut client = TcpStream::connect(gateway).expect("connected");
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("a timeout");
+    client.write_all(&bytes(&case.request)).expect("sent");
+    let mut answer = Vec::new();
+    let mut statuses = Vec::new();
+    while statuses.len() < case.answers || !text(&answer).contains("\r\n\r\n") {
+        if read_more(&mut client, &mut answer).is_none() {
+            break;
+        }
+        statuses = text(&answer)
+            .split("HTTP/1.1 ")
+            .skip(1)
+            .filter_map(|a| a.get(..3)?.parse().ok())
+            .collect();
+    }
+    let answer = text(&answer);
+    let head = answer.split_once("\r\n\r\n").map_or("", |(head, _)| head);
+    (statuses, head.to_owned())
+}
+
+/// What of the case does not hold.
+fn problems(case: &Case, statuses: &[u16], answer: &str, seen: &Seen) -> Vec<String> {
+    let mut problems = Vec::new();
+    if statuses != vec![case.status; case.answers] {
+        problems.push(format!(
+            "answered {statuses:?}, expected {} x {}",
+            case.status, case.answers
+        ));
+    }
+    if matches!(case.status, 400 | 404) && !seen.requests.is_empty() {
+        problems.push(format!("reached the upstream: {:?}", seen.requests));
+    }
+    let request = seen.requests.first().map_or("", String::as_str);
+    for (what, head, has, lacks) in [
+        ("upstream request", request, &case.upstream_has, &case.upstream_lacks),
+        ("answer", answer, &case.answer_has, &case.answer_lacks),
+    ] {
+        for line in has {
+            if !head.split("\r\n").any(|l| l.eq_ignore_ascii_case(line)) {
+                problems.push(format!("the {what} lacks {line:?}: {head:?}"));
+            }
+        }
+        for part in lacks {
+            if head.is_empty() || head.to_ascii_lowercase().contains(&part.to_ascii_lowercase()) {
+                problems.push(format!("the {what} has {part:?}: {head:?}"));
+            }
+        }
+    }
+    if let Some(connections) = case.upstream_connections
+        && seen.connections != connections
+    {
+        problems.push(format!(
+            "{} upstream connections, expected {connections}",
+            seen.connections
+        ));
+    }
+    problems
+}
+
+/// A gateway of its own for each case, which ends with the process.
+fn gateway(routes: &str) -> SocketAddr {
+    let env = |name: &str| (name == "R7_FINGERPRINT_KEY").then(|| "only-for-this-test-and-long-enough".to_owned());
+    let config = r7_config::server::load("server.yaml".as_ref(), Some(""), &env).expect("server.yaml");
+    let snapshot = r7_core::build::build_from("routes.yaml".as_ref(), routes, &env).expect("routes.yaml");
+    let gateway = Gateway::new(Runtime::new(&config, &snapshot, Shared::default()).expect("the routes start"));
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+    listener.set_nonblocking(true).expect("non-blocking");
+    let address = listener.local_addr().expect("bound");
+    std::thread::spawn(move || {
+        let tokio = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        tokio.block_on(async move {
+            let listener = tokio::net::TcpListener::from_std(listener).expect("registered");
+            r7_server::server::serve_gateway(listener, gateway)
+                .await
+                .expect("served");
+        });
+    });
+    address
+}
+
+#[test]
+fn rfc_cases() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../compat/rfc");
+    let routes = std::fs::read_to_string(dir.join("routes.yaml")).expect("routes.yaml");
+    let served = std::env::temp_dir().join(format!("r7-rfc-cases-{}", std::process::id()));
+    std::fs::create_dir_all(&served).expect("a directory");
+    let file = std::fs::File::create(served.join("file.txt")).expect("a file");
+    (&file).write_all(b"0123456789abcdef").expect("written");
+    file.set_modified(UNIX_EPOCH + Duration::from_secs(1_767_225_600))
+        .expect("dated");
+    let routes = routes.replace("{files}", served.to_str().expect("a path"));
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .expect("compat/rfc")
+        .map(|entry| entry.expect("an entry").path())
+        .filter(|path| path.extension().is_some_and(|e| e == "json"))
+        .collect();
+    files.sort();
+    assert!(!files.is_empty());
+    let mut failures = Vec::new();
+    for file in files {
+        let section: Section = serde_json::from_str(&std::fs::read_to_string(&file).expect("read"))
+            .unwrap_or_else(|e| panic!("{e}: {file:?}"));
+        for case in &section.cases {
+            // A gateway and an upstream each, so that no connection of another case is left over
+            let seen = Arc::new(Mutex::new(Seen {
+                answer: bytes(case.upstream.as_deref().unwrap_or(OK)),
+                ..Seen::default()
+            }));
+            let upstream = upstream(seen.clone());
+            let gateway = gateway(&routes.replace("{upstream}", &upstream.to_string()));
+            let (statuses, answer) = send(gateway, case);
+            let problems = problems(case, &statuses, &answer, &seen.lock().unwrap());
+            let name = format!(
+                "{}: {} ({:?})",
+                file.file_name().unwrap().display(),
+                case.name,
+                case.level
+            );
+            match (&case.deviation, problems.is_empty()) {
+                (None, true) | (Some(_), false) => {}
+                (None, false) => failures.push(format!("{name}\n  {}\n  {}", problems.join("\n  "), section.rule)),
+                (Some(why), true) => failures.push(format!("{name}\n  holds now, though it says: {why}")),
+            }
+        }
+    }
+    std::fs::remove_dir_all(&served).expect("removed");
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}

@@ -1,0 +1,23 @@
+{
+  "rule": "RFC 9110 section 9.3.6: CONNECT asks for a tunnel to its target, which only a proxy or the target itself opens",
+  "cases": [
+    {
+      "name": "on a route by host alone",
+      "level": "may",
+      "request": "CONNECT only.example:443 HTTP/1.1\r\nHost: only.example:443\r\n\r\n",
+      "status": 404
+    },
+    {
+      "name": "on a route by path",
+      "level": "may",
+      "request": "CONNECT a.example:443 HTTP/1.1\r\nHost: a.example:443\r\n\r\n",
+      "status": 404
+    },
+    {
+      "name": "with a path for a target",
+      "level": "may",
+      "request": "CONNECT /x HTTP/1.1\r\nHost: only.example\r\n\r\n",
+      "status": 404
+    }
+  ]
+}

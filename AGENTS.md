@@ -64,6 +64,11 @@ config change that breaks a doc example fails the build: fix the doc in the same
 schema of every filter and predicate. `r7-core`'s `schema` test holds it to what the code
 accepts; update it with any filter or predicate config change.
 
+The soak test is `soak/soak.py`: Docker and Python only, and one command runs the image and its
+tailer under mixed traffic, faults and reloads for a day or more. It fails when memory keeps growing,
+a connection is left behind, or an exchange is missing from the tailer's output. Its docstring says
+how; `--duration 20m --cycle 1m` tries a change to it. It is not part of CI.
+
 ## The compatibility corpus
 
 `compat/` pins what r7 does with its inputs: configurations and their `--validate-only` outcome,

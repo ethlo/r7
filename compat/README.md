@@ -228,6 +228,25 @@ counted by the Rust one; and a body read from the upstream but not sent (a filte
 reads HTTP/1.1 differently from Helidon, each with the reason. The Rust runner checks they still
 differ, so the list stays true.
 
+## RFC cases (`rfc/`)
+
+Requests written from what RFC 9110 and RFC 9112 ask of a server or a gateway, not from what an
+implementation did. Each file covers one section, and `rule` says what it asks. They are written
+by hand and run by `rust/crates/r7-server/tests/rfc_cases.rs`, each against a gateway of its own
+with the routes in `rfc/routes.yaml`. `/files` serves one file, `file.txt`: 16 bytes, last changed
+on Thu, 01 Jan 2026 00:00:00 GMT, with the `ETag` `"10-6955b900"`.
+
+| Field | Holds |
+| --- | --- |
+| `name`, `level` | What the case shows, and whether the RFC says `must`, `should` or `may` |
+| `request` | What the client sends, one character per byte |
+| `upstream` | Optional: the upstream's answer. Without it, a `200` with a small body |
+| `status`, `answers` | The status of the answer, and how many answers with it, `1` unless given. A `400` or `404` must not have reached the upstream |
+| `upstream_has`, `upstream_lacks` | Optional: header lines the first upstream request has, in any case, and texts it has nowhere |
+| `answer_has`, `answer_lacks` | The same of the first answer's head |
+| `upstream_connections` | Optional: how many connections the requests took |
+| `deviation` | Optional: why r7 does otherwise on purpose. The test fails once such a case holds |
+
 ## Management port (`management/`)
 
 The management port of a gateway started from `management/routes.yaml` and
