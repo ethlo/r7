@@ -1,0 +1,20 @@
+{
+  "rule": "RFC 9112 sections 9.3 and 9.6: requests on one connection are answered in order, and none after the one that says close",
+  "cases": [
+    {
+      "name": "close in the third of four",
+      "level": "must",
+      "request": "GET /1 HTTP/1.1\r\nHost: a.example\r\n\r\nGET /2 HTTP/1.1\r\nHost: a.example\r\n\r\nGET /3 HTTP/1.1\r\nHost: a.example\r\nConnection: close\r\n\r\nGET /4 HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 200,
+      "answers": 3,
+      "upstream_requests": 3
+    },
+    {
+      "name": "close in any case, in a list",
+      "level": "must",
+      "request": "GET /1 HTTP/1.1\r\nHost: a.example\r\nConnection: foo, CLOSE\r\n\r\nGET /2 HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 200,
+      "upstream_requests": 1
+    }
+  ]
+}

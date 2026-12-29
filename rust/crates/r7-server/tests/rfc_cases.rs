@@ -43,6 +43,8 @@ struct Case {
     #[serde(default)]
     answer_lacks: Vec<String>,
     upstream_connections: Option<usize>,
+    /// How many requests reached the upstream whole, once the client has heard nothing for a while
+    upstream_requests: Option<usize>,
     /// Why r7 does otherwise on purpose: the case must not hold then
     deviation: Option<String>,
 }
@@ -143,6 +145,14 @@ fn read_more(stream: &mut TcpStream, into: &mut Vec<u8>) -> Option<()> {
     }
 }
 
+fn statuses_of(answer: &[u8]) -> Vec<u16> {
+    text(answer)
+        .split("HTTP/1.1 ")
+        .skip(1)
+        .filter_map(|a| a.get(..3)?.parse().ok())
+        .collect()
+}
+
 /// The statuses answered and the first head, until there are as many as the case expects or the client gives up.
 fn send(gateway: SocketAddr, case: &Case) -> (Vec<u16>, String) {
     let mut client = TcpStream::connect(gateway).expect("connected");
@@ -156,11 +166,14 @@ fn send(gateway: SocketAddr, case: &Case) -> (Vec<u16>, String) {
         if read_more(&mut client, &mut answer).is_none() {
             break;
         }
-        statuses = text(&answer)
-            .split("HTTP/1.1 ")
-            .skip(1)
-            .filter_map(|a| a.get(..3)?.parse().ok())
-            .collect();
+        statuses = statuses_of(&answer);
+    }
+    if case.upstream_requests.is_some() {
+        client
+            .set_read_timeout(Some(Duration::from_millis(200)))
+            .expect("a timeout");
+        while read_more(&mut client, &mut answer).is_some() {}
+        statuses = statuses_of(&answer);
     }
     let answer = text(&answer);
     let head = answer.split_once("\r\n\r\n").map_or("", |(head, _)| head);
@@ -194,6 +207,15 @@ fn problems(case: &Case, statuses: &[u16], answer: &str, seen: &Seen) -> Vec<Str
                 problems.push(format!("the {what} has {part:?}: {head:?}"));
             }
         }
+    }
+    if let Some(requests) = case.upstream_requests
+        && seen.requests.len() != requests
+    {
+        problems.push(format!(
+            "{} requests reached the upstream, expected {requests}: {:?}",
+            seen.requests.len(),
+            seen.requests
+        ));
     }
     if let Some(connections) = case.upstream_connections
         && seen.connections != connections

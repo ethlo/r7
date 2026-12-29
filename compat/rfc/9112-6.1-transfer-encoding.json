@@ -1,0 +1,90 @@
+{
+  "rule": "RFC 9112 sections 6.1 and 6.3: a request whose last coding is not chunked is refused, chunked is applied once, and Transfer-Encoding decides over Content-Length and closes the connection",
+  "cases": [
+    {
+      "name": "chunked is not last",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked, gzip\r\n\r\n0\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "identity",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: identity\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "chunked twice",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked, chunked\r\n\r\n0\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "a coding that ends in chunked",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: xchunked\r\n\r\n0\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "chunked with a parameter",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked;a=b\r\n\r\n0\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "chunked in quotes",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: \"chunked\"\r\n\r\n0\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "a vertical tab before it",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: \u000bchunked\r\n\r\n0\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "an empty value",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: \r\n\r\n0\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "an empty member",
+      "level": "may",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: , chunked\r\n\r\n0\r\n\r\n",
+      "status": 501
+    },
+    {
+      "name": "a second line that is empty",
+      "level": "may",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: \r\n\r\n0\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "in upper case",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: CHUNKED\r\n\r\n0\r\n\r\n",
+      "status": 200
+    },
+    {
+      "name": "on GET",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n",
+      "status": 200,
+      "upstream_has": [
+        "transfer-encoding: chunked"
+      ]
+    },
+    {
+      "name": "beside Content-Length, and what follows is not read",
+      "level": "must",
+      "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\nContent-Length: 100\r\n\r\n0\r\n\r\nGET /smuggled HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 200,
+      "upstream_requests": 1,
+      "upstream_lacks": [
+        "content-length"
+      ]
+    }
+  ]
+}

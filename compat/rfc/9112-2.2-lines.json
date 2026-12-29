@@ -1,0 +1,71 @@
+{
+  "rule": "RFC 9112 sections 2.2, 3 and 5: a CR alone, a line that starts with whitespace before the first field, and a line that is no request line or no field are refused",
+  "cases": [
+    {
+      "name": "a CR in the request line",
+      "level": "must",
+      "request": "GET /x\r HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "an empty line before the request",
+      "level": "should",
+      "request": "\r\nGET /x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 200
+    },
+    {
+      "name": "whitespace before the first field",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\n X: y\r\nHost: a.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "whitespace before a first field that is Host",
+      "level": "must",
+      "request": "GET /x HTTP/1.1\r\n Host: b\r\nHost: a.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "two spaces in the request line",
+      "level": "should",
+      "request": "GET  /x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "tabs in the request line",
+      "level": "should",
+      "request": "GET\t/x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "a target without a slash",
+      "level": "should",
+      "request": "GET x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "a method that is no token",
+      "level": "should",
+      "request": "GE(T /x HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "a field without a name",
+      "level": "should",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\n: b\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "a line without a colon",
+      "level": "should",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\nXab\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "a control character in a value",
+      "level": "may",
+      "request": "GET /x HTTP/1.1\r\nHost: a.example\r\nX-A: a\u0001b\r\n\r\n",
+      "status": 400
+    }
+  ]
+}

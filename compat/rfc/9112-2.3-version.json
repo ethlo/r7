@@ -1,0 +1,24 @@
+{
+  "rule": "RFC 9112 section 2.3: the version is HTTP, a slash and two digits; RFC 9110 section 2.5: a server treats a higher minor version as the highest it has",
+  "cases": [
+    {
+      "name": "HTTP/1.2",
+      "level": "should",
+      "request": "GET /x HTTP/1.2\r\nHost: a.example\r\n\r\n",
+      "status": 200,
+      "deviation": "hyper refuses it, and no such version exists"
+    },
+    {
+      "name": "in lower case",
+      "level": "should",
+      "request": "GET /x http/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "two digits after the dot",
+      "level": "should",
+      "request": "GET /x HTTP/1.10\r\nHost: a.example\r\n\r\n",
+      "status": 400
+    }
+  ]
+}
