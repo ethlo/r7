@@ -260,10 +260,11 @@ where
                 return Err(std::io::ErrorKind::WriteZero.into());
             }
             carried.written(written);
+            // Each write by itself: a slow receiver takes one read's bytes in several
+            activity.touch();
             rest = &rest[written..];
         }
         to.flush().await?;
-        activity.touch();
     }
 }
 

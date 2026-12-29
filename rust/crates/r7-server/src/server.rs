@@ -297,6 +297,7 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let served = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
+            socket2::SockRef::from(&stream).set_send_buffer_size(BUFFER).unwrap();
             let limits = Limits {
                 max_connections: 1,
                 idle_timeout: idle,
@@ -367,7 +368,16 @@ mod tests {
         served.await.unwrap();
     }
 
-    /// More than the two sockets' buffers hold, so that the server has to wait for its client.
+    /// What the sockets of a large answer may hold, so that the server has to wait for its client.
+    const BUFFER: usize = 256 * 1024;
+
+    #[cfg(target_os = "linux")]
+    async fn connect_with_small_buffer(address: SocketAddr) -> TcpStream {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.set_recv_buffer_size(BUFFER as u32).unwrap();
+        socket.connect(address).await.unwrap()
+    }
+
     #[cfg(target_os = "linux")]
     static LARGE: [u8; 32 << 20] = [b'x'; 32 << 20];
 
@@ -377,7 +387,7 @@ mod tests {
         use tokio::io::AsyncWriteExt;
         let idle = Duration::from_secs(1);
         let (address, served) = serve_one_answering(&LARGE, idle, idle).await;
-        let mut client = TcpStream::connect(address).await.unwrap();
+        let mut client = connect_with_small_buffer(address).await;
         client.write_all(b"GET / HTTP/1.1\r\nHost: a\r\n\r\n").await.unwrap();
         let sent = std::time::Instant::now();
         tokio::time::timeout(Duration::from_secs(10), served)
@@ -394,7 +404,7 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let idle = Duration::from_secs(1);
         let (address, served) = serve_one_answering(&LARGE, idle, idle).await;
-        let mut client = TcpStream::connect(address).await.unwrap();
+        let mut client = connect_with_small_buffer(address).await;
         client
             .write_all(b"GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n")
             .await
