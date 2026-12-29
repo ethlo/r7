@@ -308,6 +308,8 @@ struct Class<'a> {
     at: usize,
     /// How many classes are being read, one in another
     depth: usize,
+    /// How many `&&` were read. Each puts what was read before it one class deeper
+    intersections: usize,
 }
 
 impl Class<'_> {
@@ -325,7 +327,6 @@ impl Class<'_> {
         if self.depth > CLASS_NESTING {
             return Err(too_deep());
         }
-        let mut intersections = 0;
         let mut negated = false;
         // The union of what was read
         let mut read = String::new();
@@ -348,9 +349,8 @@ impl Class<'_> {
                     return Ok(format!("[{}{read}]", if negated { "^" } else { "" }));
                 }
                 Some('&') if self.is_intersection() => {
-                    // Each puts what was read before it one class deeper
-                    intersections += 1;
-                    if intersections > CLASS_NESTING {
+                    self.intersections += 1;
+                    if self.intersections > CLASS_NESTING {
                         return Err(too_deep());
                     }
                     let mut right = String::new();
@@ -565,6 +565,7 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
                     flags,
                     at: i + 1,
                     depth: 0,
+                    intersections: 0,
                 };
                 out.push_str(&class.read(true)?);
                 i = class.at;
@@ -720,6 +721,7 @@ mod tests {
             "[".repeat(100_000),
             format!("[a{}]", "&&a".repeat(100_000)),
             format!("[[a]{}]", "&&[a]".repeat(100_000)),
+            format!("{}a{}", "[".repeat(200), "&&[a]&&[b]]".repeat(200)),
         ] {
             assert!(compile(&nested).unwrap_err().contains("nested more than"));
         }
