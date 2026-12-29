@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use r7_server::reload::Gateway;
 use r7_server::runtime::{Runtime, Shared};
@@ -37,6 +37,11 @@ struct Case {
     upstream_has: Vec<String>,
     #[serde(default)]
     upstream_lacks: Vec<String>,
+    /// The same of the first answer's head
+    #[serde(default)]
+    answer_has: Vec<String>,
+    #[serde(default)]
+    answer_lacks: Vec<String>,
     upstream_connections: Option<usize>,
     /// Why r7 does otherwise on purpose: the case must not hold then
     deviation: Option<String>,
@@ -138,8 +143,8 @@ fn read_more(stream: &mut TcpStream, into: &mut Vec<u8>) -> Option<()> {
     }
 }
 
-/// The statuses answered, until there are as many as the case expects or the client gives up.
-fn send(gateway: SocketAddr, case: &Case) -> Vec<u16> {
+/// The statuses answered and the first head, until there are as many as the case expects or the client gives up.
+fn send(gateway: SocketAddr, case: &Case) -> (Vec<u16>, String) {
     let mut client = TcpStream::connect(gateway).expect("connected");
     client
         .set_read_timeout(Some(Duration::from_secs(5)))
@@ -147,7 +152,7 @@ fn send(gateway: SocketAddr, case: &Case) -> Vec<u16> {
     client.write_all(&bytes(&case.request)).expect("sent");
     let mut answer = Vec::new();
     let mut statuses = Vec::new();
-    while statuses.len() < case.answers {
+    while statuses.len() < case.answers || !text(&answer).contains("\r\n\r\n") {
         if read_more(&mut client, &mut answer).is_none() {
             break;
         }
@@ -157,11 +162,13 @@ fn send(gateway: SocketAddr, case: &Case) -> Vec<u16> {
             .filter_map(|a| a.get(..3)?.parse().ok())
             .collect();
     }
-    statuses
+    let answer = text(&answer);
+    let head = answer.split_once("\r\n\r\n").map_or("", |(head, _)| head);
+    (statuses, head.to_owned())
 }
 
 /// What of the case does not hold.
-fn problems(case: &Case, statuses: &[u16], seen: &Seen) -> Vec<String> {
+fn problems(case: &Case, statuses: &[u16], answer: &str, seen: &Seen) -> Vec<String> {
     let mut problems = Vec::new();
     if statuses != vec![case.status; case.answers] {
         problems.push(format!(
@@ -172,15 +179,20 @@ fn problems(case: &Case, statuses: &[u16], seen: &Seen) -> Vec<String> {
     if matches!(case.status, 400 | 404) && !seen.requests.is_empty() {
         problems.push(format!("reached the upstream: {:?}", seen.requests));
     }
-    let head = seen.requests.first().cloned().unwrap_or_default();
-    for line in &case.upstream_has {
-        if !head.split("\r\n").any(|l| l.eq_ignore_ascii_case(line)) {
-            problems.push(format!("the upstream request lacks {line:?}: {head:?}"));
+    let request = seen.requests.first().map_or("", String::as_str);
+    for (what, head, has, lacks) in [
+        ("upstream request", request, &case.upstream_has, &case.upstream_lacks),
+        ("answer", answer, &case.answer_has, &case.answer_lacks),
+    ] {
+        for line in has {
+            if !head.split("\r\n").any(|l| l.eq_ignore_ascii_case(line)) {
+                problems.push(format!("the {what} lacks {line:?}: {head:?}"));
+            }
         }
-    }
-    for part in &case.upstream_lacks {
-        if head.is_empty() || head.to_ascii_lowercase().contains(&part.to_ascii_lowercase()) {
-            problems.push(format!("the upstream request has {part:?}: {head:?}"));
+        for part in lacks {
+            if head.is_empty() || head.to_ascii_lowercase().contains(&part.to_ascii_lowercase()) {
+                problems.push(format!("the {what} has {part:?}: {head:?}"));
+            }
         }
     }
     if let Some(connections) = case.upstream_connections
@@ -222,6 +234,13 @@ fn gateway(routes: &str) -> SocketAddr {
 fn rfc_cases() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../compat/rfc");
     let routes = std::fs::read_to_string(dir.join("routes.yaml")).expect("routes.yaml");
+    let served = std::env::temp_dir().join(format!("r7-rfc-cases-{}", std::process::id()));
+    std::fs::create_dir_all(&served).expect("a directory");
+    let file = std::fs::File::create(served.join("file.txt")).expect("a file");
+    (&file).write_all(b"0123456789abcdef").expect("written");
+    file.set_modified(UNIX_EPOCH + Duration::from_secs(1_767_225_600))
+        .expect("dated");
+    let routes = routes.replace("{files}", served.to_str().expect("a path"));
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .expect("compat/rfc")
         .map(|entry| entry.expect("an entry").path())
@@ -241,8 +260,8 @@ fn rfc_cases() {
             }));
             let upstream = upstream(seen.clone());
             let gateway = gateway(&routes.replace("{upstream}", &upstream.to_string()));
-            let statuses = send(gateway, case);
-            let problems = problems(case, &statuses, &seen.lock().unwrap());
+            let (statuses, answer) = send(gateway, case);
+            let problems = problems(case, &statuses, &answer, &seen.lock().unwrap());
             let name = format!(
                 "{}: {} ({:?})",
                 file.file_name().unwrap().display(),
@@ -256,5 +275,6 @@ fn rfc_cases() {
             }
         }
     }
+    std::fs::remove_dir_all(&served).expect("removed");
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }

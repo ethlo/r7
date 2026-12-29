@@ -1,12 +1,12 @@
 {
   "listener.bytes_received" : 155,
-  "listener.bytes_sent" : 180,
+  "listener.bytes_sent" : 181,
   "listener.request_count" : 2,
   "static-sniffable.client_statuses.200" : 1,
   "static-sniffable.client_statuses.404" : 1,
   "static-sniffable.egress.body_bytes" : 16,
-  "static-sniffable.egress.header_bytes" : 164,
-  "static-sniffable.egress.total_bytes" : 180,
+  "static-sniffable.egress.header_bytes" : 165,
+  "static-sniffable.egress.total_bytes" : 181,
   "static-sniffable.ingress.header_bytes" : 155,
   "static-sniffable.ingress.total_bytes" : 155,
   "static-sniffable.total" : 2

@@ -1,0 +1,134 @@
+{
+  "rule": "RFC 9110 sections 13.1 and 13.2.2: conditions are evaluated in order, a failed If-Match or If-Unmodified-Since is answered 412, and a failed If-None-Match or If-Modified-Since 304",
+  "cases": [
+    {
+      "name": "If-Match with the tag",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Match: \"x\", \"10-6955b900\"\r\n\r\n",
+      "status": 200
+    },
+    {
+      "name": "If-Match over two lines",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Match: \"x\"\r\nIf-Match: \"10-6955b900\"\r\n\r\n",
+      "status": 200
+    },
+    {
+      "name": "If-Match with an asterisk",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Match: *\r\n\r\n",
+      "status": 200
+    },
+    {
+      "name": "If-Match with another tag",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Match: \"x\"\r\n\r\n",
+      "status": 412
+    },
+    {
+      "name": "If-Match with a comma and an asterisk inside a tag",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Match: \"x,*,y\"\r\n\r\n",
+      "status": 412
+    },
+    {
+      "name": "If-Match after a tag with a comma",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Match: \"x,y\", \"10-6955b900\"\r\n\r\n",
+      "status": 200
+    },
+    {
+      "name": "If-Match compares strongly",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Match: W/\"10-6955b900\"\r\n\r\n",
+      "status": 412
+    },
+    {
+      "name": "If-Match on HEAD",
+      "level": "must",
+      "request": "HEAD /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Match: \"x\"\r\n\r\n",
+      "status": 412
+    },
+    {
+      "name": "If-Unmodified-Since, changed later",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Unmodified-Since: Wed, 31 Dec 2025 23:59:59 GMT\r\n\r\n",
+      "status": 412
+    },
+    {
+      "name": "If-Unmodified-Since, not changed",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Unmodified-Since: Thu, 01 Jan 2026 00:00:00 GMT\r\n\r\n",
+      "status": 200
+    },
+    {
+      "name": "If-Unmodified-Since that is no date",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Unmodified-Since: yesterday\r\n\r\n",
+      "status": 200
+    },
+    {
+      "name": "If-Unmodified-Since over two lines, which is no date",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Unmodified-Since: Wed, 31 Dec 2025 23:59:59 GMT\r\nIf-Unmodified-Since: Wed, 31 Dec 2025 23:59:59 GMT\r\n\r\n",
+      "status": 200
+    },
+    {
+      "name": "If-Modified-Since over two lines, which is no date",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Modified-Since: Thu, 01 Jan 2026 00:00:00 GMT\r\nIf-Modified-Since: Thu, 01 Jan 2026 00:00:00 GMT\r\n\r\n",
+      "status": 200
+    },
+    {
+      "name": "If-Unmodified-Since beside If-Match",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Match: \"10-6955b900\"\r\nIf-Unmodified-Since: Wed, 31 Dec 2025 23:59:59 GMT\r\n\r\n",
+      "status": 200
+    },
+    {
+      "name": "If-Match before If-None-Match",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-Match: \"x\"\r\nIf-None-Match: \"10-6955b900\"\r\n\r\n",
+      "status": 412
+    },
+    {
+      "name": "If-None-Match with the tag",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-None-Match: \"10-6955b900\"\r\n\r\n",
+      "status": 304,
+      "answer_has": [
+        "etag: \"10-6955b900\""
+      ]
+    },
+    {
+      "name": "If-None-Match over two lines",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-None-Match: \"x\"\r\nIf-None-Match: \"10-6955b900\"\r\n\r\n",
+      "status": 304
+    },
+    {
+      "name": "If-None-Match compares weakly",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-None-Match: W/\"10-6955b900\"\r\n\r\n",
+      "status": 304
+    },
+    {
+      "name": "If-None-Match with another tag",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-None-Match: \"x\"\r\n\r\n",
+      "status": 200
+    },
+    {
+      "name": "If-Modified-Since beside If-None-Match",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-None-Match: \"x\"\r\nIf-Modified-Since: Thu, 01 Jan 2026 00:00:00 GMT\r\n\r\n",
+      "status": 200
+    },
+    {
+      "name": "conditions before Range",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nIf-None-Match: \"10-6955b900\"\r\nRange: bytes=0-1\r\n\r\n",
+      "status": 304
+    }
+  ]
+}

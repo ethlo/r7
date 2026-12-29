@@ -1,12 +1,12 @@
 {
   "listener.bytes_received" : 190,
-  "listener.bytes_sent" : 437,
+  "listener.bytes_sent" : 439,
   "listener.request_count" : 3,
   "static-spa.client_statuses.200" : 2,
   "static-spa.client_statuses.404" : 1,
   "static-spa.egress.body_bytes" : 26,
-  "static-spa.egress.header_bytes" : 411,
-  "static-spa.egress.total_bytes" : 437,
+  "static-spa.egress.header_bytes" : 413,
+  "static-spa.egress.total_bytes" : 439,
   "static-spa.ingress.header_bytes" : 190,
   "static-spa.ingress.total_bytes" : 190,
   "static-spa.total" : 3

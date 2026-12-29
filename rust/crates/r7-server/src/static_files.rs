@@ -426,10 +426,14 @@ fn serve_file(
     set(&mut headers, "Last-Modified", http_date(modified));
     set(&mut headers, "Accept-Ranges", "bytes".to_owned());
 
+    if precondition_failed(request.headers, &etag, modified) {
+        return Ok(answer(412, headers, AnswerBody::Empty));
+    }
     if not_modified(request.headers, &etag, modified) {
         return Ok(answer(304, headers, AnswerBody::Empty));
     }
-    let range = request.headers.first("Range");
+    // Defined for GET alone (RFC 9110 §14.2)
+    let range = request.headers.first("Range").filter(|_| !head_only);
     let if_range = request.headers.first("If-Range");
     let (status, offset, length) = match range {
         Some(range) if if_range.is_none_or(|t| t == etag) => match parse_range(range, size) {
@@ -476,15 +480,43 @@ fn set(headers: &mut Vec<(&'static str, String)>, name: &'static str, value: Str
     headers.push((name, value));
 }
 
+/// RFC 9110 §13.1.1, §13.1.4: If-Match wins when present; If-Unmodified-Since only without it
+fn precondition_failed(headers: &Headers, etag: &str, modified: i64) -> bool {
+    if headers.contains("If-Match") {
+        // Compared strongly: a weak tag matches nothing
+        return !entity_tags(headers, "If-Match").any(|tag| tag == "*" || tag == etag);
+    }
+    only_date(headers, "If-Unmodified-Since").is_some_and(|since| modified > since)
+}
+
+/// The date of a condition, which counts for nothing when it is no date or there are several
+fn only_date(headers: &Headers, name: &str) -> Option<i64> {
+    let mut lines = headers.all(name);
+    let date = parse_http_date(lines.next()?);
+    if lines.next().is_some() { None } else { date }
+}
+
+/// The tags a condition lists, over however many lines; a comma inside a quoted tag is part of it
+fn entity_tags<'a>(headers: &'a Headers, name: &'a str) -> impl Iterator<Item = &'a str> {
+    headers
+        .all(name)
+        .flat_map(|line| {
+            let mut quoted = false;
+            line.split(move |c| {
+                quoted ^= c == '"';
+                c == ',' && !quoted
+            })
+        })
+        .map(crate::params::java_trim)
+}
+
 /// RFC 9110 §13.1.2-3: If-None-Match wins when present; If-Modified-Since only without it
 fn not_modified(headers: &Headers, etag: &str, modified: i64) -> bool {
-    if let Some(if_none_match) = headers.first("If-None-Match") {
-        return if_none_match.split(',').any(|candidate| {
-            let tag = crate::params::java_trim(candidate);
-            tag == "*" || tag == etag || tag.strip_prefix("W/") == Some(etag)
-        });
+    if headers.contains("If-None-Match") {
+        return entity_tags(headers, "If-None-Match")
+            .any(|tag| tag == "*" || tag == etag || tag.strip_prefix("W/") == Some(etag));
     }
-    if let Some(since) = headers.first("If-Modified-Since").and_then(parse_http_date) {
+    if let Some(since) = only_date(headers, "If-Modified-Since") {
         return modified <= since;
     }
     false
@@ -616,14 +648,14 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// Java `DateTimeFormatter.RFC_1123_DATE_TIME` in UTC: the day of the month unpadded
+/// The date as RFC 9110 §5.6.7 has it sent: IMF-fixdate
 pub fn http_date(seconds: i64) -> String {
     let days = seconds.div_euclid(86_400);
     let time = seconds.rem_euclid(86_400);
     let (year, month, day) = civil(days);
     let weekday = DAYS[(days + 3).rem_euclid(7) as usize];
     format!(
-        "{weekday}, {day} {} {year} {:02}:{:02}:{:02} GMT",
+        "{weekday}, {day:02} {} {year:04} {:02}:{:02}:{:02} GMT",
         MONTHS[month as usize - 1],
         time / 3600,
         time % 3600 / 60,
@@ -631,20 +663,71 @@ pub fn http_date(seconds: i64) -> String {
     )
 }
 
-/// What `RFC_1123_DATE_TIME` parses: an optional day name that must fit the date, a one or two
-/// digit day, seconds optional, and `GMT` or a `+HHMM` offset; none otherwise
+/// A date in any form RFC 9110 §5.6.7 has a server read: the one in use, as `RFC_1123_DATE_TIME`
+/// parses it (an optional day name that must fit the date, a one or two digit day, seconds
+/// optional, and `GMT` or a `+HHMM` offset), and the obsolete RFC 850 and asctime ones
 pub fn parse_http_date(text: &str) -> Option<i64> {
-    let (weekday, rest) = match text.split_once(", ") {
-        Some((name, rest)) => (Some(DAYS.iter().position(|d| *d == name)?), rest),
-        None => (None, text),
+    parse_date(text, epoch_seconds(SystemTime::now()))
+}
+
+fn parse_date(text: &str, now: i64) -> Option<i64> {
+    let (weekday, day, month, year, time, zone) = if let Some((name, rest)) = text.split_once(", ")
+        && let Some(short) = name.strip_suffix("day")
+    {
+        // Sunday, 06-Nov-94 08:49:37 GMT
+        let weekday = ["Mon", "Tues", "Wednes", "Thurs", "Fri", "Satur", "Sun"]
+            .iter()
+            .position(|d| *d == short)?;
+        let (date, rest) = rest.split_once(' ')?;
+        let (time, zone) = rest.split_once(' ')?;
+        let (day, rest) = date.split_once('-')?;
+        let (month, year) = rest.split_once('-')?;
+        if day.len() != 2 || year.len() != 2 || zone != "GMT" {
+            return None;
+        }
+        let two = year
+            .bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| year.parse::<i64>())?
+            .ok()?;
+        // The latest date with those last digits that is not more than 50 years ahead
+        let (this_year, this_month, today) = civil(now.div_euclid(86_400));
+        let limit = days_from_civil(this_year + 50, this_month, today) * 86_400 + now.rem_euclid(86_400);
+        let year = this_year + 50 - (this_year + 50 - two).rem_euclid(100);
+        let date = |year: i64| format!("{day} {month} {year:04} {time} GMT");
+        let year = match parse_date(&date(year), now) {
+            Some(at) if at <= limit => year,
+            _ => year - 100,
+        };
+        return parse_date(&format!("{}, {}", DAYS[weekday], date(year)), now);
+    } else if let Some((name, rest)) = text.split_once(' ')
+        && let Some(weekday) = DAYS.iter().position(|d| *d == name)
+    {
+        // Sun Nov  6 08:49:37 1994
+        let (month, rest) = rest.split_once(' ')?;
+        let (day, rest) = rest.strip_prefix(' ').unwrap_or(rest).split_once(' ')?;
+        let (time, year) = rest.split_once(' ')?;
+        (Some(weekday), day, month, year, time, "GMT")
+    } else {
+        let (weekday, rest) = match text.split_once(", ") {
+            Some((name, rest)) => (Some(DAYS.iter().position(|d| *d == name)?), rest),
+            None => (None, text),
+        };
+        let mut parts = rest.split(' ');
+        let fields = (
+            parts.next()?,
+            parts.next()?,
+            parts.next()?,
+            parts.next()?,
+            parts.next()?,
+        );
+        if parts.next().is_some() {
+            return None;
+        }
+        let (day, month, year, time, zone) = fields;
+        (weekday, day, month, year, time, zone)
     };
-    let mut parts = rest.split(' ');
-    let day = parts.next()?;
-    let month = parts.next()?;
-    let year = parts.next()?;
-    let time = parts.next()?;
-    let zone = parts.next()?;
-    if parts.next().is_some() || !(1..=2).contains(&day.len()) || year.len() != 4 {
+    if !(1..=2).contains(&day.len()) || year.len() != 4 {
         return None;
     }
     let number = |s: &str| -> Option<u32> {
@@ -841,8 +924,42 @@ mod tests {
     }
 
     #[test]
-    fn http_dates_round_trip_with_an_unpadded_day() {
-        assert_eq!(http_date(1_767_225_600), "Thu, 1 Jan 2026 00:00:00 GMT");
+    fn obsolete_dates_are_read_too() {
+        let now = 1_798_500_000; // 2026
+        let date = 784_111_777; // the example of RFC 9110
+        assert_eq!(parse_date("Sun, 06 Nov 1994 08:49:37 GMT", now), Some(date));
+        assert_eq!(parse_date("Sunday, 06-Nov-94 08:49:37 GMT", now), Some(date));
+        assert_eq!(parse_date("Sun Nov  6 08:49:37 1994", now), Some(date));
+        // Up to 50 years ahead, to the second
+        assert_eq!(
+            parse_date("Wednesday, 01-Jan-76 00:00:00 GMT", now),
+            parse_date("Wed, 01 Jan 2076 00:00:00 GMT", now)
+        );
+        assert_eq!(
+            parse_date("Friday, 31-Dec-76 00:00:00 GMT", now),
+            parse_date("Fri, 31 Dec 1976 00:00:00 GMT", now)
+        );
+        assert_eq!(
+            parse_date("Saturday, 01-Jan-77 00:00:00 GMT", now),
+            parse_date("Sat, 01 Jan 1977 00:00:00 GMT", now)
+        );
+        for wrong in [
+            "Monday, 06-Nov-94 08:49:37 GMT",
+            "Sunday, 06-Nov-1994 08:49:37 GMT",
+            "Sunday, 06-Nov-94 08:49:37 CET",
+            "Sunday, 06-Nov-+4 08:49:37 GMT",
+            "Mon Nov  6 08:49:37 1994",
+            "Sun Nov  6 08:49:37 94",
+            "Sun Nov   6 08:49:37 1994",
+            "Sun Nov 6",
+        ] {
+            assert_eq!(parse_date(wrong, now), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn http_dates_round_trip() {
+        assert_eq!(http_date(1_767_225_600), "Thu, 01 Jan 2026 00:00:00 GMT");
         assert_eq!(parse_http_date("Thu, 1 Jan 2026 00:00:00 GMT"), Some(1_767_225_600));
         assert_eq!(parse_http_date("Thu, 01 Jan 2026 00:00:00 GMT"), Some(1_767_225_600));
         assert_eq!(parse_http_date("1 Jan 2026 01:00 +0100"), Some(1_767_225_600));
