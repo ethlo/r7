@@ -21,7 +21,11 @@
         "3"
       ],
       "closes": true,
-      "upstream_requests": 3
+      "upstream_requests": [
+        "GET /1 HTTP/1.1",
+        "GET /2 HTTP/1.1",
+        "GET /3 HTTP/1.1"
+      ]
     },
     {
       "name": "close in any case, in a list",
@@ -35,7 +39,9 @@
         "1"
       ],
       "closes": true,
-      "upstream_requests": 1
+      "upstream_requests": [
+        "GET /1 HTTP/1.1"
+      ]
     }
   ]
 }

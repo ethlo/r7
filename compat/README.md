@@ -245,10 +245,10 @@ on Thu, 01 Jan 2026 00:00:00 GMT, with the `ETag` `"10-6955b900"`.
 | `status` | The status of the answer, or a list, one for each answer in turn. When all are `400` or `404`, nothing must have reached the upstream |
 | `bodies` | Optional: the body of each answer, in turn |
 | `closes` | Optional: `true` when r7 must close the connection after the last answer |
-| `upstream_has`, `upstream_lacks` | Optional: header lines the first upstream request has, in any case, and texts it has nowhere |
+| `upstream_has`, `upstream_lacks` | Optional: header lines the first upstream request has, in any case and each the only one of its name, and texts it has nowhere |
 | `answer_has`, `answer_lacks` | The same of the first answer's head |
 | `upstream_connections` | Optional: how many connections the requests took |
-| `upstream_requests` | Optional: how many requests reached the upstream whole, however many answers there were |
+| `upstream_requests` | Optional: the request lines of what reached the upstream whole, however many answers there were |
 | `deviation` | Optional: what the RFC asks and why r7 does otherwise on purpose. The rest of the case then says what r7 does |
 
 ## Management port (`management/`)

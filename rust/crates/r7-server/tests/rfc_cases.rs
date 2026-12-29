@@ -35,7 +35,7 @@ struct Case {
     /// Whether the connection ends after the last answer
     #[serde(default)]
     closes: bool,
-    /// Lines the upstream request has, and texts it has nowhere
+    /// Lines the upstream request has, each the only one of its name, and texts it has nowhere
     #[serde(default)]
     upstream_has: Vec<String>,
     #[serde(default)]
@@ -46,8 +46,8 @@ struct Case {
     #[serde(default)]
     answer_lacks: Vec<String>,
     upstream_connections: Option<usize>,
-    /// How many requests reached the upstream whole, once the client has heard nothing for a while
-    upstream_requests: Option<usize>,
+    /// The request lines that reached the upstream, once the client has heard nothing for a while
+    upstream_requests: Option<Vec<String>>,
     /// What the RFC asks and why r7 does otherwise on purpose: the case says what r7 does
     #[serde(rename = "deviation")]
     _deviation: Option<String>,
@@ -188,18 +188,24 @@ fn answer(client: &mut TcpStream, unread: &mut Vec<u8>, method: &str) -> Option<
     } else if field("Transfer-Encoding").is_some_and(|coding| coding == "chunked") {
         loop {
             let end = read_until(client, unread, b"\r\n")?;
-            let size = usize::from_str_radix(&text(&unread[..end - 2]), 16).ok()?;
+            let line = text(&unread[..end - 2]);
             unread.drain(..end);
-            let chunk = take(client, unread, size + 2)?;
-            body.extend_from_slice(&chunk[..size]);
+            let size = usize::from_str_radix(line.split(';').next()?, 16).ok()?;
             if size == 0 {
                 break;
             }
+            body.extend(take(client, unread, size)?);
+            if take(client, unread, 2)? != b"\r\n" {
+                return None;
+            }
         }
+        // Trailers, up to an empty line
+        while read_until(client, unread, b"\r\n").map(|end| unread.drain(..end).len())? > 2 {}
     } else if let Some(length) = field("Content-Length") {
         body = take(client, unread, length.parse().ok()?)?;
     } else {
-        while read_more(client, unread).is_some() {}
+        // Whole only when the connection ends
+        client.read_to_end(unread).ok()?;
         body.append(unread);
     }
     Some(Answer {
@@ -283,8 +289,10 @@ fn problems(case: &Case, answers: &[Answer], seen: &Seen) -> Vec<String> {
         ("answer", answer, &case.answer_has, &case.answer_lacks),
     ] {
         for line in has {
-            if !head.split("\r\n").any(|l| l.eq_ignore_ascii_case(line)) {
-                problems.push(format!("the {what} lacks {line:?}: {head:?}"));
+            let name = |l: &str| l.split(':').next().map(str::to_ascii_lowercase);
+            let of_that_name: Vec<&str> = head.split("\r\n").filter(|l| name(l) == name(line)).collect();
+            if !matches!(of_that_name[..], [only] if only.eq_ignore_ascii_case(line)) {
+                problems.push(format!("the {what} has {of_that_name:?}, expected {line:?}"));
             }
         }
         for part in lacks {
@@ -293,14 +301,11 @@ fn problems(case: &Case, answers: &[Answer], seen: &Seen) -> Vec<String> {
             }
         }
     }
-    if let Some(requests) = case.upstream_requests
-        && seen.requests.len() != requests
-    {
-        problems.push(format!(
-            "{} requests reached the upstream, expected {requests}: {:?}",
-            seen.requests.len(),
-            seen.requests
-        ));
+    if let Some(expected) = &case.upstream_requests {
+        let lines: Vec<&str> = seen.requests.iter().filter_map(|r| r.split("\r\n").next()).collect();
+        if lines != *expected {
+            problems.push(format!("the upstream got {lines:?}, expected {expected:?}"));
+        }
     }
     if let Some(connections) = case.upstream_connections
         && seen.connections != connections

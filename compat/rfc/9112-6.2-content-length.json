@@ -6,37 +6,43 @@
       "level": "must",
       "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nContent-Length: abc\r\n\r\nabcGET /smuggled HTTP/1.1\r\nHost: a.example\r\n\r\n",
       "status": 400,
-      "upstream_requests": 0
+      "closes": true,
+      "upstream_requests": []
     },
     {
       "name": "a space inside",
       "level": "must",
       "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nContent-Length: 3 3\r\n\r\nabc",
-      "status": 400
+      "status": 400,
+      "closes": true
     },
     {
       "name": "hexadecimal",
       "level": "must",
       "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nContent-Length: 0x3\r\n\r\nabc",
-      "status": 400
+      "status": 400,
+      "closes": true
     },
     {
       "name": "empty",
       "level": "must",
       "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nContent-Length: \r\n\r\n",
-      "status": 400
+      "status": 400,
+      "closes": true
     },
     {
       "name": "a list of two lengths",
       "level": "must",
       "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nContent-Length: 3, 4\r\n\r\nabc",
-      "status": 400
+      "status": 400,
+      "closes": true
     },
     {
       "name": "a comma after it",
       "level": "may",
       "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nContent-Length: 3,\r\n\r\nabc",
-      "status": 400
+      "status": 400,
+      "closes": true
     },
     {
       "name": "leading zeros",
@@ -55,7 +61,10 @@
         200,
         200
       ],
-      "upstream_requests": 2,
+      "upstream_requests": [
+        "GET /x HTTP/1.1",
+        "GET /smuggled HTTP/1.1"
+      ],
       "upstream_has": [
         "content-length: 3"
       ]

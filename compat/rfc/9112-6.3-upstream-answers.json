@@ -124,7 +124,10 @@
         "ok",
         "next"
       ],
-      "upstream_requests": 2
+      "upstream_requests": [
+        "GET /x HTTP/1.1",
+        "GET /second HTTP/1.1"
+      ]
     }
   ]
 }

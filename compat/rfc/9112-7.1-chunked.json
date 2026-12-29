@@ -18,7 +18,7 @@
       "level": "must",
       "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\nbad line\r\n\r\nGET /smuggled HTTP/1.1\r\nHost: a.example\r\n\r\n",
       "status": 400,
-      "upstream_requests": 0
+      "upstream_requests": []
     },
     {
       "name": "a size with 0x",
@@ -80,7 +80,7 @@
       "level": "must",
       "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\nGET /smuggled HTTP/1.1\r\nHost: a.example\r\n\r\n",
       "status": 400,
-      "upstream_requests": 0
+      "upstream_requests": []
     },
     {
       "name": "leading zeros",
