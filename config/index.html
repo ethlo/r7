@@ -2340,12 +2340,13 @@
 <p>Route predicates match the decoded request path, while the upstream receives the raw URI and applies its own normalisation. If the two disagree, a request can match a permissive route yet reach a resource that another route protects — <code>/public/../admin</code> matches <code>PathPrefix: /public</code>, and most upstreams serve it as <code>/admin</code>. r7 therefore refuses, with <code>400 Bad Request</code>, any request whose decoded path contains:</p>
 <ul>
 <li>a <code>.</code> or <code>..</code> segment, including with path parameters (<code>..;x</code>, which Tomcat and Spring treat as <code>..</code>);</li>
+<li>an empty segment (<code>/a//b</code>), including one with only path parameters (<code>/a/;x/b</code>), which many servers read as <code>/a/b</code>. A trailing <code>/</code> is not an empty segment;</li>
 <li>a backslash (<code>\</code>), which some servers treat as <code>/</code>;</li>
 <li>a control character (for example from <code>%00</code> or <code>%0a</code>);</li>
 <li>percent-encoding of <code>.</code>, <code>/</code>, <code>\</code> or <code>%</code> that is still present after decoding — an encoded slash (<code>%2F</code>) or double-encoding such as <code>%252e</code>;</li>
 <li>percent-encoded bytes that are not UTF-8 (<code>%FF</code>), or a double-encoded byte from <code>%80</code> to <code>%FF</code>.</li>
 </ul>
-<p>The check always runs and is not configurable: no route is consulted and no filter runs for a rejected request. It is journaled only when <a href="#unrouted-requests-routesyaml-unrouted">Unrouted Requests</a> is configured. This deliberately refuses some request targets that are valid URIs: a path such as <code>/a/../b</code> is legal on the wire, but it is also exactly the shape that lets a gateway and an upstream disagree. Browsers and most HTTP client libraries already resolve dot-segments before sending (RFC 3986 §5.2.4), so their requests are unaffected; a client that sends them literally must normalise its paths first.</p>
+<p>The check always runs and is not configurable: no route is consulted and no filter runs for a rejected request. It is journaled only when <a href="#unrouted-requests-routesyaml-unrouted">Unrouted Requests</a> is configured. This deliberately refuses some request targets that are valid URIs: a path such as <code>/a/../b</code> is legal on the wire, but it is also exactly the shape that lets a gateway and an upstream disagree. Browsers and most HTTP client libraries already resolve dot-segments before sending (RFC 3986 §5.2.4), so their requests are unaffected; a client that sends them literally must normalise its paths first. Empty segments are not resolved by clients, so an API that carries a URL in its path (<code>/proxy/https://example.com/x</code>) must take it as an encoded query value instead (<code>/proxy?url=https%3A%2F%2Fexample.com%2Fx</code>).</p>
 <h3 id="transfer-encoding">Transfer-Encoding</h3>
 <p>A request <code>Transfer-Encoding</code> other than exactly <code>chunked</code> (for example <code>chunked, identity</code>, <code>gzip, chunked</code>, or the header repeated) is refused with <code>400 Bad Request</code> before routing, and the connection is closed. RFC 9112 §6.3 requires rejecting a request whose final coding is not <code>chunked</code>, and a list that r7 and an upstream read differently would make them disagree on where the body ends.</p>
 <h3 id="phase-aware-filters">Phase-Aware Filters</h3>
@@ -3418,7 +3419,7 @@
 </tbody>
 </table>
 <p>Both filters work on the <strong>decoded</strong> path and the gateway percent-encodes the result before it is sent upstream, so characters the client encoded as data never turn into URI syntax (<code>/api/a%3Fb</code> stripped by one part reaches the upstream as <code>/a%3Fb</code>, never as <code>/a?b</code>). Needless encoding of ordinary characters is normalised (<code>%41</code> is sent as <code>A</code>). Write a <code>replacement</code> in decoded form too: a literal <code>%20</code> in it is sent as <code>%2520</code>.</p>
-<p>A rewritten path gets the same check as the client's path: one with a <code>.</code> or <code>..</code> segment, a backslash or leftover percent-encoding is answered with <code>400</code> and never forwarded. With <code>replacement: /files/{query.name}</code>, <code>?name=../admin</code> is refused rather than sent as <code>/files/../admin</code>.</p>
+<p>A rewritten path gets the same check as the client's path: one with a <code>.</code> or <code>..</code> segment, an empty segment, a backslash or leftover percent-encoding is answered with <code>400</code> and never forwarded. Write <code>^/api/(.*)$</code> with <code>/$1</code>, not <code>^/api(.*)$</code>, whose result for <code>/api/users</code> is <code>//users</code>. With <code>replacement: /files/{query.name}</code>, <code>?name=../admin</code> is refused rather than sent as <code>/files/../admin</code>.</p>
 <h4 id="templates">Templates</h4>
 <p><code>RewritePath</code> <code>replacement</code> and <code>TemplateRedirect</code> <code>target</code> share one syntax:</p>
 <table>
@@ -4543,7 +4544,7 @@ and groups by their id and every other list entry by its index. A last line coun
 <tr>
 <td><code>idle_timeout</code></td>
 <td>Duration</td>
-<td>Closes a connection that sits between requests for this long, and a WebSocket that carries nothing either way for this long - a client that keeps a quiet WebSocket open must ping more often. Defaults to <code>30s</code>; at most <code>24d</code>.</td>
+<td>Closes a connection that sits between requests for this long, and a WebSocket that carries nothing either way for this long - a client that keeps a quiet WebSocket open must ping more often. A client that takes nothing of what r7 is sending it for this long (at most <code>15m</code>) is disconnected too: its side of the connection acknowledges no data and makes no room for more. A slow download that keeps moving is not. Defaults to <code>30s</code>; at most <code>24d</code>.</td>
 </tr>
 <tr>
 <td><code>backlog</code></td>
@@ -4583,7 +4584,7 @@ and groups by their id and every other list entry by its index. A last line coun
 <tr>
 <td><code>idle_timeout</code></td>
 <td>Duration</td>
-<td>Closes a connection that sits between requests for this long. Defaults to <code>30s</code>.</td>
+<td>Closes a connection that sits between requests, or whose client takes nothing of its answer, for this long. Defaults to <code>30s</code>.</td>
 </tr>
 <tr>
 <td><code>max_connections</code></td>

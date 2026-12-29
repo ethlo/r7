@@ -1019,7 +1019,7 @@ the builder uses its own version of r7 for it, whatever the branch or tag.</p>
 <p><code>register</code> only names what the crate adds. It runs at every start of the program, <code>r7 tail</code> and
 <code>--validate-only</code> included, so anything that needs a setting or a file belongs in <code>new</code>.</p>
 <p><code>exchange.request().path()</code> is decoded, without the query, and has passed the
-<a href="../config/#ambiguous-paths">ambiguous path</a> check: a request with a <code>..</code> segment, <code>%2e%2e</code> or an
+<a href="../config/#ambiguous-paths">ambiguous path</a> check: a request with a <code>..</code> segment, <code>//</code>, <code>%2e%2e</code> or an
 encoded slash is refused with 400 before any route or filter sees it. In <code>on_upstream_request</code>,
 <code>exchange.path()</code> is the path r7 will send, percent-encoded, with the changes of the filters before
 it, such as <code>StripPathPrefix</code>. That stage runs on a route without <code>targets</code> too, so a filter that
