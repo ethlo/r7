@@ -1616,8 +1616,10 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
                 ex.upstream_uri = Some(encode_path(new_path));
             }
             RtFilter::AddRequestHeader { name, value } => ex.headers.add(name.as_str(), value.as_str()),
-            RtFilter::SetRequestHeader { name, value } => ex.headers.set(name, value.as_str()),
-            RtFilter::RemoveRequestHeader { name } => ex.headers.remove(name),
+            // In every spelling: a backend that reads headers from a CGI-style environment takes
+            // `X_Tenant` for the `X-Tenant` set or removed here
+            RtFilter::SetRequestHeader { name, value } => ex.headers.set_only_spelling(name, value.as_str()),
+            RtFilter::RemoveRequestHeader { name } => ex.headers.remove_every_spelling(name),
             RtFilter::AddQueryParameter { name, value } => ex.query.add(name, value),
             RtFilter::SetQueryParameter { name, value } => ex.query.set(name, value),
             RtFilter::RemoveQueryParameter { name } => ex.query.remove(name),

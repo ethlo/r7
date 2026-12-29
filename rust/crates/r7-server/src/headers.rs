@@ -332,7 +332,18 @@ impl Headers {
 
     /// Removes every header a backend may read as `name`: any case, and `_` for `-`.
     pub fn remove_every_spelling(&mut self, name: &str) {
-        self.retain(|n| !same_for_a_backend(n, name));
+        if self.entries.iter().any(|(n, _)| same_for_a_backend(n.as_str(), name)) {
+            self.retain(|n| !same_for_a_backend(n, name));
+        }
+    }
+
+    /// As `set`, leaving no other header a backend may read as `name`.
+    pub fn set_only_spelling(&mut self, name: &str, value: impl Into<String>) {
+        let other = |n: &str| !n.eq_ignore_ascii_case(name) && same_for_a_backend(n, name);
+        if self.entries.iter().any(|(n, _)| other(n.as_str())) {
+            self.retain(|n| !other(n));
+        }
+        self.set(name, value);
     }
 
     /// Keeps the fields whose name `keep` takes.
@@ -403,6 +414,12 @@ mod tests {
         headers.remove_every_spelling("x-tenant");
         let left: Vec<_> = headers.iter().map(|(n, _)| n).collect();
         assert_eq!(left, ["X-Tenants", "Accept"]);
+        for name in ["X_Tenant", "x-tenant"] {
+            headers.add(name, "v");
+        }
+        headers.set_only_spelling("X-Tenant", "set");
+        let left: Vec<_> = headers.iter().collect();
+        assert_eq!(left, [("X-Tenants", "v"), ("Accept", "v"), ("x-tenant", "set")]);
         assert!(same_for_a_backend("X_User_Id", "x-user-id"));
         assert!(!same_for_a_backend("X-User", "X-Users"));
         assert_eq!(canonical_name("X_User_Id"), "x-user-id");

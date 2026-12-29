@@ -300,6 +300,25 @@ fn an_exchange_leaves_the_records_its_route_asks_for() {
     );
 }
 
+#[test]
+fn a_request_header_is_set_and_removed_in_every_spelling() {
+    let (port, _) = upstream(|request, stream| respond(stream, "200 OK", request));
+    let filters = "    filters:\n      - SetRequestHeader: {name: X-Tenant, value: a}\n      - RemoveRequestHeader: {name: X-Debug}\n";
+    let gateway = start("spellings", &format!("routes:\n{}", route("to", port, filters)));
+    let (status, seen) = gateway.send(
+        "GET /to HTTP/1.1\r\nHost: api.example.com\r\nConnection: close\r\nX_Tenant: b\r\nx-tenant: c\r\nX_Debug: 1\r\nx-debug: 1\r\nX_Other: 1\r\n\r\n",
+    );
+    assert_eq!(status, 200);
+    let seen = seen.to_ascii_lowercase();
+    let mut own: Vec<&str> = seen
+        .lines()
+        .filter(|l| ["x-tenant", "x_", "x-debug"].iter().any(|n| l.starts_with(n)))
+        .collect();
+    own.sort_unstable();
+    assert_eq!(own, ["x-tenant: a", "x_other: 1"]);
+    gateway.stop();
+}
+
 fn upgrade(gateway: &Running, path: &str) -> TcpStream {
     let mut client = gateway.connect();
     write!(

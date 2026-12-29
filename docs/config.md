@@ -483,7 +483,7 @@ Appends an HTTP header before forwarding the request to the upstream target.
 
 #### SetRequestHeader
 
-Replaces an existing HTTP header before forwarding the request upstream.
+Sets an HTTP header before forwarding the request upstream, in place of any the client sent under that name. A name with `_` for `-` (`X_Tenant` for `X-Tenant`) is the same header here, as it is to backends that read headers from a CGI-style environment.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -510,11 +510,11 @@ Replaces an existing HTTP header on the client response.
 
 #### RemoveRequestHeader
 
-Deletes a specified HTTP header from the client request before it is forwarded.
+Deletes a specified HTTP header from the client request before it is forwarded, also where its name is spelled with `_` for `-`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `name` | String | Yes | The exact name of the header to remove. |
+| `name` | String | Yes | The name of the header to remove. |
 
 #### RemoveResponseHeader
 
