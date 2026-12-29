@@ -598,7 +598,8 @@ class Soak:
     def write_routes(self, valid=True):
         """Replaced by a rename, as the docs say, so that half a file is never seen."""
         self.generation += valid
-        text = ROUTES.format(generation=self.generation, upstream=self.upstream_port, read=READ)
+        # -1 would be seen to answer, were the broken file loaded
+        text = ROUTES.format(generation=self.generation if valid else -1, upstream=self.upstream_port, read=READ)
         new = self.dir / "config/routes.yaml.new"
         new.write_text(text if valid else text + "  - id: broken\n")
         new.rename(self.dir / "config/routes.yaml")
