@@ -319,6 +319,31 @@ fn a_request_header_is_set_and_removed_by_its_exact_name() {
     gateway.stop();
 }
 
+#[test]
+fn connect_has_no_route_and_an_asterisk_stays_under_the_target_url() {
+    let (port, asked) = upstream(|request, stream| {
+        respond(stream, "200 OK", request.lines().next().unwrap_or_default());
+    });
+    // A route for any path, as one that only looks at the host is
+    let routes = format!(
+        "unrouted:\n  journal:\n    request: {{level: METADATA}}\nroutes:\n  - id: any\n    match:\n      - Host: {{hosts: [api.example.com]}}\n    upstream:\n      targets:\n        - url: http://127.0.0.1:{port}/base\n{METADATA}"
+    );
+    let gateway = start("connect", &routes);
+    let rest = "HTTP/1.1\r\nHost: api.example.com\r\nConnection: close\r\n\r\n";
+    assert_eq!(gateway.send(&format!("CONNECT api.example.com:443 {rest}")).0, 404);
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        gateway.send(&format!("OPTIONS * {rest}")),
+        (200, "OPTIONS /base HTTP/1.1".into())
+    );
+    let events = gateway.stop();
+    assert!(events.contains(&"client> CONNECT api.example.com:443 HTTP/1.1".to_owned()));
+    assert!(
+        events.contains(&"upstream> OPTIONS /base HTTP/1.1".to_owned()),
+        "{events:?}"
+    );
+}
+
 fn upgrade(gateway: &Running, path: &str) -> TcpStream {
     let mut client = gateway.connect();
     write!(

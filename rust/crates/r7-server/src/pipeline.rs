@@ -414,7 +414,7 @@ impl Exchange {
     fn finished(&mut self) -> Option<Arc<Finished>> {
         let recording = self.recording.take()?;
         let unsent = (self.proxy_started.is_some() && recording.sent.is_none()).then(|| {
-            let line = line_bytes(&[self.method.as_str(), " ", &self.forward_target(), " HTTP/1.1"]);
+            let line = line_bytes(&[self.method.as_str(), " ", &self.forward_target(""), " HTTP/1.1"]);
             (line, self.headers.clone())
         });
         let facts = Facts {
@@ -734,9 +734,14 @@ impl Exchange {
         recorded
     }
 
-    /// The target sent upstream: the path as changed by filters, or as received, and the query.
-    fn forward_target(&self) -> String {
-        let uri = self.upstream_uri.as_deref().unwrap_or(&self.raw_path);
+    /// The target sent upstream, after `base_path`, the target URL's: the path as changed by filters, or as
+    /// received, and the query.
+    fn forward_target(&self, base_path: &str) -> String {
+        let uri = match self.upstream_uri.as_deref().unwrap_or(&self.raw_path) {
+            // `OPTIONS *` asks about a whole server: here, about what the target URL names of it
+            "*" if !base_path.is_empty() => "",
+            uri => uri,
+        };
         let query = self.query.to_query_string();
         if query.is_empty() {
             uri.to_owned()
@@ -767,9 +772,14 @@ fn refused_by_http_layer(request: &Request<Incoming>, max_head_bytes: u64) -> Op
     if line > max_head_bytes {
         return Some(414);
     }
+    if !target_form_ok(request.method(), uri) {
+        return Some(400);
+    }
     let headers = request.headers();
     let count = |name: http::header::HeaderName| headers.get_all(name).iter().count();
-    if count(http::header::HOST) != 1 && uri.authority().is_none() {
+    // Also beside an absolute-form target, which names the host itself (RFC 9112 §3.2)
+    let mut hosts = headers.get_all(http::header::HOST).iter();
+    if !hosts.next().is_some_and(|host| host_ok(host.as_bytes())) || hosts.next().is_some() {
         return Some(400);
     }
     let lengths = count(http::header::CONTENT_LENGTH);
@@ -797,6 +807,49 @@ fn refused_by_http_layer(request: &Request<Incoming>, max_head_bytes: u64) -> Op
         return Some(400);
     }
     None
+}
+
+/// Whether the target is in a form its method may have (RFC 9112 §3.2). An authority alone is
+/// CONNECT's: r7 would read any other method's as a request for no path at all.
+fn target_form_ok(method: &http::Method, uri: &http::Uri) -> bool {
+    match (uri.scheme_str(), uri.authority()) {
+        // It is the host an upstream is told of, so held to the same; a user in it is refused with
+        // that (RFC 9110 §4.2.4)
+        (Some(scheme), Some(authority)) => matches!(scheme, "http" | "https") && host_ok(authority.as_str().as_bytes()),
+        (None, Some(_)) => method == http::Method::CONNECT,
+        _ => uri.path() != "*" || method == http::Method::OPTIONS,
+    }
+}
+
+/// Whether a `Host` is one: a name or an address, and a port if any. Empty is allowed, though not
+/// with a port. Upstreams are sent it in `X-Forwarded-Host`, and build links from it.
+fn host_ok(host: &[u8]) -> bool {
+    let name = match host.iter().rposition(|&b| b == b':') {
+        Some(colon) if !host[colon..].contains(&b']') => {
+            if colon == 0 || !host[colon + 1..].iter().all(u8::is_ascii_digit) {
+                return false;
+            }
+            &host[..colon]
+        }
+        _ => host,
+    };
+    let Ok(name) = std::str::from_utf8(name) else {
+        return false;
+    };
+    let is_name = |b: u8| b.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=".contains(&b);
+    match name.strip_prefix('[').and_then(|name| name.strip_suffix(']')) {
+        Some(address) => address.parse::<std::net::Ipv6Addr>().is_ok() || is_future_address(address, is_name),
+        None => name.bytes().all(|b| is_name(b) || b == b'%') && escapes_ok(name),
+    }
+}
+
+/// `v`, a version in hex, `.` and an address: how one newer than IPv6 is written (RFC 3986 §3.2.2).
+fn is_future_address(address: &str, is_name: impl Fn(u8) -> bool) -> bool {
+    let Some((version, address)) = address.strip_prefix(['v', 'V']).and_then(|a| a.split_once('.')) else {
+        return false;
+    };
+    let hex = !version.is_empty() && version.bytes().all(|b| b.is_ascii_hexdigit());
+    hex && !address.is_empty() && address.bytes().all(|b| is_name(b) || b == b':')
 }
 
 /// Escapes are `%` and two hex digits.
@@ -971,7 +1024,12 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
     }
     ex.remote = Some(client_address(rt, ex));
     // A predicate that is not r7's own can panic. It only reads, so nothing is left half done
-    let found = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.routes.find(&ex.view())));
+    // No route is for CONNECT, whose target is no path: r7 is not a forward proxy
+    let found = if ex.method == http::Method::CONNECT {
+        Ok(Ok(None))
+    } else {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.routes.find(&ex.view())))
+    };
     let Ok(found) = found else {
         return refuse_unrouted(rt, ex, 500, UNEXPECTED_ERROR, UnroutedReason::Failed).await;
     };
@@ -1864,7 +1922,7 @@ async fn exchange_with(
     deadline: Instant,
 ) -> Attempt {
     let options = &upstream.options;
-    let forward_target = ex.forward_target();
+    let forward_target = ex.forward_target(&target.address.base_path);
     let Some(headers) = forward_headers(ex, target, options.preserve_host, &forward_target) else {
         return Attempt::Failed((400, "Bad request"));
     };
@@ -1936,7 +1994,7 @@ async fn exchange_with(
                 Some(request) => request,
                 // The first request went to hyper with its fields: made again, as they were
                 None => {
-                    let forward_target = ex.forward_target();
+                    let forward_target = ex.forward_target(&target.address.base_path);
                     let request =
                         forward_headers(ex, target, options.preserve_host, &forward_target).and_then(|headers| {
                             upstream_request(ex, upstream_path(target, forward_target), headers, body::empty())
@@ -2147,6 +2205,53 @@ mod tests {
             encode_path("/api/v1/users/42;v=2/a-b_c.d~e!$&'()*+,=:@"),
             "/api/v1/users/42;v=2/a-b_c.d~e!$&'()*+,=:@"
         );
+    }
+
+    #[test]
+    fn a_host_is_a_name_or_an_address_and_a_port() {
+        for host in [
+            "",
+            "a",
+            "api.example.com:8443",
+            "a_b",
+            "[::1]",
+            "[::1]:80",
+            "a:",
+            "127.0.0.1",
+            "%61",
+            "[::ffff:127.0.0.1]",
+            "[v1.a:b]:80",
+        ] {
+            assert!(host_ok(host.as_bytes()), "{host}");
+        }
+        for host in [
+            "a b",
+            "a/b",
+            "u:p@a",
+            "a:80x",
+            "a?b",
+            "a#b",
+            "::1",
+            "[::1",
+            "a\u{e9}",
+            "a\\b",
+            "a:80:80",
+            "[::1]a",
+            ":80",
+            "[]",
+            "[a]",
+            "[1:2:3]",
+            "[127.0.0.1]",
+            "[::1%25eth0]",
+            "[v1.]",
+            "[v.a]",
+            "[vx.a]",
+            "%",
+            "%GG",
+            "a%2",
+        ] {
+            assert!(!host_ok(host.as_bytes()), "{host}");
+        }
     }
 
     #[test]

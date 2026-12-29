@@ -1097,7 +1097,7 @@ Some requests are refused before any route is chosen, so no route's journal sett
 
 | Reason (`gateway.unrouted.reason`) | Status | Cause |
 | --- | --- | --- |
-| `no_route` | `404` | No route matched. |
+| `no_route` | `404` | No route matched. None ever matches `CONNECT`: r7 is not a forward proxy. |
 | `ambiguous_path` | `400` | See [Ambiguous Paths](#ambiguous-paths). |
 | `transfer_encoding` | `400` | See [Transfer-Encoding](#transfer-encoding). |
 | `trace` | `501` | TRACE is never forwarded. |
