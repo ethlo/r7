@@ -47,6 +47,7 @@ storage:
 
 /// The path of the request that checks on the gateway after each input
 const CANARY: &str = "/echo/canary-";
+const CANARY_HOST: &str = "canary.example.com";
 
 /// A route that takes any path, or what is no path: last, and for a host of its own
 const ANY: &str = "
@@ -88,6 +89,8 @@ struct Upstream {
     /// Empty for an answer of its own
     script: Vec<u8>,
     seen: Vec<Message>,
+    /// The canary that was sent, which is answered with its name
+    canary: Option<String>,
     /// The first thing wrong with what it was sent
     wrong: Option<String>,
 }
@@ -116,6 +119,7 @@ struct Harness {
 
 impl Harness {
     fn start() -> Harness {
+        crate::gateway::abort_on_a_gateway_s_panic();
         let bind = || TcpListener::bind("127.0.0.1:0").expect("a free port");
         let (gateway, listener) = (bind(), bind());
         let address = gateway.local_addr().expect("bound");
@@ -253,7 +257,6 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Upstream>) {
             },
         };
         bytes.drain(..length);
-        let canary = message.line[1].split_once(CANARY).map(|(_, n)| format!("canary-{n}"));
         let honest =
             |body: &str| format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len()).into_bytes();
         let method = message.line[0].clone();
@@ -262,9 +265,11 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Upstream>) {
             if let Some(why) = refusable(&message) {
                 upstream.wrong.get_or_insert(format!("{why}: {message:?}"));
             }
-            match canary {
-                Some(canary) => honest(&canary),
-                None => {
+            // Not by its path alone: a route can turn what the client sent into the same
+            let own = message.all("x-forwarded-host").next() == Some(CANARY_HOST.as_bytes());
+            match &upstream.canary {
+                Some(canary) if own && message.line[1] == *canary => honest(canary),
+                _ => {
                     upstream.seen.push(message);
                     match upstream.script.is_empty() {
                         true if method == "HEAD" => honest("ok")[..38].to_vec(),
@@ -428,7 +433,7 @@ pub fn requests(mut bytes: &[u8]) -> (Vec<Message>, bool) {
     (all, bytes.is_empty())
 }
 
-/// The answers in `bytes`, each to its request, and whether the last was cut short.
+/// The answers in `bytes`, each to its request, and whether the last was cut short or one is missing.
 pub fn answers(mut bytes: &[u8], asked: &[Message]) -> Result<(Vec<Message>, bool), String> {
     let mut all: Vec<Message> = Vec::new();
     while !bytes.is_empty() {
@@ -455,7 +460,11 @@ pub fn answers(mut bytes: &[u8], asked: &[Message]) -> Result<(Vec<Message>, boo
             Err(Unread::Malformed(why)) => return Err(format!("the client was sent {why}: {:?}", shown())),
         }
     }
-    Ok((all, false))
+    // After the last one the gateway may close, if either side said so
+    let closes = |message: &Message| message.all("connection").any(|c| c.eq_ignore_ascii_case(b"close"));
+    let closed = all.last().is_some_and(closes) || all.len().checked_sub(1).is_some_and(|last| closes(&asked[last]));
+    let cut = all.len() < asked.len() && !closed;
+    Ok((all, cut))
 }
 
 /// Refused before there is an exchange to journal: by hyper or `refused_by_http_layer` without a word, or
@@ -587,12 +596,12 @@ pub fn exchange(data: &[u8]) {
     let answer = harness.send(sent);
     let count = COUNT.fetch_add(1, Ordering::Relaxed);
     let canary = format!("{CANARY}{count}");
-    let own = harness.send(format!("GET {canary} HTTP/1.1\r\nHost: canary\r\nConnection: close\r\n\r\n").as_bytes());
+    lock(&harness.upstream).canary = Some(canary.clone());
+    let own =
+        harness.send(format!("GET {canary} HTTP/1.1\r\nHost: {CANARY_HOST}\r\nConnection: close\r\n\r\n").as_bytes());
     match wire::response(&own, "GET", true) {
         Ok((message, length))
-            if message.status() == 200
-                && message.body == format!("canary-{count}").as_bytes()
-                && length == own.len() => {}
+            if message.status() == 200 && message.body == canary.as_bytes() && length == own.len() => {}
         _ => panic!("the next client was answered {:?}", String::from_utf8_lossy(&own)),
     }
     let mut journaled = harness.journaled(&canary);

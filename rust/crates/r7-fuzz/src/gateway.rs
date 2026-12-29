@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Once, OnceLock};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -63,11 +63,11 @@ pub struct Served {
     pub report: Arc<Management>,
 }
 
-pub fn served() -> &'static Served {
-    static SERVED: OnceLock<Served> = OnceLock::new();
-    SERVED.get_or_init(|| {
-        // A panic anywhere in the gateway, its tasks included, is the finding: Tokio would
-        // otherwise catch it and only drop the connection
+/// A panic anywhere in a gateway, its tasks included, is the finding: Tokio or the gateway itself
+/// would otherwise catch it, and drop the connection or answer 500.
+pub fn abort_on_a_gateway_s_panic() {
+    static SET: Once = Once::new();
+    SET.call_once(|| {
         let report = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             report(info);
@@ -75,6 +75,13 @@ pub fn served() -> &'static Served {
                 std::process::abort();
             }
         }));
+    });
+}
+
+pub fn served() -> &'static Served {
+    static SERVED: OnceLock<Served> = OnceLock::new();
+    SERVED.get_or_init(|| {
+        abort_on_a_gateway_s_panic();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name(GATEWAY_THREADS)

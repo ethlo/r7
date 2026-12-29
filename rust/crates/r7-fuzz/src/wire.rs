@@ -83,13 +83,23 @@ impl<'a> Reader<'a> {
                 .iter()
                 .position(|&b| b == b':')
                 .ok_or(Malformed("a field without a colon"))?;
-            let (name, value) = (&line[..colon], line[colon + 1..].trim_ascii());
+            let (name, value) = (&line[..colon], &line[colon + 1..]);
             if !is_token(name) {
                 return Err(Malformed("a field name that is no token"));
             }
             if value.iter().any(|&b| (b < b' ' && b != b'\t') || b == 0x7f) {
                 return Err(Malformed("a control character in a field value"));
             }
+            // Blanks and tabs only, of which `trim_ascii` takes more
+            let from = value
+                .iter()
+                .position(|b| !matches!(b, b' ' | b'\t'))
+                .unwrap_or(value.len());
+            let to = value
+                .iter()
+                .rposition(|b| !matches!(b, b' ' | b'\t'))
+                .map_or(from, |last| last + 1);
+            let value = &value[from..to];
             fields.push((String::from_utf8_lossy(name).to_ascii_lowercase(), value.to_vec()));
         }
     }
@@ -198,6 +208,13 @@ pub fn response(bytes: &[u8], method: &str, closed: bool) -> Read<(Message, usiz
     let status = message.status();
     if message.line[0] != "HTTP/1.1" || message.line[1].len() != 3 || !(100..1000).contains(&status) {
         return Err(Malformed("a status line"));
+    }
+    let framed = message.all("transfer-encoding").count() + message.all("content-length").count();
+    if framed > 1 {
+        return Err(Malformed("more than one framing"));
+    }
+    if framed > 0 && matches!(status, 100..=199 | 204) {
+        return Err(Malformed("a length where there can be no body (RFC 9110 section 8.6)"));
     }
     if method == "HEAD" || matches!(status, 100..=199 | 204 | 304) {
         return Ok((message, reader.at));
