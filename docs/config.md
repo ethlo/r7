@@ -146,12 +146,13 @@ A request a filter answers itself (`ReturnResponse`, a refusal, a redirect, `Sta
 Route predicates match the decoded request path, while the upstream receives the raw URI and applies its own normalisation. If the two disagree, a request can match a permissive route yet reach a resource that another route protects — `/public/../admin` matches `PathPrefix: /public`, and most upstreams serve it as `/admin`. r7 therefore refuses, with `400 Bad Request`, any request whose decoded path contains:
 
 * a `.` or `..` segment, including with path parameters (`..;x`, which Tomcat and Spring treat as `..`);
+* an empty segment (`/a//b`), including one with only path parameters (`/a/;x/b`), which many servers read as `/a/b`. A trailing `/` is not an empty segment;
 * a backslash (`\`), which some servers treat as `/`;
 * a control character (for example from `%00` or `%0a`);
 * percent-encoding of `.`, `/`, `\` or `%` that is still present after decoding — an encoded slash (`%2F`) or double-encoding such as `%252e`;
 * percent-encoded bytes that are not UTF-8 (`%FF`), or a double-encoded byte from `%80` to `%FF`.
 
-The check always runs and is not configurable: no route is consulted and no filter runs for a rejected request. It is journaled only when [Unrouted Requests](#unrouted-requests-routesyaml-unrouted) is configured. This deliberately refuses some request targets that are valid URIs: a path such as `/a/../b` is legal on the wire, but it is also exactly the shape that lets a gateway and an upstream disagree. Browsers and most HTTP client libraries already resolve dot-segments before sending (RFC 3986 §5.2.4), so their requests are unaffected; a client that sends them literally must normalise its paths first.
+The check always runs and is not configurable: no route is consulted and no filter runs for a rejected request. It is journaled only when [Unrouted Requests](#unrouted-requests-routesyaml-unrouted) is configured. This deliberately refuses some request targets that are valid URIs: a path such as `/a/../b` is legal on the wire, but it is also exactly the shape that lets a gateway and an upstream disagree. Browsers and most HTTP client libraries already resolve dot-segments before sending (RFC 3986 §5.2.4), so their requests are unaffected; a client that sends them literally must normalise its paths first. Empty segments are not resolved by clients, so an API that carries a URL in its path (`/proxy/https://example.com/x`) must take it as an encoded query value instead (`/proxy?url=https%3A%2F%2Fexample.com%2Fx`).
 
 ### Transfer-Encoding
 
@@ -612,7 +613,7 @@ Transforms the upstream request path using regular expressions. Every match of `
 
 Both filters work on the **decoded** path and the gateway percent-encodes the result before it is sent upstream, so characters the client encoded as data never turn into URI syntax (`/api/a%3Fb` stripped by one part reaches the upstream as `/a%3Fb`, never as `/a?b`). Needless encoding of ordinary characters is normalised (`%41` is sent as `A`). Write a `replacement` in decoded form too: a literal `%20` in it is sent as `%2520`.
 
-A rewritten path gets the same check as the client's path: one with a `.` or `..` segment, a backslash or leftover percent-encoding is answered with `400` and never forwarded. With `replacement: /files/{query.name}`, `?name=../admin` is refused rather than sent as `/files/../admin`.
+A rewritten path gets the same check as the client's path: one with a `.` or `..` segment, an empty segment, a backslash or leftover percent-encoding is answered with `400` and never forwarded. Write `^/api/(.*)$` with `/$1`, not `^/api(.*)$`, whose result for `/api/users` is `//users`. With `replacement: /files/{query.name}`, `?name=../admin` is refused rather than sent as `/files/../admin`.
 
 #### Templates
 
