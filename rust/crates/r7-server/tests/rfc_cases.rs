@@ -134,9 +134,9 @@ fn request(stream: &mut TcpStream, unread: &mut Vec<u8>) -> Option<(String, Stri
     let head = text(&unread[..head_end]);
     unread.drain(..head_end);
     let lower = head.to_ascii_lowercase();
-    let body = if lower.contains("transfer-encoding: chunked") {
+    let body = if lower.contains("\r\ntransfer-encoding: chunked\r\n") {
         chunks(stream, unread)?
-    } else if let Some((_, rest)) = lower.split_once("content-length: ") {
+    } else if let Some((_, rest)) = lower.split_once("\r\ncontent-length: ") {
         take(stream, unread, rest.split("\r\n").next()?.parse().ok()?)?
     } else {
         Vec::new()
@@ -151,7 +151,12 @@ fn chunks(stream: &mut TcpStream, unread: &mut Vec<u8>) -> Option<Vec<u8>> {
         let end = read_until(stream, unread, b"\r\n")?;
         let line = text(&unread[..end - 2]);
         unread.drain(..end);
-        let size = line.split_once(';').map_or(line.as_str(), |(size, _)| size.trim_end());
+        let size = line
+            .split_once(';')
+            .map_or(line.as_str(), |(size, _)| size.trim_end_matches([' ', '\t']));
+        if !size.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
         let size = usize::from_str_radix(size, 16).ok()?;
         if size == 0 {
             break;
@@ -267,12 +272,12 @@ fn send(gateway: SocketAddr, case: &Case) -> (Vec<Answer>, Vec<String>) {
     if case.closes && unread.is_empty() && !ends(&mut client) {
         problems.push("the connection stays open, or more came on it".to_owned());
     }
-    if case.upstream_requests.is_some() {
-        client
-            .set_read_timeout(Some(Duration::from_millis(200)))
-            .expect("a timeout");
-        while read_more(&mut client, &mut unread).is_some() {}
-    }
+    // What should not come would come by now; a request that should not go on takes longer to
+    let quiet = if case.upstream_requests.is_some() { 200 } else { 20 };
+    client
+        .set_read_timeout(Some(Duration::from_millis(quiet)))
+        .expect("a timeout");
+    while read_more(&mut client, &mut unread).is_some() {}
     if !unread.is_empty() {
         problems.push(format!("more came after the answers: {:?}", text(&unread)));
     }

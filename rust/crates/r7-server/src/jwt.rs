@@ -1179,6 +1179,11 @@ mod tests {
         };
         let (mut valid, mut wrong) = (0, Vec::new());
         for group in vectors["groups"].as_array().expect("groups") {
+            assert!(
+                group["keys"].as_array().is_some_and(|keys| !keys.is_empty()),
+                "{}: no keys",
+                group["comment"]
+            );
             let keys = serde_json::json!({ "keys": group["keys"] }).to_string();
             let keys = KeySet::parse(&keys).map(Arc::new);
             for test in group["tests"].as_array().expect("tests") {

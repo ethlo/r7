@@ -43,6 +43,9 @@
       "level": "may",
       "request": "POST /x HTTP/1.1\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n3 \r\nabc\r\n0\r\n\r\n",
       "status": 200,
+      "upstream_bodies": [
+        "abc"
+      ],
       "deviation": "a server may refuse it; hyper reads past it, and r7 frames the upstream request itself"
     },
     {
