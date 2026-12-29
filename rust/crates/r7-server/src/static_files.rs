@@ -486,10 +486,14 @@ fn precondition_failed(headers: &Headers, etag: &str, modified: i64) -> bool {
         // Compared strongly: a weak tag matches nothing
         return !entity_tags(headers, "If-Match").any(|tag| tag == "*" || tag == etag);
     }
-    headers
-        .first("If-Unmodified-Since")
-        .and_then(parse_http_date)
-        .is_some_and(|since| modified > since)
+    only_date(headers, "If-Unmodified-Since").is_some_and(|since| modified > since)
+}
+
+/// The date of a condition, which counts for nothing when it is no date or there are several
+fn only_date(headers: &Headers, name: &str) -> Option<i64> {
+    let mut lines = headers.all(name);
+    let date = parse_http_date(lines.next()?);
+    if lines.next().is_some() { None } else { date }
 }
 
 /// The tags a condition lists, over however many lines; a comma inside a quoted tag is part of it
@@ -512,7 +516,7 @@ fn not_modified(headers: &Headers, etag: &str, modified: i64) -> bool {
         return entity_tags(headers, "If-None-Match")
             .any(|tag| tag == "*" || tag == etag || tag.strip_prefix("W/") == Some(etag));
     }
-    if let Some(since) = headers.first("If-Modified-Since").and_then(parse_http_date) {
+    if let Some(since) = only_date(headers, "If-Modified-Since") {
         return modified <= since;
     }
     false
