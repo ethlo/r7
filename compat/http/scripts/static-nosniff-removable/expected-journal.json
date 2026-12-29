@@ -25,11 +25,11 @@
     "headers" : {
       "Content-Type" : [ "text/css" ],
       "ETag" : [ "\"10-6955b900\"" ],
-      "Last-Modified" : [ "Thu, 1 Jan 2026 00:00:00 GMT" ],
+      "Last-Modified" : [ "Thu, 01 Jan 2026 00:00:00 GMT" ],
       "Accept-Ranges" : [ "bytes" ],
       "Content-Length" : [ "16" ]
     },
-    "header_bytes" : 148,
+    "header_bytes" : 149,
     "body_bytes" : 16,
     "body" : "Ym9keXtjb2xvcjpyZWR9Cg==",
     "checksum" : "crc32c:d4d0e2ad"

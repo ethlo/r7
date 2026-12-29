@@ -1,4 +1,5 @@
-# The routes the cases beside this file run against; {upstream} is the recording upstream.
+# The routes the cases beside this file run against; {upstream} is the recording upstream and
+# {files} a directory with one file.
 routes:
   - id: by-host
     match:
@@ -8,6 +9,15 @@ routes:
       preserve_host: true
       targets:
         - url: http://{upstream}
+  - id: files
+    match:
+      - PathPrefix:
+          prefix: /files
+    filters:
+      - StripPathPrefix:
+          parts: 1
+      - StaticContent:
+          directories: ["{files}"]
   - id: any-path
     match:
       - PathPrefix:

@@ -1,0 +1,60 @@
+{
+  "rule": "RFC 9110 section 14.2: Range is defined for GET alone and MUST be ignored for other methods; If-Range must match for it to count",
+  "cases": [
+    {
+      "name": "GET",
+      "level": "may",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nRange: bytes=0-3\r\n\r\n",
+      "status": 206,
+      "answer_has": [
+        "content-range: bytes 0-3/16",
+        "content-length: 4"
+      ]
+    },
+    {
+      "name": "HEAD",
+      "level": "must",
+      "request": "HEAD /files/file.txt HTTP/1.1\r\nHost: a.example\r\nRange: bytes=0-3\r\n\r\n",
+      "status": 200,
+      "answer_has": [
+        "content-length: 16"
+      ],
+      "answer_lacks": [
+        "content-range"
+      ]
+    },
+    {
+      "name": "a range past the end",
+      "level": "should",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nRange: bytes=16-\r\n\r\n",
+      "status": 416,
+      "answer_has": [
+        "content-range: bytes */16"
+      ]
+    },
+    {
+      "name": "another unit",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nRange: lines=0-3\r\n\r\n",
+      "status": 200
+    },
+    {
+      "name": "If-Range with the tag",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nRange: bytes=0-3\r\nIf-Range: \"10-6955b900\"\r\n\r\n",
+      "status": 206
+    },
+    {
+      "name": "If-Range with another tag",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nRange: bytes=0-3\r\nIf-Range: \"x\"\r\n\r\n",
+      "status": 200
+    },
+    {
+      "name": "If-Range with a weak tag",
+      "level": "must",
+      "request": "GET /files/file.txt HTTP/1.1\r\nHost: a.example\r\nRange: bytes=0-3\r\nIf-Range: W/\"10-6955b900\"\r\n\r\n",
+      "status": 200
+    }
+  ]
+}
