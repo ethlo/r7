@@ -218,7 +218,13 @@ impl Provider {
                 ),
             ));
         }
-        let sequence = highest_existing_sequence(dir, shard)?.max(read_persisted_sequence(&sequence_path(dir, shard))?);
+        let counted = read_persisted_sequence(&sequence_path(dir, shard))?;
+        // With neither a counter nor segments, the directory is new, or it was emptied and a tailer
+        // may still have its checkpoints: numbers from 1 on would then be those of segments it has
+        // finished. A shard fills fewer than a segment a millisecond, so the time is past them all
+        let sequence = highest_existing_sequence(dir, shard)?
+            .max(counted)
+            .unwrap_or_else(|| now_millis().unsigned_abs());
         Ok(Provider {
             dir: dir.to_path_buf(),
             shard,
@@ -283,16 +289,17 @@ fn sequence_of(name: &str) -> u64 {
     parts[3].split('.').next().and_then(|n| n.parse().ok()).unwrap_or(0)
 }
 
-fn highest_existing_sequence(dir: &Path, shard: u32) -> io::Result<u64> {
+/// The highest number among the shard's segments, if it has any.
+fn highest_existing_sequence(dir: &Path, shard: u32) -> io::Result<Option<u64>> {
     if !dir.is_dir() {
-        return Ok(0);
+        return Ok(None);
     }
     let prefix = format!("shard-{shard}-");
-    let mut highest = 0;
+    let mut highest = None;
     for entry in fs::read_dir(dir)? {
         let name = entry?.file_name();
         if let Some(name) = name.to_str().filter(|n| n.starts_with(&prefix)) {
-            highest = highest.max(sequence_of(name));
+            highest = highest.max(Some(sequence_of(name)).filter(|&number| number > 0));
         }
     }
     Ok(highest)
@@ -306,7 +313,7 @@ pub fn count(dir: &Path, shard: u32, sequence: u64) -> io::Result<()> {
 }
 
 fn count_with(dir: &Path, shard: u32, sequence: u64, sync: fn(&Path) -> io::Result<()>) -> io::Result<()> {
-    if read_persisted_sequence(&sequence_path(dir, shard))? < sequence {
+    if read_persisted_sequence(&sequence_path(dir, shard))? < Some(sequence) {
         write_sequence(dir, shard, sequence)?;
     }
     // Also of one that was high enough: it may be from a write whose own sync failed
@@ -318,9 +325,9 @@ fn sync_directory(dir: &Path) -> io::Result<()> {
     File::open(dir)?.sync_all()
 }
 
-fn read_persisted_sequence(path: &Path) -> io::Result<u64> {
+fn read_persisted_sequence(path: &Path) -> io::Result<Option<u64>> {
     match fs::read_to_string(path) {
-        Ok(text) => text.trim().parse().map_err(|_| {
+        Ok(text) => text.trim().parse().map(Some).map_err(|_| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!(
@@ -329,7 +336,7 @@ fn read_persisted_sequence(path: &Path) -> io::Result<u64> {
                 ),
             )
         }),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(0),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -420,11 +427,11 @@ mod tests {
         // The first try writes the counter, and the second finds it written
         for _ in 0..2 {
             count_with(&dir, 0, 5, broken).expect_err("not synced");
-            assert_eq!(read_persisted_sequence(&sequence_path(&dir, 0)).expect("read"), 5);
+            assert_eq!(read_persisted_sequence(&sequence_path(&dir, 0)).expect("read"), Some(5));
         }
         count(&dir, 0, 5).expect("synced");
         count(&dir, 0, 3).expect("synced");
-        assert_eq!(read_persisted_sequence(&sequence_path(&dir, 0)).expect("read"), 5);
+        assert_eq!(read_persisted_sequence(&sequence_path(&dir, 0)).expect("read"), Some(5));
         let _ = fs::remove_dir_all(&dir);
     }
 }

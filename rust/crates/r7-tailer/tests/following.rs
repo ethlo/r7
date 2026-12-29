@@ -321,6 +321,25 @@ fn an_exchange_whose_first_segment_is_gone_is_told_as_lost() {
 }
 
 #[test]
+fn a_journal_started_over_is_read_whatever_the_checkpoints_say() {
+    let dir = TempDir::new("started-over");
+    let first = journal(&dir, 0);
+    whole(&first, "a");
+    first.close().expect("closed");
+    one_tick(&dir);
+    for file in std::fs::read_dir(&*dir).expect("listed") {
+        let path = file.expect("entry").path();
+        if !path.ends_with(FILE_NAME) {
+            std::fs::remove_file(path).expect("removed");
+        }
+    }
+    let second = journal(&dir, 0);
+    whole(&second, "b");
+    second.close().expect("closed");
+    assert_eq!(one_tick(&dir).borrow().delivered(), ["b"]);
+}
+
+#[test]
 fn the_checkpoint_file_goes_with_the_last_segment() {
     let dir = TempDir::new("no-segments");
     let journal = journal(&dir, 0);

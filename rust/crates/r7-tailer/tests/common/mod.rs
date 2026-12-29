@@ -41,8 +41,13 @@ impl Drop for TempDir {
     }
 }
 
-/// A journal of one shard in `dir`; `level` 0 writes it uncompressed.
+/// A journal of one shard in `dir`; `level` 0 writes it uncompressed. Its segments are numbered
+/// from 1 where no tailer has been.
 pub fn journal(dir: &Path, level: i32) -> Journal {
+    let counter = dir.join("shard-0.seq");
+    if !counter.exists() && !dir.join(r7_journal::progress::FILE_NAME).exists() {
+        std::fs::write(counter, "0").expect("written");
+    }
     Journal::open(&JournalConfig {
         dir: dir.to_path_buf(),
         shard_count: 1,

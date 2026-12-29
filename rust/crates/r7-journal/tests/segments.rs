@@ -170,14 +170,49 @@ fn small_entries_share_a_batch_until_the_stage_fills() {
     shard.close().expect("closed");
 }
 
+/// The number in a segment's name, `shard-<id>-<created>-<number>-<sealed>-...`.
+fn number_of(path: &std::path::Path) -> u64 {
+    let name = path.file_name().and_then(|name| name.to_str()).expect("a name");
+    let number = name.split('-').nth(3).expect("a number");
+    number.split('.').next().unwrap_or_default().parse().expect("a number")
+}
+
+#[test]
+fn an_emptied_directory_does_not_give_its_numbers_out_again() {
+    let dir = temp_dir("emptied");
+    written(&dir, 1, 256 * 1024);
+    let before = r7_journal::sealed_segments(&dir).expect("listed");
+    let highest = number_of(before.last().expect("segments"));
+    for file in fs::read_dir(&dir).expect("listed") {
+        fs::remove_file(file.expect("entry").path()).expect("removed");
+    }
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    written(&dir, 1, 256 * 1024);
+    let after = r7_journal::sealed_segments(&dir).expect("listed");
+    assert!(number_of(&after[0]) > highest, "{after:?} after {before:?}");
+
+    // A directory that has its counter goes on from it, also an earlier version's, from 1
+    fs::remove_dir_all(&dir).expect("removed");
+    fs::create_dir_all(&dir).expect("created");
+    fs::write(dir.join("shard-3.seq"), "7").expect("written");
+    written(&dir, 1, 256 * 1024);
+    let counted = r7_journal::sealed_segments(&dir).expect("listed");
+    assert_eq!(number_of(&counted[0]), 8);
+}
+
 #[test]
 fn the_files_beside_the_segments_are_the_java_writers() {
     let dir = temp_dir("bookkeeping");
     written(&dir, 1, 256 * 1024);
     let seq = fs::read_to_string(dir.join("shard-3.seq")).expect("sequence marker");
     let segments = r7_journal::sealed_segments(&dir).expect("listed");
+    let numbers: Vec<u64> = segments.iter().map(|path| number_of(path)).collect();
+    assert!(numbers.windows(2).all(|pair| pair[1] == pair[0] + 1), "{numbers:?}");
     // One more number was taken by the warmed segment no writer used, deleted at close
-    assert_eq!(seq.parse::<usize>().expect("a number"), segments.len() + 1);
+    assert_eq!(
+        Some(seq.parse().expect("a number")),
+        numbers.last().map(|last| last + 1)
+    );
     let ctl = fs::read(dir.join("shard-3.ctl")).expect("commit signal");
     assert_eq!((ctl.len(), &ctl[0..4]), (64, &b"R7CS"[..]));
     assert!(u64::from_be_bytes(ctl[8..16].try_into().expect("8")) > 0);
@@ -205,7 +240,8 @@ fn the_files_beside_the_segments_are_the_java_writers() {
         .map(|e| e.file_name().into_string().expect("utf-8"))
         .find(|n| n.ends_with(".flux"))
         .expect("a warmed file");
-    assert!(name.ends_with(&format!("-{}.flux", segments.len() + 2)), "{name}");
+    let last = numbers.last().expect("segments");
+    assert!(name.ends_with(&format!("-{}.flux", last + 2)), "{name}");
     next.discard();
 }
 
