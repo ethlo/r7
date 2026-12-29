@@ -84,7 +84,7 @@ the builder uses its own version of r7 for it, whatever the branch or tag.
 `--validate-only` included, so anything that needs a setting or a file belongs in `new`.
 
 `exchange.request().path()` is decoded, without the query, and has passed the
-[ambiguous path](config.md#ambiguous-paths) check: a request with a `..` segment, `%2e%2e` or an
+[ambiguous path](config.md#ambiguous-paths) check: a request with a `..` segment, `//`, `%2e%2e` or an
 encoded slash is refused with 400 before any route or filter sees it. In `on_upstream_request`,
 `exchange.path()` is the path r7 will send, percent-encoded, with the changes of the filters before
 it, such as `StripPathPrefix`. That stage runs on a route without `targets` too, so a filter that

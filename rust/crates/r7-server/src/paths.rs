@@ -97,6 +97,7 @@ pub fn decode(raw: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Violation {
     DotSegment,
+    EmptySegment,
     Backslash,
     ControlCharacter,
     ResidualEncoding,
@@ -139,8 +140,14 @@ fn check_units<C: Copy + Into<char>>(units: &[C]) -> Option<Violation> {
     for i in 0..=len {
         let c = if i < len { at(i) } else { '/' };
         if c == '/' {
-            if is_dot_name(units, segment_start, name_end.unwrap_or(i)) {
+            let end = name_end.unwrap_or(i);
+            if is_dot_name(units, segment_start, end) {
                 return Some(Violation::DotSegment);
+            }
+            // Many servers read `/a//b` as `/a/b`, and Tomcat `/a/;x/b` too, where r7 matches the
+            // path as it came. The first `/` and a trailing one leave no segment empty
+            if i > 0 && i < len && end == segment_start {
+                return Some(Violation::EmptySegment);
             }
             segment_start = i + 1;
             name_end = None;
@@ -183,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn guard_refuses_what_java_refuses() {
+    fn guard_refuses_ambiguous_paths() {
         assert_eq!(check("/a/../b"), Some(Violation::DotSegment));
         assert_eq!(check("/a/.;x/b"), Some(Violation::DotSegment));
         assert_eq!(check("/a/..."), None);
@@ -194,5 +201,46 @@ mod tests {
         assert_eq!(check("/a%2F"), Some(Violation::ResidualEncoding));
         assert_eq!(check("/a%2"), None);
         assert_eq!(check("/a/%2Fb"), Some(Violation::ResidualEncoding));
+    }
+
+    #[test]
+    fn guard_refuses_an_empty_segment() {
+        for path in ["//", "//a", "///a", "/a//b", "/a//", "/é//b", "/;x/a", "/a/;x=1/b"] {
+            assert_eq!(check(path), Some(Violation::EmptySegment), "{path}");
+        }
+        for path in ["", "/", "*", "/a/", "/a/b/", "/a;x/b", "/a/;jsessionid=1", "/é/"] {
+            assert_eq!(check(path), None, "{path}");
+        }
+        assert_eq!(check("//../a"), Some(Violation::EmptySegment));
+    }
+
+    /// `compat/vectors/request-paths.json`
+    #[test]
+    fn the_vectors_hold() {
+        let vectors: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../compat/vectors/request-paths.json")).expect("vectors");
+        for case in vectors["cases"].as_array().expect("cases") {
+            let raw = case["raw"].as_str().expect("raw");
+            let decoded = decode(raw);
+            assert_eq!(decoded, case["decoded"], "{raw}");
+            let violation = check(&decoded).map(|v| match v {
+                Violation::DotSegment => "DOT_SEGMENT",
+                Violation::EmptySegment => "EMPTY_SEGMENT",
+                Violation::Backslash => "BACKSLASH",
+                Violation::ControlCharacter => "CONTROL_CHARACTER",
+                Violation::ResidualEncoding => "RESIDUAL_ENCODING",
+                Violation::InvalidUtf8 => "INVALID_UTF8",
+            });
+            assert_eq!(violation, case["violation"].as_str(), "{raw}");
+            assert_eq!(crate::filters::encode_path(&decoded), case["encoded"], "{raw}");
+        }
+        for case in vectors["query_values"].as_array().expect("query values") {
+            let decoded = case["decoded"].as_str().expect("decoded");
+            assert_eq!(
+                crate::filters::encode_query_value(decoded),
+                case["encoded"],
+                "{decoded}"
+            );
+        }
     }
 }

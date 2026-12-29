@@ -117,8 +117,23 @@
   }, {
     "raw" : "//double",
     "decoded" : "//double",
-    "violation" : null,
+    "violation" : "EMPTY_SEGMENT",
     "encoded" : "//double"
+  }, {
+    "raw" : "/a//b",
+    "decoded" : "/a//b",
+    "violation" : "EMPTY_SEGMENT",
+    "encoded" : "/a//b"
+  }, {
+    "raw" : "/a/;b=c/d",
+    "decoded" : "/a/;b=c/d",
+    "violation" : "EMPTY_SEGMENT",
+    "encoded" : "/a/;b=c/d"
+  }, {
+    "raw" : "/a/",
+    "decoded" : "/a/",
+    "violation" : null,
+    "encoded" : "/a/"
   }, {
     "raw" : "/a;b=c",
     "decoded" : "/a;b=c",
