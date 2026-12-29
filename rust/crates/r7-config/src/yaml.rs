@@ -222,13 +222,18 @@ fn empty_value_position(chars: &[char], span: &Span) -> Option<Position> {
 }
 
 /// The first `%YAML` directive in `chars[from..to]` naming a major version other than 1, at the
-/// directive, as Java refuses it. saphyr has checked the directives' syntax already.
+/// directive, as Java refuses it. saphyr has checked the directives' syntax already. `to` can be too
+/// far, also past the end: saphyr counts a directive's name and parameters in bytes.
 fn version_problem(chars: &[char], from: usize, to: usize) -> Option<ConfigProblem> {
+    let chars = &chars[..to.min(chars.len())];
     let mut line_start = true;
-    for index in from..to.min(chars.len()) {
+    for index in from..chars.len() {
         let c = chars[index];
+        if line_start && chars[index..].starts_with(&['-'; 3]) {
+            return None;
+        }
         if line_start && c == '%' {
-            let rest: String = chars[index + 1..to]
+            let rest: String = chars[index + 1..]
                 .iter()
                 .take_while(|c| !matches!(c, '\n' | '\r'))
                 .collect();
@@ -703,6 +708,18 @@ mod tests {
         assert!(!is_json_int("007") && !is_json_int("+1") && !is_json_int("1_000"));
         assert!(is_json_float("1.") && is_json_float("1e3") && is_json_float("-1.5E-3") && is_json_float("-.inf"));
         assert!(!is_json_float(".5") && !is_json_float("1.5e") && !is_json_float("01.5") && !is_json_float(".Inf"));
+    }
+
+    /// saphyr counts what a directive says in bytes, which are more than its characters here
+    #[test]
+    fn a_directive_that_is_not_ascii_moves_no_end() {
+        for text in ["%ééééééééé\n---\na", "%a ééééééééé\n---\na"] {
+            assert_eq!(parse(text).unwrap().root, Some(Node::Str("a".to_owned())), "{text}");
+        }
+        let in_the_document = "%éééééééééééééééééééé\n---\n'a\n\n%YAML 2.0\n'\n";
+        assert!(parse(in_the_document).is_ok());
+        let after = "%éééé\n%YAML 2.0\n---\na";
+        assert!(parse(after).unwrap_err().message.contains("%YAML 2.0"));
     }
 
     #[test]
