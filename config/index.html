@@ -4544,7 +4544,7 @@ and groups by their id and every other list entry by its index. A last line coun
 <tr>
 <td><code>idle_timeout</code></td>
 <td>Duration</td>
-<td>Closes a connection that sits between requests for this long, and a WebSocket that carries nothing either way for this long - a client that keeps a quiet WebSocket open must ping more often. A client that takes nothing of what r7 is sending it for this long (at most <code>15m</code>) is disconnected too: its side of the connection acknowledges no data and makes no room for more. A slow download that keeps moving is not. Defaults to <code>30s</code>; at most <code>24d</code>.</td>
+<td>Closes a connection that sits between requests for this long, and a WebSocket that carries nothing either way for this long - a client that keeps a quiet WebSocket open must ping more often. Defaults to <code>30s</code>; at most <code>24d</code>.</td>
 </tr>
 <tr>
 <td><code>backlog</code></td>
@@ -4584,7 +4584,7 @@ and groups by their id and every other list entry by its index. A last line coun
 <tr>
 <td><code>idle_timeout</code></td>
 <td>Duration</td>
-<td>Closes a connection that sits between requests, or whose client takes nothing of its answer, for this long. Defaults to <code>30s</code>.</td>
+<td>Closes a connection that sits between requests for this long. Defaults to <code>30s</code>.</td>
 </tr>
 <tr>
 <td><code>max_connections</code></td>
@@ -4834,7 +4834,7 @@ and groups by their id and every other list entry by its index. A last line coun
 <tr>
 <td><code>trusted_proxies</code></td>
 <td>List of Strings</td>
-<td>CIDR ranges (e.g., <code>["10.0.0.0/8"]</code>) of reverse proxies allowed to set <code>X-Forwarded-For</code>/<code>X-Real-IP</code>. Empty by default: the socket peer address is always used, so a direct client cannot spoof its own address. When <code>X-Forwarded-For</code> is a multi-hop chain, it is walked from right to left, trusting only the hops that are themselves in <code>trusted_proxies</code>; the resolved address is the first (rightmost-to-leftmost) entry that isn't. This stops a client from spoofing the header by prepending a forged entry before the value a trusted proxy appended. If that entry is not an IP address (<code>unknown</code>, or an address with a port), or the proxy sends no <code>X-Forwarded-For</code> and an <code>X-Real-IP</code> that is not one address, the client's address is unknown: no <code>RemoteAddr</code> matches it, unknown clients share one rate limit, and the log says which proxy sent it.</td>
+<td>CIDR ranges (e.g., <code>["10.0.0.0/8"]</code>) of reverse proxies allowed to set <code>X-Forwarded-For</code>/<code>X-Real-IP</code>. Empty by default: the socket peer address is always used, so a direct client cannot spoof its own address. When <code>X-Forwarded-For</code> is a multi-hop chain, it is walked from right to left, trusting only the hops that are themselves in <code>trusted_proxies</code>; the resolved address is the first (rightmost-to-leftmost) entry that isn't. This stops a client from spoofing the header by prepending a forged entry before the value a trusted proxy appended.</td>
 </tr>
 </tbody>
 </table>
