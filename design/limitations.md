@@ -19,6 +19,10 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
   `\p{java…}`, `\p{In…}`, an `&&` with nothing after it, a blank inside an escape under `(?x)` (`\x 41`), a reference to
   a group the pattern does not have, and a count that repeats a repetition or nothing (`a+{2}`, `{2}a`) are refused at
   startup (`compat/vectors/regexes.json`).
+- **Forwarding without `Via`, `Max-Forwards` or interim answers.** r7 adds no `Via`, passes
+  `Max-Forwards` on unchanged, and does not relay a `1xx` such as `103 Early Hints`. RFC 9110 asks
+  a gateway for all three. `Via` would tell clients and upstreams about the setup. Each is a case
+  with a `deviation` in `compat/rfc`, along with smaller ones.
 - **HTTP/1.1 to upstreams.** Clients may use h2c, but the upstream hop is always HTTP/1.1.
   There is no HTTP/3, because neither Níma nor the JDK has an HTTP/3 server
   ([`upstream.md`](upstream.md)).
