@@ -501,8 +501,8 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
     let mut flags = Flags::default();
     let mut repeats: u64 = 0;
     let mut outer: Vec<(Flags, u64)> = Vec::new();
-    // Where the last group ended, and the repeats in it
-    let mut closed = (0, 1);
+    // What follows the last group, and the repeats in it
+    let mut closed = (0, 0);
     let past_blanks = |at: usize, flags: Flags| past_blanks(&chars, at, flags);
     // Java repeats the nothing at the start of a branch; the engine reads `{2}` there as text
     let no_count_at = |at: usize, flags: Flags| -> Result<(), String> {
@@ -664,11 +664,10 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
             '|' => no_count_at(i + 1, flags)?,
             '*' | '+' | '?' | '{' => {
                 let (quantifier, count, end) = quantifier(&chars, i, flags)?;
-                let inside = if past_blanks(closed.0, flags) == i { closed.1 } else { 1 };
-                repeats = repeats.saturating_add(u64::from(count).saturating_mul(inside));
-                if repeats > MAX_REPEATS {
-                    return Err(format!("Repeats more than {MAX_REPEATS} times in all"));
-                }
+                // What the group before it holds is counted once already
+                let inside = if closed.0 == i { closed.1 } else { 0 };
+                let copies = u64::from(count).saturating_mul(inside.max(1));
+                repeats = repeats.saturating_add(copies.saturating_sub(inside));
                 out.push_str(&quantifier);
                 i = end;
                 continue;
@@ -676,14 +675,17 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
             ')' => {
                 if let Some((was, before)) = outer.pop() {
                     flags = was;
-                    closed = (i + 1, repeats.max(1));
-                    repeats += before;
+                    closed = (past_blanks(i + 1, flags), repeats);
+                    repeats = repeats.saturating_add(before);
                 }
             }
             _ => {}
         }
         out.push(c);
         i += 1;
+    }
+    if repeats > MAX_REPEATS {
+        return Err(format!("Repeats more than {MAX_REPEATS} times in all"));
     }
     Ok((out, flags.comments))
 }
@@ -734,8 +736,19 @@ mod tests {
             "(?x)(?: b{60000} ) {60000}",
             "(?:(?:a{1000}b{1000}){1000}){1000}",
             "a{0,4000000000}",
+            "a{600000}(b{600000})",
+            "(a{600000})(b{600000})",
         ] {
             assert!(compile(large).unwrap_err().starts_with("Repeats more than"), "{large}");
+        }
+        // Up to the limit, with nothing counted twice
+        for (pattern, over) in [
+            ("(a{1000}){1000}", false),
+            ("(a{1000}){1000}b{1}", true),
+            ("((a{1000})){1000}", false),
+        ] {
+            let refused = for_the_engine(pattern).is_err();
+            assert_eq!(refused, over, "{pattern}");
         }
         for fine in ["a{65535}", "(?:[a-z]{1,63}\\.){1,127}", "(a{100})b{100}(?:c{100}){2}"] {
             assert!(compile(fine).is_ok(), "{fine}");
