@@ -325,12 +325,14 @@ fn a_request_header_is_set_and_removed_in_every_spelling() {
 fn a_pooled_connection_that_is_reset_is_replaced_where_the_request_may_be_repeated() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
     let port = listener.local_addr().expect("bound").port();
-    let asked = Arc::new(AtomicUsize::new(0));
-    let counter = asked.clone();
+    let opened = Arc::new(AtomicUsize::new(0));
+    let reset = Arc::new(AtomicUsize::new(0));
+    let counters = (opened.clone(), reset.clone());
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.expect("accepted");
-            counter.fetch_add(1, Ordering::SeqCst);
+            counters.0.fetch_add(1, Ordering::SeqCst);
+            let reset = counters.1.clone();
             // One answer a connection; of the next request, only its first byte is read
             std::thread::spawn(move || {
                 let mut reader = BufReader::with_capacity(1, stream.try_clone().expect("cloned"));
@@ -341,7 +343,10 @@ fn a_pooled_connection_that_is_reset_is_replaced_where_the_request_may_be_repeat
                     }
                 }
                 respond(&mut stream, "200 OK", "hello");
-                let _ = stream.read(&mut [0]);
+                // The peek waits for a byte that is left unread
+                if matches!(stream.read(&mut [0]), Ok(1)) && matches!(stream.peek(&mut [0]), Ok(1)) {
+                    reset.fetch_add(1, Ordering::SeqCst);
+                }
             });
         }
     });
@@ -349,11 +354,12 @@ fn a_pooled_connection_that_is_reset_is_replaced_where_the_request_may_be_repeat
     for _ in 0..5 {
         assert_eq!(gateway.get("/to"), (200, "hello".into()));
     }
-    assert_eq!(asked.load(Ordering::SeqCst), 5);
+    let counts = || (opened.load(Ordering::SeqCst), reset.load(Ordering::SeqCst));
+    assert_eq!(counts(), (5, 4));
     // The upstream may have acted on this one before it closed
     let post = "POST /to HTTP/1.1\r\nHost: api.example.com\r\nConnection: close\r\nContent-Length: 4\r\n\r\nsent";
     assert_eq!(gateway.send(post).0, 502);
-    assert_eq!(asked.load(Ordering::SeqCst), 5);
+    assert_eq!(counts(), (5, 5));
     gateway.stop();
 }
 
