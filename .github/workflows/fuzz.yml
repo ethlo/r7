@@ -71,6 +71,11 @@ jobs:
           -max_total_time=${SECONDS_PER_TARGET} -rss_limit_mb=4096 -timeout=20
           ${{ contains(fromJSON('["request", "exchange", "management"]'), matrix.target) && '-dict=http.dict' || '' }}
 
+      # libFuzzer prints only a short one
+      - name: Show the input that failed
+        if: failure()
+        run: find artifacts -type f -print -exec sh -c 'gzip -9 < "$1" | base64 -w0' sh {} \; -exec echo \;
+
       - name: Keep the input that failed
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
