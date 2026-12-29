@@ -483,7 +483,7 @@ Appends an HTTP header before forwarding the request to the upstream target.
 
 #### SetRequestHeader
 
-Sets an HTTP header before forwarding the request upstream, in place of any the client sent under that name. A name with `_` for `-` (`X_Tenant` for `X-Tenant`) is the same header here, as it is to backends that read headers from a CGI-style environment.
+Replaces an existing HTTP header before forwarding the request upstream.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -510,11 +510,13 @@ Replaces an existing HTTP header on the client response.
 
 #### RemoveRequestHeader
 
-Deletes a specified HTTP header from the client request before it is forwarded, also where its name is spelled with `_` for `-`.
+Deletes a specified HTTP header from the client request before it is forwarded.
+
+`SetRequestHeader` and `RemoveRequestHeader` act on exactly the name you write, in any case: `X-Tenant` and `X_Tenant` are two headers. Some backends, mostly CGI and WSGI ones, read both as `HTTP_X_TENANT`. In front of one of those, remove the `X_Tenant` spelling as well.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `name` | String | Yes | The name of the header to remove. |
+| `name` | String | Yes | The exact name of the header to remove. |
 
 #### RemoveResponseHeader
 
@@ -1095,7 +1097,7 @@ Some requests are refused before any route is chosen, so no route's journal sett
 
 | Reason (`gateway.unrouted.reason`) | Status | Cause |
 | --- | --- | --- |
-| `no_route` | `404` | No route matched. |
+| `no_route` | `404` | No route matched. None ever matches `CONNECT`: r7 is not a forward proxy. |
 | `ambiguous_path` | `400` | See [Ambiguous Paths](#ambiguous-paths). |
 | `transfer_encoding` | `400` | See [Transfer-Encoding](#transfer-encoding). |
 | `trace` | `501` | TRACE is never forwarded. |

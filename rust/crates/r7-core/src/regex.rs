@@ -413,6 +413,54 @@ impl Class<'_> {
     }
 }
 
+/// The quantifier at `at` and what is after it, or why it is refused. The engine reads some that Java
+/// refuses or reads in another way: a `{` that begins no count is a character to it, `{,3}` counts
+/// from 0, `{2,1}` is turned around, and in `a{2}{3}` the second is text.
+fn quantifier(chars: &[char], at: usize, flags: Flags) -> Result<(String, usize), String> {
+    let mut end = at + 1;
+    let mut read = chars[at].to_string();
+    if chars[at] == '{' {
+        // Its first digit stands right after the `{`. Before any later character blanks and
+        // comments are skipped where `x` is on, between two digits too
+        let number = |mut at: usize, read: &mut String| -> (Option<u32>, usize) {
+            let mut digits = String::new();
+            while let Some(&c) = chars.get(at).filter(|c| c.is_ascii_digit()) {
+                digits.push(c);
+                at = past_blanks(chars, at + 1, flags);
+            }
+            read.push_str(&digits);
+            (digits.parse().ok(), at)
+        };
+        let (least, after) = number(end, &mut read);
+        let least = least.ok_or_else(|| format!("Illegal repetition near index {at}"))?;
+        end = after;
+        if chars.get(end) == Some(&',') {
+            read.push(',');
+            let from = past_blanks(chars, end + 1, flags);
+            let (most, after) = number(from, &mut read);
+            if after > from && most.is_none_or(|most| most < least) {
+                return Err(format!("Illegal repetition range near index {from}"));
+            }
+            end = after;
+        }
+        if chars.get(end) != Some(&'}') {
+            return Err(format!("Unclosed counted closure near index {end}"));
+        }
+        read.push('}');
+        end += 1;
+    }
+    let suffix = past_blanks(chars, end, flags);
+    if let Some(&c @ ('?' | '+')) = chars.get(suffix) {
+        read.push(c);
+        end = suffix + 1;
+    }
+    let next = past_blanks(chars, end, flags);
+    match chars.get(next) {
+        Some(&c @ ('*' | '+' | '?' | '{')) => Err(format!("Dangling meta character '{c}' near index {next}")),
+        _ => Ok((read, end)),
+    }
+}
+
 /// The pattern as the engine reads it, or Java's refusal. Refused, as Java refuses them, are syntax
 /// the engine reads and `java.util.regex` does not: Python's `(?P<name>...)`, `(?P=name)` and
 /// `(?P>name)`, a group name that is not a Latin letter then Latin letters and digits (no `_`), and
@@ -434,6 +482,15 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
     let mut flags = Flags::default();
     let mut outer: Vec<Flags> = Vec::new();
     let past_blanks = |at: usize, flags: Flags| past_blanks(&chars, at, flags);
+    // Java repeats the nothing at the start of a branch; the engine reads `{2}` there as text
+    let no_count_at = |at: usize, flags: Flags| -> Result<(), String> {
+        let at = past_blanks(at, flags);
+        match chars.get(at) {
+            Some('{') => Err(format!("Dangling meta character '{{' near index {at}")),
+            _ => Ok(()),
+        }
+    };
+    no_count_at(0, flags)?;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
@@ -505,10 +562,17 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
                                 k + 1
                             ));
                         }
-                        Some(':' | '=' | '!' | '>' | '<') => {
+                        Some(&kind @ (':' | '=' | '!' | '>' | '<')) => {
+                            let end = match (kind, chars.get(k + 1)) {
+                                ('<', Some('=' | '!')) => k + 2,
+                                ('<', _) => k + 2 + name_at(k + 1).map_or(0, <[char]>::len),
+                                _ => k + 1,
+                            };
+                            no_count_at(end, flags)?;
                             outer.push(flags);
                             out.push_str("(?");
-                            i = k;
+                            out.extend(&chars[k..end]);
+                            i = end;
                             continue;
                         }
                         _ => {}
@@ -544,6 +608,7 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
                         j = past_blanks(j + 1, now);
                     };
                     if end == ':' {
+                        no_count_at(j + 1, now)?;
                         outer.push(flags);
                     }
                     flags = now;
@@ -570,7 +635,15 @@ fn for_the_engine(expression: &str) -> Result<(String, bool), String> {
                     i = j + 1;
                     continue;
                 }
+                no_count_at(i + 1, flags)?;
                 outer.push(flags);
+            }
+            '|' => no_count_at(i + 1, flags)?,
+            '*' | '+' | '?' | '{' => {
+                let (quantifier, end) = quantifier(&chars, i, flags)?;
+                out.push_str(&quantifier);
+                i = end;
+                continue;
             }
             ')' => {
                 if let Some(was) = outer.pop() {
@@ -644,6 +717,19 @@ mod tests {
             "a(?d)*",
             "\\x4(?d)1",
             "a(?u)+",
+            "a+?+",
+            "a{",
+            "a{x}",
+            "/{id}",
+            "a{,3}",
+            "a{ 2}",
+            "a{2 }",
+            "a{2,1}",
+            "a{2",
+            "a{2,",
+            "a{99999999999}",
+            "(?x)a{ 2}",
+            "(?x)a{2# c}",
         ] {
             assert!(compile(refused).is_err(), "{refused}");
         }
@@ -665,6 +751,13 @@ mod tests {
             "(?U)\\w",
             "(?dmsux-iUc:a)",
             "(?ii)a",
+            "^a{2}b{2,}?c{2,2}+d*?(e|f){0}$",
+            "[{]\\{\\Q{2}\\E}",
+            "(?x)a {2} # {",
+            "(?x)a{2 }",
+            "(?x)a{2, 3}",
+            "(?x)a{2# c\n}",
+            "(?x)a{2 , }",
         ] {
             assert!(compile(taken).is_ok(), "{taken}");
         }
@@ -681,6 +774,34 @@ mod tests {
         let regex = compile("^(?x)[a ]$").unwrap();
         assert!(!regex.is_match(" ").unwrap());
         assert!(compile("(a)?(?(1)b|c)").is_err());
+    }
+
+    /// Java repeats what is already repeated, or nothing; the engine would read the braces as text.
+    #[test]
+    fn a_count_with_no_single_thing_before_it_is_refused() {
+        for refused in [
+            "a{2}{3}",
+            "a+{2}",
+            "a*?{2}",
+            "a{2}+{2}",
+            "(?x)a{2} {2}",
+            "(?x)a* #c\n? {2}",
+            "{2}",
+            "a|{2}",
+            "({2})a",
+            "(?:{2})a",
+            "(?i:{2})a",
+            "(?<id>{2})a",
+            "(?<={2})a",
+            "(?x) {2}",
+            "(?x)( {2})",
+        ] {
+            assert!(compile(refused).is_err(), "{refused}");
+        }
+        let regex = compile("^(?x)a* #c\n? (?<id> b{2} )$").unwrap();
+        assert!(regex.is_match("aabb").unwrap() && !regex.is_match("ab").unwrap());
+        let regex = compile("^(?x)a{1 #c\n 0 , 1 1 }$").unwrap();
+        assert!(regex.is_match(&"a".repeat(11)).unwrap() && !regex.is_match("a").unwrap());
     }
 
     /// What Java's `Pattern.compile` says of each, from a probe on JDK 27.

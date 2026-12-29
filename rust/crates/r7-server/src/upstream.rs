@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 use http::HeaderValue;
@@ -23,8 +23,14 @@ pub const MAX_HEAD_BYTES: usize = 64 * 1024;
 pub const MAX_HEADER_COUNT: usize = 200;
 const MAX_IDLE_PER_TARGET: usize = 64;
 
-/// Connections waiting for a request, the most recently used first, with when they were
-type IdlePool = VecDeque<(SendRequest<RtBody>, Instant)>;
+/// Connections waiting for a request.
+#[derive(Default)]
+struct IdlePool {
+    /// The most recently used first, with when they were
+    connections: VecDeque<(SendRequest<RtBody>, Instant)>,
+    /// Whether a task is there to close them as they expire
+    watched: bool,
+}
 
 /// How a route talks to its targets.
 #[derive(Debug, Clone)]
@@ -106,6 +112,8 @@ pub struct Target {
     host_value: Option<HeaderValue>,
     /// Idle connections, one pool per worker (see [`crate::workers`])
     idle: Box<[Mutex<IdlePool>]>,
+    /// How long a connection may wait there
+    idle_ttl: Duration,
     slots: Arc<Semaphore>,
     waiting: AtomicUsize,
     max_queue: usize,
@@ -122,7 +130,7 @@ pub enum ConnectError {
 }
 
 impl Target {
-    fn new(uri: &str, max_connections: usize, max_queue: usize) -> Result<Self, String> {
+    fn new(uri: &str, max_connections: usize, max_queue: usize, idle_ttl: Duration) -> Result<Self, String> {
         let address = TargetAddress::of(uri)?;
         Ok(Self {
             uri: uri.to_owned(),
@@ -130,9 +138,8 @@ impl Target {
                 .ok()
                 .filter(|v| v.to_str().is_ok()),
             address,
-            idle: (0..crate::workers::count())
-                .map(|_| Mutex::new(VecDeque::new()))
-                .collect(),
+            idle: (0..crate::workers::count()).map(|_| Mutex::default()).collect(),
+            idle_ttl,
             slots: Arc::new(Semaphore::new(max_connections.min(Semaphore::MAX_PERMITS))),
             waiting: AtomicUsize::new(0),
             max_queue,
@@ -149,7 +156,7 @@ impl Target {
 
     /// A lone target outside any pool, for a one-off request such as a key fetch
     pub fn single(uri: &str) -> Result<Self, String> {
-        Self::new(uri, 1, 0)
+        Self::new(uri, 1, 0, Duration::ZERO)
     }
 
     /// A slot for one more request in flight, waiting until `deadline` behind at most
@@ -183,13 +190,13 @@ impl Target {
         loop {
             let next = self.idle[crate::workers::current()]
                 .lock()
-                .map(|mut idle| idle.pop_front())
+                .map(|mut idle| idle.connections.pop_front())
                 .ok()
                 .flatten();
             let Some((sender, since)) = next else {
                 break;
             };
-            if now.duration_since(since) < options.idle_ttl && sender.is_ready() {
+            if now.duration_since(since) < self.idle_ttl && sender.is_ready() {
                 return Ok(Conn { sender, reused: true });
             }
         }
@@ -248,23 +255,57 @@ impl Target {
     }
 
     /// Back to the pool, or closed when the pool is full.
-    pub fn release(&self, sender: SendRequest<RtBody>) {
+    pub fn release(self: &Arc<Self>, sender: SendRequest<RtBody>) {
         if sender.is_closed() {
             return;
         }
         // To the pool of the worker it was used on: the connection's own task runs there
-        if let Ok(mut idle) = self.idle[crate::workers::current()].lock()
-            && idle.len() < MAX_IDLE_PER_TARGET
+        let worker = crate::workers::current();
+        if let Ok(mut idle) = self.idle[worker].lock()
+            && idle.connections.len() < MAX_IDLE_PER_TARGET
         {
-            idle.push_front((sender, Instant::now()));
+            idle.connections.push_front((sender, Instant::now()));
+            // One timer for the pool, not one for every request
+            if !idle.watched
+                && let Ok(handle) = tokio::runtime::Handle::try_current()
+            {
+                idle.watched = true;
+                handle.spawn(close_expired(Arc::downgrade(self), worker, self.idle_ttl));
+            }
         }
     }
 
     fn close_idle(&self) {
         for idle in &self.idle {
             if let Ok(mut idle) = idle.lock() {
-                idle.clear();
+                idle.connections.clear();
             }
+        }
+    }
+}
+
+/// Closes the connections of one worker's pool as they expire, until none is left. Requests take
+/// the most recently used, so without this the others would stay open for as long as the upstream
+/// lets them. Holds no target: one that a reload replaced goes at once, with its connections.
+async fn close_expired(target: Weak<Target>, worker: usize, ttl: Duration) {
+    let mut wait = ttl;
+    loop {
+        tokio::time::sleep(wait).await;
+        let Some(target) = target.upgrade() else { return };
+        let Ok(mut idle) = target.idle[worker].lock() else {
+            return;
+        };
+        // The least recently used is last
+        while let Some((_, since)) = idle.connections.back() {
+            wait = ttl.saturating_sub(since.elapsed());
+            if !wait.is_zero() {
+                break;
+            }
+            idle.connections.pop_back();
+        }
+        if idle.connections.is_empty() {
+            idle.watched = false;
+            return;
         }
     }
 }
@@ -307,7 +348,15 @@ impl Upstream {
     pub fn new(options: Options, urls: &[String], start_up: bool) -> Result<Self, String> {
         let all = urls
             .iter()
-            .map(|u| Target::new(u, options.max_connections_per_target, options.max_queue_per_target).map(Arc::new))
+            .map(|u| {
+                Target::new(
+                    u,
+                    options.max_connections_per_target,
+                    options.max_queue_per_target,
+                    options.idle_ttl,
+                )
+                .map(Arc::new)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let up = if start_up { all.clone() } else { Vec::new() };
         Ok(Self {

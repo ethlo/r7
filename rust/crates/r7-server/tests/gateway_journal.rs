@@ -301,12 +301,12 @@ fn an_exchange_leaves_the_records_its_route_asks_for() {
 }
 
 #[test]
-fn a_request_header_is_set_and_removed_in_every_spelling() {
+fn a_request_header_is_set_and_removed_by_its_exact_name() {
     let (port, _) = upstream(|request, stream| respond(stream, "200 OK", request));
     let filters = "    filters:\n      - SetRequestHeader: {name: X-Tenant, value: a}\n      - RemoveRequestHeader: {name: X-Debug}\n";
-    let gateway = start("spellings", &format!("routes:\n{}", route("to", port, filters)));
+    let gateway = start("exact-names", &format!("routes:\n{}", route("to", port, filters)));
     let (status, seen) = gateway.send(
-        "GET /to HTTP/1.1\r\nHost: api.example.com\r\nConnection: close\r\nX_Tenant: b\r\nx-tenant: c\r\nX_Debug: 1\r\nx-debug: 1\r\nX_Other: 1\r\n\r\n",
+        "GET /to HTTP/1.1\r\nHost: api.example.com\r\nConnection: close\r\nX_Tenant: b\r\nx-tenant: c\r\nX_Debug: 1\r\nx-debug: 1\r\n\r\n",
     );
     assert_eq!(status, 200);
     let seen = seen.to_ascii_lowercase();
@@ -315,7 +315,7 @@ fn a_request_header_is_set_and_removed_in_every_spelling() {
         .filter(|l| ["x-tenant", "x_", "x-debug"].iter().any(|n| l.starts_with(n)))
         .collect();
     own.sort_unstable();
-    assert_eq!(own, ["x-tenant: a", "x_other: 1"]);
+    assert_eq!(own, ["x-tenant: a", "x_debug: 1", "x_tenant: b"]);
     gateway.stop();
 }
 
@@ -372,6 +372,31 @@ fn a_pooled_connection_that_is_reset_is_replaced_where_the_request_may_be_repeat
         assert_eq!(counts(), (resets + 1, resets));
     }
     gateway.stop();
+}
+
+#[test]
+fn connect_has_no_route_and_an_asterisk_stays_under_the_target_url() {
+    let (port, asked) = upstream(|request, stream| {
+        respond(stream, "200 OK", request.lines().next().unwrap_or_default());
+    });
+    // A route for any path, as one that only looks at the host is
+    let routes = format!(
+        "unrouted:\n  journal:\n    request: {{level: METADATA}}\nroutes:\n  - id: any\n    match:\n      - Host: {{hosts: [api.example.com]}}\n    upstream:\n      targets:\n        - url: http://127.0.0.1:{port}/base\n{METADATA}"
+    );
+    let gateway = start("connect", &routes);
+    let rest = "HTTP/1.1\r\nHost: api.example.com\r\nConnection: close\r\n\r\n";
+    assert_eq!(gateway.send(&format!("CONNECT api.example.com:443 {rest}")).0, 404);
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        gateway.send(&format!("OPTIONS * {rest}")),
+        (200, "OPTIONS /base HTTP/1.1".into())
+    );
+    let events = gateway.stop();
+    assert!(events.contains(&"client> CONNECT api.example.com:443 HTTP/1.1".to_owned()));
+    assert!(
+        events.contains(&"upstream> OPTIONS /base HTTP/1.1".to_owned()),
+        "{events:?}"
+    );
 }
 
 fn upgrade(gateway: &Running, path: &str) -> TcpStream {
