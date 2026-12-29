@@ -260,10 +260,11 @@ where
                 return Err(std::io::ErrorKind::WriteZero.into());
             }
             carried.written(written);
+            // Each write by itself: a slow receiver takes one read's bytes in several
+            activity.touch();
             rest = &rest[written..];
         }
         to.flush().await?;
-        activity.touch();
     }
 }
 
@@ -306,5 +307,18 @@ mod tests {
         a.begin();
         a.end();
         assert!(a.check(Duration::MAX, head).is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_part_of_a_read_taken_is_a_sign_of_life() {
+        let a = Activity::new();
+        let written = AtomicU64::new(0);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        // Room for half of what is read, and nobody takes it out
+        let (to, _taker) = tokio::io::duplex(4);
+        let pumping = pump(&b"12345678"[..], to, &a, Carried::Written(&written));
+        assert!(tokio::time::timeout(Duration::from_millis(50), pumping).await.is_err());
+        assert_eq!(written.load(Ordering::Relaxed), 4);
+        assert!(a.last_active.load(Ordering::Acquire) >= 20);
     }
 }

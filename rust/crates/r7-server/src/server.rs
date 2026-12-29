@@ -202,6 +202,11 @@ async fn connection(gateway: Arc<Gateway>, stream: TcpStream, peer: SocketAddr, 
     .await;
 }
 
+/// The longest a client may take nothing of its answer, whatever the idle timeout: about how long
+/// Linux keeps sending to a peer that no longer acknowledges anything (`tcp_retries2`).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const MAX_UNTAKEN: Duration = Duration::from_secs(15 * 60);
+
 /// Serves one connection until it ends, one of its clocks does, or `stopping` does: the request
 /// being served is then answered, and nothing after it.
 pub async fn serve_connection<F>(
@@ -213,6 +218,14 @@ pub async fn serve_connection<F>(
     F: Future<Output = Answer>,
 {
     let _ = stream.set_nodelay(true);
+    // The idle timeout also covers a client that takes nothing of its answer. The kernel keeps
+    // that clock, as only it sees such a client apart from a slow one: what the socket accepts
+    // from r7 moves in steps of up to megabytes. Under a longer idle timeout, a client that is
+    // gone is still not waited for longer than Linux does without this
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    if let Err(e) = socket2::SockRef::from(&stream).set_tcp_user_timeout(Some(limits.idle_timeout.min(MAX_UNTAKEN))) {
+        tracing::debug!("No limit on how long a client may take none of its answer: {e}");
+    }
     let mut builder = http1::Builder::new();
     builder
         .timer(TokioTimer::new())
@@ -272,10 +285,19 @@ mod tests {
     /// One connection served with these clocks, every request answered `ok`; ends when the
     /// connection does.
     async fn serve_one(idle: Duration, head: Duration) -> (SocketAddr, tokio::task::JoinHandle<()>) {
+        serve_one_answering(b"ok", idle, head).await
+    }
+
+    async fn serve_one_answering(
+        body: &'static [u8],
+        idle: Duration,
+        head: Duration,
+    ) -> (SocketAddr, tokio::task::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let served = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
+            socket2::SockRef::from(&stream).set_send_buffer_size(BUFFER).unwrap();
             let limits = Limits {
                 max_connections: 1,
                 idle_timeout: idle,
@@ -284,7 +306,7 @@ mod tests {
                 max_head_bytes: 8192,
             };
             serve_connection(stream, limits, std::future::pending(), |_| async {
-                (Response::new(crate::body::full(&b"ok"[..])), None)
+                (Response::new(crate::body::full(body)), None)
             })
             .await;
         });
@@ -343,6 +365,73 @@ mod tests {
         let last = std::time::Instant::now();
         let after = closed_after(&mut client, last, Duration::from_secs(5)).await;
         assert!(after >= idle - Duration::from_millis(50), "closed early: {after:?}");
+        served.await.unwrap();
+    }
+
+    /// What the sockets of a large answer may hold, so that the server has to wait for its client.
+    const BUFFER: usize = 256 * 1024;
+
+    #[cfg(target_os = "linux")]
+    async fn connect_with_small_buffer(address: SocketAddr) -> TcpStream {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.set_recv_buffer_size(BUFFER as u32).unwrap();
+        socket.connect(address).await.unwrap()
+    }
+
+    #[cfg(target_os = "linux")]
+    static LARGE: [u8; 32 << 20] = [b'x'; 32 << 20];
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_client_that_takes_nothing_of_its_answer_is_let_go() {
+        use tokio::io::AsyncWriteExt;
+        let idle = Duration::from_secs(1);
+        let (address, served) = serve_one_answering(&LARGE, idle, idle).await;
+        let mut client = connect_with_small_buffer(address).await;
+        client.write_all(b"GET / HTTP/1.1\r\nHost: a\r\n\r\n").await.unwrap();
+        let sent = std::time::Instant::now();
+        tokio::time::timeout(Duration::from_secs(10), served)
+            .await
+            .expect("the connection is still held")
+            .unwrap();
+        assert!(sent.elapsed() >= idle, "closed early: {:?}", sent.elapsed());
+        drop(client);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_client_that_takes_its_answer_slowly_gets_all_of_it() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let idle = Duration::from_secs(1);
+        let (address, served) = serve_one_answering(&LARGE, idle, idle).await;
+        let mut client = connect_with_small_buffer(address).await;
+        client
+            .write_all(b"GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(client.read_u8().await.unwrap());
+        }
+        let mut buf = vec![0; 4 << 20];
+        let mut got = 0;
+        loop {
+            // Reads far apart, over a time several times the clock's
+            tokio::time::sleep(idle / 2).await;
+            let mut filled = 0;
+            while filled < buf.len() {
+                let n = client.read(&mut buf[filled..]).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                filled += n;
+            }
+            got += filled;
+            if filled < buf.len() {
+                break;
+            }
+        }
+        assert_eq!(got, LARGE.len());
         served.await.unwrap();
     }
 
