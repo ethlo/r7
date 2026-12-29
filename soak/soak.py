@@ -758,8 +758,11 @@ class Soak:
             await self.clients.load(self.wait(min(self.args.cycle, left)))
             reloads.cancel()
             await asyncio.gather(reloads, return_exceptions=True)
-            if all(os.path.exists(f"/proc/{pid}") for pid in self.pids):
-                await self.quiet()
+            # sample() looks every 10 seconds, which the end of the run may not leave it
+            if not all(os.path.exists(f"/proc/{pid}") for pid in self.pids):
+                self.problem("process", "the gateway or the tailer is gone")
+                break
+            await self.quiet()
         self.stopping.set()
         for task in background:
             task.cancel()
