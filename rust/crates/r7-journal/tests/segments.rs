@@ -622,7 +622,9 @@ fn recovery_reports_a_hole_and_keeps_the_entries_after_it() {
 #[test]
 fn recovery_deletes_what_was_never_written_and_quarantines_what_it_cannot_read() {
     let dir = temp_dir("recovery-quarantine");
-    let warmed = dir.join("shard-0-1-1.flux");
+    let emptied = dir.join("shard-0-1-1.flux");
+    let warmed = dir.join("shard-0-4-4.flux");
+    fs::write(&emptied, vec![0u8; 64 * 1024]).expect("written");
     fs::write(&warmed, vec![0u8; 64 * 1024]).expect("written");
     let lost_header = dir.join("shard-0-2-2.flux");
     let mut bytes = vec![0u8; 64 * 1024];
@@ -637,6 +639,9 @@ fn recovery_deletes_what_was_never_written_and_quarantines_what_it_cannot_read()
     assert_eq!(
         events,
         vec![
+            Event::CameBackEmpty {
+                segment: "shard-0-1-1.flux".into()
+            },
             Event::Quarantined {
                 segment: "shard-0-2-2.flux".into(),
                 reason:
@@ -649,7 +654,7 @@ fn recovery_deletes_what_was_never_written_and_quarantines_what_it_cannot_read()
             },
         ]
     );
-    assert!(!warmed.exists());
+    assert!(!emptied.exists() && !warmed.exists());
     assert!(dir.join("shard-0-2-2.flux.corrupt").exists() && dir.join("shard-0-3-3.flux.corrupt").exists());
 }
 
@@ -898,4 +903,52 @@ fn a_journal_that_cannot_create_segments_fails() {
     assert!(open(&dir).is_err());
     fs::remove_dir(dir.join("shard-0.seq.tmp")).expect("removed");
     open(&dir).expect("opens").close().expect("closed");
+}
+
+/// After a kill a shard has its active segment and one created ahead; any before those was filled.
+#[test]
+fn a_segment_that_was_written_to_and_came_back_empty_is_told() {
+    let started = format::Preamble::encode(1, 1, BLOCK as u32, format::CODEC_NONE);
+    let preamble = |bytes: &[u8]| {
+        let mut file = bytes.to_vec();
+        file.resize(2 * BLOCK as usize, 0);
+        file
+    };
+    for (case, files, told) in [
+        ("idle", vec![("1.flux", &started[..]), ("2.flux", b"")], vec![]),
+        ("new", vec![("1.flux", b"")], vec![]),
+        ("lost", vec![("1.flux", b""), ("2.flux", b"")], vec!["shard-0-1-1.flux"]),
+        (
+            "rotated",
+            vec![("1.flux", &started[..]), ("2.flux", b""), ("3.flux", b"")],
+            vec!["shard-0-1-1.flux", "shard-0-1-2.flux"],
+        ),
+        (
+            "sealed-next",
+            vec![("1.flux", b""), ("2-1-1.r7f", &started[..])],
+            vec!["shard-0-1-1.flux"],
+        ),
+    ] {
+        let dir = temp_dir(&format!("came-back-empty-{case}"));
+        // Another shard's numbers say nothing
+        fs::write(dir.join("shard-1-1-9.flux"), preamble(b"")).expect("written");
+        for (name, bytes) in files {
+            fs::write(dir.join(format!("shard-0-1-{name}")), preamble(bytes)).expect("written");
+        }
+        let events = recovery::recover(&dir).expect("recovered");
+        let expected: Vec<Event> = told
+            .into_iter()
+            .map(|segment| Event::CameBackEmpty {
+                segment: segment.to_owned(),
+            })
+            .collect();
+        assert_eq!(events, expected, "{case}");
+        assert_eq!(
+            fs::read_dir(&dir)
+                .expect("listed")
+                .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".flux"))
+                .count(),
+            0
+        );
+    }
 }
