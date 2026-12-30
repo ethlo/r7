@@ -447,6 +447,11 @@ pub trait LineOutput {
         Ok(())
     }
 
+    /// For an output of files: what was written is on disk once this returns.
+    fn sync(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
     fn close(&mut self) -> io::Result<()> {
         Ok(())
     }
