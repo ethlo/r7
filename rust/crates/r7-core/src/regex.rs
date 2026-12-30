@@ -45,7 +45,13 @@ fn build(pattern: &str) -> Result<fancy_regex::Regex, String> {
 
 /// The compiled pattern, or why it is refused.
 pub fn compile(expression: &str) -> Result<fancy_regex::Regex, String> {
-    let regex = build(&with_ascii_classes(expression)?)?;
+    let pattern = with_ascii_classes(expression)?;
+    let parsed = fancy_regex::Expr::parse_tree(&pattern).map_err(|e| e.to_string())?;
+    // A call can be to the whole pattern, which is not what was written once it is anchored
+    if parsed.contains_subroutines {
+        return Err("a call to a group, as `\\g<1>` or `(?P>name)`, is not supported".to_owned());
+    }
+    let regex = build(&pattern)?;
     // The engine takes the last of a group name used twice, and a template would not say which
     let mut names = std::collections::HashSet::new();
     if let Some(name) = regex.capture_names().flatten().find(|name| !names.insert(*name)) {
@@ -77,27 +83,23 @@ fn with_ascii_classes(expression: &str) -> Result<String, String> {
             'S' => r"[^\t-\r\x20]",
             _ => return None,
         })
-    })?;
+    });
     if ascii != expression {
         // The engine refuses `[A-\d]`, but would read `[A-[0-9]]` as a range up to `[`: it is asked with
         // another class first, one that takes little room
         build(&rewritten(expression, |letter| {
             "dDwWsS".contains(letter).then_some(r"\p{Zl}")
-        })?)?;
+        }))?;
     }
     Ok(ascii)
 }
 
 /// `expression` with what `replaced` gives for the letter of an escape in place of the escape.
-fn rewritten(expression: &str, replaced: impl Fn(char) -> Option<&'static str>) -> Result<String, String> {
+fn rewritten(expression: &str, replaced: impl Fn(char) -> Option<&'static str>) -> String {
     let mut out = String::with_capacity(expression.len());
     let mut chars = expression.chars();
     while let Some(c) = chars.next() {
         let letter = if c == '\\' { chars.next() } else { None };
-        // It can call the whole pattern, which is not what was written once it is anchored
-        if letter == Some('g') {
-            return Err("\\g, a call to a group, is not supported".to_owned());
-        }
         match letter.and_then(&replaced) {
             Some(class) => out.push_str(class),
             None => {
@@ -106,7 +108,7 @@ fn rewritten(expression: &str, replaced: impl Fn(char) -> Option<&'static str>) 
             }
         }
     }
-    Ok(out)
+    out
 }
 
 #[cfg(test)]
@@ -190,10 +192,19 @@ mod tests {
 
     #[test]
     fn a_group_is_not_called() {
-        for call in ["a(?:\\g<0>)?b", "(a)\\g1", "\\g<-1>"] {
+        for call in [
+            "a(?:\\g<0>)?b",
+            "a(?P>0)?b",
+            "(?<n>a)(?P>n)",
+            "(a)\\g1",
+            "(a)\\g<-1>",
+            "(?x)a # b\n(?P>0)?",
+        ] {
             assert!(compile(call).is_err_and(|why| why.contains("not supported")), "{call}");
         }
-        assert!(whole("\\\\g", "\\g"));
+        // The same characters where they call nothing
+        assert!(whole("\\\\g", "\\g") && whole("[(?P>0)]", "P"));
+        assert!(whole("(?x)a # \\g<0> (?P>0)", "a") && whole("(?x)a # \\g", "a"));
     }
 
     #[test]
