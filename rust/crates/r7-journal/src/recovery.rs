@@ -106,10 +106,14 @@ enum Found {
     Empty { started: bool },
 }
 
-/// Whether a file has no preamble, as one no writer took. One that cannot be read is not known to.
+/// Whether a file is as one no writer took: only an active one, and nothing in it. Of one that
+/// cannot be read nothing else is known.
 fn is_blank(path: &Path) -> bool {
+    if path.extension().is_none_or(|e| e != &ACTIVE_EXTENSION[1..]) {
+        return false;
+    }
     File::open(path)
-        .and_then(|file| all_zero(&file, 0, file.metadata()?.len().min(PREAMBLE_SIZE)))
+        .and_then(|file| all_zero(&file, 0, file.metadata()?.len()))
         .unwrap_or(true)
 }
 

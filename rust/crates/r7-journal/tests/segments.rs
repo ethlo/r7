@@ -909,6 +909,8 @@ fn a_journal_that_cannot_create_segments_fails() {
 #[test]
 fn a_segment_that_was_written_to_and_came_back_empty_is_told() {
     let started = Preamble::encode(1, 1, BLOCK as u32, format::CODEC_NONE);
+    let mut headless = vec![0; 2 * format::PREAMBLE_SIZE as usize];
+    headless[format::PREAMBLE_SIZE as usize] = 1;
     let preamble = |bytes: &[u8]| {
         let mut file = bytes.to_vec();
         file.resize(2 * BLOCK as usize, 0);
@@ -929,6 +931,16 @@ fn a_segment_that_was_written_to_and_came_back_empty_is_told() {
             vec!["shard-0-1-1.flux"],
         ),
         (
+            "filled, the next one's preamble lost",
+            vec![("1.flux", &started[..]), ("2.flux", &headless[..])],
+            vec!["shard-0-1-1.flux"],
+        ),
+        (
+            "filled, all of the next one lost",
+            vec![("1.flux", &started[..]), ("2-1-1.r7f", b"")],
+            vec!["shard-0-1-1.flux"],
+        ),
+        (
             "sealed-next",
             vec![("1.flux", b""), ("2-1-1.r7f", &started[..])],
             vec!["shard-0-1-1.flux"],
@@ -941,6 +953,11 @@ fn a_segment_that_was_written_to_and_came_back_empty_is_told() {
             fs::write(dir.join(format!("shard-0-1-{name}")), preamble(bytes)).expect("written");
         }
         let events = recovery::recover(&dir).expect("recovered");
+        // What is set aside is told as well
+        let events: Vec<Event> = events
+            .into_iter()
+            .filter(|e| !matches!(e, Event::Quarantined { .. }))
+            .collect();
         let expected: Vec<Event> = told
             .into_iter()
             .map(|segment| Event::CameBackEmpty {
