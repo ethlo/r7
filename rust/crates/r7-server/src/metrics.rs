@@ -443,12 +443,13 @@ impl Window {
         self.head = (self.head + 1) % self.answers.len();
     }
 
-    /// Continues an earlier process's window, unless another capacity has been configured since.
+    /// Continues an earlier process's window, unless another window has been configured since.
     /// A class the earlier process did not keep (1xx and 3xx before they were counted) starts
     /// at zero.
     fn restore(&mut self, sparkline: &Sparkline) {
         let capacity = self.answers.len();
-        if sparkline.metadata.capacity != capacity {
+        let interval = sparkline.metadata.interval.parse::<jiff::SignedDuration>();
+        if sparkline.metadata.capacity != capacity || interval.ok() != self.interval.try_into().ok() {
             return;
         }
         let kinds = sparkline.classes();
@@ -930,6 +931,15 @@ mod tests {
         assert_eq!(window.success, [4, 5]);
         assert_eq!(window.informational, [0, 0]);
         assert_eq!(window.redirection, [0, 0]);
+        // As many ticks, each of another length: not the same window
+        let another = Bucket::new(2, Duration::from_secs(60));
+        another
+            .window()
+            .restore(&bucket.entry("a", iso_duration).sparkline_data);
+        assert_eq!(another.view("a").sparkline_data.success, [0, 0]);
+        let same = Bucket::new(2, Duration::from_secs(1));
+        same.window().restore(&bucket.entry("a", iso_duration).sparkline_data);
+        assert_eq!(same.view("a").sparkline_data.success, [4, 5]);
     }
 
     #[tokio::test]
