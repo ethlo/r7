@@ -12,6 +12,7 @@ use serde::de::{MapAccess, Visitor};
 
 use super::FilterConfig;
 use super::template::{self, Groups, Part};
+use crate::names;
 use crate::regex;
 use crate::uri;
 
@@ -29,6 +30,18 @@ fn text(value: &Option<String>) -> &str {
 
 fn code(status: Option<HttpStatus>) -> u16 {
     status.map_or(0, |s| s.0)
+}
+
+/// Refuses a status from 100 to 199 for an answer: it says that the answer is still to come. The
+/// binder refuses any outside 100 to 599.
+fn final_status(v: &mut Validation, field: &str, status: Option<HttpStatus>) {
+    if let Some(status) = status.filter(|s| s.0 < 200) {
+        v.invalid_value(
+            field,
+            Some(&status.0.to_string()),
+            "must be from 200 to 599: a 1xx status announces an answer and cannot be one",
+        );
+    }
 }
 
 fn duration(value: Option<ConfigDuration>) -> String {
@@ -59,6 +72,10 @@ pub struct NameOnly {
 }
 
 impl FilterConfig for NameOnly {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn summary(&self, name: &str) -> String {
         format!("{name}: {}", text(&self.name))
     }
@@ -76,6 +93,10 @@ pub struct HeaderValue {
 }
 
 impl FilterConfig for HeaderValue {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn summary(&self, name: &str) -> String {
         format!("{name}: {}: {MASK}", text(&self.name))
     }
@@ -97,14 +118,25 @@ pub struct CookieValue {
 }
 
 impl FilterConfig for CookieValue {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn summary(&self, name: &str) -> String {
         format!("{name}: {}={MASK}", text(&self.name))
     }
 
     fn validate(&self, v: &mut Validation) {
         v.sensitive(&["value"])
-            .not_blank("name", self.name.as_deref())
-            .required("value", self.value.as_ref());
+            .required("name", self.name.as_ref())
+            .required("value", self.value.as_ref())
+            .safe_header_text("value", self.value.as_deref())
+            .excludes_char(
+                "value",
+                self.value.as_deref(),
+                ';',
+                "cookie value cannot contain ';', which starts another cookie",
+            );
     }
 }
 
@@ -152,8 +184,8 @@ impl FilterConfig for SetStatus {
     }
 
     fn validate(&self, v: &mut Validation) {
-        // A bound status is from 100 to 599 already: the binder refuses any other
         v.required("status", self.status.as_ref());
+        final_status(v, "status", self.status);
     }
 }
 
@@ -242,12 +274,17 @@ pub struct RequireNamed {
 }
 
 impl FilterConfig for RequireNamed {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn summary(&self, name: &str) -> String {
         format!("{name}: {}", text(&self.name))
     }
 
     fn validate(&self, v: &mut Validation) {
         v.required("name", self.name.as_ref());
+        final_status(v, "reject_status_code", self.reject_status_code);
     }
 }
 
@@ -259,6 +296,10 @@ pub struct RequireMatchCookie {
 }
 
 impl FilterConfig for RequireMatchCookie {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn summary(&self, name: &str) -> String {
         format!("{name}: {} ~= {MASK}", text(&self.name))
     }
@@ -266,6 +307,7 @@ impl FilterConfig for RequireMatchCookie {
     fn validate(&self, v: &mut Validation) {
         v.sensitive(&["regexp"]).required("name", self.name.as_ref());
         regex::required_regexp(v, "regexp", self.regexp.as_deref());
+        final_status(v, "reject_status_code", self.reject_status_code);
     }
 }
 
@@ -278,6 +320,10 @@ pub struct RequireMatch {
 }
 
 impl FilterConfig for RequireMatch {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn summary(&self, name: &str) -> String {
         format!("{name}: {} ~= {MASK}", text(&self.name))
     }
@@ -285,6 +331,7 @@ impl FilterConfig for RequireMatch {
     fn validate(&self, v: &mut Validation) {
         v.sensitive(&["regexp"]).not_blank("name", self.name.as_deref());
         regex::required_regexp(v, "regexp", self.regexp.as_deref());
+        final_status(v, "reject_status_code", self.reject_status_code);
     }
 }
 
@@ -322,6 +369,11 @@ impl FilterConfig for ReturnResponse {
     fn validate(&self, v: &mut Validation) {
         v.required("status", self.status.as_ref())
             .required("body", self.body.as_ref());
+        final_status(v, "status", self.status);
+        if let Some(content_type) = self.content_type.as_deref() {
+            v.not_blank("content_type", Some(content_type))
+                .safe_header_text("content_type", Some(content_type));
+        }
     }
 }
 
@@ -1031,6 +1083,9 @@ impl FilterConfig for JwtAuth {
             let property = format!("forward_claims_as_headers[{claim}]");
             let header = header.as_deref();
             v.not_blank(&property, header).http_token(&property, header);
+            if let Some(header) = header {
+                names::not_framing(&property, header, v);
+            }
             if header.is_some_and(|h| h.eq_ignore_ascii_case("authorization")) {
                 v.invalid_text(
                     &property,
