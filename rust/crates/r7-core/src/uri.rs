@@ -135,14 +135,15 @@ pub fn has_user_info(url: &str) -> bool {
 /// The URL as a message shows it: everything before its last `@`, and its query or fragment, as
 /// `******`. What is refused may not be the URL it was meant to be (`user:pw@host`, or a password
 /// with a `/` in it), so an `@` anywhere counts as the end of user info. With a `?` or `#` before
-/// that `@`, either side can be the secret, and only the scheme is shown.
+/// that `@`, either side can be the secret, and only the scheme is shown, and that there is user info.
 pub fn redacted(url: &str) -> std::borrow::Cow<'_, str> {
     const MASK: &str = "******";
     let (before, rest) = match url.rfind('@') {
         Some(at) => {
             let before = &url[..authority_start(url).unwrap_or(0)];
             if url[..at].contains(['?', '#']) {
-                return format!("{before}{MASK}").into();
+                let host = if has_user_info(url) { "@******" } else { "" };
+                return format!("{before}{MASK}{host}").into();
             }
             (before, &url[at..])
         }
@@ -297,7 +298,7 @@ mod tests {
         assert_eq!(redacted("http://user:p/w@backend/x"), "http://******@backend/x");
         assert_eq!(redacted("http://user:p?w@backend/x"), "http://******");
         assert_eq!(redacted("https://backend/x?token=user@pw"), "https://******");
-        assert_eq!(redacted("https://user:pw@backend/x#a@pw"), "https://******");
+        assert_eq!(redacted("https://user:pw@backend/x#a@pw"), "https://******@******");
         assert_eq!(redacted("/x?token=user@pw"), "******");
         assert_eq!(redacted("user:pw@backend/x"), "******@backend/x");
         assert_eq!(redacted("https:/user:pw@backend/x"), "******@backend/x");
