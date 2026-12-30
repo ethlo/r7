@@ -44,7 +44,7 @@ fn cases() -> Vec<PathBuf> {
 const INVALID_YAML: &str = "invalid YAML: ";
 
 /// The refusals of invalid YAML that r7 words itself, rather than the parser.
-const R7_WORDED: [&str; 3] = ["levels deep", "a number longer than", "is a version r7 does not read"];
+const R7_WORDED: &str = "levels deep";
 
 /// A line as compared: a regular expression's refusal, or a YAML syntax error, up to where the
 /// engines differ.
@@ -53,7 +53,7 @@ fn comparable(line: &str) -> String {
         return line[..at + INVALID_REGEX.len()].to_owned();
     }
     match line.find(INVALID_YAML) {
-        Some(at) if !R7_WORDED.iter().any(|w| line.contains(w)) => line[..at + INVALID_YAML.len()].to_owned(),
+        Some(at) if !line.contains(R7_WORDED) => line[..at + INVALID_YAML.len()].to_owned(),
         _ => line.to_owned(),
     }
 }

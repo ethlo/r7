@@ -12,7 +12,7 @@ use serde_json::Value;
 /// is the engine's own wording.
 const INVALID_REGEX: &str = "is not a valid regular expression: ";
 const INVALID_YAML: &str = "invalid YAML: ";
-const R7_WORDED: [&str; 3] = ["levels deep", "a number longer than", "is a version r7 does not read"];
+const R7_WORDED: &str = "levels deep";
 
 fn comparable(text: &str) -> String {
     text.lines()
@@ -21,7 +21,7 @@ fn comparable(text: &str) -> String {
                 return line[..at + INVALID_REGEX.len()].to_owned();
             }
             match line.find(INVALID_YAML) {
-                Some(at) if !R7_WORDED.iter().any(|w| line.contains(w)) => line[..at + INVALID_YAML.len()].to_owned(),
+                Some(at) if !line.contains(R7_WORDED) => line[..at + INVALID_YAML.len()].to_owned(),
                 _ => line.to_owned(),
             }
         })
