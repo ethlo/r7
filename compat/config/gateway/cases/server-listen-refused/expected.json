@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/server.yaml:2:3: server.host: must be an IP address or a host name, without a scheme or port (0.0.0.0 is every IPv4 interface), got 'http://0.0.0.0'\n<case>/server.yaml:5:3: management.host: must be an IP address or a host name, without a scheme or port (0.0.0.0 is every IPv4 interface), got '0.0.0.0:8080'\n<case>/server.yaml:6:3: management.port: must differ from server.port, but both are 8080: the gateway and the management port each need their own, whatever host they bind to\n<case>/server.yaml:8:3: storage.work_dir: 'work_dir' cannot be blank\n<case>/server.yaml: 4 errors\n"
+}
