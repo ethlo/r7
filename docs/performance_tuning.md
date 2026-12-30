@@ -37,3 +37,10 @@ Leave it on, at level 1. The requests don't wait for it, and the journal is a fr
 It has one cost you should know about: entries are written in batches, so a crash can lose the last few,
 usually about 10 ms of traffic. A normal shutdown writes everything. If every entry has to be written the
 moment its request completes, set `compression: none` and give the journal more disk.
+
+## A power loss costs more than a crash { #power-loss }
+
+r7 leaves it to the kernel to write the journal to disk, with compression or without. A power loss takes what
+was not written yet: the last 2 to 34 seconds in r7's own tests, and more on a slow disk. A lower
+`vm.dirty_expire_centisecs` on the host makes the kernel start earlier, at the cost of more disk writes. It is
+not a limit on what can be lost.
