@@ -322,8 +322,9 @@ payload digest, and the file name, offset and length of the response record.
 
 - The index is in place before the WARC file is renamed, so a sealed `.warc.zst` always has its index.
   A file sealed after a crash is indexed on the next start.
-- An exchange without a client response, or whose response has no valid status line, is in the archive
-  but not in the index.
+- If the archive has no client response for an exchange, the line has the upstream's response instead, and
+  its status. If there is no response at all, or the client response has no valid status line, the
+  exchange is in the archive but not in the index.
 - The offsets are those of the `.warc.zst`. If you decompress the file, build a new index for it.
 - Requests other than `GET` have `__wb_method=<method>` in their key, as pywb does it.
 - Request bodies are never copied into the index.
