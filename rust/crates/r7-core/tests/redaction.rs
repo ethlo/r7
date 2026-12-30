@@ -38,6 +38,10 @@ fn values_fingerprint_as_in_java() {
     }
 }
 
+fn text(bytes: &[u8]) -> &str {
+    std::str::from_utf8(bytes).expect("UTF-8")
+}
+
 #[test]
 fn queries_redact_as_in_java() {
     let v = vectors("redacted-queries.json");
@@ -54,20 +58,18 @@ fn queries_redact_as_in_java() {
             !case["case_sensitive"].as_bool().unwrap(),
         );
         let query = case["query"].as_str().unwrap();
-        // The query as the request line carries it: one byte per character
-        let bytes: Vec<u8> = query.chars().map(|c| c as u8).collect();
-        let redacted = redaction::latin1(&redaction::redact_query(&bytes, &safe, &fingerprint));
+        let redacted = redaction::redact_query(query.as_bytes(), &safe, &fingerprint);
         assert_eq!(
-            redacted,
+            text(&redacted),
             case["redacted"].as_str().unwrap(),
             "{query:?} case_sensitive {}",
             case["case_sensitive"]
         );
 
-        let line = [b"GET /p?".as_slice(), &bytes, b" HTTP/1.1"].concat();
+        let line = [b"GET /p?".as_slice(), query.as_bytes(), b" HTTP/1.1"].concat();
         let expected = format!("GET /p?{} HTTP/1.1", case["redacted"].as_str().unwrap());
         assert_eq!(
-            redaction::latin1(&redaction::redact_request_line(&line, &safe, &fingerprint)),
+            text(&redaction::redact_request_line(&line, &safe, &fingerprint)),
             expected
         );
     }
