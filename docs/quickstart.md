@@ -1,14 +1,11 @@
-# Quickstart Guide
+# Quickstart
 
-All r7 needs is a `routes.yaml` that says where to send traffic. Ports, limits, timeouts and
-where journals go all have safe defaults, so there is no server configuration to write before
-your first request. This guide runs r7 with Docker Compose in front of a small echo server. In
-five minutes you route a request, see the headers r7 added, and read back the record r7 kept of
-it, with the secret header in it replaced by a fingerprint.
+Run r7 in front of a small echo server with Docker Compose, send it a request, and read back what
+it recorded. It takes about five minutes.
 
-## Directory Structure
+## The files
 
-Create a new directory with two files:
+Create a directory with two files:
 
 ```text
 r7-quickstart/
@@ -16,9 +13,7 @@ r7-quickstart/
 └── routes.yaml
 ```
 
-## Docker Compose Setup
-
-Create `docker-compose.yaml`:
+`docker-compose.yaml`:
 
 ```yaml title="docker-compose.yaml"
 services:
@@ -26,9 +21,9 @@ services:
     image: ghcr.io/ethlo/r7:1.0.0-beta.5
     ports:
       - "9999:8888"              # the gateway
-      - "127.0.0.1:19999:18888"  # the dashboard, on this machine only (see below)
+      - "127.0.0.1:19999:18888"  # the dashboard, on this machine only
     environment:
-      # The key behind the fingerprints r7 journals in place of secrets; see below.
+      # The key for the fingerprints r7 records in place of secrets
       R7_FINGERPRINT_KEY: ${R7_FINGERPRINT_KEY:?set it in .env}
     volumes:
       - ./routes.yaml:/app/config/routes.yaml:ro
@@ -56,28 +51,7 @@ volumes:
   r7-tailer-checkpoints:
 ```
 
-Next to it, create the fingerprint key once, and keep the file:
-
-```bash
-(umask 077; set -C; echo "R7_FINGERPRINT_KEY=$(openssl rand -base64 32)" > .env)
-```
-
-r7 does not start without the key: the journal stores
-[fingerprints](journaling.md#redacted-header-and-query-parameter-values) made with it in place of
-values that may be secrets. Compose reads `.env` on its own. The `umask` makes the file readable
-by you alone, and `set -C` refuses to overwrite a key you already have; keep it out of version
-control.
-
-Journals go to a named volume rather than a host directory: Docker prepares a new named volume
-so the image's non-root user can write to it, which a directory you create yourself would not be.
-
-The dashboard has no authentication, so `127.0.0.1:19999:18888` keeps it on this machine: a bare
-`19999:18888` would publish it on every host interface, past host firewalls such as ufw. Before
-exposing it, read [Management Configuration](config.md#management-configuration-management).
-
-## Routes Configuration
-
-Create `routes.yaml`. This routes all incoming traffic to the echo server, injects a correlation ID, adds a custom response header, and records every request and response in full.
+`routes.yaml` sends everything to the echo server and records every request and response in full:
 
 ```yaml title="routes.yaml"
 filters:
@@ -100,115 +74,106 @@ routes:
         level: FULL
       response:
         level: FULL
-
 ```
 
-## Running and Testing
+Then create the fingerprint key, once:
 
-Start the stack using Docker Compose:
+```bash
+(umask 077; set -C; echo "R7_FINGERPRINT_KEY=$(openssl rand -base64 32)" > .env)
+```
+
+r7 does not start without this key. It puts
+[fingerprints](journaling.md#redacted-header-and-query-parameter-values) in the record instead of
+values that may be secrets, and the key is what stops anyone from guessing the values behind them.
+Compose reads `.env` on its own. Keep the file, and keep it out of version control. The command
+does not overwrite a key you already have.
+
+Two choices in the Compose file are worth keeping in your own setup:
+
+- **The dashboard is published on `127.0.0.1` only.** It has no authentication, and a bare
+  `19999:18888` would open it on every network interface, past firewalls such as ufw. Read
+  [Management Configuration](config.md#management-configuration-management) before you expose it.
+- **The journals are in a named volume.** r7 does not run as root in the image, and Docker makes a
+  new named volume writable for it. A host directory you create yourself would not be.
+
+## Send a request
 
 ```bash
 docker compose up -d
-
-```
-
-Once the containers are up, test the gateway by sending a request to the mapped port (`9999`):
-
-```bash
 curl -i http://localhost:9999/api/test
-
 ```
 
-**Expected Output:**
-
-You should see an HTTP 200 OK response originating from the `echo-server`, decorated with the headers injected by r7:
+The echo server answers with the request it got, and r7 has added two headers to the response:
 
 ```http
 HTTP/1.1 200 OK
-X-Proxied-By: Ethlo R7
-X-Correlation-Id: <generated-uuid>
-Date: ...
-Content-Type: application/json; charset=utf-8
-...
-
-{
-  "host": {
-    "hostname": "echo-server",
-    "ip": "::ffff:172.21.0.2",
-    "ips": []
-  },
-  "http": {
-    "method": "GET",
-    "baseUrl": "",
-    "originalUrl": "/api/test",
-    "protocol": "http"
-  },
-  "request": {
-    "params": {
-      "0": "/api/test"
-    },
-    "query": {},
-    "cookies": {},
-    "body": {},
-    "headers": {
-      "host": "localhost:9999",
-      "user-agent": "curl/...",
-      "accept": "*/*",
-      "x-correlation-id": "<generated-uuid>"
-    }
-  }
-}
-
+content-type: application/json; charset=utf-8
+content-length: 661
+x-proxied-by: Ethlo R7
+x-correlation-id: 1pFJWnCitjsM6hq6
 ```
 
-Open [http://localhost:19999](http://localhost:19999) to see the route, its traffic and response
-times on the dashboard.
+The body shows what the upstream received. This is the `headers` part of it:
+
+```json
+{
+  "host": "echo-server:8080",
+  "user-agent": "curl/8.5.0",
+  "accept": "*/*",
+  "x-correlation-id": "1pFJWnCitjsM6hq6",
+  "x-forwarded-for": "172.21.0.1",
+  "x-forwarded-host": "localhost:9999",
+  "x-forwarded-proto": "http"
+}
+```
+
+The correlation id is the same in both places, and it is also the `request_id` in the record.
+Open [http://localhost:19999](http://localhost:19999) to see the route, its traffic and its response
+times.
 
 ## See what r7 recorded
 
-Send a request that carries a secret:
+Send a request with a secret in it:
 
 ```bash
 curl -s -o /dev/null http://localhost:9999/api/orders -H "Cookie: session=my-secret-session"
 ```
 
-The tailer prints each exchange as one JSON line. Show the latest:
+The tailer prints one JSON line per exchange. Get the last one:
 
 ```bash
 docker compose logs --no-log-prefix r7-tailer | grep '"request_id"' | tail -n 1
 ```
 
-Abbreviated and pretty-printed, it looks like this:
+Shortened and formatted, it looks like this:
 
 ```json
 {
-  "request_id": "01JA0Q6R8X4V2N7M3K5T9B1C0D",
+  "request_id": "1pFJWFSJz5Wnj7NL",
   "route_id": "quickstart-echo-route",
-  "duration": 0.003120,
+  "duration": 0.002352,
   "client_request": {"method": "GET", "path": "/api/orders",
                      "headers": {"host": ["localhost:9999"], "cookie": ["fp:R5XU2m_VAik"]}},
-  "client_response": {"status": 200, "headers": {"content-type": ["application/json; charset=utf-8"]}, "body_bytes": 612},
+  "client_response": {"status": 200, "headers": {"content-type": ["application/json; charset=utf-8"]}},
   "warc": {"file": "r7-1759320000000-6f1c….warc.zst", "offset": 48211, "length": 1873}
 }
 ```
 
-The cookie header is recorded as a
-[fingerprint](journaling.md#redacted-header-and-query-parameter-values), because `cookie` is not
-on the safe list. The same value always gives the same fingerprint, so you can still tell which
-requests carried it. The response body is in the WARC file the `warc` field points to, in the
+The cookie is a [fingerprint](journaling.md#redacted-header-and-query-parameter-values), because
+`cookie` is not on the safe list. The same value always gives the same fingerprint, so you can see
+which requests carried it. The `warc` field points to the full record, response body included, in the
 `r7-warc` volume.
 
-Fingerprints cover header and query values, not bodies: a body is recorded as sent. This echo
-server copies your request headers into its response, so the session value is in that WARC
-record in plain text. Use a dummy value here, and on your own routes record bodies (`FULL`) only
-where you may keep the payloads.
-
-That is the record r7 keeps of every request on this route, with no extra system to run.
+**Bodies are recorded as sent.** Fingerprints cover header and query values, nothing else. The echo
+server copies your headers into its response, so the session value is in that WARC record in plain
+text. On your own routes, use `FULL` only where you are allowed to keep the payloads.
 
 ## Next steps
 
-* Add routes, predicates and filters: see the [config reference](config.md).
-* Decide what each route records, and ship the JSON lines to ClickHouse, Loki or any OpenTelemetry backend: see [Journaling](journaling.md) and [Where r7 fits](where-r7-fits.md).
-* Change ports, connection limits, timeouts, trusted proxies or the journal location only when you
-  need to, in an optional `server.yaml` mounted beside it at `/app/config/server.yaml`: see [Server Configuration](config.md#9-server-configuration).
-* For journal storage and retention in production, see [Performance tuning](performance_tuning.md).
+- **Delete old journals.** Nothing in this setup does, so they grow until the disk is full. Set up
+  [retention](journaling.md#4-retention) before you use it for real.
+- **Add routes and filters.** They are all in the [config reference](config.md).
+- **Choose what each route records**, and send the JSON lines to ClickHouse, Loki or an OpenTelemetry
+  backend: [Journaling](journaling.md) and [Where r7 fits](where-r7-fits.md).
+- **Change ports, limits or timeouts** in a `server.yaml`, mounted at `/app/config/server.yaml`:
+  [Server Configuration](config.md#9-server-configuration).
