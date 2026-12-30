@@ -222,14 +222,14 @@ fn line_bytes(parts: &[&str]) -> Vec<u8> {
     line
 }
 
-/// `Long.parseLong(value.trim())`.
-fn java_parse_long(value: &str) -> Option<i64> {
-    let t = value.trim_matches(|c: char| c <= ' ');
-    let digits = t.strip_prefix(['+', '-']).unwrap_or(t);
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    t.parse().ok()
+/// The digits of a header value such as `Content-Length`, without a sign.
+pub(crate) fn whole_number(value: &str) -> Option<u64> {
+    let digits = value.trim_ascii();
+    digits
+        .bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| digits.parse().ok())
+        .flatten()
 }
 
 /// An authority with what comes before its `@` masked, or `None` when there is none.
@@ -302,7 +302,7 @@ impl Exchange {
             headers.set("Host", authority);
         }
         let chunked = headers.contains("Transfer-Encoding");
-        let length = headers.first("Content-Length").and_then(java_parse_long).unwrap_or(0);
+        let length = headers.first("Content-Length").and_then(whole_number).unwrap_or(0);
         // An HTTP/1.0 request's Upgrade is ignored (RFC 9110 §7.8)
         let old = version == http::Version::HTTP_10;
         let takes_upgrade = !old && crate::sanitize::asks_for_web_socket(&headers);
@@ -953,11 +953,10 @@ fn over_limits(rt: &Runtime, ex: &mut Exchange) -> Option<Refused> {
     if ex.header_bytes > settings.max_head_bytes || ex.header_count > settings.max_header_count {
         return refused(431, "Request Header Fields Too Large");
     }
-    if let Some(length) = ex.headers.first("Content-Length").and_then(java_parse_long)
-        && length > 0
-        && length as u64 > settings.max_entity
+    if let Some(length) = ex.headers.first("Content-Length").and_then(whole_number)
+        && length > settings.max_entity
     {
-        return refused(413, "Request Entity Too Large");
+        return refused(413, "Content Too Large");
     }
     ex.body_limit = ex.body_limit.min(settings.max_entity);
     None
@@ -1134,10 +1133,10 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> Opti
             RtFilter::RequestSizeLimit { max } => {
                 ex.body_limit = ex.body_limit.min(*max);
                 if let Some(value) = ex.client_headers.first("Content-Length") {
-                    match java_parse_long(value) {
-                        Some(length) if length >= 0 => {
-                            if length as u64 > *max {
-                                ex.short = Some(ShortCircuit::text(413, b"Payload Too Large"));
+                    match whole_number(value) {
+                        Some(length) => {
+                            if length > *max {
+                                ex.short = Some(ShortCircuit::text(413, b"Content Too Large"));
                             }
                         }
                         _ => {
@@ -1284,12 +1283,12 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> Opti
                 let limit = ex.body_limit;
                 let answer = extension.on_client_request(&mut ClientRequest(ex)).await.err();
                 if ex.body_limit < limit
-                    && let Some(length) = ex.client_headers.first("Content-Length").and_then(java_parse_long)
-                    && u64::try_from(length).is_ok_and(|length| length > ex.body_limit)
+                    && let Some(length) = ex.client_headers.first("Content-Length").and_then(whole_number)
+                    && length > ex.body_limit
                 {
                     // Known to be too long: refused before anything answers without reading it, this
                     // filter included
-                    ex.short = Some(ShortCircuit::text(413, b"Payload Too Large"));
+                    ex.short = Some(ShortCircuit::text(413, b"Content Too Large"));
                 } else if let Some(answer) = answer {
                     answer.give(ex);
                 }
@@ -1899,7 +1898,7 @@ enum Attempt {
 /// What the client hears when the exchange failed: the client's own body first.
 fn failure(outcome: &ClientOutcome, deadline: Instant) -> Failed {
     match outcome.get() {
-        ClientFailure::TooLarge => (413, "Request body too large"),
+        ClientFailure::TooLarge => (413, "Content Too Large"),
         ClientFailure::Bad => (400, "Bad request"),
         ClientFailure::Unrecorded => (500, NOT_RECORDED),
         ClientFailure::None if Instant::now() >= deadline => (504, "Upstream timed out"),
@@ -2287,10 +2286,11 @@ mod tests {
     }
 
     #[test]
-    fn longs_parse_as_java_parses_them() {
-        assert_eq!(java_parse_long(" +5 "), Some(5));
-        assert_eq!(java_parse_long("-1"), Some(-1));
-        assert_eq!(java_parse_long("5, 5"), None);
-        assert_eq!(java_parse_long("99999999999999999999"), None);
+    fn whole_numbers_are_digits_alone() {
+        assert_eq!(whole_number(" 5 "), Some(5));
+        assert_eq!(whole_number("18446744073709551615"), Some(u64::MAX));
+        for no in ["", "+5", "-1", "5, 5", "18446744073709551616"] {
+            assert_eq!(whole_number(no), None, "{no}");
+        }
     }
 }

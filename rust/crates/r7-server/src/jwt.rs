@@ -466,7 +466,7 @@ impl JwtAuth {
         if !prefix.eq_ignore_ascii_case(BEARER) {
             return Verdict::Unauthorized(CHALLENGE);
         }
-        let token = java_trim(&value[BEARER.len()..]);
+        let token = value[BEARER.len()..].trim_ascii();
         match self.verifier.verify(token).await {
             Ok(claims) => {
                 let username = claims
@@ -523,7 +523,8 @@ impl Verifier {
         // expire, and "sub": null names nobody
         let subject = match parsed.claims.get("sub") {
             Some(Value::String(s)) => s.clone(),
-            Some(Value::Number(n)) => java_number_text(n),
+            // A whole number is as written; a fraction has more than one spelling
+            Some(Value::Number(n)) if !n.is_f64() => n.to_string(),
             _ => return Err(Refusal::Invalid),
         };
         if matches!(parsed.claims.get("exp"), None | Some(Value::Null)) {
@@ -608,43 +609,6 @@ impl JwtAuth {
 /// Java `TextValues.isStorable` and no control character
 fn is_header_value(value: &str) -> bool {
     value.chars().all(|c| (c as u32) <= 0xFF && c >= ' ' && c != '\u{7f}')
-}
-
-/// Java `String.trim`: every char up to U+0020 off both ends
-fn java_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c <= ' ')
-}
-
-/// `String.valueOf` of the number Gson read (`ToNumberPolicy.LONG_OR_DOUBLE`): a long as
-/// written, a double as `Double.toString` writes it
-fn java_number_text(number: &Number) -> String {
-    match number.as_i64() {
-        Some(i) => i.to_string(),
-        None => java_double_text(number.as_f64().unwrap_or(0.0)),
-    }
-}
-
-/// `Double.toString`: the shortest digits that read back as the same double (as Rust's), in
-/// plain notation from 10^-3 up to 10^7 and computerized scientific notation outside it, with
-/// at least one digit after the point either way (`1.0`, `1.5`, `1.0E7`, `1.5E-4`)
-fn java_double_text(f: f64) -> String {
-    let magnitude = f.abs();
-    if f == 0.0 || (1e-3..1e7).contains(&magnitude) {
-        let plain = format!("{f}");
-        return if plain.contains('.') {
-            plain
-        } else {
-            format!("{plain}.0")
-        };
-    }
-    let scientific = format!("{f:e}");
-    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
-    let mantissa = if mantissa.contains('.') {
-        mantissa.to_owned()
-    } else {
-        format!("{mantissa}.0")
-    };
-    format!("{mantissa}E{exponent}")
 }
 
 /// A NumericDate in milliseconds. One too far off for that is the furthest there is on its side

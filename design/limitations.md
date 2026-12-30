@@ -12,7 +12,7 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
 - **The management port is unauthenticated.** It binds to 127.0.0.1 by default. The container
   images bind it to all interfaces so that a published port works, and keeping it off untrusted
   networks is the operator's job (`docs/server.md`, "Dashboard, health and metrics").
-- **HTTP/1.1 only, on both sides.** `http.enable_http2: true` is refused, and there is no HTTP/3. A
+- **HTTP/1.1 only, on both sides.** There is no HTTP/2 and no HTTP/3. A
   proxy in front of r7 can speak both to clients and HTTP/1.1 to r7.
 - **An HTTP/1.0 client gets one request per connection**, no upgrade, and `400` without a `Host`:
   routes are found by it.

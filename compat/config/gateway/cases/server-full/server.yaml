@@ -8,7 +8,6 @@ management:
   port: 18080
   allowed_hosts: [gateway.example.com]
 http:
-  enable_http2: true
   request_parse_timeout: 5s
 limits:
   max_header_size: 16KB

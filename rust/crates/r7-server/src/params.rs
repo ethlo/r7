@@ -101,11 +101,6 @@ impl Query {
     }
 }
 
-/// Java's `String.trim()`.
-pub fn java_trim(s: &str) -> &str {
-    s.trim_matches(|c: char| c <= ' ')
-}
-
 /// The cookies of the `Cookie` lines (`HeaderCookies.parse`).
 pub fn cookies(headers: &Headers) -> Vec<(String, String)> {
     let mut out = Vec::new();
@@ -114,7 +109,10 @@ pub fn cookies(headers: &Headers) -> Vec<(String, String)> {
             if let Some(eq) = pair.find('=')
                 && eq > 0
             {
-                out.push((java_trim(&pair[..eq]).to_owned(), java_trim(&pair[eq + 1..]).to_owned()));
+                out.push((
+                    pair[..eq].trim_ascii().to_owned(),
+                    pair[eq + 1..].trim_ascii().to_owned(),
+                ));
             }
         }
     }

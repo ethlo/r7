@@ -507,7 +507,7 @@ fn entity_tags<'a>(headers: &'a Headers, name: &'a str) -> impl Iterator<Item = 
                 c == ',' && !quoted
             })
         })
-        .map(crate::params::java_trim)
+        .map(str::trim_ascii)
 }
 
 /// RFC 9110 §13.1.2-3: If-None-Match wins when present; If-Modified-Since only without it
@@ -529,41 +529,25 @@ pub fn parse_range(header: &str, size: u64) -> Option<Option<(u64, u64)>> {
     if header.contains(',') {
         return None;
     }
-    let spec = crate::params::java_trim(spec);
+    let spec = spec.trim_ascii();
     let dash = spec.find('-')?;
-    let first = crate::params::java_trim(&spec[..dash]);
-    let last = crate::params::java_trim(&spec[dash + 1..]);
-    let size = size as i64;
+    let first = spec[..dash].trim_ascii();
+    let last = spec[dash + 1..].trim_ascii();
     if first.is_empty() {
-        let suffix = java_long(last)?;
-        if suffix <= 0 || size == 0 {
-            return Some(None);
-        }
-        let length = suffix.min(size);
-        return Some(Some(((size - length) as u64, length as u64)));
+        let length = crate::pipeline::whole_number(last)?.min(size);
+        return Some((length > 0).then(|| (size - length, length)));
     }
-    let start = java_long(first)?;
-    if start < 0 || start >= size {
-        return Some(None);
-    }
+    let start = crate::pipeline::whole_number(first)?;
     let end = if last.is_empty() {
-        size - 1
+        u64::MAX
     } else {
-        java_long(last)?.min(size - 1)
+        crate::pipeline::whole_number(last)?
     };
+    // Not a range at all, whatever the file's size
     if end < start {
         return None;
     }
-    Some(Some((start as u64, (end - start + 1) as u64)))
-}
-
-/// `Long.parseLong`: an optional sign, ASCII digits only
-fn java_long(text: &str) -> Option<i64> {
-    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    text.parse().ok()
+    Some((start < size).then(|| (start, end.min(size - 1) - start + 1)))
 }
 
 pub fn content_type(file: &Path) -> &'static str {
@@ -910,12 +894,15 @@ mod tests {
     }
 
     #[test]
-    fn ranges_as_java_reads_them() {
+    fn one_range_of_bytes_is_read() {
         assert_eq!(parse_range("bytes=0-9", 100), Some(Some((0, 10))));
         assert_eq!(parse_range("bytes=-5", 100), Some(Some((95, 5))));
         assert_eq!(parse_range("bytes=90-", 100), Some(Some((90, 10))));
-        assert_eq!(parse_range("bytes=+5-6", 100), Some(Some((5, 2))));
+        assert_eq!(parse_range("bytes=+5-6", 100), None);
         assert_eq!(parse_range("bytes=100-", 100), Some(None));
+        assert_eq!(parse_range("bytes=100-+101", 100), None);
+        assert_eq!(parse_range("bytes=101-100", 100), None);
+        assert_eq!(parse_range("bytes=0-", 0), Some(None));
         assert_eq!(parse_range("bytes=-0", 100), Some(None));
         assert_eq!(parse_range("bytes=5-3", 100), None);
         assert_eq!(parse_range("bytes=0-1,3-4", 100), None);
