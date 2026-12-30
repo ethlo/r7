@@ -52,6 +52,7 @@ nav:
   - Reference:
       - Configuration: config.md
       - Journaling: journaling.md
+      - Tailer and record: journaling_reference.md
       - WARC profile: warc.md
       - Extensibility: extensibility.md
   - Operate:

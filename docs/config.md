@@ -772,7 +772,7 @@ Validates a cookie is present and its value matches a specified regular expressi
 
 #### BasicAuth
 
-Checks HTTP Basic credentials against a list of bcrypt hashes. If they are missing or wrong, the answer is `401 Unauthorized` with a `WWW-Authenticate` challenge. If they are right, the caller's [identity](journaling.md#the-callers-identity) is journaled in plain text, with scheme `basic` and the username as subject.
+Checks HTTP Basic credentials against a list of bcrypt hashes. If they are missing or wrong, the answer is `401 Unauthorized` with a `WWW-Authenticate` challenge. If they are right, the caller's [identity](journaling_reference.md#the-callers-identity) is journaled in plain text, with scheme `basic` and the username as subject.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -825,7 +825,7 @@ The limiter counts per client address (an IPv6 /64 by default), so it slows down
 
 #### JwtAuth
 
-Checks a `Bearer` JWT against the signing keys of its issuer. If the token is missing or invalid, the answer is `401 Unauthorized` with a `WWW-Authenticate: Bearer` challenge. If it is valid, the caller's [identity](journaling.md#the-callers-identity) is journaled in plain text: the issuer, the subject (`sub`) and the username.
+Checks a `Bearer` JWT against the signing keys of its issuer. If the token is missing or invalid, the answer is `401 Unauthorized` with a `WWW-Authenticate: Bearer` challenge. If it is valid, the caller's [identity](journaling_reference.md#the-callers-identity) is journaled in plain text: the issuer, the subject (`sub`) and the username.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -912,7 +912,7 @@ filters:
 
 **Where the credentials are checked.** The token endpoint and the issuer are fixed for the filter. A client never chooses where its credentials are checked. If you have several tenants, give each one its own route, by host or path, with its own `ClientCredentials`. r7 sends the id and secret form-encoded (`client_secret_basic`, RFC 6749 §2.3.1) and follows no redirect from the token endpoint. The password grant is not supported, because OAuth 2.1 removes it.
 
-**What the upstream receives.** The token is checked by the same rules as in [`JwtAuth`](#jwtauth) before it is used, so a token for another audience never reaches an upstream. The client's own `Authorization` header is always removed. The [identity](journaling.md#the-callers-identity) is journaled with scheme `client_credentials` and the token's issuer and subject. The username is the token's `client_id` claim (Keycloak's), else `azp`, else the Basic client id.
+**What the upstream receives.** The token is checked by the same rules as in [`JwtAuth`](#jwtauth) before it is used, so a token for another audience never reaches an upstream. The client's own `Authorization` header is always removed. The [identity](journaling_reference.md#the-callers-identity) is journaled with scheme `client_credentials` and the token's issuer and subject. The username is the token's `client_id` claim (Keycloak's), else `azp`, else the Basic client id.
 
 **What the client is told:**
 
