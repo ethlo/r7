@@ -1614,8 +1614,10 @@ such as <code>InjectBasicAuth</code>, do not.</p>
 </span></code></pre></div>
 <p><code>not</code> takes one condition. For "none of these", write <code>not: { or: [...] }</code>.</p>
 <ul>
-<li><strong>A regex must match the whole value.</strong> It is written as in Java. <code>user</code> does not match <code>superuser</code>, but <code>.*user.*</code> does. It is case
+<li><strong>A regex must match the whole value.</strong> <code>user</code> does not match <code>superuser</code>, but <code>.*user.*</code> does. It is case
   sensitive unless it starts with <code>(?i)</code>.</li>
+<li><strong>The regex syntax</strong> is that of Rust's <a href="https://docs.rs/fancy-regex/latest/fancy_regex/#syntax"><code>fancy-regex</code></a>,
+  without calls to a group. <code>\d</code>, <code>\w</code> and <code>\s</code> match ASCII only. Write <code>\p{L}</code> for any letter.</li>
 <li><strong>If a header, parameter or cookie is repeated, every value must match.</strong> Otherwise a client could send
   <code>?role=user&amp;role=admin</code> and hope that your service reads the other one.</li>
 <li><strong>Header names ignore case.</strong> Values don't.</li>

@@ -1247,6 +1247,7 @@ reading:</p>
 <li>A field without a value is left out. It is never <code>null</code>.</li>
 <li>Times are UTC, and durations are in seconds.</li>
 <li>Header values are always lists, also when the header was sent once.</li>
+<li>A header value that isn't valid UTF-8 is read as ISO-8859-1.</li>
 <li>Values that may be secrets are <a href="../journaling/#redacted-header-and-query-parameter-values">fingerprints</a>.</li>
 <li>New fields will come, so ignore the ones you don't know.</li>
 </ul>
