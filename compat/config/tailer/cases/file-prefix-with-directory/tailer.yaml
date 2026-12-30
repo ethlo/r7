@@ -1,0 +1,5 @@
+warc:
+  file_prefix: archive/r7
+json:
+  output: file
+  file_prefix: ../lines

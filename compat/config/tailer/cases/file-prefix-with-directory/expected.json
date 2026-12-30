@@ -1,0 +1,4 @@
+{
+  "valid" : false,
+  "error" : "<case>/tailer.yaml:2:3: warc.file_prefix: must be the start of a file name, without '/'; set output_dir for the directory, got 'archive/r7'\n<case>/tailer.yaml:5:3: json.file_prefix: must be the start of a file name, without '/'; set output_dir for the directory, got '../lines'\n<case>/tailer.yaml: 2 errors"
+}
