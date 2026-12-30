@@ -234,8 +234,8 @@ COPY --from=build /out/r7 /app/r7
 ```
 
 `docker build -t my-r7 .` gives you an image that runs like the published one, `tail` included, and
-knows `BlockToken` and whatever `geo` registers. Check a `routes.yaml` with it before you deploy. r7
-needs the [`R7_FINGERPRINT_KEY`](config.md#journal-redaction-storagejournal_security) for that too,
+knows `BlockToken` and whatever `geo` registers. There is no shell in the image. Check a
+`routes.yaml` with it before you deploy. r7 needs the [`R7_FINGERPRINT_KEY`](config.md#journal-redaction-storagejournal_security) for that too,
 unless it is in your `server.yaml`:
 
 ```bash

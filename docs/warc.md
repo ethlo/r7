@@ -4,7 +4,7 @@ The tailer writes standard [WARC 1.1](https://iipc.github.io/warc-specifications
 compressed with Zstandard. A WARC reader without Zstandard support can read them after `zstd -d`. This
 page specifies what r7 puts in them on top of the standard: which records an exchange becomes, the
 `WARC-R7-*` fields, and what a reader can rely on.
-How to run the tailer is in [Journaling](journaling.md#3-the-tailer).
+How to run the tailer is in [Journaling](journaling.md).
 
 ## Files
 
@@ -14,7 +14,7 @@ How to run the tailer is in [Journaling](journaling.md#3-the-tailer).
 | While written | `<name>.open`. Never read a `.open` file: it is renamed once finished, and a file left `.open` by a crash is cut back to its last complete exchange and renamed on the tailer's next start |
 | Sealed | Renamed to `<name>` only after its contents are flushed to disk. A sealed file never changes again |
 | Compression | Each record is one independent [Zstandard](https://facebook.github.io/zstd/) frame with its content size and checksum, and the frames are concatenated. `zstd -d` turns a file into a plain WARC file; a reader with an offset can decompress one record without touching the rest |
-| Index | With `cdxj_index: true`, a sorted `<file_prefix>-<millis>-<uuid>.cdxj` beside it, sealed before the WARC file is. See [CDXJ index](journaling.md#3-the-tailer) |
+| Index | With `cdxj_index: true`, a sorted `<file_prefix>-<millis>-<uuid>.cdxj` beside it, sealed before the WARC file is. See [the `cdxj_index` setting](journaling_reference.md#warc) |
 
 A file is only rolled between exchanges, so the records of one exchange are always in the same file. An
 exchange larger than `max_file_size` makes its file larger than the limit.
@@ -140,4 +140,4 @@ The r7 fields. A reader that does not know them can ignore them, as WARC require
   `warc: {file, offset, length}`: the sealed file's name and the byte range of the records. Decompress
   from `offset` to read them. A line without `warc` is an exchange that is not archived, because it is
   incomplete, or the journal has no body for it and `exchanges` is `with_body`. See
-  [The JSON line](journaling.md#the-json-line).
+  [The JSON line](journaling_reference.md#the-json-line).

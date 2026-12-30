@@ -21,12 +21,12 @@ flowchart LR
 | What | Format | Specified in | For |
 | --- | --- | --- | --- |
 | Every exchange, as evidence | WARC 1.1, one Zstandard frame per record | [The WARC profile](warc.md) | Archiving, forensics, replay |
-| Every exchange, as a log line | JSON Lines | [The JSON line](journaling.md#the-json-line) | Search, dashboards, alerting |
+| Every exchange, as a log line | JSON Lines | [The JSON line](journaling_reference.md#the-json-line) | Search, dashboards, alerting |
 | The gateway's own health | Prometheus text, `/health`, `/ready` | [Metrics](config.md#metrics) | Monitoring, liveness probes |
 
 The JSON line and the WARC records have the same request id. When a WARC file has the exchange, the
 JSON line also has the file, offset and length, so a hit in any of the tools below takes you straight
-to the archived exchange. [`warc.exchanges`](journaling.md#3-the-tailer) decides which exchanges are
+to the archived exchange. [`warc.exchanges`](journaling_reference.md#warc) decides which exchanges are
 archived.
 
 The snippets on this page are the smallest configuration that works with each tool, with the version
