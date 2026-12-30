@@ -136,7 +136,7 @@ Save `routes.yaml`, and r7 loads it without dropping a request.
 
 A request always goes through these steps, in this order:
 
-0. **Request validation.** A request with a bad [Transfer-Encoding](#transfer-encoding) or an [ambiguous path](#ambiguous-paths) is answered with `400 Bad Request` before anything else runs.
+0. **Request validation.** A request that is malformed or too large, or has a bad [Transfer-Encoding](#transfer-encoding) or an [ambiguous path](#ambiguous-paths), is refused before anything else runs. [Unrouted Requests](#unrouted-requests-routesyaml-unrouted) lists the refusals and their statuses.
 1. **Matching.** Routes are tried in the order they are declared. A group's `match` is tested once, before its routes' own (see [Root, Groups and Routes](#root-groups-and-routes)).
 2. **The first match wins**, and no other routes are tried. If nothing matches, the answer is `404 Not Found`.
 3. **Root request filters**, in the order they are declared.
@@ -167,9 +167,13 @@ Some of these are valid URIs. `/a/../b` is legal on the wire, but it is also exa
 
 Clients don't resolve empty segments. If your API takes a URL in its path (`/proxy/https://example.com/x`), take it as an encoded query value instead (`/proxy?url=https%3A%2F%2Fexample.com%2Fx`).
 
+### HTTP/1.0
+
+r7 serves HTTP/1.0 requests too. The connection always closes after the answer, and an `Upgrade` is ignored. The request needs exactly one `Host`, like any other, because routes are found by it. A `Transfer-Encoding` in it is refused with `400`.
+
 ### Transfer-Encoding
 
-r7 only accepts `Transfer-Encoding: chunked`. Anything else, such as `chunked, identity`, `gzip, chunked` or the header twice, is answered with `400 Bad Request` before routing, and the connection is closed. If r7 and the upstream read the list differently, they would disagree on where the body ends, and that is how requests are smuggled. RFC 9112 §6.3 requires the refusal when the last coding is not `chunked`.
+r7 only accepts `Transfer-Encoding: chunked`. Anything else, such as `chunked, identity` or the header twice, is answered with `400 Bad Request` before routing, and the connection is closed. The status is `501 Not Implemented` for `gzip, chunked`, where only the coding under `chunked` is the problem. If r7 and the upstream read the list differently, they would disagree on where the body ends, and that is how requests are smuggled. RFC 9112 §6.3 requires the refusal when the last coding is not `chunked`.
 
 ### Phase-Aware Filters
 
@@ -1159,11 +1163,15 @@ Some requests are refused before a route is chosen, so no route's journal settin
 | --- | --- | --- |
 | `no_route` | `404` | No route matched. None ever matches `CONNECT`: r7 is not a forward proxy. |
 | `ambiguous_path` | `400` | See [Ambiguous Paths](#ambiguous-paths). |
-| `transfer_encoding` | `400` | See [Transfer-Encoding](#transfer-encoding). |
+| `transfer_encoding` | `400`, `501` | See [Transfer-Encoding](#transfer-encoding). |
+| `malformed_request` | `400` | The request target, the `Host` or the `Content-Length` is not valid. A request has exactly one `Host`, also in HTTP/1.0. |
+| `too_large` | `413`, `414`, `431` | The head, or the body its `Content-Length` declares, is over a [limit](#limits-configuration-limits). |
 | `trace` | `501` | TRACE is never forwarded. |
 | `regex_budget` | `500` | A route predicate's pattern exhausted its regex budget. |
 
-By default they are not journaled. Most of them come from scanners, so record them if you need an audit trail. The top-level `unrouted` section journals them with the route id `<unrouted>`, and the reason in the `gateway.unrouted.reason` attribute. No route may use that id.
+A request r7 cannot read as HTTP at all, such as one with a header line without a colon, is answered with `400` or `431` and is never journaled.
+
+The others are not journaled by default. Most of them come from scanners, so record them if you need an audit trail. The top-level `unrouted` section journals them with the route id `<unrouted>`, and the reason in the `gateway.unrouted.reason` attribute. No route may use that id.
 
 ```yaml
 unrouted:
@@ -1205,7 +1213,7 @@ unrouted:
 
 With this, a `404` on `api.example.com` has its request headers in the journal, so you can find the client that still calls a route you removed. Other misses, mostly scanners, are not journaled. `TRACE`, `/%2e%2e/` and smuggling attempts are journaled at `HEADERS`.
 
-**A rule with any other predicate in it is only checked on `no_route`.** On the other four refusals it is skipped. They happen before r7 has interpreted the request, while a miss has passed every check: an unambiguous path, valid framing and an allowed method. The whole rule is skipped, not each predicate. Otherwise `not: { Host: ... }`, written for misses, would also match a smuggling attempt and could set it to `NONE`. A rule with only `UnroutedReason` and `Sample` is checked on every refusal.
+**A rule with any other predicate in it is only checked on `no_route`.** On every other refusal it is skipped. They happen before r7 has interpreted the request, while a miss has passed every check: an unambiguous path, valid framing and an allowed method. The whole rule is skipped, not each predicate. Otherwise `not: { Host: ... }`, written for misses, would also match a smuggling attempt and could set it to `NONE`. A rule with only `UnroutedReason` and `Sample` is checked on every refusal.
 
 `on_response` is refused, because the reason already decides what r7 answers.
 
@@ -1500,7 +1508,7 @@ The HTTP protocol towards the clients.
 
 What r7 accepts from a client:
 
-* **Too many or too large headers** are refused before any filter runs, with `431` or `400`, depending on which layer caught it.
+* **Too many or too large headers** are refused before any filter runs, with `431`, or `414` when the request line alone is too long.
 * **A body over `max_entity_size`** is refused with `413` when its `Content-Length` says so. A chunked body is stopped when it passes the limit.
 * **A chunked body that is cut short** never reaches the upstream as a complete request, whether it was this limit, a client that disconnected or a malformed chunk. The upstream connection is closed instead.
 

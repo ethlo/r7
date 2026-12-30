@@ -301,6 +301,83 @@ fn an_exchange_leaves_the_records_its_route_asks_for() {
 }
 
 #[test]
+fn a_request_refused_before_routing_is_on_record() {
+    let gateway = start(
+        "refused",
+        "unrouted:\n  journal:\n    request: {level: METADATA}\n    response: {level: METADATA}\nroutes:\n  - id: any\n    match:\n      - PathPrefix: {prefix: /}\n    filters:\n      - ReturnResponse: {status: 200, body: routed}\n",
+    );
+    let host = "Host: api.example.com\r\n";
+    let long = "x".repeat(20_000);
+    let large = 3 << 20;
+    let cases = [
+        (
+            format!("GET /a%zz HTTP/1.1\r\n{host}\r\n"),
+            400,
+            "GET /a%zz HTTP/1.1",
+            "malformed_request",
+        ),
+        (
+            "GET /no-host HTTP/1.0\r\n\r\n".into(),
+            400,
+            "GET /no-host HTTP/1.0",
+            "malformed_request",
+        ),
+        (
+            format!("GET /two HTTP/1.1\r\n{host}{host}\r\n"),
+            400,
+            "GET /two HTTP/1.1",
+            "malformed_request",
+        ),
+        (
+            format!("GET user:secret@h:80 HTTP/1.1\r\n{host}\r\n"),
+            400,
+            "GET ******@h:80 HTTP/1.1",
+            "malformed_request",
+        ),
+        (
+            format!("POST /te HTTP/1.1\r\n{host}Transfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n"),
+            501,
+            "POST /te HTTP/1.1",
+            "transfer_encoding",
+        ),
+        (
+            format!("GET /head HTTP/1.1\r\n{host}X-Long: {long}\r\n\r\n"),
+            431,
+            "GET /head HTTP/1.1",
+            "too_large",
+        ),
+        (
+            format!("CONNECT {long}@h:80 HTTP/1.1\r\n{host}\r\n"),
+            414,
+            "CONNECT ******@h:80 HTTP/1.1",
+            "too_large",
+        ),
+        (
+            format!("POST /body HTTP/1.1\r\n{host}Content-Length: {large}\r\n\r\n"),
+            413,
+            "POST /body HTTP/1.1",
+            "too_large",
+        ),
+    ];
+    let mut expected = Vec::new();
+    for (request, status, line, reason) in cases {
+        // The gateway closes the connection, though no request asks for that
+        let (answered, body) = gateway.send(&request);
+        assert_eq!(answered, status, "{line}");
+        assert!(!body.is_empty(), "{line}");
+        let (protocol, text) = (&line[line.len() - 8..], r7_server::status::reason(status));
+        expected.push(format!("client< {protocol} {status} {text}"));
+        expected.push(format!("client> {line}"));
+        expected.push(format!(
+            "end {status} in=0 out={} asked=false answered=false ended=false \
+             [gateway.route.id=<unrouted> gateway.unrouted.reason={reason}]",
+            body.len()
+        ));
+    }
+    assert_eq!(gateway.stop(), expected);
+}
+
+#[test]
 fn a_request_header_is_set_and_removed_by_its_exact_name() {
     let (port, _) = upstream(|request, stream| respond(stream, "200 OK", request));
     let filters = "    filters:\n      - SetRequestHeader: {name: X-Tenant, value: a}\n      - RemoveRequestHeader: {name: X-Debug}\n";

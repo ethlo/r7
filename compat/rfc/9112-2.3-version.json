@@ -2,6 +2,49 @@
   "rule": "RFC 9112 section 2.3: the version is HTTP, a slash and two digits; RFC 9110 section 2.5: a server treats a higher minor version as the highest it has",
   "cases": [
     {
+      "name": "HTTP/1.0, whose client is answered in it and reads until the end",
+      "level": "should",
+      "request": "GET /x HTTP/1.0\r\nHost: a.example\r\nConnection: keep-alive\r\n\r\n",
+      "upstream": "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n",
+      "status": 200,
+      "bodies": ["ok"],
+      "closes": true,
+      "answer_has": ["connection: close"],
+      "answer_lacks": ["transfer-encoding", "keep-alive"],
+      "upstream_has": ["GET /x HTTP/1.1"]
+    },
+    {
+      "name": "HTTP/1.0 with a body",
+      "level": "should",
+      "request": "POST /x HTTP/1.0\r\nHost: a.example\r\nContent-Length: 4\r\n\r\nsent",
+      "status": 200,
+      "closes": true,
+      "upstream_bodies": ["sent"]
+    },
+    {
+      "name": "HTTP/1.0 without a Host",
+      "level": "may",
+      "request": "GET /x HTTP/1.0\r\n\r\n",
+      "status": 400,
+      "closes": true,
+      "deviation": "HTTP/1.0 does not ask for a Host; r7 finds routes by it, so it does"
+    },
+    {
+      "name": "HTTP/1.0 with a Transfer-Encoding",
+      "level": "must",
+      "request": "POST /x HTTP/1.0\r\nHost: a.example\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+      "status": 400,
+      "closes": true
+    },
+    {
+      "name": "an Upgrade in HTTP/1.0, which is ignored (RFC 9110 section 7.8)",
+      "level": "must",
+      "request": "GET /x HTTP/1.0\r\nHost: a.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+      "status": 200,
+      "closes": true,
+      "upstream_lacks": ["upgrade"]
+    },
+    {
       "name": "HTTP/1.2",
       "level": "should",
       "request": "GET /x HTTP/1.2\r\nHost: a.example\r\n\r\n",

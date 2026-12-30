@@ -241,7 +241,7 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Upstream>) {
     let mut bytes = Vec::new();
     let mut buffer = [0; 16 * 1024];
     loop {
-        let (message, length) = match wire::request(&bytes) {
+        let (message, length) = match wire::request(&bytes, false) {
             Ok(read) => read,
             Err(Unread::Malformed(why)) => {
                 let text = String::from_utf8_lossy(&bytes[..bytes.len().min(2048)]).into_owned();
@@ -424,9 +424,9 @@ fn message_names(message: &Message, without: &[&str]) -> Vec<String> {
 /// Every request in `bytes` up to the first that is not right, and whether that is all of them.
 pub fn requests(mut bytes: &[u8]) -> (Vec<Message>, bool) {
     let mut all = Vec::new();
-    while let Ok((message, length)) = wire::request(bytes) {
-        // What follows a switch of protocols is no HTTP
-        let switches = message.has("upgrade");
+    while let Ok((message, length)) = wire::request(bytes, true) {
+        // What follows a switch of protocols is no HTTP. HTTP/1.0 has none
+        let switches = message.has("upgrade") && message.line[2] != wire::OLD;
         all.push(message);
         bytes = &bytes[length..];
         if switches {
@@ -446,7 +446,12 @@ pub fn answers(mut bytes: &[u8], asked: &[Message]) -> Result<(Vec<Message>, boo
         };
         match wire::response(bytes, &request.line[0], true) {
             Ok((message, length)) => {
-                if message.until_close {
+                let old = request.line[2] == wire::OLD;
+                if (message.line[0] == wire::OLD) != old && !is_unjournaled(&message) {
+                    return Err(format!("answered in another version: {:?}", shown()));
+                }
+                // An HTTP/1.0 client is not sent chunks, and reads until the end
+                if message.until_close && !old {
                     return Err(format!("an answer without a length: {:?}", shown()));
                 }
                 bytes = &bytes[length..];
@@ -470,16 +475,11 @@ pub fn answers(mut bytes: &[u8], asked: &[Message]) -> Result<(Vec<Message>, boo
     Ok((all, cut))
 }
 
-/// Refused before there is an exchange to journal: by hyper or `refused_by_http_layer` without a word, or
-/// by `within_limits`.
-fn is_unjournaled(method: &str, answer: &Message) -> bool {
+/// Refused by hyper, without a word, before r7 has a request to journal.
+fn is_unjournaled(answer: &Message) -> bool {
     let closes = answer.all("connection").any(|c| c == b"close");
-    match answer.status() {
-        400 | 414 | 501 | 505 => answer.body.is_empty() && closes,
-        431 => closes,
-        413 => closes && (method == "HEAD" || answer.body == b"Request Entity Too Large"),
-        _ => false,
-    }
+    let own = answer.has("content-type");
+    matches!(answer.status(), 400 | 414 | 431) && closes && answer.body.is_empty() && !own
 }
 
 /// hyper's own, or the framing r7 leaves to it
@@ -504,7 +504,7 @@ fn compare(
             let status = e.end.as_ref().map(|end| end.status);
             method == request.line[0] && path(&target) == path(&request.line[1]) && status == Some(answer.status())
         });
-        if own.is_none() && is_unjournaled(&request.line[0], answer) {
+        if own.is_none() && is_unjournaled(answer) {
             continue;
         }
         let Some(entry) = entries.remove(own.unwrap_or(0)) else {
@@ -519,8 +519,8 @@ fn compare(
         if (&method, path(&target), &version) != (asked_method, path(asked_target), asked_version) {
             return Err(format!("journaled as {method} {target} {version}: {:?}", request.line));
         }
-        let [_, status, _] = line_of(&entry.client_response);
-        if end.status != answer.status() || status != answer.line[1] {
+        let [in_version, status, _] = line_of(&entry.client_response);
+        if end.status != answer.status() || status != answer.line[1] || in_version != answer.line[0] {
             return Err(format!("journaled as {} and {status}: {:?}", end.status, answer.line));
         }
         if message_names(request, &[]) != head_names(&entry.client_request, &[]) {
