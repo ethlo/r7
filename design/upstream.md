@@ -1,7 +1,7 @@
 # The upstream client
 
-**Status:** current. The settings are in `docs/config.md` ("Proxy Client" and "Upstream
-Configuration"). The code is `rust/crates/r7-server/src/upstream.rs` and the relay in
+**Status:** current. The settings are in `docs/config.md` ("Upstream") and
+`docs/server.md` ("Upstream connections"). The code is `rust/crates/r7-server/src/upstream.rs` and the relay in
 `pipeline.rs`.
 
 ## Shape

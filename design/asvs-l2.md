@@ -101,7 +101,7 @@ Also recorded:
 
 | ID | L | Requirement | Status | Evidence |
 |---|---|---|---|---|
-| V2.1.1 | 1 | Documented input validation rules | Met | `docs/config.md` says what a request must be to be routed, the listener's limits, and what each `Require*` and `Match*` filter checks. |
+| V2.1.1 | 1 | Documented input validation rules | Met | `docs/config.md` says which paths are refused and what each `Require*` and `Match*` filter checks. `docs/server.md` has the listener's limits. |
 | V2.1.2 | 2 | Documented cross-field consistency rules | N/A | r7 does not interpret business data. |
 | V2.1.3 | 2 | Documented business logic limits | Partial | Rate and size limits and the limit on regular expressions are documented with their settings. No page lists every limit (gap 7). |
 | V2.2.1 | 1 | Positive input validation | Met | Framing is validated by hyper and again by r7 (V4.2.1), paths and header text as in V1; the configuration by `r7 --validate-only` and every start (`compat/config`). |
@@ -170,7 +170,7 @@ Also recorded:
 
 | ID | L | Requirement | Status | Evidence |
 |---|---|---|---|---|
-| V6.1.1 | 1 | Documented anti-brute-force controls | Met | `docs/config.md` says `BasicAuth` has no lockout, and shows a `RateLimiter` before it and journaling of failed logins with an `on_response` rule on `Status`. It also documents the bcrypt concurrency cap. |
+| V6.1.1 | 1 | Documented anti-brute-force controls | Met | `docs/config.md` says `BasicAuth` has no lockout, and shows a `RateLimiter` before it and journaling of failed logins with an `on_response` rule on `Status`. It also says that a `503` means too many password checks at once. |
 | V6.1.2 | 2 | Context-specific password blocklist | N/A | `BasicAuth` checks configured bcrypt hashes; there is no user store, registration, password change or recovery. Credential policy belongs to whoever generates the hashes. |
 | V6.1.3 | 2 | All authentication pathways documented | Met | `BasicAuth`, `JwtAuth` and `ClientCredentials` are the only authenticators, all in `docs/config.md`. |
 | V6.2.1 | 1 | Password length at least 8 | N/A | `BasicAuth` checks configured bcrypt hashes; there is no user store, registration, password change or recovery. Credential policy belongs to whoever generates the hashes. |
@@ -239,7 +239,7 @@ Not applicable: r7 is stateless: no sessions or session tokens. `BasicAuth` veri
 
 | ID | L | Requirement | Status | Evidence |
 |---|---|---|---|---|
-| V8.1.1 | 1 | Documented function- and data-level authorisation rules | Met | Route predicates and filters are the function-level rules, declared in `routes.yaml`, with first-match semantics specified in `docs/config.md` §3. Data-level rules are the upstream's. |
+| V8.1.1 | 1 | Documented function- and data-level authorisation rules | Met | Route predicates and filters are the function-level rules, declared in `routes.yaml`, with first-match semantics specified in `docs/config.md`. Data-level rules are the upstream's. |
 | V8.1.2 | 2 | Documented field-level rules | N/A | r7 does not inspect payloads. |
 | V8.2.1 | 1 | Function-level access needs explicit permission | Operator | A route is public unless the operator puts an authenticating or a `Require*` filter on it. The check then holds: ambiguous paths are refused, a fallback runs its own filters (scripts `fallback-chain`, `fallback-when-down`), and no match is 404 (`no-route`). |
 | V8.2.2 | 1 | Data-specific access (IDOR) | N/A | The upstream's. |
@@ -343,7 +343,7 @@ Not applicable: the requirements for clients and authorisation servers.
 
 | ID | L | Requirement | Status | Evidence |
 |---|---|---|---|---|
-| V13.1.1 | 2 | Communication needs documented | Partial | Upstreams are listed in `routes.yaml` and the ports in `server.yaml`/`docs/config.md`; no single page yet names every connection (data plane, management, upstreams, identity providers' keys, tailers' sinks). Gap 7. |
+| V13.1.1 | 2 | Communication needs documented | Partial | Upstreams are listed in `routes.yaml` and the ports in `server.yaml` (`docs/server.md`); no single page yet names every connection (data plane, management, upstreams, identity providers' keys, tailers' sinks). Gap 7. |
 | V13.2.1 | 2 | Backend communication authenticated | Accepted | r7's own credentials towards an upstream are fixed ones (`InjectBasicAuth`, or a header), which ASVS 5.0 does not accept here, and there are no client certificates. Accepted where the private network is the trust boundary (see Scope). For a client that logs in with Basic, `ClientCredentials` gives the upstream a token that expires in its place. |
 | V13.2.2 | 2 | Least-privilege accounts for backend communication | Operator | UID 65532 on a distroless image without a shell; journals are 0640 in a 0750 directory (`segment.rs`). |
 | V13.2.3 | 2 | No default credentials for backend services | Operator | r7 ships none, but it cannot tell whether an operator's `InjectBasicAuth` or header credential is a default one. |
@@ -397,7 +397,7 @@ Not applicable: the requirements for clients and authorisation servers.
 | V16.2.1 | 2 | Who/what/when/where metadata | Met | Every journaled exchange has its request id, the client's address and where it came from, the start lines, the status and the times (`journal.fbs`, `an_exchange_reads_back_as_it_was_journaled`). |
 | V16.2.2 | 2 | Synchronised time, UTC or explicit offset | Operator | Log lines are ISO-8601 in UTC, with milliseconds. The clock is the host's. |
 | V16.2.3 | 2 | Logs only to documented destinations | Partial | The journal goes to `work_dir` and the log to standard error. Gap 7. |
-| V16.2.4 | 2 | Logs readable by the log processor | Met | JSON lines and WARC, both documented (`docs/journaling.md`, `docs/warc.md`) and held to byte for byte (`compat/outputs`). |
+| V16.2.4 | 2 | Logs readable by the log processor | Met | JSON lines and WARC, both documented (`docs/journaling_reference.md`, `docs/warc.md`) and held to byte for byte (`compat/outputs`). |
 | V16.2.5 | 2 | Sensitive data logged by protection level | Met | V13.4.2 and V14.2.1. |
 | V16.3.1 | 2 | All authentication operations logged | Operator | The journal has them with who and the result, on routes that are journaled, or by an `on_response` rule on `Status`. |
 | V16.3.2 | 2 | Failed authorisation logged | Operator | As V16.3.1: `Require*` refusals are journaled with their status when route journaling or a matching `on_response` rule covers it. |
