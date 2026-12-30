@@ -1,11 +1,10 @@
 # Dockerfile.rust
 #
-# r7 in Rust, one program and one image: it runs the gateway, and `tail` as its argument runs the
+# r7, one program and one image: it runs the gateway, and `tail` as its argument runs the
 # tailer. And the builder for an r7 with plug-ins:
 #   docker build -f Dockerfile.rust .
 #   docker build -f Dockerfile.rust --target builder .
-# The image takes the place of the Java gateway's and the Java tailer's: the same ports, mounts,
-# user and variables. There is no reaper: the gateway deletes its own segments (storage.retention).
+# There is no reaper: the gateway deletes its own segments (storage.retention).
 # Builds from the sources alone, for the platform it runs on: a profile of the program at work goes
 # into the build, so cross-building needs a machine (or a slow emulation) of the other kind.
 
@@ -56,7 +55,7 @@ RUN mkdir -p /journals /checkpoints /warc /json /bodies && chown 65532:65532 /jo
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS r7
 USER 65532:65532
 # Settings are read from the working directory, where the docs mount them. A file that is named
-# (R7_ROUTES_CONFIG, R7_SERVER_CONFIG, TAILER_CONFIG) still wins.
+# (R7_ROUTES_CONFIG, R7_SERVER_CONFIG, R7_TAILER_CONFIG) still wins.
 WORKDIR /app/config
 COPY --from=build /app/r7 /app/r7
 # /journals:    written and deleted from by the gateway; mount it read-only for the tailer.

@@ -1,4 +1,4 @@
-//! `compat/journal`: what the Java tailer made of the golden journals, byte for byte.
+//! `compat/journal`: what the tailer makes of the golden journals, byte for byte.
 
 mod common;
 
@@ -41,7 +41,7 @@ fn same_lines(case: &Path, file: &str, actual: &str) {
 }
 
 #[test]
-fn the_golden_journals_read_as_the_java_tailer_read_them() {
+fn the_golden_journals_give_the_expected_lines() {
     for case in cases() {
         // Neither read nor written by the tailer, so that running the tests never changes them
         let checkpoints = TempDir::new(&format!("corpus-{}", case.file_name().unwrap().to_string_lossy()));

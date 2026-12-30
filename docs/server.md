@@ -169,7 +169,7 @@ The rest:
 | `work_dir` | `journals`, and `/journals` in the image | Where the journals are written. One directory for each gateway. `R7_JOURNAL_DIR` sets it too |
 | `retention` | Nothing is deleted | When journals are deleted, see [Clean up](journaling.md#4-retention) |
 | `retention.tailers` | none | The checkpoint directories of the tailers that must be done with a journal first |
-| `retention.min_age` | `1h` | How old a journal must be. Keep it above the tailer's `max_file_age` |
+| `retention.min_age` | `1h` | How old a journal must be, counted from its last entry |
 | `retention.ttl` | none | Deletes journals older than this, read or not |
 | `journal_security` | | What is recorded in plain text, see below |
 | `compression`, `compression_level` | `zstd`, `1` | See [Compression](performance_tuning.md#journal-compression-compression-and-compression_level) |

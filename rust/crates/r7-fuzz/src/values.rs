@@ -1,7 +1,6 @@
 //! The small parsers behind single values: what a proxy, a client or a config file writes, each held
 //! to something that is true of every answer it may give.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -21,7 +20,7 @@ pub fn values(data: &[u8]) {
         return;
     };
     if which % KINDS == 0 {
-        return properties(rest);
+        return checkpoints(rest);
     }
     let Ok(text) = std::str::from_utf8(rest) else {
         return;
@@ -38,12 +37,10 @@ pub fn values(data: &[u8]) {
 }
 
 /// What is read from a checkpoint file is written so that it reads the same.
-fn properties(bytes: &[u8]) {
-    use r7_journal::progress::{parse_properties, write_properties};
-    if let Ok(entries) = parse_properties(bytes) {
-        let written = write_properties("comment", &entries);
-        assert_eq!(parse_properties(&written).as_ref(), Ok(&entries), "{written:?}");
-        let _: BTreeMap<String, String> = entries;
+fn checkpoints(bytes: &[u8]) {
+    use r7_journal::progress::Checkpoints;
+    if let Ok(read) = Checkpoints::parse(bytes) {
+        assert_eq!(Checkpoints::parse(&read.to_json()).as_ref(), Ok(&read));
     }
 }
 

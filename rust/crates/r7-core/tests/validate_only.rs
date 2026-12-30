@@ -1,5 +1,5 @@
-//! `compat/config/gateway`: `r7 --validate-only` on every case, its exit status and output as
-//! Java's `ConfigCheck` gives them, the case directory written as `<case>`.
+//! `compat/config/gateway`: `r7 --validate-only` on every case, its exit status and output held to
+//! the expected ones, the case directory written as `<case>`.
 //! `R7_COMPAT_WRITE=1` writes what differs into the cases instead of failing.
 
 use std::collections::HashMap;
@@ -12,7 +12,7 @@ use serde_json::Value;
 /// is the engine's own wording.
 const INVALID_REGEX: &str = "is not a valid regular expression: ";
 const INVALID_YAML: &str = "invalid YAML: ";
-const R7_WORDED: [&str; 3] = ["levels deep", "a number longer than", "is a version r7 does not read"];
+const R7_WORDED: &str = "levels deep";
 
 fn comparable(text: &str) -> String {
     text.lines()
@@ -21,7 +21,7 @@ fn comparable(text: &str) -> String {
                 return line[..at + INVALID_REGEX.len()].to_owned();
             }
             match line.find(INVALID_YAML) {
-                Some(at) if !R7_WORDED.iter().any(|w| line.contains(w)) => line[..at + INVALID_YAML.len()].to_owned(),
+                Some(at) if !line.contains(R7_WORDED) => line[..at + INVALID_YAML.len()].to_owned(),
                 _ => line.to_owned(),
             }
         })
@@ -62,7 +62,7 @@ fn root() -> PathBuf {
 }
 
 #[test]
-fn validate_only_says_what_java_says() {
+fn validate_only_says_what_is_expected() {
     let json: Value = serde_json::from_str(&std::fs::read_to_string(root().join("environment.json")).unwrap()).unwrap();
     let base: HashMap<String, String> = json
         .as_object()

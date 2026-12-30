@@ -1,5 +1,5 @@
 //! `compat/vectors/yaml-binding.json`: every kind of setting r7 has, bound from the same YAML
-//! values as the Java loader binds them, to the same value or the same error line.
+//! values, to the expected value or error line.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -53,7 +53,7 @@ fn inner(value: &Inner) -> Value {
     json!({ "name": value.name, "count": value.count })
 }
 
-/// The value bound from `v: <yaml>`, or the error lines as Java prints them.
+/// The value bound from `v: <yaml>`, or the error lines.
 fn bound<T: DeserializeOwned>(yaml: &str) -> Result<T, String> {
     let text = format!("v: {yaml}\n");
     let document = parse(&text).map_err(|p| format!("{p:?}"))?;

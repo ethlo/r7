@@ -1,6 +1,5 @@
-//! Building routes from `routes.yaml`, as Java's `ConfigurationManager` does: the checks across
-//! routes, the upstream each inherits, the filters and conditions, and the journal policy, with
-//! the same refusals in the same order.
+//! Building routes from `routes.yaml`: the checks across routes, the upstream each inherits, the
+//! filters and conditions, and the journal policy.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -62,7 +61,7 @@ pub struct JournalPolicy {
     pub response: JournalLevel,
     pub request_truncate_at: Option<u64>,
     pub response_truncate_at: Option<u64>,
-    /// Shared with every route that inherits them, as Java shares the compiled rules.
+    /// Shared with every route that inherits them.
     pub on_request: Vec<Arc<JournalRule>>,
     pub on_response: Vec<Arc<JournalRule>>,
 }
@@ -124,7 +123,7 @@ impl fmt::Debug for BuiltRoute {
 }
 
 /// Reads `routes.yaml` (its `text`, from `file`) to its definitions and the document they
-/// were read from, as Java's `loadRoutes` does.
+/// were read from.
 pub fn load(file: &Path, text: &str, env: Environment) -> Result<(RoutesDefinition, Document), ConfigError> {
     let mut document = parse(text).map_err(|p| ConfigError::new(vec![p]).in_file(file, |_| None))?;
     interpolate_document(&mut document, env).map_err(|e| {
@@ -149,13 +148,12 @@ pub fn load(file: &Path, text: &str, env: Environment) -> Result<(RoutesDefiniti
     Ok((definition, document))
 }
 
-/// Reads, validates and builds `routes.yaml`, as Java's `buildFrom` does: the snapshot, or
-/// every problem at its line.
+/// Reads, validates and builds `routes.yaml`: the snapshot, or every problem at its line.
 pub fn build_from(file: &Path, text: &str, env: Environment) -> Result<Snapshot, ConfigError> {
     let (definition, document) = load(file, text, env)?;
     let source = Source::new(&document);
     let in_file = |e: ConfigError| e.in_file(file, |path| source.position(path));
-    // Java validates what was read before `build` looks for routes, so an empty `routes` with a
+    // What was read is validated before `build` looks for routes, so an empty `routes` with a
     // bad root setting reports the setting
     let mut problems = Vec::new();
     definition.validate(&mut Validation::new(&mut problems));
@@ -163,8 +161,8 @@ pub fn build_from(file: &Path, text: &str, env: Environment) -> Result<Snapshot,
     build(&definition, Some(sha256_hex(text.as_bytes()))).map_err(in_file)
 }
 
-/// The lowercase hex SHA-256 of the file's bytes as read, before `${...}` is filled in: Java's
-/// source digest, which identifies the loaded configuration.
+/// The lowercase hex SHA-256 of the file's bytes as read, before `${...}` is filled in: it
+/// identifies the loaded configuration.
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
     sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
@@ -868,8 +866,7 @@ routes:
     }
 
     #[test]
-    fn the_source_digest_is_java_s() {
-        // HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest("abc".getBytes()))
+    fn the_source_digest_is_of_the_bytes_as_read() {
         assert_eq!(
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

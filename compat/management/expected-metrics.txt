@@ -237,18 +237,6 @@ r7_component_value{route="shared-a",component="CircuitBreaker",position="4",name
 r7_component_value{route="shared-a",component="CircuitBreaker",position="4",name="rejected_requests"} 1
 r7_component_value{route="proxied",component="CircuitBreaker",position="3",name="consecutive_failures"} 0
 r7_component_value{route="proxied",component="CircuitBreaker",position="3",name="rejected_requests"} 0
-# HELP r7_jvm_heap_used_bytes Heap in use.
-# TYPE r7_jvm_heap_used_bytes gauge
-r7_jvm_heap_used_bytes <number>
-# HELP r7_jvm_heap_max_bytes The heap's limit.
-# TYPE r7_jvm_heap_max_bytes gauge
-r7_jvm_heap_max_bytes <number>
-# HELP r7_jvm_direct_used_bytes Direct buffer memory in use.
-# TYPE r7_jvm_direct_used_bytes gauge
-r7_jvm_direct_used_bytes <number>
-# HELP r7_jvm_gc_seconds_total Time spent in garbage collection.
-# TYPE r7_jvm_gc_seconds_total counter
-r7_jvm_gc_seconds_total <number>
 # HELP r7_process_open_fds Open file descriptors.
 # TYPE r7_process_open_fds gauge
 r7_process_open_fds <number>

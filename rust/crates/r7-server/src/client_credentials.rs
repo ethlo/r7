@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::{Semaphore, watch};
 
-use crate::basic_auth::java_base64_decode;
+use crate::basic_auth::decode_base64;
 use crate::jwt::{Claims, KeySource, Refusal, Verifier};
 
 pub const IDENTITY_SCHEME: &str = "client_credentials";
@@ -173,7 +173,7 @@ impl ClientCredentials {
         let Some(scheme) = header.get(..BASIC.len()).filter(|s| s.eq_ignore_ascii_case(BASIC)) else {
             return Verdict::Unauthorized;
         };
-        let encoded = header[scheme.len()..].trim_matches(|c: char| c <= ' ');
+        let encoded = header[scheme.len()..].trim_ascii();
         if encoded.is_empty() {
             return Verdict::Unauthorized;
         }
@@ -209,7 +209,7 @@ impl ClientCredentials {
 
 /// The client id and secret in a Basic credential, both present and not empty.
 fn credentials(encoded: &str) -> Option<(String, String)> {
-    let decoded = java_base64_decode(encoded)?;
+    let decoded = decode_base64(encoded)?;
     let decoded = String::from_utf8_lossy(&decoded);
     let (id, secret) = decoded.split_once(':')?;
     if id.is_empty() || secret.is_empty() {
