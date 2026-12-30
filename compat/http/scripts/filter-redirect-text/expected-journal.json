@@ -12,8 +12,8 @@
     "path" : "/f/renamed",
     "protocol" : "HTTP/1.1",
     "headers" : {
-      "Host" : [ "api.example.com" ],
-      "Connection" : [ "close" ]
+      "host" : [ "api.example.com" ],
+      "connection" : [ "close" ]
     },
     "header_bytes" : 69,
     "body_bytes" : 0
@@ -24,8 +24,8 @@
     "status" : 302,
     "reason" : "Found",
     "headers" : {
-      "Location" : [ "fp:1sNUEhHidYc" ],
-      "X-Content-Type-Options" : [ "nosniff" ]
+      "location" : [ "fp:H8527t6ay-Y" ],
+      "x-content-type-options" : [ "nosniff" ]
     },
     "header_bytes" : 69,
     "body_bytes" : 0
