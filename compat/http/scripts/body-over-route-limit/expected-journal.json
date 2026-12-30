@@ -31,8 +31,8 @@
     "header_bytes" : 90,
     "body_bytes" : 17,
     "body_truncated" : true,
-    "body" : "UA==",
-    "checksum" : "crc32c:03588982"
+    "body" : "Qw==",
+    "checksum" : "crc32c:0056bd19"
   },
   "attributes" : {
     "gateway.shortcircuit.name" : [ "RequestSizeLimit" ]
