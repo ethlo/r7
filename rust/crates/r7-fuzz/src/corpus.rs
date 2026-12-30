@@ -140,41 +140,17 @@ fn managed() -> Vec<Vec<u8>> {
     out
 }
 
-/// The strings under `key`, however deep, in a file of compat/vectors.
-fn vectors(file: &str, key: &str) -> Vec<String> {
-    fn collect(value: &serde_json::Value, key: &str, out: &mut Vec<String>) {
-        match value {
-            serde_json::Value::Object(fields) => {
-                for (name, value) in fields {
-                    match value.as_str() {
-                        Some(text) if name == key => out.push(text.to_owned()),
-                        _ => collect(value, key, out),
-                    }
-                }
-            }
-            serde_json::Value::Array(all) => all.iter().for_each(|value| collect(value, key, out)),
-            _ => {}
-        }
-    }
-    let text = std::fs::read(compat().join("vectors").join(file)).expect("vectors");
-    let mut out = Vec::new();
-    collect(&serde_json::from_slice(&text).expect("JSON"), key, &mut out);
-    out
-}
-
 fn regexes() -> Vec<Vec<u8>> {
     let written = [
         "^/f/old/(?<id>\\d+)/(.*)\n/f/old/12/x",
         "(a+)+$\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!",
         "(?=(a+))\\1b\naaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "[^\\W\\d_-]+|[[:alpha:]&&[^\\s]]*\nab 12-_\u{e9}",
+        "(?ix) \\p{L}{2,3}+ [a#\\D] # c\nab 12-_\u{e9}",
+        "(?<!a)(?>b|\\S)\\b\\k<x>?(?P<x>\\K\\G)\nab 12-_\u{e9}",
+        "(?<x>a\\g<x>?b)(?(1)c|[]\\w])$\naabbc",
     ];
-    let vectors = vectors("regexes.json", "pattern")
-        .into_iter()
-        .map(|p| p + "\nab 12-_\u{e9}");
-    vectors
-        .chain(written.map(str::to_owned))
-        .map(String::into_bytes)
-        .collect()
+    written.map(|seed| seed.as_bytes().to_vec()).into()
 }
 
 fn values() -> Vec<Vec<u8>> {
