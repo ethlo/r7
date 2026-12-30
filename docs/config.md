@@ -191,7 +191,7 @@ A filter that answers the request itself, such as a failed `Require*` or a `Retu
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `strategy` | Enum | `ROUND_ROBIN` | How requests are spread across the available targets. `ROUND_ROBIN` is currently the only strategy: each request starts at the next target in turn, passing over targets that are down or whose connection pool is full. |
+| `strategy` | Enum | `ROUND_ROBIN` | How requests are spread across the available targets. `ROUND_ROBIN` is currently the only strategy: each request starts at the next target in turn, passing over targets that are down. |
 | `targets` | List | Required, at some level | A list of downstream nodes (`url`) capable of handling the request. Inherited from the group or the root when the route does not name it. |
 | `health_check` | Object | None | Active background health monitoring. |
 | `timeouts` | Object | None | Networking timeouts for this upstream. |

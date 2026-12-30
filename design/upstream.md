@@ -1,90 +1,95 @@
-# The upstream client: `r7-upstream`
+# The upstream client
 
-**Status:** current. This describes how r7 talks to upstreams today. How it came to be, with
-the measurements behind each choice, is in [`history/upstream-client.md`](history/upstream-client.md).
-Operator-facing settings are in `docs/config.md` ("Proxy Client").
+**Status:** current. The settings are in `docs/config.md` ("Proxy Client" and "Upstream
+Configuration"). The code is `rust/crates/r7-server/src/upstream.rs` and the relay in
+`pipeline.rs`.
 
 ## Shape
 
-r7 proxies through one client of its own, `r7-upstream` (package `com.ethlo.r7.upstream`). It
-depends on `r7-api` and `r7-server` and names no server type. Every server uses it:
+hyper reads and writes HTTP/1.1 on the connection. r7 decides everything around it: which target,
+which connection, what the request head says, what of the response head goes on, how long to wait and
+when to try again.
 
-```
-r7-api ← r7-core ← r7-server ← r7-upstream ← r7-server-blocking ← r7-helidon, r7-servlet
-```
+A request stays on the thread that accepted it. Each worker has a single-threaded tokio runtime, and
+each target has a pool of idle connections per worker, because a connection's own task runs on the
+worker that opened it. Nothing crosses threads on the way to an upstream and back.
 
-The upstream exchange is **blocking, on a virtual thread**, with plain `java.net.Socket` I/O.
-On Níma one virtual thread owns the whole request, client side and upstream side, so nothing
-crosses threads. A non-blocking client was measured against this and lost on handoffs, not on
-work (see the history).
+What a target shares between the workers is its limit: a semaphore with
+`max_connections_per_target` slots, and a count of the requests waiting for one.
 
-It has two layers:
+## One exchange
 
-- **Codec (`Http1`)** does no I/O. It encodes the upstream request head, decides framing,
-  parses and validates the upstream response head, and decodes chunked bodies. Request
-  smuggling and response splitting are decided here, so this is the one place they are
-  handled, and it is tested in isolation (`Http1Test`).
-- **Transport (`HttpUpstream`, `UpstreamRelay`, `Tunnel`)** covers targets, the per-target
-  connection pool, sockets and timeouts, and the loop that drives the codec between the
-  upstream socket and the server's streams.
+1. **Target.** Those that are up take requests in turn. With none up, a route with a `fallback`
+   uses it, and any other answers `503`.
+2. **Slot.** One request is one connection. When all are taken, at most `max_queue_size` requests
+   wait; the next one is answered `503`.
+3. **Connection.** The most recently used idle one that is younger than `ttl`, else a new one. One
+   timer for each pool closes the others as they expire, so a quiet target is not left with sockets
+   that the upstream has given up on.
+4. **Head.** r7 writes `Host`, the forwarding headers and the framing itself, and never passes on the
+   client's. A request that cannot be written as HTTP/1.1 is answered `400`.
+5. **Body.** It is relayed as it arrives, counted against the route's limit and journaled on the way.
+   It is never collected first.
+6. **Response.** The head is checked and cleaned (below), then the body is relayed as it arrives. The
+   connection goes back to its pool once the body has all been read. If the client leaves first, it
+   is closed.
 
-## The contract with a server
+## Rules it keeps
 
-A server's exchange implements `ProxiedExchange`: the request as the pipeline leaves it
-(sanitised and filtered), the client-side body streams, the client response, and per-block
-callbacks for counting, limits and journal tees. `UpstreamRelay.relay` runs the whole exchange
-on the calling thread. The relay does not know journaling exists. The server's exchange is the
-`ProxiedExchange` itself, not an adapter around it, so there is one object per request.
+**The upstream's framing is not trusted.** hyper refuses what is not HTTP. On top of that, r7 answers
+`502` to conflicting `Content-Length` values, to any transfer coding but one `chunked`, and to a
+control character in a header. A coding r7 would strip without undoing it, such as `gzip`, must not
+reach the client as plain bytes. A response head may be 64 KB and 200 lines, whatever the client's
+own limit is.
 
-`ProxyFailure` carries the status the client gets (502, 503, 504 or 413). The server answers
-with it unless its response has already started, so error bodies are the same on every server.
-When an upstream body fails part-way, the server aborts the client connection
-(`abortResponse()`), so that a truncated body is never terminated as if it were complete.
+**Hop-by-hop headers stop here**, and so does every header the upstream's `Connection` names.
+Trailers are not relayed.
 
-## Rules the client keeps
+**A body that breaks off stays broken.** If the upstream fails after its head, the client's connection
+is closed. A chunked body from the client that ends too early never reaches the upstream as a complete
+one. Neither side can take half a body for a whole.
 
-- **Strict response framing.** Conflicting or repeated `Content-Length`, non-numeric or signed
-  lengths and chunk sizes, whitespace before a header colon, folded headers, and transfer
-  codings other than `chunked` are answered 502, and the connection is never pooled. Response
-  heads are bounded at 64 KB and 200 lines, independently of the client-facing
-  `max_header_size`.
-- **`Connection` is tokenised.** `close` is found in any position, the headers it nominates are
-  stripped, and an HTTP/1.0 response without `keep-alive` is not pooled.
-- **Retries never repeat work.** A connect failure moves on to the next target, once per
-  target. A failure on a reused connection is retried only when the request was not fully
-  written or its method is idempotent (RFC 9110 §9.2.2).
-- **An early upstream answer is kept.** If writing the request body fails, the relay tries to
-  read a response before giving up, so an upstream's 413 is not turned into a 502.
-- **Bounded waiting.** Per target, `max_connections_per_target` requests are in flight and
-  `max_queue_size` wait; past that the answer is 503. `max_request_time` bounds the exchange
-  up to the response head, pool wait included, enforced by one sweeper thread that closes
-  overdue connections; the response body is bounded only by the read timeout. An idle pooled
-  connection is closed once it has waited for `ttl`.
-- **https upstreams** use `SSLSocket` from the JVM's default `SSLContext`, with SNI, and
-  verify the certificate chain and the host name.
-- **HTTP/2 to HTTP/1.1.** The client side can be h2c (`http.enable_http2`, off by default);
-  the upstream hop is always HTTP/1.1. For requests that did not arrive over HTTP/1.x, the
-  relay refuses with 400 what HTTP/2 can carry and HTTP/1.1 cannot: a body whose length
-  differs from its `Content-Length`, a header name that is not a token, and a control
-  character in a value or target.
-- **WebSocket.** A 101 from the upstream, for a request that asked to upgrade, turns the
-  connection into a `Tunnel` that copies bytes both ways until either side closes. It no longer
-  counts against `max_request_time` or the pool. A 101 nobody asked for, or to
-  another protocol, is refused with 502. An upgrade that was answered otherwise closes its
-  upstream connection. On
-  Níma, `WebSocketUpgrader` takes the handshake before routing.
+**A request is never done twice.** Two failures are tried again:
 
-The conformance kits hold every server to the same behaviour: `UpstreamConformanceKit`
-(a scripted, misbehaving upstream, checking that the next request on the route is unaffected),
-`GatewaySecurityKit`, `WebSocketKit` and `StaticContentKit`, all in the `r7-server` test jar.
+- A target that refuses the connection, or does not accept it in time, was never asked. The next one
+  is, until each has had its turn.
+- A pooled connection may have been closed by the upstream just before the request reached it. It is
+  tried once more on a new connection, but only if hyper still has the whole request, or if the
+  request has no body and its method is idempotent (RFC 9110 §9.2.2).
 
-## On Níma specifically
+A wait that ran out is answered `504`, and anything else that fails `502`.
 
-- **Request-head timeout.** Níma has none of its own. `HeadTimeouts` enforces
-  `request_parse_timeout` on both listeners.
-- **Header and body limits** are checked by `BlockingGateway` itself (431 and 413), since a
-  server's own limits need not match `server.yaml`.
-- **I/O pollers.** `R7Helidon.main` sets `jdk.pollerMode=1` (platform-thread pollers), or the
-  mode in `R7_POLLER_MODE`, unless the property is already set. With virtual-thread or
-  per-carrier pollers, new connections starved for seconds at saturation. See
-  [`docs/performance_tuning.md`](../docs/performance_tuning.md#latency-at-saturation-the-jdks-io-pollers).
+**Waiting is bounded.** `max_request_time` covers the time up to the response head: the slot, the
+connection, the retries and the client's body. The `read` timeout covers each silence of the upstream
+after the request is sent. It does not run while the client is still sending, or while the client is
+slow to read, because neither is the upstream's fault. The response body has no limit in total. A
+long download is not an error.
+
+**`https` is verified**, chain and host name, by rustls. The authorities are Mozilla's, built into the
+program, or those that `SSL_CERT_FILE` and `SSL_CERT_DIR` name in their place. There is no setting
+that turns it off.
+
+**A failure is told once, and to the right side.** The client hears a status and a general text. The
+log has the request's id, the target and the cause, at most one line a second for each target.
+
+## WebSocket
+
+A `101` is relayed only to a client that asked for that protocol; otherwise it is a `502`. After it,
+r7 copies bytes both ways until either side ends or nothing has moved for `idle_timeout`. The tunnel
+keeps both its places while it is open, at the upstream and among the client connections, so tunnels
+cannot outgrow the limits. The request timeouts no longer apply.
+
+An upstream that refuses the upgrade answers like any other, but its connection is not reused. It may
+still read what follows as the other protocol.
+
+## Health checks
+
+With a `health_check`, each target is asked for its `path` every `interval`. A `200` within two
+seconds counts as a success. `rise` successes in a row put a target in, and `fall` failures take it
+out and close its idle connections. How ordinary requests fare does not count. A route that should
+react to that has the `CircuitBreaker` filter.
+
+## What it does not do
+
+HTTP/2, client certificates, and any balancing but taking turns. See
+[`limitations.md`](limitations.md).
