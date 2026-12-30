@@ -2083,7 +2083,7 @@ lets one request through to see if it works:</p>
 <p>A <code>5xx</code>, a timeout and a broken connection are failures. It goes on a route, not on a group or the whole file.</p>
 <h3 id="returnresponse">ReturnResponse and SetStatus</h3>
 <p><code>ReturnResponse</code> answers without asking your service: <code>ReturnResponse: { status: 200, body: "ok" }</code>. The content
-type is plain text. Use <code>SetResponseHeader</code> to change it.</p>
+type is plain text. Use <code>content_type</code> to change it.</p>
 <p><code>SetStatus</code> replaces the status your service answered with: <code>SetStatus: { status: 202 }</code>.</p>
 <h3 id="staticcontent">StaticContent</h3>
 <p>Serves files from disk:</p>

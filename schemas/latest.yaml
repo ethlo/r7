@@ -464,7 +464,7 @@ $defs:
             reject_status_code:
               anyOf:
               - type: integer
-                minimum: 100
+                minimum: 200
                 maximum: 599
               - type: string
                 pattern: "^\\$\\{.*\\}$"
@@ -491,7 +491,7 @@ $defs:
             reject_status_code:
               anyOf:
               - type: integer
-                minimum: 100
+                minimum: 200
                 maximum: 599
               - type: string
                 pattern: "^\\$\\{.*\\}$"
@@ -520,7 +520,7 @@ $defs:
             reject_status_code:
               anyOf:
               - type: integer
-                minimum: 100
+                minimum: 200
                 maximum: 599
               - type: string
                 pattern: "^\\$\\{.*\\}$"
@@ -549,7 +549,7 @@ $defs:
             reject_status_code:
               anyOf:
               - type: integer
-                minimum: 100
+                minimum: 200
                 maximum: 599
               - type: string
                 pattern: "^\\$\\{.*\\}$"
@@ -575,7 +575,7 @@ $defs:
             reject_status_code:
               anyOf:
               - type: integer
-                minimum: 100
+                minimum: 200
                 maximum: 599
               - type: string
                 pattern: "^\\$\\{.*\\}$"
@@ -599,7 +599,7 @@ $defs:
             reject_status_code:
               anyOf:
               - type: integer
-                minimum: 100
+                minimum: 200
                 maximum: 599
               - type: string
                 pattern: "^\\$\\{.*\\}$"
@@ -627,7 +627,7 @@ $defs:
             status:
               anyOf:
               - type: integer
-                minimum: 100
+                minimum: 200
                 maximum: 599
               - type: string
                 pattern: "^\\$\\{.*\\}$"
@@ -799,7 +799,7 @@ $defs:
             status:
               anyOf:
               - type: integer
-                minimum: 100
+                minimum: 200
                 maximum: 599
               - type: string
                 pattern: "^\\$\\{.*\\}$"
