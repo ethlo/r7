@@ -241,7 +241,7 @@ fn a_sequence_that_goes_back_ends_the_segment_which_is_kept_and_not_read_again()
         );
     }
     let saved = Checkpoints::read(&dir).expect("valid");
-    assert_eq!(saved.shards[&0].segments[&1], Progress::Undelivered, "held back");
+    assert_eq!(saved.shards[&0].segments[&1], Progress::Undelivered {}, "held back");
 
     // It holds the shard's next segment up no longer than it takes to say so
     let journal = journal(&dir, 0);
@@ -263,7 +263,7 @@ fn a_segment_recovery_cut_short_of_readable_entries_is_never_finished() {
     assert_eq!(told.borrow().delivered(), ["req-0", "req-1", "req-2"]);
     assert!(told.borrow().integrity.is_empty(), "nothing the tailer reads is wrong");
     let saved = Checkpoints::read(&dir).expect("valid");
-    assert_eq!(saved.shards[&0].segments[&1], Progress::Undelivered);
+    assert_eq!(saved.shards[&0].segments[&1], Progress::Undelivered {});
     assert!(one_tick(&dir).borrow().delivered().is_empty());
 }
 
