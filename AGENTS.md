@@ -85,7 +85,7 @@ review the diff as part of the change: it is the user-visible part of it.
 Design notes are in `design/`; start at `design/README.md`. Documents directly in `design/` are
 kept current, `design/plans/` is unbuilt work, and `design/history/` is the record of how things
 got here: read it for the why, but never as a description of the current code (much of it
-describes the Java implementation). `design/limitations.md` lists known limitations; update it
+describes the Java gateway that came before). `design/limitations.md` lists known limitations; update it
 when you add or remove one.
 
 ## Crate layout and dependency direction
