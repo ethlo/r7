@@ -113,7 +113,11 @@ fn is_blank(path: &Path) -> bool {
         return false;
     }
     File::open(path)
-        .and_then(|file| all_zero(&file, 0, file.metadata()?.len()))
+        .and_then(|file| {
+            let size = file.metadata()?.len();
+            // The preamble first: what is after the last entry is long, and read from its end
+            Ok(all_zero(&file, 0, size.min(PREAMBLE_SIZE))? && all_zero(&file, 0, size)?)
+        })
         .unwrap_or(true)
 }
 
