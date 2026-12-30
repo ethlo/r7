@@ -5,7 +5,7 @@ record and find an exchange is in [Journaling](journaling.md).
 
 ## `tailer.yaml` { #tailer }
 
-The tailer reads `tailer.yaml` from `/app/config`, or the file named in the `TAILER_CONFIG` environment
+The tailer reads `tailer.yaml` from the directory it starts in, `/app/config` in the image, or the file named in the `TAILER_CONFIG` environment
 variable. Without one it uses the defaults below. Sizes take `kb`, `mb` and `gb`, and times take `ms`,
 `s`, `m`, `h` and `d`. `${VAR:default}` works as in `routes.yaml`.
 
@@ -142,7 +142,7 @@ The exchange:
 | `remote_address_source` | string | Where the address came from: `SOCKET`, `X_FORWARDED_FOR`, `X_REAL_IP`, or `UNKNOWN` when a [trusted proxy](config.md#limits-configuration-limits) sent one r7 can't read |
 | `identity` | object | Who the caller is, see below |
 | `client_request` | object | The request from the client |
-| `upstream_request` | object | The request r7 sent to your service, if it sent one |
+| `upstream_request` | object | The request r7 made for your service, if there was one to ask. If no connection could be made, it was never sent |
 | `upstream_response` | object | What your service answered. If it never answered, this has no `status`, and the `502`, `503` or `504` in `client_response` is r7's own |
 | `client_response` | object | The response to the client |
 | `attributes` | object of string lists | What else r7 noted, such as the journal rule that applied (`gateway.journal.rule`), the fallback used (`gateway.fallback.id`) or why no route was chosen (`gateway.unrouted.reason`) |

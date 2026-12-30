@@ -177,7 +177,8 @@ docker compose logs --no-log-prefix r7-tailer \
 ```
 
 `warc` is where the full exchange is. Copy the archive out, and cut out those bytes. `tail` counts from
-1, so add one to the offset:
+1, so add one to the offset. For an exchange from the last 15 minutes, the file name may still have
+`.open` at the end, so add that too:
 
 ```bash
 docker compose cp r7-tailer:/warc ./warc
@@ -204,8 +205,8 @@ content-length: 37
 {"error":"quantity must be a number"}
 ```
 
-A file that is still being written has `.open` at the end of its name. It is finished after 15 minutes at
-the latest.
+If a body is missing and the header says `WARC-Type: revisit`, r7 has stored the same body before.
+[Finding the body](warc.md#where-the-body-is) says where to look.
 
 **Give clients an id to quote.** Add the [`AddCorrelationId`](config.md#addcorrelationid) filter, and
 every response has an `x-correlation-id` header with the `request_id` in it.
@@ -253,7 +254,9 @@ tailer never deletes what it writes, so set the lifetime where you store it.
 ## Clean up, and plan for a full disk { #4-retention }
 
 With `tailers` set, as [above](#turn-it-on), the gateway deletes a journal when it is an hour old and
-the tailer is done with it. If the tailer stops, the journals wait for it.
+the tailer is done with it. If the tailer stops, the journals wait for it. If you raise the tailer's
+`max_file_age` above 15 minutes, keep `storage.retention.min_age` well above it, or a power loss can take both
+the journal and the copy.
 
 That means the disk can fill up, and then **r7 answers `500` or `503` on the routes it
 records, rather than let traffic through without a record**. So:
