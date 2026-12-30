@@ -2499,136 +2499,136 @@
     "error" : "t.yaml:1:1: v: expected a mapping, got false\nt.yaml: 1 error"
   }, {
     "yaml" : "'true'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'true'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "TRUE",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'TRUE'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "yes",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'yes'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "on",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'on'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "1",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 1\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "0",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 0\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "-1",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number -1\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "'1'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '1'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "' 1'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got ' 1'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "1.0",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '1.0'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "1.5",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '1.5'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "-1.5",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '-1.5'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "1e3",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '1e3'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : ".inf",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '.inf'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : ".nan",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '.nan'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "2147483647",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 2147483647\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "2147483648",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 2147483648\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "9223372036854775808",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 9223372036854775808\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "''",
-    "error" : "t.yaml:1:1: v: expected a mapping, got ''\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "' '",
-    "error" : "t.yaml:1:1: v: expected a mapping, got ' '\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "null",
     "value" : null
   }, {
     "yaml" : "~",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '~'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "",
     "value" : null
   }, {
     "yaml" : "abc",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'abc'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "'a b'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'a b'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "5s",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '5s'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "'5s'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '5s'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "5",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 5\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "1500ms",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '1500ms'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "8kb",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '8kb'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "8KB",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '8KB'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "8192",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 8192\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "none",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'none'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "NONE",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'NONE'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "None",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'None'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "metadata",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'metadata'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "full",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'full'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "round_robin",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'round_robin'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "ROUND_ROBIN",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'ROUND_ROBIN'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "random",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'random'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "200",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 200\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "'404'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '404'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "99",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 99\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "600",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 600\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "[]",
     "error" : "t.yaml:1:1: v: expected a mapping, got a list\nt.yaml: 1 error"
@@ -2666,16 +2666,16 @@
     "error" : "t.yaml:1:1: v: expected a mapping, got a list\nt.yaml: 1 error"
   }, {
     "yaml" : "' FULL '",
-    "error" : "t.yaml:1:1: v: expected a mapping, got ' FULL '\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "' metadata '",
-    "error" : "t.yaml:1:1: v: expected a mapping, got ' metadata '\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "'falſe'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'falſe'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "'TRUE '",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'TRUE '\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   } ],
   "Mapping" : [ {
     "yaml" : "true",
@@ -2685,136 +2685,136 @@
     "error" : "t.yaml:1:1: v: expected a mapping, got false\nt.yaml: 1 error"
   }, {
     "yaml" : "'true'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'true'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "TRUE",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'TRUE'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "yes",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'yes'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "on",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'on'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "1",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 1\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "0",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 0\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "-1",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number -1\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "'1'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '1'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "' 1'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got ' 1'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "1.0",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '1.0'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "1.5",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '1.5'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "-1.5",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '-1.5'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "1e3",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '1e3'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : ".inf",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '.inf'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : ".nan",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '.nan'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "2147483647",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 2147483647\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "2147483648",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 2147483648\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "9223372036854775808",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 9223372036854775808\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "''",
-    "error" : "t.yaml:1:1: v: expected a mapping, got ''\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "' '",
-    "error" : "t.yaml:1:1: v: expected a mapping, got ' '\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "null",
     "value" : null
   }, {
     "yaml" : "~",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '~'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "",
     "value" : null
   }, {
     "yaml" : "abc",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'abc'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "'a b'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'a b'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "5s",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '5s'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "'5s'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '5s'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "5",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 5\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "1500ms",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '1500ms'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "8kb",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '8kb'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "8KB",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '8KB'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "8192",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 8192\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "none",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'none'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "NONE",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'NONE'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "None",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'None'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "metadata",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'metadata'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "full",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'full'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "round_robin",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'round_robin'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "ROUND_ROBIN",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'ROUND_ROBIN'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "random",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'random'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "200",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 200\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "'404'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '404'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "99",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 99\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "600",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 600\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "[]",
     "error" : "t.yaml:1:1: v: expected a mapping, got a list\nt.yaml: 1 error"
@@ -2850,16 +2850,16 @@
     "error" : "t.yaml:1:1: v: expected a mapping, got a list\nt.yaml: 1 error"
   }, {
     "yaml" : "' FULL '",
-    "error" : "t.yaml:1:1: v: expected a mapping, got ' FULL '\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "' metadata '",
-    "error" : "t.yaml:1:1: v: expected a mapping, got ' metadata '\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "'falſe'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'falſe'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "'TRUE '",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'TRUE '\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   } ],
   "List<Mapping>" : [ {
     "yaml" : "true",
@@ -2869,145 +2869,145 @@
     "error" : "t.yaml:1:1: v: expected a mapping, got false\nt.yaml: 1 error"
   }, {
     "yaml" : "'true'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'true'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "TRUE",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'TRUE'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "yes",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'yes'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "on",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'on'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "1",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 1\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "0",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 0\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "-1",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number -1\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "'1'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '1'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "' 1'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got ' 1'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "1.0",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '1.0'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "1.5",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '1.5'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "-1.5",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '-1.5'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "1e3",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '1e3'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : ".inf",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '.inf'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : ".nan",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '.nan'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "2147483647",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 2147483647\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "2147483648",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 2147483648\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "9223372036854775808",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 9223372036854775808\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "''",
-    "error" : "t.yaml:1:1: v: expected a mapping, got ''\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "' '",
-    "error" : "t.yaml:1:1: v: expected a mapping, got ' '\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "null",
     "value" : null
   }, {
     "yaml" : "~",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '~'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "",
     "value" : null
   }, {
     "yaml" : "abc",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'abc'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "'a b'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'a b'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "5s",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '5s'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "'5s'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '5s'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "5",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 5\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "1500ms",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '1500ms'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "8kb",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '8kb'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "8KB",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '8KB'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "8192",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 8192\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "none",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'none'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "NONE",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'NONE'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "None",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'None'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "metadata",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'metadata'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "full",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'full'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "round_robin",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'round_robin'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "ROUND_ROBIN",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'ROUND_ROBIN'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "random",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'random'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "200",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 200\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "'404'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got '404'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "99",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 99\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "600",
-    "error" : "t.yaml:1:1: v: expected a mapping, got the number 600\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "[]",
     "value" : [ ]
   }, {
     "yaml" : "[a, b]",
-    "error" : "t.yaml:1:5: v[0]: expected a mapping, got 'a'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:5: v[0]: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "[1, '2', x]",
-    "error" : "t.yaml:1:5: v[0]: expected a mapping, got the number 1\nt.yaml: 1 error"
+    "error" : "t.yaml:1:5: v[0]: expected a mapping, got a number\nt.yaml: 1 error"
   }, {
     "yaml" : "{}",
     "value" : [ {
@@ -3040,15 +3040,15 @@
     } ]
   }, {
     "yaml" : "' FULL '",
-    "error" : "t.yaml:1:1: v: expected a mapping, got ' FULL '\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "' metadata '",
-    "error" : "t.yaml:1:1: v: expected a mapping, got ' metadata '\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "'falſe'",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'falſe'\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   }, {
     "yaml" : "'TRUE '",
-    "error" : "t.yaml:1:1: v: expected a mapping, got 'TRUE '\nt.yaml: 1 error"
+    "error" : "t.yaml:1:1: v: expected a mapping, got text\nt.yaml: 1 error"
   } ]
 }

@@ -76,7 +76,7 @@ fn every_routes_file_of_the_corpus_reads() {
             let to_be_refused = std::fs::read_to_string(case.join("expected.json")).is_ok_and(|e| {
                 e.contains("invalid YAML")
                     || e.contains("is an alias")
-                    || e.contains("is a YAML tag")
+                    || e.contains("a YAML tag")
                     || e.contains("second YAML document")
             });
             if parse(&text).is_err() != to_be_refused {

@@ -1100,11 +1100,14 @@ async fn fetch_following(url: &str) -> Result<String, String> {
 /// redirect, since one could lead off the host in cleartext.
 fn resolve(current: &str, location: &str, secure: bool) -> Result<String, String> {
     if !secure {
-        return Err(format!("redirect to {location} from a plain http key URL not followed"));
+        return Err(format!(
+            "redirect to {} from a plain http key URL not followed",
+            r7_core::uri::redacted(location)
+        ));
     }
     let next = url::Url::parse(current)
         .and_then(|base| base.join(location))
-        .map_err(|e| format!("redirect to {location}: {e}"))?;
+        .map_err(|e| format!("redirect to {}: {e}", r7_core::uri::redacted(location)))?;
     if next.scheme() != "https" {
         return Err("redirect to another scheme not followed".to_owned());
     }

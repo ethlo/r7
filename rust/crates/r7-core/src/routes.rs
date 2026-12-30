@@ -607,10 +607,11 @@ impl TargetConfig {
         let Some(url) = self.url.as_deref().filter(|u| !is_blank(u)) else {
             return;
         };
+        let shown = uri::redacted(url);
         if !url.is_ascii() {
             v.invalid_text(
                 "url",
-                Some(url),
+                Some(&shown),
                 "Target URL must be ASCII: percent-encode other characters",
             );
             return;
@@ -622,29 +623,33 @@ impl TargetConfig {
                     .as_deref()
                     .is_none_or(|s| !s.eq_ignore_ascii_case("http") && !s.eq_ignore_ascii_case("https"))
                 {
-                    v.invalid_text("url", Some(url), "Target URL must begin with 'http://' or 'https://'");
+                    v.invalid_text(
+                        "url",
+                        Some(&shown),
+                        "Target URL must begin with 'http://' or 'https://'",
+                    );
                 }
                 match uri.host.as_deref() {
-                    None => v.invalid_text("url", Some(url), "Target URL must contain a valid host"),
+                    None => v.invalid_text("url", Some(&shown), "Target URL must contain a valid host"),
                     Some(host) => {
                         if let Some(problem) = uri::host_problem(host) {
-                            v.invalid_text("url", Some(url), &format!("Target URL {problem}"));
+                            v.invalid_text("url", Some(&shown), &format!("Target URL {problem}"));
                         }
                     }
                 }
                 if uri.port.is_some_and(|p| p == 0 || p > 65535) {
-                    v.invalid_text("url", Some(url), "Target URL must have a port from 1 to 65535");
+                    v.invalid_text("url", Some(&shown), "Target URL must have a port from 1 to 65535");
                 }
                 // Never sent: each request carries the client's own query
                 if uri.query.is_some() || uri.fragment.is_some() {
                     v.invalid_text(
                         "url",
-                        Some(url),
+                        Some(&shown),
                         "Target URL must not hold a query or fragment: r7 forwards the client's query",
                     );
                 }
             }
-            Err(_) => v.invalid_text("url", Some(url), "Invalid URL format"),
+            Err(_) => v.invalid_text("url", Some(&shown), "Invalid URL format"),
         }
     }
 }
@@ -719,7 +724,7 @@ impl HealthCheckConfig {
         {
             v.invalid_text(
                 "path",
-                Some(path),
+                Some(&uri::redacted(path)),
                 "Health check path must begin with a forward slash '/'",
             );
         }
@@ -729,7 +734,7 @@ impl HealthCheckConfig {
             // Resolved against the target's URL, "//host/x" would probe another host
             v.invalid_text(
                 "path",
-                Some(path),
+                Some(&uri::redacted(path)),
                 "Health check path must not begin with '//', which names a host rather than a path",
             );
         }
@@ -738,7 +743,7 @@ impl HealthCheckConfig {
         {
             v.invalid_text(
                 "path",
-                Some(path),
+                Some(&uri::redacted(path)),
                 "Health check path must be written as it goes in a request: percent-encode every character a URL can't hold, such as a space as '%20' and '#' as '%23'",
             );
         }

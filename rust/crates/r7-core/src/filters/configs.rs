@@ -505,7 +505,7 @@ impl FilterConfig for Cors {
         let origins = || self.allowed_origins.iter().flatten().flatten();
         for origin in origins().filter(|o| *o != "*") {
             if let Some(problem) = origin_problem(origin) {
-                v.invalid_text("allowed_origins", Some(origin), problem);
+                v.invalid_text("allowed_origins", Some(&uri::redacted(origin)), problem);
             }
         }
         if origins().any(|o| o == "*") && origins().any(|o| o != "*") {
@@ -648,7 +648,11 @@ impl RewritePath {
 
 impl FilterConfig for RewritePath {
     fn summary(&self, name: &str) -> String {
-        format!("{name}: {} -> {}", text(&self.regexp), text(&self.replacement))
+        format!(
+            "{name}: {} -> {}",
+            text(&self.regexp),
+            template::masked(text(&self.replacement))
+        )
     }
 
     fn validate(&self, v: &mut Validation) {
@@ -717,7 +721,7 @@ impl FilterConfig for TemplateRedirect {
         if first.is_some_and(is_ascii_whitespace) || last.is_some_and(is_ascii_whitespace) {
             v.invalid_text(
                 "target",
-                Some(target),
+                Some(&uri::redacted(target)),
                 "a redirect target must not start or end with whitespace, which browsers strip before following it",
             );
         } else if let Some(separator) = separator.filter(|s| *s > 0)
@@ -726,19 +730,19 @@ impl FilterConfig for TemplateRedirect {
         {
             v.invalid_text(
                 "target",
-                Some(target),
+                Some(&uri::redacted(target)),
                 "the scheme of a redirect target must be literal: a capture group or query value there lets any request choose where it is redirected to",
             );
         } else if origin_end == NO_AUTHORITY {
             v.invalid_text(
                 "target",
-                Some(target),
+                Some(&uri::redacted(target)),
                 "a redirect target must be a path, //host... or http(s)://host...: other schemes (javascript:, data:), a scheme without '//' and a host, or an empty host are not a safe origin",
             );
         } else if origin_end >= 0 && has_placeholder(&target[..origin_end as usize]) {
             v.invalid_text(
                 "target",
-                Some(target),
+                Some(&uri::redacted(target)),
                 "the scheme and host of a redirect target must be literal: a capture group or query value there lets any request choose where it is redirected to",
             );
         }
@@ -1078,15 +1082,15 @@ impl FilterConfig for JwtAuth {
                 let only = issuers[0].as_ref();
                 format!(
                     "{name}: {}",
-                    jwks_url_of(
+                    uri::with_masked_query(&jwks_url_of(
                         only.and_then(|i| i.jwks_url.as_deref()),
                         only.and_then(|i| i.issuer.as_deref())
-                    )
+                    ))
                 )
             }
             None => format!(
                 "{name}: {}",
-                jwks_url_of(self.jwks_url.as_deref(), self.issuer.as_deref())
+                uri::with_masked_query(&jwks_url_of(self.jwks_url.as_deref(), self.issuer.as_deref()))
             ),
         }
     }
@@ -1340,7 +1344,7 @@ fn validate_http_url(v: &mut Validation, property: &str, value: &str) {
         return;
     }
     let Ok(uri) = uri::parse(value) else {
-        v.invalid_text(property, Some(value), "Not a valid URL");
+        v.invalid_text(property, Some(&uri::redacted(value)), "Not a valid URL");
         return;
     };
     let Some(scheme) = uri
@@ -1348,23 +1352,23 @@ fn validate_http_url(v: &mut Validation, property: &str, value: &str) {
         .as_deref()
         .filter(|s| s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https"))
     else {
-        v.invalid_text(property, Some(value), "Must be an http or https URL");
+        v.invalid_text(property, Some(&uri::redacted(value)), "Must be an http or https URL");
         return;
     };
     let Some(host) = uri.host.as_deref() else {
-        v.invalid_text(property, Some(value), "Must contain a valid host");
+        v.invalid_text(property, Some(&uri::redacted(value)), "Must contain a valid host");
         return;
     };
     if let Some(problem) = uri::host_problem(host) {
         let mut message = problem.to_owned();
         message[..1].make_ascii_uppercase();
-        v.invalid_text(property, Some(value), &message);
+        v.invalid_text(property, Some(&uri::redacted(value)), &message);
         return;
     }
     if !is_secure_scheme(scheme, host) {
         v.invalid_text(
             property,
-            Some(value),
+            Some(&uri::redacted(value)),
             "Must be https; plain http is accepted only for a loopback host",
         );
     }

@@ -89,10 +89,10 @@ pub fn parse(text: &str) -> Result<Document, ConfigProblem> {
         let (event, span) = event.map_err(|e| match e.info() {
             // It scans ahead of its events, so it can stop before the level that is one too many
             "recursion limit exceeded" => too_deep(position_of(e.marker())),
-            info if info.contains("unknown anchor") => alias_problem(text, e.marker()),
+            info if info.contains("unknown anchor") => alias_problem(e.marker()),
             info => problem(position_of(e.marker()), format!("invalid YAML: {info}")),
         })?;
-        builder.event(event, &span.start, text)?;
+        builder.event(event, &span.start)?;
     }
     Ok(Document {
         root: builder.root,
@@ -115,16 +115,11 @@ fn too_deep(position: Position) -> ConfigProblem {
 }
 
 /// The refusal of the alias at `mark`: one names a value written elsewhere, and a few of them make a
-/// small file a large one.
-fn alias_problem(text: &str, mark: &Marker) -> ConfigProblem {
-    let name: String = text
-        .chars()
-        .skip(mark.index())
-        .take_while(|c| !matches!(c, ' ' | '\t' | '\r' | '\n' | ',' | '[' | ']' | '{' | '}'))
-        .collect();
+/// small file a large one. Without the name, which can be a password someone did not quote.
+fn alias_problem(mark: &Marker) -> ConfigProblem {
     problem(
         position_of(mark),
-        format!("{name} is an alias, which r7 does not read; write the value out in full"),
+        "a value that starts with * is an alias, which r7 does not read; write the value out in full, or quote it if the * is part of it",
     )
 }
 
@@ -136,13 +131,15 @@ fn tag_problem(tag: Option<&Tag>, scalar: bool, position: Position) -> Option<Co
     if full == "!" || (scalar && full == "tag:yaml.org,2002:str") {
         return None;
     }
-    let shown = full
-        .strip_prefix("tag:yaml.org,2002:")
-        .map_or_else(|| full.clone(), |name| format!("!!{name}"));
-    Some(problem(
-        position,
-        format!("{shown} is a YAML tag, which r7 does not read; write the value without it"),
-    ))
+    let message = match full.strip_prefix("tag:yaml.org,2002:") {
+        Some(name @ ("binary" | "bool" | "float" | "int" | "map" | "null" | "seq" | "str" | "timestamp")) => {
+            format!("!!{name} is a YAML tag, which r7 does not read; write the value without it")
+        }
+        // Not repeated: it can be a password someone did not quote
+        _ => "a value that starts with ! has a YAML tag, which r7 does not read; write the value without it, or quote it if the ! is part of it"
+            .to_owned(),
+    };
+    Some(problem(position, message))
 }
 
 fn position_of(mark: &Marker) -> Position {
@@ -175,7 +172,7 @@ struct Builder {
 }
 
 impl Builder {
-    fn event(&mut self, event: Event, mark: &Marker, text: &str) -> Result<(), ConfigProblem> {
+    fn event(&mut self, event: Event, mark: &Marker) -> Result<(), ConfigProblem> {
         let position = position_of(mark);
         match event {
             Event::Scalar(value, style, _, tag) => {
@@ -233,7 +230,7 @@ impl Builder {
                 };
                 self.add(node);
             }
-            Event::Alias(_) => return Err(alias_problem(text, mark)),
+            Event::Alias(_) => return Err(alias_problem(mark)),
             Event::DocumentStart(_) if self.root.is_some() => {
                 return Err(problem(
                     position,
@@ -348,20 +345,34 @@ mod tests {
     fn what_r7_does_not_read_is_refused_where_it_stands() {
         for (yaml, line, column, message) in [
             ("a: 1\n---\nb: 2\n", 2, 1, "a second YAML document"),
-            ("a: 1\nb: *missing", 2, 4, "*missing is an alias"),
-            ("a: &x 1\nb: [*x]", 2, 5, "*x is an alias"),
+            ("a: 1\nb: *missing", 2, 4, "is an alias"),
+            ("a: &x 1\nb: [*x]", 2, 5, "is an alias"),
             ("a: 1\nb: !!int 2\n", 2, 4, "!!int is a YAML tag"),
-            ("a: !own {b: 1}\n", 1, 4, "!own is a YAML tag"),
+            ("a: !own {b: 1}\n", 1, 4, "has a YAML tag"),
             (
                 "a: !<tag:example.com,2026:tag:yaml.org,2002:int> 1\n",
                 1,
                 4,
-                "tag:example.com,2026:tag:yaml.org,2002:int is a YAML tag",
+                "has a YAML tag",
             ),
         ] {
             let problem = parse(yaml).unwrap_err();
             assert_eq!(problem.position, Some(Position { line, column }), "{yaml:?}");
-            assert!(problem.message.starts_with(message), "{yaml:?}: {}", problem.message);
+            assert!(problem.message.contains(message), "{yaml:?}: {}", problem.message);
+        }
+    }
+
+    #[test]
+    fn a_password_someone_did_not_quote_is_not_repeated() {
+        for yaml in [
+            "a: *hunter2",
+            "a: !hunter2",
+            "a: !hunter2 x",
+            "a: !!hunter2",
+            "a: !<hunter2> x",
+        ] {
+            let message = parse(yaml).unwrap_err().message;
+            assert!(!message.contains("hunter2"), "{yaml}: {message}");
         }
     }
 

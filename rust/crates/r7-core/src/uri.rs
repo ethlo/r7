@@ -132,23 +132,73 @@ pub fn has_user_info(url: &str) -> bool {
     user_info_end(url).is_some()
 }
 
-/// The URL with any user info in its authority shown as `******`.
-/// The last `@` before the path ends it, so no part of a password containing `@` shows.
+/// The URL as a message shows it: everything before its last `@`, and its query or fragment, as
+/// `******`. What is refused may not be the URL it was meant to be (`user:pw@host`, or a password
+/// with a `/` in it), so an `@` anywhere counts as the end of user info. With a `?` or `#` before
+/// that `@`, either side can be the secret, and only the scheme is shown, and that there is user info.
 pub fn redacted(url: &str) -> std::borrow::Cow<'_, str> {
-    match (authority_start(url), user_info_end(url)) {
-        (Some(start), Some(at)) => format!("{}******{}", &url[..start], &url[at..]).into(),
-        _ => url.into(),
+    const MASK: &str = "******";
+    let (before, rest) = match url.rfind('@') {
+        Some(at) => {
+            let before = &url[..authority_start(url).unwrap_or(0)];
+            if url[..at].contains(['?', '#']) {
+                let host = if has_user_info(url) { "@******" } else { "" };
+                return format!("{before}{MASK}{host}").into();
+            }
+            (before, &url[at..])
+        }
+        None => ("", url),
+    };
+    let end = rest.find(['?', '#']).map_or(rest.len(), |at| at + 1);
+    if rest.len() == url.len() && end == rest.len() {
+        return url.into();
     }
+    let (user_info, query) = (
+        if rest.len() < url.len() { MASK } else { "" },
+        if end < rest.len() { MASK } else { "" },
+    );
+    format!("{before}{user_info}{}{query}", &rest[..end]).into()
+}
+
+/// `text` with the value of each parameter after its first `?`, and its fragment, as `******`: a
+/// query can carry a key, and the names say enough of what it is. One with no value may be the key,
+/// such as one in Base64 that ends in `=`. For a template, see `template::masked`.
+pub fn with_masked_query(text: &str) -> std::borrow::Cow<'_, str> {
+    const MASK: &str = "******";
+    let (before, fragment) = split(text, '#');
+    let (path, query) = split(before, '?');
+    if query.is_none() && fragment.is_none() {
+        return text.into();
+    }
+    let mut shown = path.to_owned();
+    for (i, parameter) in query.iter().flat_map(|q| q.split('&')).enumerate() {
+        shown.push(if i == 0 { '?' } else { '&' });
+        match parameter.split_once('=') {
+            Some((name, value)) if !value.trim_matches('=').is_empty() => {
+                shown.push_str(name);
+                shown.push('=');
+                shown.push_str(MASK);
+            }
+            _ if parameter.is_empty() => {}
+            _ => shown.push_str(MASK),
+        }
+    }
+    if fragment.is_some() {
+        shown.push('#');
+        shown.push_str(MASK);
+    }
+    shown.into()
 }
 
 /// Where the authority starts: after a leading `//` (a scheme-relative URL), or after the
-/// scheme's `://`, not one in the path, query or fragment.
+/// scheme's `://`, not one further in: what is before it must be able to be a scheme.
 fn authority_start(url: &str) -> Option<usize> {
     if url.starts_with("//") {
         return Some(2);
     }
     let scheme = url.find("://")?;
-    (!url[..scheme].contains(['/', '?', '#'])).then_some(scheme + 3)
+    let in_scheme = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.');
+    url[..scheme].bytes().all(in_scheme).then_some(scheme + 3)
 }
 
 /// The last `@` in the authority.
@@ -241,18 +291,44 @@ mod tests {
     }
 
     #[test]
-    fn user_info_is_never_shown() {
-        assert_eq!(redacted("http://user:pw@backend:8080"), "http://******@backend:8080");
+    fn a_masked_query_keeps_its_names() {
         assert_eq!(
-            redacted("http://user:pa ss@word@backend/x@y"),
-            "http://******@backend/x@y"
+            with_masked_query("/h?key=pw&b=c=d&&pw&e="),
+            "/h?key=******&b=******&&******&******"
         );
-        assert_eq!(redacted("http://backend/x@y"), "http://backend/x@y");
-        assert_eq!(redacted("backend@x"), "backend@x");
+        assert_eq!(
+            with_masked_query("https://h/x?key=$12345&b={pw}"),
+            "https://h/x?key=******&b=******"
+        );
+        assert_eq!(with_masked_query("https://h/x?pw#x=y"), "https://h/x?******#******");
+        assert_eq!(with_masked_query("https://h/x#pw?a=b"), "https://h/x#******");
+        assert_eq!(with_masked_query("https://h/x?cHc=="), "https://h/x?******");
+        assert_eq!(with_masked_query("https://h/x"), "https://h/x");
+    }
+
+    #[test]
+    fn neither_user_info_nor_a_query_is_shown() {
+        for plain in ["http://backend:8080/x", "", "backend", "/x", "/x?"] {
+            assert_eq!(redacted(plain), plain);
+        }
+        assert_eq!(redacted("http://backend/x?key=pw#y"), "http://backend/x?******");
+        assert_eq!(redacted("/x#pw"), "/x#******");
+        assert_eq!(redacted("http://user:pw@backend:8080"), "http://******@backend:8080");
+        assert_eq!(redacted("http://user:pa ss@word@backend/x@y"), "http://******@y");
+        assert_eq!(redacted("http://user:p/w@backend/x"), "http://******@backend/x");
+        assert_eq!(redacted("http://user:p?w@backend/x"), "http://******");
+        assert_eq!(redacted("https://backend/x?token=user@pw"), "https://******");
+        assert_eq!(redacted("https://user:pw@backend/x#a@pw"), "https://******@******");
+        assert_eq!(redacted("/x?token=user@pw"), "******");
+        assert_eq!(redacted("user:pw@backend/x"), "******@backend/x");
+        assert_eq!(redacted("https:/user:pw@backend/x"), "******@backend/x");
+        assert_eq!(redacted("user:pw@https://backend"), "******@https://backend");
+        assert_eq!(redacted("user:pw@https://a@backend"), "******@backend");
+        assert_eq!(redacted("user:pw://a@backend"), "******@backend");
         assert_eq!(redacted("//svc:pw@backend/x"), "//******@backend/x");
         assert_eq!(
             redacted("//svc:pw@backend/x?next=https://example.org"),
-            "//******@backend/x?next=https://example.org"
+            "//******@backend/x?******"
         );
         assert!(has_user_info("http://******@backend") && !has_user_info("http://backend/x@y"));
     }

@@ -243,7 +243,7 @@ impl<'a> Validation<'a> {
         if let Some((index, c)) = value.chars().enumerate().find(|(_, c)| !is_token_char(*c)) {
             self.invalid_text(
                 field,
-                Some(value),
+                Some(&shown_to(value, index)),
                 &format!(
                     "character '{c}' at index {index} is not a valid HTTP token character; names may only contain letters, digits, and !#$%&'*+-.^_`|~"
                 ),
@@ -261,6 +261,16 @@ impl<'a> Validation<'a> {
         }
         self
     }
+}
+
+/// `name` as far as its character at `index`, which no such name can hold: `X-Key: secret` as a
+/// name would show the secret.
+pub fn shown_to(name: &str, index: usize) -> String {
+    let mut shown: String = name.chars().take(index + 1).collect();
+    if shown.len() < name.len() {
+        shown.push('\u{2026}');
+    }
+    shown
 }
 
 /// Whether a `Host` header without its port could be this: a name, or an IP address, an IPv6 one
@@ -321,6 +331,16 @@ mod tests {
         assert!(messages.contains(&"plain, got 'shown'".to_owned()), "{messages:?}");
         assert!(messages.contains(&"redacted".to_owned()), "{messages:?}");
         assert!(messages.contains(&"plain number, got 7".to_owned()), "{messages:?}");
+    }
+
+    #[test]
+    fn a_name_is_shown_up_to_what_is_wrong_with_it() {
+        let mut problems = Vec::new();
+        let mut v = Validation::new(&mut problems);
+        v.http_token("name", Some("X-Key: hunter2"));
+        v.http_token("name", Some("X-Key:"));
+        assert!(problems[0].message.ends_with(", got 'X-Key:\u{2026}'"), "{problems:?}");
+        assert!(problems[1].message.ends_with(", got 'X-Key:'"), "{problems:?}");
     }
 
     #[test]

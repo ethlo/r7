@@ -29,6 +29,15 @@ fn values_fingerprint_as_expected() {
     }
 }
 
+/// An upstream that splits on `;` reads a second parameter there.
+#[test]
+fn a_safe_value_with_a_semicolon_is_not_kept() {
+    let (safe, fingerprint) = (QueryNames::new(["page".to_owned()], true), Fingerprint::new("k"));
+    let redacted = redaction::redact_query(b"page=1;t=secret&page=2", &safe, &fingerprint);
+    let expected = format!("page={}&page=2", fingerprint.of_text("1;t=secret"));
+    assert_eq!(text(&redacted), expected);
+}
+
 fn text(bytes: &[u8]) -> &str {
     std::str::from_utf8(bytes).expect("UTF-8")
 }
