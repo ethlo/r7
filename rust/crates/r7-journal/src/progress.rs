@@ -119,9 +119,7 @@ fn before_version_1(bytes: &[u8]) -> Result<Checkpoints, String> {
     let mut read = Checkpoints::default();
     let mut ids: BTreeMap<i32, BTreeSet<String>> = BTreeMap::new();
     for line in text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
-        let (key, value) = line.split_once('=').ok_or_else(|| format!("no value in {line:?}"))?;
-        let value = unescaped(value).ok_or_else(|| format!("malformed escape in {line:?}"))?;
-        old_entry(key, value, &mut read, &mut ids).ok_or_else(|| format!("cannot be read: {line:?}"))?;
+        old_entry(line, &mut read, &mut ids).ok_or_else(|| format!("cannot be read: {line:?}"))?;
     }
     for (shard, request_ids) in ids {
         let open = read.shards.get_mut(&shard).and_then(|shard| shard.open.as_mut());
@@ -131,23 +129,27 @@ fn before_version_1(bytes: &[u8]) -> Result<Checkpoints, String> {
     Ok(read)
 }
 
-fn old_entry(
-    key: &str,
-    value: String,
-    read: &mut Checkpoints,
-    ids: &mut BTreeMap<i32, BTreeSet<String>>,
-) -> Option<()> {
-    let mut numbers = value.split(':').map(str::parse::<i64>);
+fn old_entry(line: &str, read: &mut Checkpoints, ids: &mut BTreeMap<i32, BTreeSet<String>>) -> Option<()> {
+    // A name in the key can hold an escaped `=`
+    let mut escaped = false;
+    let end = line.find(|c| {
+        let found = c == '=' && !escaped;
+        escaped = c == '\\' && !escaped;
+        found
+    })?;
+    let (key, value) = (unescaped(&line[..end])?, unescaped(&line[end + 1..])?);
+    let numbers = || -> Option<Vec<i64>> { value.split(':').map(|n| n.parse().ok()).collect() };
     if let Some(segment) = key.strip_prefix("journal-") {
         let (shard, sequence) = segment.split_once('-')?;
-        let progress = match numbers.next()?.ok()? {
-            -1 => Progress::Finished,
-            -2 => Progress::Undelivered,
-            -3 => Progress::Unreadable,
-            offset => Progress::Reading {
+        let progress = match numbers()?[..] {
+            [-1, _] => Progress::Finished,
+            [-2, _] => Progress::Undelivered,
+            [-3, _] => Progress::Unreadable,
+            [offset, next_sequence] => Progress::Reading {
                 offset: offset.try_into().ok()?,
-                next_sequence: numbers.next()?.ok()?,
+                next_sequence,
             },
+            _ => return None,
         };
         let shard = read.shards.entry(shard.parse().ok()?).or_default();
         shard.segments.insert(sequence.parse().ok()?, progress);
@@ -155,15 +157,18 @@ fn old_entry(
         if let Some((shard, _)) = open.split_once('.') {
             ids.entry(shard.parse().ok()?).or_default().insert(value);
         } else {
+            let [segment, offset, sequence] = numbers()?[..] else {
+                return None;
+            };
             read.shards.entry(open.parse().ok()?).or_default().open = Some(Open {
-                segment: numbers.next()?.ok()?,
-                offset: numbers.next()?.ok()?.try_into().ok()?,
-                sequence: numbers.next()?.ok()?,
+                segment,
+                offset: offset.try_into().ok()?,
+                sequence,
                 request_ids: BTreeSet::new(),
             });
         }
     } else {
-        read.unplaced.insert(unescaped(key.strip_prefix("unparsed-")?)?);
+        read.unplaced.insert(key.strip_prefix("unparsed-")?.to_owned());
     }
     Some(())
 }
@@ -239,7 +244,7 @@ mod tests {
     #[test]
     fn a_file_from_before_version_1_is_read() {
         let old = "#R7 Tailer Progress\n#Sun Dec 27 17:00:00 UTC 2026\njournal-0-1=-1\\:213\njournal-0-2=4096\\:7\n\
-                   journal-1-4=-2\\:9\njournal-1-5=-3\\:-1\nunparsed-x\\ y.r7f=-3\\:-1\nopen.0=1\\:1024\\:1\n\
+                   journal-1-4=-2\\:9\njournal-1-5=-3\\:-1\nunparsed-x\\=\\ y.r7f=-3\\:-1\nopen.0=1\\:1024\\:1\n\
                    open.0.0=a\\ b\\u00E6\\uD83D\\uDE00=\\\\\n";
         let new = br#"{"version": 1, "shards": {
             "0": {
@@ -247,7 +252,7 @@ mod tests {
                 "open": {"segment": 1, "offset": 1024, "sequence": 1, "request_ids": ["a b\u00e6\ud83d\ude00=\\"]}
             },
             "1": {"segments": {"4": {"state": "undelivered"}, "5": {"state": "unreadable"}}}
-        }, "unplaced": ["x y.r7f"]}"#;
+        }, "unplaced": ["x= y.r7f"]}"#;
         assert_eq!(Checkpoints::parse(old.as_bytes()), Checkpoints::parse(new));
         assert!(Checkpoints::parse(new).is_ok());
     }
@@ -264,6 +269,10 @@ mod tests {
             "journal-0-1=x",
             "journal-0-1=-4:1",
             "journal-0-1=1024",
+            "journal-0-1=-1",
+            "journal-0-1=-1:garbage",
+            "journal-0-1=-1:5:6",
+            "journal-0-1\\=-1:5",
             "journal-x-1=-1:1",
             "open.0=?",
             "open.0.0=req-x",
