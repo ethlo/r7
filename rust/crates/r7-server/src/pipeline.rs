@@ -1847,7 +1847,7 @@ enum Attempt {
 /// What the client hears when the exchange failed: the client's own body first.
 fn failure(outcome: &ClientOutcome, deadline: Instant) -> Failed {
     match outcome.get() {
-        ClientFailure::TooLarge => (413, "Request body too large"),
+        ClientFailure::TooLarge => (413, "Content Too Large"),
         ClientFailure::Bad => (400, "Bad request"),
         ClientFailure::Unrecorded => (500, NOT_RECORDED),
         ClientFailure::None if Instant::now() >= deadline => (504, "Upstream timed out"),

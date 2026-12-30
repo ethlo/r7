@@ -20,6 +20,7 @@ const VERSION: u32 = 1;
 
 /// How far one tailer has come.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Checkpoints {
     version: u32,
     pub shards: BTreeMap<i32, Shard>,
@@ -29,6 +30,7 @@ pub struct Checkpoints {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Shard {
     /// By their sequence.
     pub segments: BTreeMap<i64, Progress>,
@@ -38,7 +40,7 @@ pub struct Shard {
 
 /// How far a segment has been read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "state", rename_all = "lowercase")]
+#[serde(tag = "state", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Progress {
     /// Up to an offset, and the sequence expected there.
     Reading { offset: u64, next_sequence: i64 },
@@ -53,6 +55,7 @@ pub enum Progress {
 
 /// The exchanges of a shard that have not ended, and the first entry of the oldest.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Open {
     pub segment: i64,
     pub offset: u64,
@@ -125,6 +128,10 @@ fn before_version_1(bytes: &[u8]) -> Result<Checkpoints, String> {
         let open = read.shards.get_mut(&shard).and_then(|shard| shard.open.as_mut());
         open.ok_or_else(|| format!("does not say where the open exchanges of shard {shard} began"))?
             .request_ids = request_ids;
+    }
+    // A tailer with nothing to say removed its file, so this one was cut short
+    if read == Checkpoints::default() {
+        return Err("holds no checkpoint".to_owned());
     }
     Ok(read)
 }
@@ -265,6 +272,11 @@ mod tests {
             r#"{"version": 2, "shards": {}}"#,
             r#"{"version": 1, "shards": {"0": {"segments": {"1": {"state": "done"}}}}}"#,
             r#"{"version": 1, "shards": {"0": {"segments": {"1": {"state": "reading"}}}}}"#,
+            r#"{"version": 1, "shards": {"0": {"segments": {}, "opne": {}}}}"#,
+            r#"{"version": 1, "shards": {}, "more": 1}"#,
+            r#"{"version": 1, "shards": {"0": {"segments": {"1": {"state": "reading", "offset": 1, "next_sequence": 1, "more": 1}}}}}"#,
+            "",
+            "#R7 Tailer Progress\n",
             "journal-0-1",
             "journal-0-1=x",
             "journal-0-1=-4:1",
