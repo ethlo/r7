@@ -1349,7 +1349,13 @@ reading:</p>
 <td><code>level</code></td>
 <td>string</td>
 <td>all</td>
-<td>How much was recorded: <code>NONE</code>, <code>METADATA</code>, <code>HEADERS</code> or <code>FULL</code></td>
+<td>How much was recorded: <code>NONE</code>, <code>METADATA</code>, <code>HEADERS</code> or <code>FULL</code>. Also <code>NONE</code> with <code>head_missing</code></td>
+</tr>
+<tr>
+<td><code>head_missing</code></td>
+<td>boolean</td>
+<td>all but <code>client_request</code></td>
+<td>Only when this was recorded and is lost, as after a power loss. If both responses are lost and no response body was recorded, neither has it. A lost <code>client_request</code> makes the line <code>incomplete</code> instead</td>
 </tr>
 <tr>
 <td><code>method</code>, <code>path</code>, <code>query</code></td>
@@ -1422,6 +1428,12 @@ reading:</p>
 <td>string</td>
 <td>client</td>
 <td>Only when the body was damaged on disk, and no longer matches <code>checksum</code></td>
+</tr>
+<tr>
+<td><code>body_missing</code></td>
+<td>boolean</td>
+<td>client</td>
+<td>Only when there is a <code>checksum</code> and none of the body was found</td>
 </tr>
 <tr>
 <td><code>start</code>, <code>first_byte</code>, <code>end</code></td>
