@@ -403,11 +403,11 @@ fn path(target: &str) -> &str {
     }
 }
 
-/// The path of a request as it is journaled: a user and a password in an authority are not.
+/// The path of a request as it is journaled: a user and a password in CONNECT's authority are not.
 fn kept_path(request: &Message) -> String {
     let [method, target, _] = &request.line;
     match target.rfind('@') {
-        Some(at) if method == "CONNECT" => format!("******{}", &target[at..]),
+        Some(at) if method == "CONNECT" && !target.contains('/') => format!("******{}", &target[at..]),
         _ => path(target).to_owned(),
     }
 }
