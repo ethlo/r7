@@ -187,6 +187,29 @@ impl Exchange {
         }
     }
 
+    /// Whether the head r7 sent upstream was journaled and is not here. It is journaled at every
+    /// level that has an end event.
+    pub fn lost_upstream_request(&self) -> bool {
+        self.end.as_ref().is_some_and(|end| end.proxy_start != -1) && self.upstream_request.level.is_none()
+    }
+
+    /// Whether the upstream's head was journaled and is not here. Without another trace of the
+    /// response side it cannot be told from one that is not journaled.
+    pub fn lost_upstream_response(&self) -> bool {
+        self.end.as_ref().is_some_and(|end| {
+            let journaled = self.client_response.level.is_some() || end.response_checksum != Checksum::NotRecorded;
+            end.proxy_first_byte_received != -1 && journaled && self.upstream_response.level.is_none()
+        })
+    }
+
+    /// As [`Self::lost_upstream_response`], for the head sent to the client.
+    pub fn lost_client_response(&self) -> bool {
+        self.end.as_ref().is_some_and(|end| {
+            let journaled = self.upstream_response.level.is_some() || end.response_checksum != Checksum::NotRecorded;
+            journaled && self.client_response.level.is_none()
+        })
+    }
+
     /// The checksum the gateway recorded of a body and that of what was read of it, if they
     /// differ. A recorded one is the whole condition: a body nothing was read of does not match it.
     pub fn mismatch(&self, kind: BodyKind) -> Option<(Checksum, Checksum)> {

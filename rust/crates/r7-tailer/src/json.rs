@@ -117,6 +117,7 @@ pub fn write_line(
     if exchange.was_proxied() {
         let mut request = line.object("upstream_request");
         request.level(&exchange.upstream_request);
+        request.missing("head_missing", exchange.lost_upstream_request());
         request.request_line(&exchange.upstream_request);
         if let Some(attributes) = attributes {
             request.strings("targets", attributes.all(UPSTREAM_TARGET));
@@ -126,6 +127,7 @@ pub fn write_line(
 
         let mut response = line.object("upstream_response");
         response.level(&exchange.upstream_response);
+        response.missing("head_missing", exchange.lost_upstream_response());
         response.response_line(&exchange.upstream_response, None);
         response.headers("headers", exchange.upstream_response.headers.as_deref());
         if let Some(end) = end {
@@ -147,6 +149,7 @@ pub fn write_line(
 
     let mut response = line.object("client_response");
     response.level(&exchange.client_response);
+    response.missing("head_missing", exchange.lost_client_response());
     // The status comes from the end event, which every journal level records
     response.response_line(&exchange.client_response, end.map(|e| e.status));
     response.headers("headers", exchange.client_response.headers.as_deref());
@@ -358,6 +361,14 @@ impl Object<'_> {
         object.close();
     }
 
+    /// Said only of what was journaled and is lost.
+    fn missing(&mut self, name: &str, missing: bool) {
+        if missing {
+            self.name(name);
+            self.out.extend_from_slice(b"true");
+        }
+    }
+
     /// What the gateway recorded, and what the body read here comes to when it is something else.
     fn checksums(&mut self, journaled: Option<Checksum>, observed: Checksum) {
         let Some(Checksum::Recorded(journaled)) = journaled else {
@@ -369,6 +380,7 @@ impl Object<'_> {
         {
             self.text("observed_checksum", &format!("crc32c:{observed:08x}"));
         }
+        self.missing("body_missing", observed == Checksum::NotRecorded);
     }
 }
 

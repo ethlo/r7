@@ -465,7 +465,8 @@ Fields of the four leg objects (`client_request`, `upstream_request`, `upstream_
 
 | Field | Type | Legs | Present |
 |---|---|---|---|
-| `level` | string | all | Always: the journal level of that leg, `NONE`, `METADATA`, `HEADERS` or `FULL` |
+| `level` | string | all | Always: the journal level of that leg, `NONE`, `METADATA`, `HEADERS` or `FULL`. `NONE` also with `head_missing` |
+| `head_missing` | boolean | all but `client_request` | Only when the gateway journaled this head and the tailer did not find it, as after a power loss. If both response heads are gone and there was no body at `FULL`, nothing says they were journaled, and neither has this. A lost request from the client is `incomplete` instead |
 | `method` | string | requests | When the request line was journaled |
 | `path` | string | requests | When the request line was journaled; a malformed request line is kept whole here |
 | `query` | string | requests | When the request line has a query string |
@@ -483,7 +484,8 @@ Fields of the four leg objects (`client_request`, `upstream_request`, `upstream_
 | `body_ref.offset` | number | client legs | Byte offset of the body's Zstandard frame in that file |
 | `body_ref.length` | number | client legs | Compressed length of the frame: read `length` bytes at `offset` and decompress them with `zstd -d` |
 | `checksum` | string | client legs | At `FULL`, when there is a body: the CRC32C the gateway recorded over the bytes it journaled, as `crc32c:` and eight hex digits |
-| `observed_checksum` | string | client legs | Only when the body read back does not match `checksum` |
+| `observed_checksum` | string | client legs | Only when the body read back does not match `checksum`: a part of it is lost or damaged |
+| `body_missing` | boolean | client legs | Only when there is a `checksum` and none of the body was found |
 | `start` | timestamp | `upstream_response` | With an end event: when the request to the upstream started |
 | `first_byte` | timestamp | `upstream_response` | With an end event, when the upstream answered: when its response head had been read |
 | `end` | timestamp | `upstream_response` | With an end event, when the upstream's response was read to its end; not for a failed relay or a WebSocket tunnel |

@@ -1,4 +1,5 @@
-//! The files written of the journal in compat/outputs, against those the Java tailer writes.
+//! The files written of the journal in compat/outputs, against those the Java tailer wrote.
+//! and the marks of what is missing, which it did not have.
 
 mod common;
 
@@ -11,9 +12,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use common::*;
-use r7_journal::events::Checksum;
+use r7_journal::events::{Checksum, Level};
 use r7_tailer::bodies::BodyFiles;
-use r7_tailer::exchange::{End, Exchange, ExchangeListener};
+use r7_tailer::exchange::{Body, End, Exchange, ExchangeListener, Head};
 use r7_tailer::frames::{Frames, record};
 use r7_tailer::integrity::Silent;
 use r7_tailer::outputs::{LineBodies, LineFiles, Lines, Outputs};
@@ -184,20 +185,21 @@ fn addresses_have_the_keys_java_gives_them() {
     }
 }
 
+#[derive(Clone, Default)]
+struct Line(Rc<RefCell<Vec<u8>>>);
+impl std::io::Write for Line {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.borrow_mut().write(bytes)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Its records are of the heads that were journaled, so a body whose head was lost is in none; and
 /// damaged bytes are never archived.
 #[test]
 fn a_body_that_is_not_archived_is_in_the_line() {
-    #[derive(Clone, Default)]
-    struct Line(Rc<RefCell<Vec<u8>>>);
-    impl std::io::Write for Line {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.borrow_mut().write(bytes)
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
     let dir = TempDir::new("lost-head");
     let mut exchange = Exchange::new("req-1".to_owned());
     exchange.client_request.start_line = Some(b"GET / HTTP/1.1".to_vec());
@@ -226,5 +228,108 @@ fn a_body_that_is_not_archived_is_in_the_line() {
             "{line}"
         );
         assert_eq!(line.contains(encoded) || line.contains("the answer"), in_line, "{line}");
+    }
+}
+
+/// Levels and checksums say what was journaled, so what is not here was lost.
+#[test]
+fn what_was_journaled_and_is_lost_is_marked_in_the_line() {
+    type Change = fn(&mut Exchange);
+    let whole = || {
+        let mut exchange = Exchange::new("req-1".to_owned());
+        for head in [
+            &mut exchange.client_request,
+            &mut exchange.upstream_request,
+            &mut exchange.upstream_response,
+            &mut exchange.client_response,
+        ] {
+            head.level = Some(Level::Full);
+        }
+        exchange.request_body.append(b"the question");
+        exchange.response_body.append(b"the answer");
+        exchange.end = Some(End {
+            proxy_start: 1,
+            proxy_first_byte_received: 2,
+            request_checksum: exchange.request_body.observed,
+            response_checksum: exchange.response_body.observed,
+            ..End::default()
+        });
+        exchange
+    };
+    let no_responses: Change = |e| {
+        e.upstream_response = Head::default();
+        e.client_response = Head::default();
+    };
+    let not_journaled: Change = |e| {
+        e.upstream_response = Head::default();
+        e.client_response = Head::default();
+        e.response_body = Body::default();
+        e.end.as_mut().expect("ended").response_checksum = Checksum::NotRecorded;
+    };
+    let answered_by_r7: Change = |e| {
+        e.upstream_request = Head::default();
+        e.upstream_response = Head::default();
+        let end = e.end.as_mut().expect("ended");
+        end.proxy_start = -1;
+        end.proxy_first_byte_received = -1;
+    };
+    let cases: [(&str, Change, &[&str]); 9] = [
+        ("whole", |_| {}, &[]),
+        (
+            "request body",
+            |e| e.request_body = Body::default(),
+            &["client_request.body_missing"],
+        ),
+        (
+            "response body",
+            |e| e.response_body = Body::default(),
+            &["client_response.body_missing"],
+        ),
+        (
+            "upstream request",
+            |e| e.upstream_request = Head::default(),
+            &["upstream_request.head_missing"],
+        ),
+        (
+            "upstream response",
+            |e| e.upstream_response = Head::default(),
+            &["upstream_response.head_missing"],
+        ),
+        (
+            "client response",
+            |e| e.client_response = Head::default(),
+            &["client_response.head_missing"],
+        ),
+        (
+            "both responses",
+            no_responses,
+            &["upstream_response.head_missing", "client_response.head_missing"],
+        ),
+        ("responses not journaled", not_journaled, &[]),
+        ("answered by r7", answered_by_r7, &[]),
+    ];
+    for (case, change, expected) in cases {
+        let mut exchange = whole();
+        change(&mut exchange);
+        for bodies in [LineBodies::Inline, LineBodies::None] {
+            let line = Line::default();
+            let mut outputs = Outputs::new(None, false, Some(Lines::new(Box::new(line.clone()), bodies)));
+            outputs.complete(&exchange).expect("written");
+            let line: serde_json::Value = serde_json::from_slice(&line.0.take()).expect("JSON");
+            let mut marked = Vec::new();
+            for leg in [
+                "client_request",
+                "upstream_request",
+                "upstream_response",
+                "client_response",
+            ] {
+                for mark in ["body_missing", "head_missing"] {
+                    if line[leg][mark] == true {
+                        marked.push(format!("{leg}.{mark}"));
+                    }
+                }
+            }
+            assert_eq!(marked, expected, "{case}: {line}");
+        }
     }
 }
