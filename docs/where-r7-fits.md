@@ -1,8 +1,7 @@
 # Where r7 fits
 
-r7 adds a record of every exchange to your stack and replaces nothing in it. It does three
-things, routing traffic, recording every exchange and reporting its own health, and each comes
-out in a standard format that tools you already run read: WARC, JSON lines and Prometheus.
+r7 adds a record of every exchange to your stack, and you keep the tools you have. What comes out of
+it is WARC, JSON lines and Prometheus metrics, and they already read those.
 
 ```mermaid
 flowchart LR
@@ -25,32 +24,33 @@ flowchart LR
 | Every exchange, as a log line | JSON Lines | [The JSON line](journaling.md#the-json-line) | Search, dashboards, alerting |
 | The gateway's own health | Prometheus text, `/health`, `/ready` | [Metrics](config.md#metrics) | Monitoring, liveness probes |
 
-The JSON line and the WARC records share the request id. When a WARC file holds an exchange, its
-JSON line points at the records by file, offset and length, so a query result in any of the tools
-below leads straight to the archived exchange. Which exchanges a WARC file holds is set by
-[`warc.exchanges`](journaling.md#3-the-tailer).
+The JSON line and the WARC records have the same request id. When a WARC file has the exchange, the
+JSON line also has the file, offset and length, so a hit in any of the tools below takes you straight
+to the archived exchange. [`warc.exchanges`](journaling.md#3-the-tailer) decides which exchanges are
+archived.
 
-The snippets on this page are the smallest configuration that connects r7 to each tool. Each one
-names the version it was written against; the tool's own documentation covers the rest.
+The snippets on this page are the smallest configuration that works with each tool, with the version
+they were written against. For the rest, read the tool's own documentation.
 
 ## Logs: the JSON lines
 
 The tailer writes one JSON object per exchange, to standard output or to rotating files
-(`json.output: file`). Files are written as `.jsonl.open` and renamed to `.jsonl` when finished,
-so a shipper that reads `*.jsonl` never sees a file still being written.
+(`json.output: file`). A file is named `.jsonl.open` until it is finished, so a shipper that reads
+`*.jsonl` never sees half a file.
 
-Two settings matter in every shipper. It must keep its read position on persistent storage, or a
-restart reads the retained files again and loads every exchange twice. And its line-size limit
-must hold a whole exchange: with `json.bodies: inline`, the request and the response body can both
-be in one line, base64-encoded, so set the limit from the largest pair of bodies together plus a
-third, plus the headers. Shippers split or drop a
-longer line, and a split line is no longer JSON.
+Get two settings right, whichever shipper you use:
+
+- **Keep the read position on persistent storage.** Otherwise a restart reads the files again and you
+  get every exchange twice.
+- **Set the line limit high enough for a whole exchange.** Shippers split or drop a longer line, and a
+  split line is no longer JSON. With `json.bodies: inline` both bodies can be in one line, base64
+  encoded: take the largest pair of bodies together, add a third, and add the headers.
 
 ### OpenTelemetry Collector
 
-The Collector's [`filelog`](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/receiver/filelogreceiver)
-receiver reads the files and sends the exchanges on as OTLP logs, to any backend that accepts
-them. Written against `otelcol-contrib` 0.162:
+The [`filelog`](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/receiver/filelogreceiver)
+receiver reads the files and sends the exchanges as OTLP logs to any backend that takes them. Written
+against `otelcol-contrib` 0.162:
 
 <!-- docs-check: skip -->
 ```yaml
@@ -86,12 +86,13 @@ service:
 
 ### Vector into ClickHouse
 
-[Vector](https://vector.dev/docs/) reads the files and posts the lines to ClickHouse in batches,
-as they are: ClickHouse parses each line itself (`FORMAT JSONEachRow`), so Vector never parses
-JSON, which is most of its CPU per line otherwise. Vector keeps its read positions in its
-`data_dir`, which must be persistent; with acknowledgements on, a position moves only once
-ClickHouse has taken the batch, so a restart reads again from the files and a memory buffer is
-enough. Written against Vector 0.59:
+[Vector](https://vector.dev/docs/) reads the files and posts the lines to ClickHouse as they are.
+Don't parse the JSON in Vector: it is most of the CPU per line, and ClickHouse does it anyway
+(`FORMAT JSONEachRow`).
+
+Vector's `data_dir` has the read positions, so it must be persistent. With acknowledgements on, a
+position only moves when ClickHouse has taken the batch. A restart then reads again from the files,
+and a memory buffer is enough. Written against Vector 0.59:
 
 <!-- docs-check: skip -->
 ```yaml
@@ -120,13 +121,13 @@ sinks:
       enabled: true
 ```
 
-`input_format_allow_errors_num` keeps one line that is not JSON from failing its whole batch; the
-tailer writes whole lines only, so it is a guard, not a filter.
+`input_format_allow_errors_num` stops one bad line from failing its whole batch. The tailer only writes
+whole lines, so it should never be needed.
 
-A table for it, written against ClickHouse 26.8. Each of the four legs lands in a `JSON` column,
-so a field such as `client_response.status` is queried by its path. An exchange the tailer gave up
-on carries `incomplete` and has no `start`, `duration` or `route_id`, so those columns stay empty
-for it rather than reading as a real zero:
+This is a table for it, written against ClickHouse 26.8. Each leg goes in a `JSON` column, so you query
+a field such as `client_response.status` by its path. An exchange that the tailer gave up on has
+`incomplete` and no `start`, `duration` or `route_id`. Those columns stay empty rather than look like
+a real zero:
 
 ```sql
 CREATE TABLE r7_exchanges
@@ -147,42 +148,45 @@ ENGINE = MergeTree
 ORDER BY (route_id, ifNull(start, toDateTime64(0, 6, 'UTC')));
 ```
 
-ClickHouse is a queryable copy here, not the archive: the WARC files are. Keep the sealed `.jsonl`
-files for as long as you may want to load a table again, since some fields of a row, such as
-`route_id` and `duration`, are only in the JSON line.
+ClickHouse is the copy you query, and the WARC files are the archive. Keep the sealed `.jsonl` files for
+as long as you may want to load a table again, because some fields are only in the JSON line, such as
+`route_id` and `duration`.
 
-Moving off a gateway that already logs to a ClickHouse table of its own? A materialized view can
-write the lines into that table's shape, so its queries and dashboards keep working:
-[`migrations/cloud-gateway`](https://github.com/ethlo/r7/tree/main/migrations/cloud-gateway)
-does this for [cloud-gateway](https://github.com/ethlo/cloud-gateway)'s `log` table.
+If your current gateway already logs to a ClickHouse table, a materialized view can write the lines in
+that table's shape, and your queries and dashboards keep working.
+[`migrations/cloud-gateway`](https://github.com/ethlo/r7/tree/main/migrations/cloud-gateway) does it
+for the `log` table of [cloud-gateway](https://github.com/ethlo/cloud-gateway).
 
 ### Loki and other shippers
 
-Promtail, Fluent Bit and Docker's logging drivers read the tailer's standard output or the
-`.jsonl` files like any other JSON log. In Grafana, LogQL's `json` parser turns the fields into
-labels, so `client_response.status` becomes `client_response_status`.
+Promtail, Fluent Bit and Docker's logging drivers read the tailer's standard output or the `.jsonl`
+files like any other JSON log. In Grafana, LogQL's `json` parser turns the fields into labels:
+`client_response.status` becomes `client_response_status`.
 
 ## The archive: the WARC files
 
-The WARC files are for keeping and replaying exchanges, not for dashboards; [the WARC
-profile](warc.md) describes what is in them. With `cdxj_index: true`, each file gets a CDXJ index,
-the format [pywb](https://pywb.readthedocs.io/) and [OutbackCDX](https://github.com/nla/outbackcdx)
-read, so an exchange is found by URL and time without scanning the archive. Its offsets and lengths
-point into the `.warc.zst` file as written, one Zstandard frame per record: a reader loading
-records through the index needs to read Zstandard-compressed WARC, and a file decompressed with
-`zstd -d` needs an index of its own.
+The WARC files are for keeping and replaying exchanges. [The WARC profile](warc.md) describes what is
+in them.
 
-r7 does not sign its records, so an archive that has to hold up as evidence goes on storage that
-cannot be changed once written, such as [S3 Object Lock](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html)
-in compliance mode, or any other WORM store. Copy a file pair once its `.warc.zst` appears: that
-rename is the seal, its `.cdxj` is already in place, and neither is written again. Never copy a
-`.open` file, nor a `.cdxj` whose `.warc.zst` is not there yet, since a restart rebuilds it.
+Set `cdxj_index: true` to find an exchange by URL and time with [pywb](https://pywb.readthedocs.io/) or
+[OutbackCDX](https://github.com/nla/outbackcdx), without scanning the archive. The offsets point into
+the `.warc.zst` file as it is written, one Zstandard frame per record. So the reader has to support
+Zstandard-compressed WARC, and a file you decompress with `zstd -d` needs a new index.
+
+r7 does not sign its records. If the archive has to hold up as evidence, put it on storage that nobody
+can change afterwards, such as
+[S3 Object Lock](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html) in compliance
+mode or another WORM store.
+
+Copy a file when its `.warc.zst` appears. That rename is the seal: the `.cdxj` is already there, and
+neither file is written again. Never copy a `.open` file, or a `.cdxj` without its `.warc.zst`, because
+a restart rebuilds it.
 
 ## Monitoring: Prometheus
 
-The management port serves the gateway's own health: responses per route and status code,
-latency histograms (for routes with the `SimpleMetrics` filter), connections, journal space and
-component status. Traffic detail stays in the journal. Written against Prometheus 3.x:
+The management port has metrics for the gateway itself: responses per route and status code, latency
+histograms (for routes with the `SimpleMetrics` filter), connections, journal space and component
+status. The details of the traffic stay in the journal. Written against Prometheus 3.x:
 
 <!-- docs-check: skip -->
 ```yaml
@@ -192,16 +196,15 @@ scrape_configs:
       - targets: ["r7:18888"]
 ```
 
-The management port answers only a `Host` it knows, so a scrape by a DNS name such as `r7`
-needs that name in `allowed_hosts`. The container images listen on every interface; a gateway
-run from the jar listens on `127.0.0.1` until `management.host` (or `R7_MANAGEMENT_HOST`) names
-an address Prometheus can reach:
+The management port only answers a `Host` it knows. To scrape it by a DNS name such as `r7`, add the
+name to `allowed_hosts`. The container images listen on every interface. If you run the binary
+yourself, it listens on `127.0.0.1` until you set `management.host` or `R7_MANAGEMENT_HOST`:
 
 ```yaml title="server.yaml"
 management:
   allowed_hosts: [r7]
 ```
 
-Point a Kubernetes liveness probe at `/health` on the same port. It turns `503` only when the
-gateway's own housekeeping has stopped, never for an upstream that is down. Its body, and the
-`r7_gateway_health` metric, carry the gateway's state in one word: `OK`, `WARN` or `ERROR`.
+In Kubernetes, use `/health` on the same port as the liveness probe. It turns `503` only when the
+gateway's own housekeeping has stopped, never because an upstream is down. The body, and the
+`r7_gateway_health` metric, have the state in one word: `OK`, `WARN` or `ERROR`.

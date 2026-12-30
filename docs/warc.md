@@ -1,11 +1,9 @@
 # The WARC profile
 
-The tailer's WARC output is standard [WARC 1.1](https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/),
-so any WARC reader can open it. This page is the contract for what r7 puts in those files on top
-of the standard: which records an exchange becomes, the `WARC-R7-*` fields, and the rules a
-reader can rely on. Every file states the profile version it follows in its
-`warcinfo` record. How to run the tailer and configure the output is in
-[Journaling](journaling.md#3-the-tailer).
+The tailer writes standard [WARC 1.1](https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/),
+so any WARC reader can open the files. This page specifies what r7 puts in them on top of the
+standard: which records an exchange becomes, the `WARC-R7-*` fields, and what a reader can rely on.
+How to run the tailer is in [Journaling](journaling.md#3-the-tailer).
 
 ## Files
 
@@ -17,9 +15,8 @@ reader can rely on. Every file states the profile version it follows in its
 | Compression | Each record is one independent [Zstandard](https://facebook.github.io/zstd/) frame with its content size and checksum, and the frames are concatenated. `zstd -d` turns a file into a plain WARC file; a reader with an offset can decompress one record without touching the rest |
 | Index | With `cdxj_index: true`, a sorted `<file_prefix>-<millis>-<uuid>.cdxj` beside it, sealed before the WARC file is. See [CDXJ index](journaling.md#3-the-tailer) |
 
-A file rolls over between exchanges, never inside one: the records of one exchange are always
-in the same file, and an exchange larger than `max_file_size` makes that file larger than the
-limit.
+A file is only rolled between exchanges, so the records of one exchange are always in the same file. An
+exchange larger than `max_file_size` makes its file larger than the limit.
 
 ## The `warcinfo` record
 
@@ -32,14 +29,12 @@ conformsTo: https://iipc.github.io/warc-specifications/specifications/warc-forma
 r7-profile: 1
 ```
 
-`r7-profile` is the version of this page the file follows. A reader that finds a version it does
-not know should stop rather than guess. Every other record names the file's `warcinfo` in
-`WARC-Warcinfo-ID`.
+`r7-profile` is the version of this page that the file follows. If your reader doesn't know the version,
+it should stop rather than guess. Every other record names the file's `warcinfo` in `WARC-Warcinfo-ID`.
 
 ## One exchange, up to four records
 
-An exchange becomes up to four records, written together and in the order the messages
-happened:
+The records of an exchange are written together, in the order the messages happened:
 
 | # | `WARC-Type` | Message | `WARC-Target-URI` | Holds the body |
 | - | --- | --- | --- | --- |
@@ -91,19 +86,19 @@ record says plainly when it does not hold them:
 | The same body is already stored by an earlier exchange | `revisit` | The WARC 1.1 `identical-payload-digest` profile: `WARC-Refers-To`, `WARC-Refers-To-Target-URI`, `WARC-Refers-To-Date`, `WARC-Truncated: length` |
 | Records 1 and 4: no body | `request` / `response` | No digest, no `WARC-Truncated` |
 
-A record without `WARC-Truncated` holds its whole body. Its headers are what the journal level
-kept. Records 2 and 3 never store a body,
-so they carry `WARC-Truncated` even when the message had none. The body of record 2 is in record 1, and
-the body of record 3 is in record 4, found through `WARC-Concurrent-To`, except for a head r7
-refused to relay, whose body is in no record. When that record is a
-`revisit`, its `WARC-Refers-To` leads to the earlier record that holds the bytes; when it
-carries `WARC-Truncated: unspecified`, this output does not hold the body, and
-`WARC-Truncated: length` on a `request` or `response` record means it holds the body's first
-bytes only.
+To find a body:
 
-Deduplication across exchanges remembers the last `dedup_cache_entries` digests per tailer
-process. A body seen again after that, or after a restart, is stored again in full; a `revisit`
-always points at an earlier record written by the same tailer.
+- **No `WARC-Truncated`:** the record has the whole body. The headers are what the journal level kept.
+- **Record 2 or 3:** they never have a body, so they carry `WARC-Truncated` even when the message had
+  none. Follow `WARC-Concurrent-To`: the body of record 2 is in record 1, and the body of record 3 is in
+  record 4. A head that r7 refused to relay is the exception, and its body is in no record.
+- **A `revisit`:** `WARC-Refers-To` leads to the earlier record that has the bytes.
+- **`WARC-Truncated: unspecified`:** this output does not have the body.
+- **`WARC-Truncated: length` on a `request` or `response`:** the record has only the first bytes.
+
+Deduplication remembers the last `dedup_cache_entries` digests, per tailer process. A body that comes
+again after that, or after a restart, is stored in full again. A `revisit` always points at an earlier
+record from the same tailer.
 
 ## Fields
 
@@ -128,20 +123,19 @@ The r7 fields. A reader that does not know them can ignore them, as WARC require
 
 ## What a reader can rely on
 
-- **A gap in `WARC-R7-Sequence` means records are missing.** A file that lost data in the
-  middle can otherwise read as a shorter file that looks whole. A reader that cares about
-  completeness checks the sequence.
-- **Groups are whole.** A sealed file never ends partway through an exchange, and an exchange
-  is never split across files.
-- **A failed write is taken back.** If the tailer fails partway through an exchange, it takes
-  the records back before trying again, so a retry never leaves a second copy. When the JSON
-  line goes to standard output and may have got out before the failure, the records stay, and
-  the retry points at them.
-- **A crash can archive an exchange twice.** An exchange is checkpointed only once both outputs
-  have it. A crash after its WARC records are written but before the checkpoint replays it on
-  the next start, and it is written again: delivery across a crash is at least once. A reader
-  that counts exchanges deduplicates on `WARC-R7-Request-Id`.
-- **The JSON line points here.** With both outputs on, the JSON line of every exchange this
-  output archived carries `warc: {file, offset, length}`, the sealed file name and the byte range of the exchange's
-  records. Decompress from `offset` to read them. A line without `warc` is an exchange this
-  output left out: incomplete, or without a body under `exchanges: with_body`. See [The JSON line](journaling.md#the-json-line).
+- **A gap in `WARC-R7-Sequence` means that records are missing.** Without it, a file that lost data in
+  the middle looks like a shorter file that is whole. Check the sequence if completeness matters.
+- **Groups are whole.** A sealed file never ends partway through an exchange, and an exchange is never
+  split across files.
+- **A failed write is taken back.** If the tailer fails partway through an exchange, it removes the
+  records before it tries again, so there is no second copy. The exception is when the JSON line goes to
+  standard output and may have got out before the failure. Then the records stay, and the retry points
+  at them.
+- **A crash can archive an exchange twice.** An exchange is checkpointed once both outputs have it. If
+  the tailer crashes after writing the WARC records but before the checkpoint, it writes them again on
+  the next start. If you count exchanges, deduplicate on `WARC-R7-Request-Id`.
+- **The JSON line points here.** With both outputs on, the JSON line of every archived exchange has
+  `warc: {file, offset, length}`: the sealed file's name and the byte range of the records. Decompress
+  from `offset` to read them. A line without `warc` is an exchange that is not archived, because it is
+  incomplete, or has no body under `exchanges: with_body`. See
+  [The JSON line](journaling.md#the-json-line).

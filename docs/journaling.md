@@ -1,10 +1,9 @@
-# Journal Tailing and Observability
+# Journaling
 
-r7 writes request/response traffic straight to binary files (journals) on local disk instead
-of serializing logs to text or making network calls while the client waits; that is what keeps
-the request path fast. To get that data into Grafana, ELK, ClickHouse or a WARC archive, you
-run the **tailer**: the same `r7` program started as `r7 tail`, in a container of its own, that
-reads the journals as they are written.
+r7 writes every exchange to binary files on local disk, called journals. It doesn't format logs or
+call another service while the client waits, and that's why recording costs so little. A separate
+process, the **tailer**, reads the journals and turns them into JSON lines and WARC files. It is the
+same program, started as `r7 tail` in a container of its own.
 
 ```mermaid
 graph LR
@@ -17,9 +16,9 @@ graph LR
 
 ## Quick start
 
-The common setup: the gateway journals headers and bodies, the tailer writes the metadata and
-headers as JSON lines to its standard output, and the bodies go to WARC files. The tailer needs
-no configuration for this; its defaults are exactly that.
+This is the setup most people want: everything is recorded, the headers and timings come out as JSON
+lines on standard output, and the bodies go to WARC files. The tailer does this without any
+configuration.
 
 **1. Journal the route in full.** In `routes.yaml`:
 
@@ -39,9 +38,8 @@ routes:
         level: FULL
 ```
 
-**2. Run the gateway and the tailer on one volume.** The gateway writes the journals, the tailer
-reads them. Add the two services to the compose file that runs your upstream (`backend` in the
-route above):
+**2. Run the gateway and the tailer on the same volume.** Add these two services to the compose file
+that runs your upstream (`backend` in the route above):
 
 ```yaml title="docker-compose.yaml"
 services:
@@ -50,7 +48,7 @@ services:
     ports:
       - "8888:8888"
     environment:
-      # Required: the key behind the fingerprints in place of redacted values.
+      # Required: the key for the fingerprints that replace redacted values
       R7_FINGERPRINT_KEY: ${R7_FINGERPRINT_KEY:?set it in .env}
     volumes:
       - ./config:/app/config:ro
@@ -70,23 +68,22 @@ volumes:
   r7-tailer-checkpoints:
 ```
 
-Next to it, create the gateway's [fingerprint key](#redacted-header-and-query-parameter-values)
-once, and keep the file. Only the gateway needs it. If `config/server.yaml` sets
-`fingerprint_key` instead, drop the `environment` block.
+Create the [fingerprint key](#redacted-header-and-query-parameter-values) once, in the same
+directory, and keep the file. Only the gateway needs it. If you set `fingerprint_key` in
+`config/server.yaml` instead, drop the `environment` block.
 
 ```bash
 (umask 077; set -C; echo "R7_FINGERPRINT_KEY=$(openssl rand -base64 32)" > .env)
 ```
 
-**3. Read the result.** Each exchange is one JSON line on the tailer's standard output, which
-Promtail, Fluent Bit, Vector or your Docker logging driver picks up. The line holds the timing,
-status, sizes and the headers of every leg ([redacted](#redacted-header-and-query-parameter-values)
-values appear as fingerprints), and, for a complete exchange with a body, a `warc` pointer to its records in `/warc`. The line is one physical line; this one is abbreviated and
-pretty-printed for reading. Every field is listed under [The JSON line](#the-json-line):
+**3. Read the result.** Each exchange is one JSON line on the tailer's standard output, where
+Promtail, Fluent Bit, Vector or your Docker logging driver picks it up. It has the timing, status,
+sizes and headers of every leg, and a `warc` pointer to the full record in `/warc` when the exchange
+had a body. This one is shortened and formatted; [the JSON line](#the-json-line) lists every field:
 
 ```json
 {
-  "request_id": "01JA0Q6R8X4V2N7M3K5T9B1C0D",
+  "request_id": "1pFJWFSJz5Wnj7NL",
   "route_id": "items",
   "start": "2026-10-01T12:00:00.000120Z",
   "duration": 0.004290,
@@ -96,14 +93,16 @@ pretty-printed for reading. Every field is listed under [The JSON line](#the-jso
 }
 ```
 
-The `/warc` files are standard WARC; see [the tailer](#3-the-tailer). Journals grow until
-something deletes them: before sustained use, set the gateway's [retention](#4-retention). Everything else on this page is reference for tuning this
-setup: the journal levels, redaction, every tailer property, other output layouts and retention.
+**4. Set up [retention](#4-retention)** before you use this for real. Until you do, nothing deletes
+the journals, and they grow until the disk is full.
+
+The rest of this page is reference: levels, redaction, every tailer setting, other outputs and
+retention.
 
 ## 1. Journal levels and redaction
 
-Tailers only see what the gateway actually writes. Set the levels per route, group or the whole
-file, and raise or lower them with rules, in `routes.yaml`:
+The tailer can only pass on what the gateway has recorded. Set the level per route, per group or for
+the whole file in `routes.yaml`, and use rules to change it for some exchanges:
 
 ```yaml
 routes:
@@ -127,22 +126,24 @@ routes:
           response: { level: HEADERS }   # more detail when things break
 ```
 
-What each level records, and how rules resolve the levels, is in
-[Configuration §7](config.md#7-journaling-storage). Each rule that fires is recorded in the
-`gateway.journal.rule` attribute, by its id or its path, and a rule that could not be evaluated
-in `gateway.journal.rule_error`, and counted in the management view's `rule_errors` whether or
-not the exchange was journaled; where and how journals are written on disk is
-the [`storage` block](config.md#storage-journaling-storage). Requests refused before any route
-matches (no route, ambiguous path, TRACE and similar) are journaled only when configured, see
+What each level records, and how the rules are resolved, is in
+[Configuration §7](config.md#7-journaling-storage). Where the journals are written is set in the
+[`storage` block](config.md#storage-journaling-storage).
+
+Each rule that fires is recorded in the `gateway.journal.rule` attribute, by its id or its path. A
+rule that could not be evaluated is in `gateway.journal.rule_error`, and the management view counts
+it in `rule_errors` whether or not the exchange was journaled.
+
+Requests that r7 refuses before any route matches, such as an ambiguous path or no route at all, are
+journaled only if you ask for it: see
 [Unrouted Requests](config.md#unrouted-requests-routesyaml-unrouted).
 
 ### Capping bodies
 
-At `FULL` the journal keeps every body whole unless told otherwise. Request bodies are bounded
-by `limits.max_entity_size`; response bodies by nothing, so a route that serves a 2 GB download
-writes 2 GB to the journal, and a tailer holds every fragment of an exchange in its heap until
-the exchange ends. `truncate_body_at` on a direction keeps the body's first bytes instead; the
-traffic itself streams whole:
+At `FULL` the journal keeps the whole body. Request bodies are limited by `limits.max_entity_size`,
+but nothing limits a response: a route that serves a 2 GB download writes 2 GB to the journal, and
+the tailer holds all of it in memory until the exchange ends. Set `truncate_body_at` to keep only the
+first bytes. The traffic itself is not affected:
 
 ```yaml
 journal:
@@ -156,31 +157,41 @@ journal:
       response: { level: FULL }      # the first 64KB of each failure's body
 ```
 
-A capped body is marked in the record: the end record carries a truncation flag per direction,
-the body's checksum covers the prefix that was kept, the JSON line adds `body_truncated: true` to
-the leg, and the WARC record says `WARC-Truncated: length` with the digest of the prefix. A body
-exactly `truncate_body_at` long is kept whole and not flagged. How the cap is inherited and
-which rules may set it is in [Configuration §7](config.md#body-cap-truncate_body_at).
+A capped body is marked, so nobody takes it for the whole:
 
-Route ids and upstream target URLs are recorded in every exchange's journal attributes
-(`gateway.route.id`, `gateway.target`; the JSON line has them as `route_id` and
-`upstream_request.targets`), and the journal stores ISO-8859-1 text only. A route declared in
-a [group](config.md#root-groups-and-routes) is also recorded with the group's id as
-`gateway.route.group` (in the JSON line's `attributes`). A route or group
-id or target URL with a character outside ISO-8859-1 is refused at startup, naming the field.
+- the JSON line has `body_truncated: true` on that leg
+- the WARC record says `WARC-Truncated: length`, with the digest of the part that was kept
+- the checksum covers the part that was kept
+
+A body of exactly `truncate_body_at` bytes is kept whole and not marked. How the cap is inherited,
+and which rules may set it, is in [Configuration §7](config.md#body-cap-truncate_body_at).
+
+### Route ids and targets
+
+Every exchange records its route id and the upstream URLs that were tried (`route_id` and
+`upstream_request.targets` in the JSON line, `gateway.route.id` and `gateway.target` in the journal).
+A route in a [group](config.md#root-groups-and-routes) also has the group's id, as
+`gateway.route.group` in `attributes`.
+
+The journal stores ISO-8859-1 text only. A route id, group id or target URL with any other character
+is refused at startup, and the message names the field.
 
 ### Redacted header and query parameter values
 
-**Headers.** At `HEADERS` and `FULL`, every header name is journaled, but a value is written as
-sent only when its name is on the safe list for its direction (request or response). The
-built-in lists hold names such as `host`, `user-agent`, `content-type`, `etag`,
-`x-forwarded-for` and `sec-fetch-mode`; everything else, such as `authorization`, `cookie`,
-`set-cookie` or a custom API key header, is written as a fingerprint.
+Headers and query strings carry secrets, and you don't want those in a log. r7 stores a fingerprint
+in place of every value it can't tell is safe. The name is kept, so you can see that it was there.
 
-**Query parameters.** The query is part of the request line, which every level records,
-`METADATA` included. The name of a parameter with a value is journaled as sent, and the value is
-written as sent only when the name is on `safe_query_parameters`. There is no built-in list,
-because no parameter name is safe everywhere, so with nothing configured every value is
+**Bodies are recorded as sent.** Redaction covers header and query values only. Use `FULL` only on
+routes where you are allowed to keep the payloads.
+
+**Headers.** At `HEADERS` and `FULL`, a value is written as sent only when its name is on the safe
+list for that direction, request or response. The built-in lists have names such as `host`,
+`user-agent`, `content-type`, `etag`, `x-forwarded-for` and `sec-fetch-mode`. Everything else is
+fingerprinted, such as `authorization`, `cookie`, `set-cookie` or an API key header of your own.
+
+**Query parameters.** The query is part of the request line, so every level records it, `METADATA`
+included. A value is written as sent only when its name is on `safe_query_parameters`. There is no
+built-in list, because no parameter name is safe everywhere. Until you set one, every value is
 fingerprinted:
 
 ```
@@ -188,39 +199,32 @@ GET /search?page=2&api_key=s3cret&q=shoes HTTP/1.1                       # as se
 GET /search?page=2&api_key=fp:R5XU2m_VAik&q=fp:0uCr61zmqQQ HTTP/1.1      # journaled, with page safe
 ```
 
-- **Case.** Names on `safe_query_parameters` match regardless of case, as header names do.
-  Query parameter names are case sensitive on the wire, so when your upstreams tell `id` from
+- **Case.** `safe_query_parameters` ignores case, as header names do. If your upstreams tell `id` from
   `ID`, set `safe_query_parameters_case_sensitive: true`.
-- **Encoding.** Names and values are compared after percent-decoding, as the upstream reads
-  them: `p%61ge` and `page` are the same parameter, and `q=a+b` and `q=a%20b` get the same
-  fingerprint.
-- **Repeats.** Each occurrence of a repeated parameter is redacted on its own; a safe name is
-  safe every time it appears.
-- **Bare parameters.** A parameter without a value (`?s3cret-token`, `?s3cret-token=`) has its
-  name fingerprinted unless the name is safe, since the name may be the secret: Base64 ends in
-  `=`. A parameter that is often sent empty (`?q=`) shows its name when it is on
-  `safe_query_parameters`.
+- **Encoding.** Names and values are compared after percent-decoding, as the upstream reads them.
+  `p%61ge` and `page` are the same parameter, and `q=a+b` and `q=a%20b` get the same fingerprint.
+- **Repeats.** Each occurrence of a repeated parameter is redacted on its own.
+- **Parameters without a value.** For `?s3cret-token` and `?s3cret-token=` the name itself is
+  fingerprinted unless it is safe, because the name may be the secret: Base64 ends in `=`. If you
+  often send an empty parameter (`?q=`), put its name on the safe list to see it.
 
-Both request lines are redacted the same way: the one the client sent and the one forwarded
-upstream, after filters such as `SetQueryParameter` have changed it.
+Both request lines are redacted, the one the client sent and the one r7 sent upstream. Set the safe
+lists in `storage.journal_security`: see
+[Journal Redaction](config.md#journal-redaction-storagejournal_security). Redaction only applies to
+the journal. The client and the upstream always get the real values.
 
-The safe lists are set in `storage.journal_security`; see
-[Journal Redaction](config.md#journal-redaction-storagejournal_security) for the keys.
-Redaction applies to the journal only; it never changes what a client or upstream receives.
-
-**Fingerprints.** A fingerprint is `fp:` followed by 11 base64url characters, for example
-`fp:R5XU2m_VAik`: the first 64 bits of HMAC-SHA-256 of the value, keyed with
+**Fingerprints.** A fingerprint is `fp:` and 11 base64url characters, for example `fp:R5XU2m_VAik`.
+It is the first 64 bits of an HMAC-SHA-256 of the value, keyed with
 `storage.journal_security.fingerprint_key`.
 
-The same value always gives the same fingerprint under the same key, so you can see that two
-requests, two replicas, or records from before and after a restart carried the same value. Without
-the key, nobody who reads the journal can check a guess, which matters for low-entropy secrets
-such as `Authorization: Basic` with a known user name and a common password, a short API key or a
-`role=admin` cookie. The characters are URL-safe, so a fingerprint stands in a query string, a
-JSON string or a WARC header without escaping.
+The same value always gives the same fingerprint under the same key. So you can see that two requests
+carried the same token, also across replicas and restarts. Without the key, nobody can guess a value
+and check it. That matters for the weak ones: `Authorization: Basic` with a known user name and a
+common password, a short API key, or a `role=admin` cookie. All the characters are URL-safe, so a
+fingerprint fits in a query string, a JSON string or a WARC header without escaping.
 
-**The key.** r7 refuses to start without it. Set it in `server.yaml`, or set only the
-`R7_FINGERPRINT_KEY` environment variable, which is the default when the file does not:
+**The key.** r7 refuses to start without it. Set the `R7_FINGERPRINT_KEY` environment variable, or
+set the key in `server.yaml`:
 
 ```yaml title="server.yaml"
 storage:
@@ -228,24 +232,22 @@ storage:
     fingerprint_key: ${R7_FINGERPRINT_KEY}   # at least 32 characters, e.g. `openssl rand -base64 32`
 ```
 
-Keep the key out of anything a journal reader can see: anyone who has it can confirm a guess.
-Give every replica of a deployment the same key so their fingerprints correlate. To rotate it,
-change it: records already written keep the fingerprints they have, and values journaled before
-and after the change no longer correlate. Nothing reads a fingerprint back, so there is no old
-key to keep.
+- **Keep it away from anyone who reads the journal.** With the key, a guess can be checked.
+- **Use the same key on every replica**, or their fingerprints won't match each other.
+- **To rotate it, change it.** Old records keep the fingerprints they have, and values from before and
+  after no longer match each other. Nothing reads a fingerprint back, so you don't need the old key.
 
-Journals written by earlier versions keep the forms they were written with, `id:sha256:` (an
-unkeyed, truncated SHA-256) and `id:hmac:`; nothing rewrites them.
+Journals from earlier versions keep the forms they were written with, `id:sha256:` (an unkeyed,
+truncated SHA-256) and `id:hmac:`. Nothing rewrites them.
 
 ## 2. Mount the shared volume
 
-Gateway and tailer share the `journal_dir` volume: the gateway writes, the tailer only reads.
+The gateway writes to `journal_dir`, and the tailer only reads from it.
 
 !!! warning "Mount `journal_dir` read-only on the tailer"
-    The tailer never deletes a segment; it only reads. Deleting a segment once the tailers are
-    done with it is the gateway's job ([§4 below](#4-retention)). The tailer keeps its progress
-    in its own `checkpoint_dir`, which the gateway reads, read-only, to learn which segments the
-    tailer is done with.
+    The tailer never deletes a segment. That's the gateway's job, once the tailers are done with it
+    ([§4](#4-retention)). The tailer keeps its progress in its own `checkpoint_dir`, and the gateway
+    reads that to know what it can delete.
 
 ---
 
@@ -253,41 +255,37 @@ Gateway and tailer share the `journal_dir` volume: the gateway writes, the taile
 
 **Image:** `ghcr.io/ethlo/r7:1.0.0-beta.5`, started with the argument `tail`
 
-The tailer reads the journals once and writes each exchange to one or both of two outputs:
+The tailer reads the journals once and writes to one or both of two outputs:
 
-- **WARC files**: [WARC 1.1](https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/)
-  records, the standard web-archiving format used by the Internet Archive and national
-  libraries, in rotating `.warc.zst` files (one independent Zstandard frame per record, so
-  `zstd -d` alone decompresses a file back to plain WARC). This is the archive: durable,
-  replayable and readable by any WARC tool, such as [pywb](https://github.com/webrecorder/pywb),
-  for compliance archiving, incident forensics or replaying traffic against a new backend.
-- **JSON lines**: one JSON object per exchange, to standard output for Promtail (Grafana Loki),
-  Fluent Bit, Vector or a Docker logging driver, or to rotating files. This is the log.
+- **WARC files, the archive.** [WARC 1.1](https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/)
+  is the format the Internet Archive and national libraries use, so any WARC tool can read them, such
+  as [pywb](https://github.com/webrecorder/pywb). Use it for compliance, incident forensics, or
+  replaying traffic against a new backend. The files rotate and are named `.warc.zst`. Each record is
+  its own Zstandard frame, and `zstd -d` gives you plain WARC.
+- **JSON lines, the log.** One JSON object per exchange, to standard output or to rotating files.
 
-With both on, a body is stored once, in the WARC file: the JSON line carries a `warc` pointer to
-the exchange's records instead of the bodies. A body the WARC output does not store (one of an
-incomplete exchange, or any body with `warc.bodies: false`) goes where `json.bodies` says:
-nowhere (`none`), into the line (`inline`), or into [body files](#body-files) the line points at
-(`files`). With `warc.bodies: false` and `json.bodies: none`, no body is stored anywhere; the
-records and lines still say there was one, and which, by its size and checksums.
+With both on, a body is stored once, in the WARC file, and the JSON line points at it. Sometimes the
+WARC output doesn't store a body, because the exchange is incomplete or you set `warc.bodies: false`.
+Then `json.bodies` decides where it goes: nowhere (`none`), into the line (`inline`), or into
+[body files](#body-files) that the line points at (`files`). With `warc.bodies: false` and
+`json.bodies: none` no body is stored anywhere, but the size and checksums still show that there was
+one.
 
-If writing the JSON line fails, the exchange's WARC records and stored bodies are taken back
-before the tailer retries it, so a retry never stores an exchange twice. Standard output is the
-exception: it can deliver a whole line and still report a failure, so there they are kept, and the
-retry points at the same records and bodies. Either way, a line never points at bytes that were
-overwritten.
+If writing the JSON line fails, the tailer takes back the WARC records and bodies before it tries
+again, so nothing is stored twice. Standard output is the exception, because it can deliver a whole
+line and still report a failure. There the records are kept, and the retry points at them. A line
+never points at bytes that were overwritten.
 
-**Configuration:** like the gateway, the tailer reads a YAML file: `tailer.yaml` in the working
-directory by default (`/app/config` in the image), or the path in the `TAILER_CONFIG`
-environment variable, which must then exist. It supports the same `${VAR:default}` interpolation as
-`routes.yaml`/`server.yaml`. Without a file, every field takes its default, so a bare container
-tails `/journals` to standard output as JSON lines without bodies, and archives the exchanges
-that have a captured body in WARC files under `/warc`.
+**Configuration.** The tailer reads `tailer.yaml` from the working directory (`/app/config` in the
+image), or the file that the `TAILER_CONFIG` environment variable names, which must then exist. It
+has the same `${VAR:default}` interpolation as `routes.yaml`. Without a file you get the defaults: it
+reads `/journals`, writes JSON lines without bodies to standard output, and archives the exchanges
+that have a body under `/warc`.
 
 | Field            | Default        | Meaning |
 |------------------|----------------|---------|
 | `journal_dir`    | `/journals`    | Directory the tailer reads binary journals from |
-| `checkpoint_dir` | `/checkpoints` | Directory `.r7_checkpoints` is read from and written to; a volume of its own, outside `journal_dir` (mounted `:ro`) and the outputs, since the gateway reads it and has no business in the archive |
+| `checkpoint_dir` | `/checkpoints` | Directory `.r7_checkpoints` is read from and written to; a volume of its own, outside `journal_dir` (mounted `:ro`) and the outputs, since the gateway reads it |
 | `poll_interval`  | `1s`           | The longest the tailer waits between reads. It wakes as soon as the gateway commits an entry (the gateway bumps a counter in `shard-<id>.ctl` beside the segments), so on the same host an exchange is read within microseconds to about a millisecond; this interval only matters where that file is not shared, such as across hosts. Supports `ms`, `s`, `m`, `h`, `d` |
 | `warc`           |                | The WARC output; see below |
 | `json`           |                | The JSON output; see below |
@@ -309,12 +307,19 @@ At least one output must be enabled.
 | `cdxj_index`          | `false`  | Also write a sorted [CDXJ](https://specs.webrecorder.net/cdxj/0.1.0/) index next to each file; see below |
 | `bodies`              | `true`   | Store captured bodies in the records. `false` writes the headers with `WARC-Truncated: unspecified` and the body's `WARC-Payload-Digest`, and leaves the body to the JSON output's `bodies` setting; with `none` the body is not stored |
 
-[The WARC profile](warc.md) specifies what an exchange becomes in the files: the records, the
-`WARC-R7-*` fields and the rules a reader can rely on.
-[`design/warc.md`](https://github.com/ethlo/r7/blob/main/design/warc.md) explains why they are
-shaped this way.
+[The WARC profile](warc.md) specifies the records, the `WARC-R7-*` fields and what a reader can rely
+on. [`design/warc.md`](https://github.com/ethlo/r7/blob/main/design/warc.md) explains why it looks
+the way it does.
 
-**CDXJ index.** With `cdxj_index: true`, every sealed `r7-….warc.zst` gets an `r7-….cdxj` beside it: one line per exchange, sorted by SURT key and timestamp, holding the URL, status, mime type, payload digest and the file name, offset and length of the client response record. This is the index format pywb and OutbackCDX read, so a lookup by URL and time goes straight to the record without scanning the archive. The index is built from the finished WARC file and renamed into place before the WARC file is, so a sealed `.warc.zst` always has its index; one sealed after a crash is indexed on the next start. Requests other than `GET` carry `__wb_method=<method>` in their key, as pywb does; request bodies are never copied into the index.
+**CDXJ index.** Set `cdxj_index: true` to find an exchange by URL and time without scanning the
+archive. Every sealed `r7-….warc.zst` gets an `r7-….cdxj` beside it, in the format pywb and OutbackCDX
+read. It has one line per exchange, sorted by SURT key and timestamp, with the URL, status, mime type,
+payload digest, and the file name, offset and length of the client response record.
+
+- The index is in place before the WARC file is renamed, so a sealed `.warc.zst` always has its index.
+  A file sealed after a crash is indexed on the next start.
+- Requests other than `GET` have `__wb_method=<method>` in their key, as pywb does it.
+- Request bodies are never copied into the index.
 
 **`json`**
 
@@ -331,34 +336,30 @@ shaped this way.
 
 #### Body files
 
-With `json.bodies: files`, each body is compressed on its own as one Zstandard frame, and the
-frames are appended to rotating `<file_prefix>-<millis>-<uuid>.bodies.zst` files. The file holds
-nothing but bodies; the JSON line is the index, with a `body_ref` per client leg naming the file,
-the frame's offset and its length. Read `length` bytes at `offset` and decompress them with
-`zstd -d` to get the body back, then compare it with the leg's `checksum`. `zstd -d` on a whole
-file gives every body in it, back to back.
+Use body files when the JSON lines already go to a store such as ClickHouse. The line has every header
+and timing, so the body is all that's left to keep, and this is the compact way to do it.
 
-This is the compact way to keep bodies when the JSON lines already go to a store such as
-ClickHouse: the line carries every header and timing, so the body is all that is left to keep.
+Each body is one Zstandard frame, appended to rotating `<file_prefix>-<millis>-<uuid>.bodies.zst`
+files. The JSON line is the index: `body_ref` on each client leg has the file, the offset and the
+length. Read `length` bytes at `offset`, decompress them with `zstd -d`, and compare the result with
+the leg's `checksum`. `zstd -d` on a whole file gives you every body in it, back to back.
 
-- **A body is stored once per file.** A body whose SHA-256 matches one already in the current
-  file is not written again; the line points at the earlier copy. A new file starts afresh, so a
-  pointer never leads out of the file written in the same period.
-- **One exchange, one unit.** The bodies are appended before the line is written. If the line
-  fails with `output: file`, they are taken back before the retry. Standard output can deliver a
-  whole line and still report a failure, so there the bodies stay and the retry points at them;
-  a line never points at bytes that were overwritten.
+- **A body is stored once per file.** If the file already has a body with the same SHA-256, the line
+  points at that copy. A new file starts fresh, so a pointer never leads to an older file.
+- **A retry never stores a body twice.** Bodies are written before the line. If the line fails with
+  `output: file`, they are taken back first. On standard output they stay, and the retry points at
+  them, for the same reason as [above](#3-the-tailer).
 - **Files are sealed like the other outputs.** A file is written as `.bodies.zst.open`, then
   fsync'd and renamed on roll by size or age. A line names the file by its sealed name while it
   may still be open, for up to `max_file_age`; a reader that does not find the file may read
   `<name>.open` at the same offset, since a frame a delivered line points at is never rewritten.
   After a crash the open file is cut back to its last whole frame and sealed on the next start.
-- **It does not combine with a WARC output that stores bodies.** The WARC records would hold every
-  body, so `json.bodies: files` with `warc.enabled: true` and `warc.bodies: true` is refused at
-  startup. WARC with `bodies: false` (headers only) and body files is a valid pair.
+- **It can't be combined with WARC files that store bodies**, because every body would already be
+  there. `json.bodies: files` with `warc.enabled: true` and `warc.bodies: true` is refused at startup.
+  WARC with `bodies: false` works.
 
-The tailer does not delete body files. Remove old ones with a scheduled job or the lifecycle rule
-of the bucket they are shipped to, and expire the JSON rows that point into them at the same age.
+The tailer does not delete body files. Use a scheduled job, or the lifecycle rule of the bucket you
+ship them to, and expire the JSON rows that point into them at the same age.
 
 **`json.body_files`**
 
@@ -373,13 +374,13 @@ of the bucket they are shipped to, and expire the JSON rows that point into them
 
 ### The JSON line
 
-The output is [JSON Lines](https://jsonlines.org/): one compact JSON object per exchange, one
-object per line, UTF-8. A proxied `GET` with headers journaled, archived in a WARC file under
-`exchanges: all`, looks like this (pretty-printed here):
+The output is [JSON Lines](https://jsonlines.org/): one compact JSON object per exchange, one per
+line, in UTF-8. This is a proxied `GET` with its headers journaled and `exchanges: all`, formatted for
+reading:
 
 ```json
 {
-  "request_id": "01JA0Q6R8X4V2N7M3K5T9B1C0D",
+  "request_id": "1pFJWFSJz5Wnj7NL",
   "route_id": "items",
   "start": "2026-10-01T12:00:00.000120Z",
   "end": "2026-10-01T12:00:00.004410Z",
@@ -479,7 +480,7 @@ Fields of the four leg objects (`client_request`, `upstream_request`, `upstream_
 | `end` | timestamp | `upstream_response` | With an end event, when the upstream's response was read to its end; not for a failed relay or a WebSocket tunnel |
 | `duration` | number | `upstream_response` | With `end`: `end` minus `start`, in seconds |
 
-A consumer should ignore fields it does not know.
+Ignore fields you don't know. New ones will come.
 
 #### The caller's identity
 
@@ -490,16 +491,17 @@ When an auth filter verified the caller, the line carries who they are, in plain
              "subject": "6f1c2b8e-4d3a-4f0e-9a51-2c7d8e9f0a1b", "username": "alice"}
 ```
 
-The journal is an audit record, and who made a request is the question it exists to answer, so the
-identity is recorded verbatim, like the client address, in any script. The credentials themselves stay
-fingerprinted: the `Authorization` header's value is never written in plain text. If two filters
-on a route set the identity, the last one wins.
+Who made the request is the first question you ask an audit record. So the identity is recorded as it
+is, like the client address, and not as a fingerprint. The credentials are not: the value of the
+`Authorization` header is never written in plain text. If two filters on a route set the identity,
+the last one wins.
 
 ### Other layouts
 
-Each of these is a `tailer.yaml` and replaces the defaults only where it says.
+Each of these is a complete `tailer.yaml`. What it leaves out keeps its default.
 
-Every exchange in the WARC archive, with a CDXJ index, so every complete exchange's JSON line has a `warc` pointer:
+Archive every exchange, with a CDXJ index, so that every complete exchange's JSON line has a `warc`
+pointer:
 
 ```yaml title="tailer.yaml"
 warc:
@@ -507,7 +509,7 @@ warc:
   cdxj_index: true
 ```
 
-JSON to rotating files for a loader instead of standard output:
+Write the JSON to rotating files instead of standard output:
 
 ```yaml title="tailer.yaml"
 json:
@@ -516,7 +518,7 @@ json:
   max_file_age: 5m
 ```
 
-JSON lines alone, bodies included:
+JSON lines only, with the bodies in them:
 
 ```yaml title="tailer.yaml"
 warc:
@@ -525,7 +527,7 @@ json:
   bodies: inline
 ```
 
-JSON lines to a loader, with the bodies in body files and no WARC archive:
+JSON lines to files, bodies to body files, no WARC archive:
 
 ```yaml title="tailer.yaml"
 warc:
@@ -539,8 +541,8 @@ json:
 
 ## 4. Retention
 
-The tailer is read-only by design (see §2's warning), so the gateway deletes its own segments. It
-keeps a segment until every tailer you list has read it, however long that takes:
+The gateway deletes its own journals. It keeps a segment until every tailer you list has read it,
+however long that takes:
 
 ```yaml title="server.yaml"
 storage:
@@ -555,19 +557,24 @@ storage:
 | `min_age` | `1h` | How old a segment must be before it is deleted because the tailers are done with it. A tailer counts a segment as done once its output reached the OS, not the disk; keep this above the tailers' `max_file_age` (15 minutes by default), after which their output files are fsync'd, so a power loss cannot take both copies. |
 | `ttl` | none | Deletes a segment once it is older than this, **read or not**. Only with this set does the gateway delete what a tailer has not read, or what recovery quarantined (`*.corrupt`). With `tailers` listed, the log has a warning for each one deleted unread. |
 
-With neither `tailers` nor `ttl`, nothing is deleted, and the gateway warns of that when it starts.
+If you set neither `tailers` nor `ttl`, nothing is deleted, and the gateway logs a warning about it
+when it starts.
 
-A tailer that has stopped keeps its segments, so the disk fills up until it runs again. The gateway's health turns to `WARN`,
-in `/health`, `/metrics`, the dashboard and the log, once the disk has less room than two more segments for each shard.
-Once it is full, the gateway fails the exchanges it cannot record, with a `503` before the upstream is asked or a `500` when
-only the response was to be journaled ([Paths](config.md#paths)), until it restarts with room again. Alert on
-`r7_gateway_health`, and give the disk room for the longest time a tailer may be down.
+**When a tailer stops**, its segments are kept, so the disk fills up until it runs again:
 
-The gateway looks every minute, or as often as a `ttl` that is shorter, and at start before it opens the journal, so that a
-restart makes room on a full disk.
+1. The gateway's health turns to `WARN` when the disk has less room than two more segments per shard.
+   You see it in `/health`, `/metrics`, the dashboard and the log.
+2. When the disk is full, the gateway fails the exchanges it can't record. The client gets a `503`
+   before the upstream is asked, or a `500` when only the response was to be journaled
+   ([Paths](config.md#paths)). This lasts until the gateway restarts with room again.
 
-The dashboard shows how many segments it deleted and when it last looked. What it could not do, such as read a
-tailer's checkpoints, is in the log and in `journaling.retention.problem` of the status JSON.
+Alert on `r7_gateway_health`, and size the disk for the longest time a tailer may be down.
+
+The gateway looks for segments to delete every minute, or more often if `ttl` is shorter than that.
+It also looks at startup, before it opens the journal, so a restart makes room on a full disk. The
+dashboard shows how many segments it has deleted and when it last looked. If something stops it, such
+as a checkpoint it can't read, the reason is in the log and in `journaling.retention.problem` of the
+status JSON.
 
 **Example Docker Compose integration:**
 
@@ -597,16 +604,15 @@ volumes:
   r7-tailer-checkpoints:
 ```
 
-**Who may write what.** Each component writes only what it owns and reads the rest, and the
-mounts enforce it:
+**Who writes what.** Each component writes only its own files, and the mounts enforce it:
 
 | | `r7-journals` | a tailer's checkpoints | a tailer's output |
 | --- | --- | --- | --- |
 | gateway | writes and deletes (segments, `.seq`, `.ctl`, `gateway.lock`) | reads | — |
 | tailer | reads | writes its own | writes its own |
 
-The one thing that crosses a boundary, the gateway trusting a tailer's checkpoint file, can only
-keep a segment longer: anything short of "done" leaves it in place.
+The gateway only reads the tailer's checkpoints to see what is done. Anything short of "done" there
+leaves the segment in place.
 
 ## 5. Where the data goes next
 
