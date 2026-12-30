@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use common::*;
-use r7_journal::progress::{FILE_NAME, parse_properties};
+use r7_journal::progress::{Checkpoints, FILE_NAME, Progress};
 use r7_tailer::tailer::Stop;
 use serde_json::json;
 
@@ -154,8 +154,8 @@ fn an_exchange_open_at_a_kill_is_completed_by_the_next_run() {
         );
         assert_eq!(told.exchanges[0].request_body.fragments.concat(), b"first-second");
         assert!(told.incomplete.is_empty() && told.integrity.is_empty());
-        let saved = parse_properties(&std::fs::read(dir.join(FILE_NAME)).expect("read")).expect("valid");
-        assert!(saved.keys().all(|k| !k.starts_with("open.")), "{saved:?}");
+        let saved = Checkpoints::read(&dir).expect("valid");
+        assert!(saved.shards.values().all(|shard| shard.open.is_none()), "{saved:?}");
     }
 }
 
@@ -270,8 +270,7 @@ fn a_stop_before_open_exchanges_are_read_again_keeps_them_for_the_next_run() {
     assert_eq!(one_tick(&dir).borrow().delivered(), ["open"]);
 }
 
-/// The Java tailer compares no sequences, so of two exchanges that began in one batch it may have
-/// written down either.
+/// A file from before version 1 may name either of two exchanges that began in one batch.
 #[test]
 fn a_checkpoint_that_names_the_later_of_two_exchanges_in_a_batch_completes_both() {
     let dir = TempDir::new("same-batch");
@@ -281,17 +280,11 @@ fn a_checkpoint_that_names_the_later_of_two_exchanges_in_a_batch_completes_both(
     request(&first, "later");
     first.close().expect("closed");
     assert_eq!(one_tick(&dir).borrow().delivered(), ["later"]);
-    let file = dir.join(FILE_NAME);
-    let saved = std::fs::read_to_string(&file).expect("read");
-    let edited = saved
-        .lines()
-        .map(|line| match line.strip_suffix("\\:3") {
-            Some(start) if line.starts_with("open.0=") => format!("{start}\\:4\n"),
-            _ => format!("{line}\n"),
-        })
-        .collect::<String>();
-    assert_ne!(edited, saved);
-    std::fs::write(&file, edited).expect("written");
+    let mut saved = Checkpoints::read(&dir).expect("valid");
+    let open = saved.shards.get_mut(&0).and_then(|shard| shard.open.as_mut());
+    let sequence = &mut open.expect("one is open").sequence;
+    assert_eq!(std::mem::replace(sequence, 4), 3);
+    std::fs::write(dir.join(FILE_NAME), saved.to_json()).expect("written");
 
     let second = journal(&dir, 1);
     end(&second, "earlier");
@@ -346,8 +339,8 @@ fn the_checkpoint_file_goes_with_the_last_segment() {
     whole(&journal, "a");
     journal.close().expect("closed");
     one_tick(&dir);
-    let saved = std::fs::read_to_string(dir.join(FILE_NAME)).expect("kept while the segment is there");
-    assert!(saved.contains("journal-0-1=-1\\:3"), "{saved}");
+    let saved = Checkpoints::read(&dir).expect("kept while the segment is there");
+    assert_eq!(saved.shards[&0].segments[&1], Progress::Finished);
     for segment in segments(&dir, ".r7f") {
         std::fs::remove_file(segment).expect("removed");
     }

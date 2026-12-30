@@ -1119,6 +1119,8 @@ dependencies = [
  "crc32c",
  "r7-journal-fbs",
  "rustix",
+ "serde",
+ "serde_json",
  "tracing",
  "zstd",
 ]

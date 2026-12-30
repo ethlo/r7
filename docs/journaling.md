@@ -620,7 +620,7 @@ volumes:
 
 | | `r7-journals` | a tailer's checkpoints | a tailer's output |
 | --- | --- | --- | --- |
-| gateway | writes and deletes (segments, `.seq`, `.ctl`, `gateway.lock`) | reads | — |
+| gateway | writes and deletes (segments, `.seq`, `.ctl`) | reads | — |
 | tailer | reads | writes its own | writes its own |
 
 The gateway only reads the tailer's checkpoints to see what is done. Anything short of "done" there
