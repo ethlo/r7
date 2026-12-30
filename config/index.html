@@ -1722,6 +1722,8 @@ double slash, a backslash, control characters and double encoding. You can't tur
 </tbody>
 </table>
 <p>Some backends read <code>X_Tenant</code> and <code>X-Tenant</code> as the same header. If yours does, set or remove both spellings.</p>
+<p>The query filters leave the other parameters exactly as the client wrote them, so a signature over them still
+holds.</p>
 <p><code>SetResponseCookie</code> takes a <code>name</code> and a <code>value</code>, and optionally <code>domain</code>, <code>path</code> and <code>max_age</code>. It is <code>secure</code>,
 <code>http_only</code> and <code>same_site: Lax</code> unless you say otherwise.</p>
 <h3 id="addcorrelationid">AddCorrelationId</h3>
