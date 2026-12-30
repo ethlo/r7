@@ -124,6 +124,9 @@ impl Journaling {
                 recovery::Event::Integrity { segment, event } => {
                     tracing::error!("journal segment {segment} is damaged: {event:?}");
                 }
+                recovery::Event::CameBackEmpty { segment } => tracing::error!(
+                    "journal segment {segment} came back empty, as after a power loss: what was journaled in it is lost"
+                ),
                 // Reported where it happened
                 recovery::Event::Quarantined { .. } => {}
             }
