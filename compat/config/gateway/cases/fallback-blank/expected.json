@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:8:18: routes.api.upstream.fallback.route_id: 'route_id' cannot be blank\n<case>/routes.yaml: 1 error\n"
+}

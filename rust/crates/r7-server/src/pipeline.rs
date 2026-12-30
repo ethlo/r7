@@ -1726,7 +1726,8 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
     }
     if let Some(uri) = &ex.upstream_uri {
         let path = uri.split('?').next().unwrap_or_default();
-        if paths::check(&paths::decode(path)).is_some() {
+        // Without its '/', a rewritten path would run into the method or the target's own path
+        if !path.starts_with('/') || paths::check(&paths::decode(path)).is_some() {
             ex.short = Some(ShortCircuit::text(400, AMBIGUOUS_PATH.as_bytes()));
             return Next::Done(short_circuit(ex, route, None));
         }

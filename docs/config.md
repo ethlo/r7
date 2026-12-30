@@ -73,7 +73,7 @@ routes:
 
 * **Order.** Entries are tried in the order written, a group's routes in place. A group's `match` is tested once; a request it does not match skips the group's routes, and one it matches but none of its routes does goes on to the entry after the group. A group without `match` matches every request. Groups nest one level: a group holds routes, not groups.
 * **Filters.** A request runs the root's filters, then its group's, then its route's own, and their response phases in the reverse order. A filter is one instance for everything beneath the level it is declared on: a `RateLimiter` at the root is one set of buckets for the gateway, one in a group is one set for the group's routes. A `CircuitBreaker` guards one upstream, so it is a route's filter only: at the root or on a group it is refused at startup with `[filters[0]] CircuitBreaker can be declared on a route only, not on the root.`, and the editor flags it there.
-* **Upstream.** Each key of `upstream` (`targets`, `timeouts`, `health_check`, `strategy`, `fallback`, `preserve_host`) comes from the route if it names it, else its group, else the root. A route with `targets` at no level has no upstream, which suits a route whose filters answer every request (`ReturnResponse`, `StaticContent`); if the route or its group names `upstream` keys but no level names `targets`, the file is refused: `[routes.api.routes.orders.upstream.targets] Upstream configuration must contain at least one target configuration: name targets here, on group 'api' or at the root`. Leaving a key out inherits it; `null` cannot remove an inherited value.
+* **Upstream.** Each key of `upstream` (`targets`, `timeouts`, `health_check`, `strategy`, `fallback`, `preserve_host`) comes from the route if it names it, else its group, else the root. A route with `targets` at no level has no upstream, which suits a route whose filters answer every request (`ReturnResponse`, `StaticContent`). Without such a filter it is refused. If the route or its group names `upstream` keys but no level names `targets`, the file is refused: `[routes.api.routes.orders.upstream.targets] Upstream configuration must contain at least one target configuration: name targets here, on group 'api' or at the root`. Leaving a key out inherits it; `null` cannot remove an inherited value.
 * **Shared upstreams.** An upstream is one connection pool and one health state for every route that takes all of its keys from the same declaration: in the example, `users` shares the group's upstream with any other route of `api` that names no `upstream` key, so a target the health check marks down is down for all of them, and `site` shares the root's with every route where neither the route nor its group names a key. A route that names any key, as `orders` does, has an upstream of its own. A reload builds new upstreams; requests in flight finish on the old ones.
 * **Journal.** A route in a group is journaled with `gateway.route.group` next to `gateway.route.id`.
 
@@ -200,7 +200,7 @@ The upstream needs at least one target.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `url` | String | Yes | The fully qualified URL (must begin with `http://` or `https://`). The host is a name starting with a letter, an IPv4 address written as four numbers from 0 to 255 without leading zeros, or a bracketed IPv6 address without a zone: a bare number such as `123` or `0x7f`, and `010.0.0.1`, are refused, since resolvers read them as IPv4 addresses in different ways. A port is 1 to 65535. The URL holds no query or fragment (each request carries the client's query) and is ASCII: percent-encode other characters in the path. Its path is prepended to every forwarded request path. User info (`user:password@`) is refused, and not repeated in the message: r7 never sends it, so set credentials with `InjectBasicAuth`. For `https`, the certificate chain is checked against the root certificates r7 trusts (see [Proxy Client](#proxy-client-proxy)), and the certificate must name the target's host. |
+| `url` | String | Yes | The fully qualified URL (must begin with `http://` or `https://`). The host is a name starting with a letter, an IPv4 address written as four numbers from 0 to 255 without leading zeros, or a bracketed IPv6 address without a zone: a bare number such as `123` or `0x7f`, and `010.0.0.1`, are refused, since resolvers read them as IPv4 addresses in different ways. A port is 1 to 65535. The URL holds no query or fragment (each request carries the client's query) and is ASCII: percent-encode other characters in the path. Its path is prepended to every forwarded request path, and a trailing `/` makes no difference. User info (`user:password@`) is refused, and not repeated in the message: r7 never sends it, so set credentials with `InjectBasicAuth`. For `https`, the certificate chain is checked against the root certificates r7 trusts (see [Proxy Client](#proxy-client-proxy)), and the certificate must name the target's host. |
 
 ### Health Check (`health_check`)
 
@@ -304,7 +304,7 @@ Matches the incoming request against an exact, fully qualified URI path.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `path` | String | Yes | The exact URI string (e.g., `/_internal/health`) to match against the request path. |
+| `path` | String | Yes | The exact path (e.g., `/_internal/health`), written decoded and without a query. It starts with `/`. |
 
 #### PathPrefix
 
@@ -312,7 +312,7 @@ Matches if the request path begins with a specific string prefix.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `prefix` | String | Yes | The exact string prefix (e.g., `/api/v1/`) to match against the request path. |
+| `prefix` | String | Yes | The start of the path (e.g., `/api/v1/`), written decoded and without a query. It starts with `/`. |
 
 #### MatchPath
 
@@ -422,7 +422,7 @@ Matches the incoming request against a list of allowed `Host` headers, ignoring 
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `hosts` | List of Strings | Yes | A list of acceptable hostnames (e.g., `["api.example.com", "v2.example.com"]`). An entry may hold several, separated by commas, so `hosts: ["${HOST_LIST}"]` works for a comma-separated variable. |
+| `hosts` | List of Strings | Yes | A list of acceptable hostnames (e.g., `["api.example.com", "v2.example.com"]`), without a scheme, port or wildcard. An entry may hold several, separated by commas, so `hosts: ["${HOST_LIST}"]` works for a comma-separated variable. |
 
 #### Method
 
@@ -430,7 +430,7 @@ Matches the HTTP method of the incoming request against a list of allowed method
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `include` | List of Strings | Yes | A list of allowed HTTP methods (e.g., `["GET", "POST"]`). |
+| `include` | List of Strings | Yes | A list of allowed HTTP methods (e.g., `["GET", "POST"]`), in upper case. |
 
 #### RemoteAddr
 
@@ -636,7 +636,7 @@ Rewrites the path that is sent upstream, with a regular expression. Every match 
 
 `StripPathPrefix` and `RewritePath` both work on the **decoded** path, and r7 percent-encodes the result before it is sent. So a character the client encoded as data never turns into URI syntax: `/api/a%3Fb` with one part stripped reaches the upstream as `/a%3Fb`, never as `/a?b`. Encoding that wasn't needed is normalised (`%41` is sent as `A`). Write the `replacement` decoded too: a literal `%20` in it is sent as `%2520`.
 
-A rewritten path gets the same check as the client's path: one with a `.` or `..` segment, an empty segment, a backslash or leftover percent-encoding is answered with `400` and never forwarded. Write `^/api/(.*)$` with `/$1`, not `^/api(.*)$`, whose result for `/api/users` is `//users`. With `replacement: /files/{query.name}`, `?name=../admin` is refused rather than sent as `/files/../admin`.
+A rewritten path gets the same check as the client's path: one that doesn't start with `/`, or has a `.` or `..` segment, an empty segment, a backslash or leftover percent-encoding, is answered with `400` and never forwarded. Write `^/api/(.*)$` with `/$1`, not `^/api(.*)$`, whose result for `/api/users` is `//users`. With `replacement: /files/{query.name}`, `?name=../admin` is refused rather than sent as `/files/../admin`.
 
 #### Templates
 
@@ -958,9 +958,9 @@ Answers CORS preflights (`OPTIONS` with both `Origin` and `Access-Control-Reques
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `allowed_origins` | String | Yes | Comma-separated list of permitted origins, or `*` to allow any origin. |
-| `allowed_methods` | String | No | Value mapped to `Access-Control-Allow-Methods`. |
-| `allowed_headers` | String | No | Value mapped to `Access-Control-Allow-Headers`. |
+| `allowed_origins` | List of Strings | Yes | The permitted origins, each as a browser sends it: `https://app.example.com`, in lower case, with the port if it isn't the scheme's own, and without a trailing `/`. `*` alone allows any origin. |
+| `allowed_methods` | List of Strings | Yes | Value mapped to `Access-Control-Allow-Methods`. |
+| `allowed_headers` | List of Strings | No | Value mapped to `Access-Control-Allow-Headers`. |
 | `max_age` | Duration | No | How long a browser may cache the preflight answer, sent as `Access-Control-Max-Age` in whole seconds. Defaults to `30m`. A bare number is refused: write `max_age: 600s`, not `max_age: 600`. |
 | `allow_credentials` | Boolean | No | If `true`, sets `Access-Control-Allow-Credentials` to `true`. |
 
@@ -988,7 +988,7 @@ Stops sending requests to an upstream that keeps failing. After `failure_thresho
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `failure_threshold` | Integer | Yes | The number of consecutive failures required to trip the circuit open. |
+| `failure_threshold` | Integer | Yes | The number of consecutive failures required to trip the circuit open, at least `1`. |
 | `cooldown_period` | Duration | Yes | The time to wait (e.g., `12s`) before transitioning to a half-open state to probe upstream health. |
 | `slow_call` | Duration | No | An upstream that takes longer than this to start its response (measured from when r7 began proxying) counts as a failure, whatever its status. Must be greater than zero. |
 
@@ -1017,6 +1017,7 @@ Serves static files from disk.
 
 * **Only `GET` and `HEAD`.** Anything else gets `405`. Conditional requests get `304` or `412`, by `Last-Modified` and `ETag`, and a `GET` can ask for a single byte `Range`.
 * **No directory listings.** A directory is served by its welcome file (`index.html`, `index.htm`, `default.html` or `default.htm`), or answered with `403 Forbidden`. Without its trailing slash it is redirected to the path the client sent plus `/`, whatever `StripPathPrefix` did to the path.
+* **It ends the request.** Put `StripPathPrefix` and `RewritePath` before it. After it they would never run, so that order is refused.
 * **A path can't climb out of the directories.** One with a `..` segment is refused. Symbolic links are not followed unless you set `follow_symlinks`, and then they may lead anywhere.
 * **The gateway's user must be able to read the files.** Otherwise the answer is `403`, and r7 logs a warning with the path, once per directory. The images run as uid `65532`, so a bind-mounted folder needs `chmod -R a+rX`.
 * **`X-Content-Type-Options: nosniff`** is on every answer. Response filters run after that and have the last word, so they can remove it.
@@ -1398,7 +1399,7 @@ The management port has the dashboard, the health checks and the metrics.
 | `request_parse_timeout` | Duration | Time allowed to receive a complete request head. Defaults to `2s`. |
 | `idle_timeout` | Duration | Closes a connection that sits between requests, or whose client takes nothing of its answer, for this long. Defaults to `30s`. |
 | `max_connections` | Integer | Connections the management port accepts at once; more wait in the accept backlog until one closes. Defaults to `64`. |
-| `allowed_hosts` | List of Strings | Host names, besides `localhost` and `host`, that a request's `Host` header may name. Empty by default. |
+| `allowed_hosts` | List of Strings | Host names, besides `localhost` and `host`, that a request's `Host` header may name, without a scheme, port or wildcard. Empty by default. |
 
 The timeouts can't be turned off (each must be positive and at most `24d`), and the connections are capped. The management port uses the same file descriptors as the gateway, so a client that opens connections and never finishes a request could otherwise stop the gateway from accepting traffic.
 
@@ -1534,7 +1535,7 @@ The client that talks to your upstreams. It speaks HTTP/1.1 and keeps a pool of 
 | --- | --- | --- |
 | `max_connections_per_target` | Integer | Requests in flight to one upstream target, each on a connection of its own. Defaults to `4096`. |
 | `max_queue_size` | Integer | Requests that may wait for one of those to finish; past it a request is answered `503`. Defaults to `1000`. |
-| `max_request_time` | Duration | The longest a proxied exchange may take to get the upstream's response head, waiting for a connection and sending the request body included, before it is answered `504`. The response body is not bounded by it: it is relayed for as long as it keeps arriving, each wait bounded by the upstream's `read` timeout. Defaults to `60s`; at most `24d` (2147483647 ms). |
+| `max_request_time` | Duration | The longest a proxied exchange may take to get the upstream's response head, waiting for a connection and sending the request body included, before it is answered `504`. The response body is not bounded by it: it is relayed for as long as it keeps arriving, each wait bounded by the upstream's `read` timeout. Defaults to `60s`; more than `0` and at most `24d` (2147483647 ms). |
 | `ttl` | Duration | How long an idle pooled connection is kept (e.g., `30s`): below the upstream's own keep-alive timeout, since a request that fails on a connection the upstream already closed is retried only when it is idempotent. At most `24d` (2147483647 ms). |
 
 * **Bad framing from an upstream is answered with `502`**, and the connection is not reused. That is conflicting `Content-Length`s, folded headers, malformed chunks, and transfer codings other than `chunked`.
@@ -1550,7 +1551,7 @@ Where and how the journals are written.
 | --- | --- | --- |
 | `work_dir` | String | The directory path where the journal files are stored. Defaults to `journals` (relative to the working directory), or to the `R7_JOURNAL_DIR` environment variable when set; the container images set it to `/journals`. Created with mode `0750`, and journal segments with `0640` (owner read-write, group read): a sidecar tailer running as another user needs to share the gateway's group. The umask can only narrow these; an existing directory or file keeps its mode. One gateway to a directory: it holds a lock on `gateway.lock` in it, and a second one refuses to start. A file system without locks (some network ones) cannot tell: the gateway logs an error and starts, and keeping others out is up to you. |
 | `shard_size` | Size | The target size limit for a single journal shard (e.g., `200MB`). Must be a whole number of 32KB journal blocks, from 64KB to just under 2GB; any whole number of megabytes qualifies. |
-| `shard_count` | Integer | The number of shards (files) to split the journal across. Defaults to one per CPU, rounded down to a power of two, from `2` to `16`; must be a power of two. See [Performance tuning](performance_tuning.md#journal-storage-shard_count-pre_fault-and-where-segments-live). |
+| `shard_count` | Integer | The number of shards (files) to split the journal across. Defaults to one per CPU, rounded down to a power of two, from `2` to `16`; must be a power of two, at most `1024`. See [Performance tuning](performance_tuning.md#journal-storage-shard_count-pre_fault-and-where-segments-live). |
 | `pre_fault` | Boolean | Allocate the disk blocks of each segment when it is created, so a full disk shows then and not halfway through. Defaults to `false`. See [Performance tuning](performance_tuning.md#journal-storage-shard_count-pre_fault-and-where-segments-live). |
 | `compression` | String | `zstd` (the default) or `none`. See [Performance tuning](performance_tuning.md#journal-compression-compression-and-compression_level). |
 | `compression_level` | Integer | zstd level, `1` to `19`. Defaults to `1`. Ignored when `compression` is `none`. |

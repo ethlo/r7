@@ -397,6 +397,29 @@ pub struct Cors {
     pub allow_credentials: Option<bool>,
 }
 
+/// Why no browser sends this `Origin`: it is compared as sent, `scheme://host` with a port that
+/// is not the scheme's own, or `null`.
+fn origin_problem(origin: &str) -> Option<&'static str> {
+    if origin == "null" {
+        return None;
+    }
+    if origin.contains(',') {
+        return Some("give each origin an entry of its own in the list");
+    }
+    let Some((scheme, host)) = origin.split_once("://").filter(|(s, h)| !s.is_empty() && !h.is_empty()) else {
+        return Some("must start with its scheme, such as https://app.example.com");
+    };
+    if host.contains('*') {
+        return Some("cannot hold a wildcard: list each origin, or '*' alone for every one");
+    }
+    if host.contains(['/', '?', '#', '@']) {
+        return Some("must end after the host and port, without a '/' or a path");
+    }
+    let sent = |c: char| c.is_ascii_graphic() && !c.is_ascii_uppercase();
+    (!scheme.chars().chain(host.chars()).all(sent))
+        .then_some("must be written as browsers send it: lower case, without spaces, a name outside ASCII as xn--...")
+}
+
 impl FilterConfig for Cors {
     fn summary(&self, name: &str) -> String {
         // Sorted, as Java sorts its set
@@ -421,6 +444,26 @@ impl FilterConfig for Cors {
         v.no_empty_entries("allowed_origins", self.allowed_origins.as_deref(), "an origin");
         v.no_empty_entries("allowed_methods", self.allowed_methods.as_deref(), "a method");
         v.no_empty_entries("allowed_headers", self.allowed_headers.as_deref(), "a header name");
+        for (field, values) in [
+            ("allowed_methods", &self.allowed_methods),
+            ("allowed_headers", &self.allowed_headers),
+        ] {
+            for value in values.iter().flatten().flatten() {
+                v.safe_header_text(field, Some(value));
+            }
+        }
+        let origins = || self.allowed_origins.iter().flatten().flatten();
+        for origin in origins().filter(|o| *o != "*") {
+            if let Some(problem) = origin_problem(origin) {
+                v.invalid_text("allowed_origins", Some(origin), problem);
+            }
+        }
+        if origins().any(|o| o == "*") && origins().any(|o| o != "*") {
+            v.field_error(
+                "allowed_origins",
+                "'*' allows every origin only when it is the one entry: leave out the others, or it",
+            );
+        }
         // A duration is never negative here: the binder reads none
         let wildcard = self
             .allowed_origins
@@ -454,6 +497,9 @@ impl FilterConfig for CircuitBreaker {
     }
 
     fn validate(&self, v: &mut Validation) {
+        if let Some(threshold) = self.failure_threshold {
+            v.require_positive_int("failure_threshold", Some(i64::from(threshold)));
+        }
         v.required("failure_threshold", self.failure_threshold.as_ref())
             .required("cooldown_period", self.cooldown_period.as_ref())
             // The filter holds it as an i64 of milliseconds, as Java's does.
@@ -1297,5 +1343,23 @@ impl<'de> Deserialize<'de> for Pairs {
             }
         }
         deserializer.deserialize_map(PairsVisitor)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn origins_that_browsers_send_are_taken() {
+        for origin in [
+            "https://app.example.com",
+            "http://localhost:3000",
+            "http://[::1]:8080",
+            "null",
+            "chrome-extension://abcdef",
+        ] {
+            assert_eq!(origin_problem(origin), None, "{origin}");
+        }
     }
 }

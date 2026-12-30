@@ -801,6 +801,14 @@ fn build_route(
             instantiate_filter(&mut route_v, &mut filters, filter, i);
         }
         check_query_rewrites(&filters, &mut route_v);
+        check_rewrites_before_static_content(&filters, &mut route_v);
+    }
+    // Not told next to other problems: the filter that answers can be the one that has them
+    if placed.upstream.is_none() && !v.has_errors() && !filters.iter().any(can_answer) {
+        v.field_error(
+            &placed.path,
+            "has no upstream and no filter that answers, so every request would get 500: name upstream.targets, or add ReturnResponse, StaticContent or TemplateRedirect",
+        );
     }
     let route_journal = compile_journal(route.journal.as_ref(), &format!("{}.journal", placed.path), v);
     let journal = policy([route_journal.as_ref(), group_journal, root_journal], reported, v);
@@ -831,6 +839,27 @@ fn check_query_rewrites(filters: &[Filter], v: &mut Validation) {
         v.field_error(
             "filters",
             "A RewritePath that sets the query (a ? in its replacement) must be the only RewritePath on the route, counting the root's and the group's: give each rewrite a route of its own.",
+        );
+    }
+}
+
+/// Whether the filter can answer a request that it lets in. `Cors` answers preflights, which can
+/// have a route of their own.
+fn can_answer(filter: &Filter) -> bool {
+    filter.extension.is_some()
+        || ["ReturnResponse", "StaticContent", "TemplateRedirect", "Cors"].contains(&filter.name.as_str())
+}
+
+/// StaticContent answers every request that reaches it, so what follows it never sees one.
+fn check_rewrites_before_static_content(filters: &[Filter], v: &mut Validation) {
+    let after = filters.iter().skip_while(|f| f.name != "StaticContent").skip(1);
+    for filter in after.filter(|f| ["RewritePath", "StripPathPrefix"].contains(&f.name.as_str())) {
+        v.field_error(
+            "filters",
+            format!(
+                "{} never runs after StaticContent, which answers with the path as it is then: put it before, counting the root's and the group's filters",
+                filter.name
+            ),
         );
     }
 }

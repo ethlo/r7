@@ -4,7 +4,7 @@
 
 use r7_config::bind::bind_value;
 use r7_config::cidr::CidrRange;
-use r7_config::validation::Validation;
+use r7_config::validation::{Validation, is_host_name, is_token_char};
 use r7_config::yaml::Node;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -782,7 +782,55 @@ impl Validate for HostConfig {
                 "Holds no host name. An entry may hold several, separated by commas.",
             );
         }
+        for name in self.names() {
+            if !is_host_name(normalise_host(&name)) {
+                v.invalid_text(
+                    "hosts",
+                    Some(&name),
+                    "must be a host name or an IP address, without a scheme, port, path or wildcard: the port is not compared, and a name outside ASCII is written as xn--...",
+                );
+            }
+        }
     }
+}
+
+/// The methods whose lower-case spelling is a mistake.
+const METHODS: [&str; 9] = [
+    "GET", "HEAD", "POST", "PUT", "DELETE", "CONNECT", "OPTIONS", "TRACE", "PATCH",
+];
+
+/// Why no request r7 routes has this path, or a path with this prefix. Paths are compared
+/// decoded and without their query, and r7 refuses the ambiguous ones before it chooses a route.
+fn path_problem(path: &str, prefix: bool) -> Option<&'static str> {
+    // `OPTIONS *`
+    if path == "*" {
+        return None;
+    }
+    if !path.starts_with('/') {
+        return Some("must start with '/', as every request path does");
+    }
+    if path.contains('?') {
+        return Some("must not hold a query, which is not part of the path: use QueryParameter for it");
+    }
+    let escaped = |(i, _): (usize, &str)| {
+        path.as_bytes()
+            .get(i + 1..i + 3)
+            .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit))
+    };
+    if path.match_indices('%').any(escaped) {
+        return Some("must be written decoded, such as '/a b' for '/a%20b': that is how request paths are compared");
+    }
+    let mut segments: Vec<&str> = path[1..].split('/').collect();
+    // A trailing '/' leaves no segment empty, and what ends a prefix is only the start of one
+    let last = segments.pop();
+    let dots = |s: &str| matches!(s.split(';').next(), Some("." | ".."));
+    let refused = path.contains('\\')
+        || path.contains(|c: char| c.is_ascii_control())
+        || segments.iter().any(|s| s.is_empty() || s.starts_with(';') || dots(s))
+        || (!prefix && last.is_some_and(dots));
+    refused.then_some(
+        "no request gets this far with such a path: r7 answers 400 for an empty, '.' or '..' segment, a backslash or a control character",
+    )
 }
 
 /// Java's `String.strip`.
@@ -803,6 +851,22 @@ impl Validate for MethodConfig {
         v.required("include", self.include.as_ref());
         v.no_empty_entries("include", self.include.as_deref(), "a method");
         v.not_empty("include", self.include.as_deref());
+        for method in self.include.iter().flatten().flatten() {
+            let upper = method.to_ascii_uppercase();
+            if method.is_empty() || !method.chars().all(is_token_char) {
+                v.invalid_text(
+                    "include",
+                    Some(method),
+                    "no request can have this method; give one method per entry",
+                );
+            } else if *method != upper && METHODS.contains(&upper.as_str()) {
+                v.invalid_text(
+                    "include",
+                    Some(method),
+                    &format!("methods are told apart by case: write {upper}"),
+                );
+            }
+        }
     }
 }
 
@@ -814,6 +878,11 @@ struct PathConfig {
 impl Validate for PathConfig {
     fn validate(&self, v: &mut Validation) {
         v.required("path", self.path.as_ref());
+        if let Some(path) = self.path.as_deref()
+            && let Some(problem) = path_problem(path, false)
+        {
+            v.invalid_text("path", Some(path), problem);
+        }
     }
 }
 
@@ -825,6 +894,12 @@ struct PathPrefixConfig {
 impl Validate for PathPrefixConfig {
     fn validate(&self, v: &mut Validation) {
         v.required("prefix", self.prefix.as_ref());
+        // An empty prefix is the prefix of every path
+        if let Some(prefix) = self.prefix.as_deref().filter(|p| !p.is_empty())
+            && let Some(problem) = path_problem(prefix, true)
+        {
+            v.invalid_text("prefix", Some(prefix), problem);
+        }
     }
 }
 
@@ -1009,5 +1084,31 @@ mod tests {
     fn closest_name_within_five_edits() {
         assert_eq!(closest_within_five("PathPrefx", &all_names()), Some("PathPrefix"));
         assert_eq!(closest_within_five("Zeta", &all_names()), Some("Path"));
+    }
+
+    #[test]
+    fn paths_methods_hosts_that_requests_have_are_taken() {
+        for path in [
+            "/",
+            "*",
+            "/a/",
+            "/a b",
+            "/100%",
+            "/a;v=1/b",
+            "/...",
+            "/.well-known/x",
+            "/a%",
+        ] {
+            assert_eq!(path_problem(path, false), None, "{path}");
+        }
+        for prefix in ["/", "/a/.", "/.", "/a/..", "/a/;"] {
+            assert_eq!(path_problem(prefix, true), None, "{prefix}");
+        }
+        for path in ["/.", "/a/..;x", "/a/;x/b", "/a\u{7f}"] {
+            assert!(path_problem(path, false).is_some(), "{path}");
+        }
+        for host in ["a_b.example.com", "10.0.0.1", "::1", "[::1]", "xn--bcher-kva.example"] {
+            assert!(is_host_name(host), "{host}");
+        }
     }
 }

@@ -39,7 +39,7 @@
     "host" : "api.example.com",
     "port" : 80,
     "secure" : false,
-    "base_path" : "/base/",
+    "base_path" : "/base",
     "host_header" : "api.example.com"
   }, {
     "url" : "http://api.example.com/a%20b/c%2Fd",

@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:4:18: routes.api.match[0].Method.include: methods are told apart by case: write GET, got 'get'\n<case>/routes.yaml:5:18: routes.api.match[1].Method.include: no request can have this method; give one method per entry, got 'GET, POST'\n<case>/routes.yaml:6:18: routes.api.match[2].Method.include: no request can have this method; give one method per entry, got 'GET '\n<case>/routes.yaml:7:18: routes.api.match[3].Method.include: no request can have this method; give one method per entry, got ''\n<case>/routes.yaml: 4 errors\n"
+}
