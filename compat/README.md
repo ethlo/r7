@@ -86,7 +86,7 @@ a value that fails holds `error`, the message, instead of a result.
 | `request-paths.json` | Percent-decoding a request path, the path guard's verdict (`DOT_SEGMENT`, `BACKSLASH`, ...), and re-encoding the path for the upstream; encoding a query value |
 | `safe-headers.json` | The built-in safe lists: headers whose values the journal keeps in plain text |
 | `regexes.json` | What `java.util.regex` means by the syntax that other engines read differently (`\h`, `\p{Alnum}`, `.`, hyphens in a class): the characters each pattern matches, and whether it is found in a text. Left out are a case-insensitive match and `\b` beside letters outside ASCII, which the Rust gateway reads by Unicode, and what a newer Unicode version adds |
-| `redacted-queries.json` | A query string as the journal records it, with `page` and `q` safe, case-insensitive and case-sensitive |
+| `redacted-queries.json` | A query string as the journal records it, with `page` and `q` safe, case-insensitive (ASCII letters only) and case-sensitive |
 | `remote-addresses.json` | The client address r7 resolves from the peer and the lines of `X-Forwarded-For` and `X-Real-IP`, with `10.0.0.0/8` and `::1/128` trusted; no address and `UNKNOWN` when a trusted proxy names one that cannot be read |
 | `signed-tokens.json` | Whether a token's signature may be accepted with a set of keys, from Project Wycheproof. Tokens are split at their dots, so that scanners for leaked secrets do not take them for real ones |
 

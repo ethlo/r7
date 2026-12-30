@@ -120,7 +120,11 @@
     "errors" : [ "Target URL must not hold a query or fragment: r7 forwards the client's query, got 'http://api.example.com?q'" ]
   }, {
     "url" : "http://api_x.example.com",
-    "errors" : [ "Target URL must contain a valid host, got 'http://api_x.example.com'" ]
+    "host" : "api_x.example.com",
+    "port" : 80,
+    "secure" : false,
+    "base_path" : "",
+    "host_header" : "api_x.example.com"
   }, {
     "url" : "http://-api.example.com",
     "errors" : [ "Target URL must contain a valid host, got 'http://-api.example.com'" ]
@@ -151,13 +155,13 @@
     "errors" : [ "Target URL must begin with 'http://' or 'https://', got 'api.example.com'", "Target URL must contain a valid host, got 'api.example.com'" ]
   }, {
     "url" : "//api.example.com",
-    "errors" : [ "Target URL must begin with 'http://' or 'https://', got '//api.example.com'" ]
+    "errors" : [ "Target URL must begin with 'http://' or 'https://', got '//api.example.com'", "Target URL must contain a valid host, got '//api.example.com'" ]
   }, {
     "url" : "http:/api.example.com",
-    "errors" : [ "Target URL must contain a valid host, got 'http:/api.example.com'" ]
+    "errors" : [ "Target URL must begin with 'http://' or 'https://', got 'http:/api.example.com'", "Target URL must contain a valid host, got 'http:/api.example.com'" ]
   }, {
     "url" : "http://",
-    "errors" : [ "Invalid URL format, got 'http://'" ]
+    "errors" : [ "Target URL must contain a valid host, got 'http://'" ]
   }, {
     "url" : "http:///x",
     "errors" : [ "Target URL must contain a valid host, got 'http:///x'" ]
@@ -175,10 +179,10 @@
     "errors" : [ "Invalid URL format, got 'http://api.example.com/\\x'" ]
   }, {
     "url" : "http://300.1.1.1",
-    "errors" : [ "Target URL must contain a valid host, got 'http://300.1.1.1'" ]
+    "errors" : [ "Target URL must have a host that is a name starting with a letter, or an IPv4 address written as four numbers from 0 to 255, got 'http://300.1.1.1'" ]
   }, {
     "url" : "http://10.0.0.256",
-    "errors" : [ "Target URL must contain a valid host, got 'http://10.0.0.256'" ]
+    "errors" : [ "Target URL must have a host that is a name starting with a letter, or an IPv4 address written as four numbers from 0 to 255, got 'http://10.0.0.256'" ]
   }, {
     "url" : "http://1.2.3",
     "errors" : [ "Target URL must contain a valid host, got 'http://1.2.3'" ]
@@ -210,7 +214,7 @@
     "errors" : [ "Target URL must not hold a query or fragment: r7 forwards the client's query, got 'http://api.example.com/x?'" ]
   }, {
     "url" : "http://[::ffff:192.168.001.1]/x",
-    "errors" : [ "Target URL must write the IPv4 part of an IPv6 address as four numbers from 0 to 255, without leading zeros, got 'http://[::ffff:192.168.001.1]/x'" ]
+    "errors" : [ "Target URL must contain a valid host, got 'http://[::ffff:192.168.001.1]/x'" ]
   }, {
     "url" : "http://[::ffff:192.168.1.1]/x",
     "host" : "[::ffff:192.168.1.1]",
@@ -220,10 +224,10 @@
     "host_header" : "[::ffff:192.168.1.1]"
   }, {
     "url" : "http://[::ffff:192.168.1.256]/x",
-    "errors" : [ "Invalid URL format, got 'http://[::ffff:192.168.1.256]/x'" ]
+    "errors" : [ "Target URL must contain a valid host, got 'http://[::ffff:192.168.1.256]/x'" ]
   }, {
     "url" : "http://[::1.2.3.0004]/x",
-    "errors" : [ "Target URL must write the IPv4 part of an IPv6 address as four numbers from 0 to 255, without leading zeros, got 'http://[::1.2.3.0004]/x'" ]
+    "errors" : [ "Target URL must contain a valid host, got 'http://[::1.2.3.0004]/x'" ]
   }, {
     "url" : "http://[64:ff9b::192.0.2.33]:8080",
     "host" : "[64:ff9b::192.0.2.33]",
