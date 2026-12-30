@@ -1,4 +1,4 @@
-//! One JSON line per exchange (`docs/journaling.md`, "The JSON line"), byte for byte as the Java tailer writes it.
+//! One JSON line per exchange (`docs/journaling_reference.md`, "The JSON line"), byte for byte as the Java tailer writes it.
 
 use std::io::{self, Write};
 
