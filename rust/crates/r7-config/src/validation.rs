@@ -241,14 +241,9 @@ impl<'a> Validation<'a> {
             return self;
         }
         if let Some((index, c)) = value.chars().enumerate().find(|(_, c)| !is_token_char(*c)) {
-            // Only as far as that character: `X-Key: secret` as a name would show the secret
-            let mut shown: String = value.chars().take(index + 1).collect();
-            if shown.len() < value.len() {
-                shown.push('\u{2026}');
-            }
             self.invalid_text(
                 field,
-                Some(&shown),
+                Some(&shown_to(value, index)),
                 &format!(
                     "character '{c}' at index {index} is not a valid HTTP token character; names may only contain letters, digits, and !#$%&'*+-.^_`|~"
                 ),
@@ -266,6 +261,16 @@ impl<'a> Validation<'a> {
         }
         self
     }
+}
+
+/// `name` as far as its character at `index`, which no such name can hold: `X-Key: secret` as a
+/// name would show the secret.
+pub fn shown_to(name: &str, index: usize) -> String {
+    let mut shown: String = name.chars().take(index + 1).collect();
+    if shown.len() < name.len() {
+        shown.push('\u{2026}');
+    }
+    shown
 }
 
 /// Whether a `Host` header without its port could be this: a name, or an IP address, an IPv6 one

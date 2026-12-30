@@ -505,7 +505,7 @@ impl FilterConfig for Cors {
         let origins = || self.allowed_origins.iter().flatten().flatten();
         for origin in origins().filter(|o| *o != "*") {
             if let Some(problem) = origin_problem(origin) {
-                v.invalid_text("allowed_origins", Some(origin), problem);
+                v.invalid_text("allowed_origins", Some(&uri::redacted(origin)), problem);
             }
         }
         if origins().any(|o| o == "*") && origins().any(|o| o != "*") {
@@ -721,7 +721,7 @@ impl FilterConfig for TemplateRedirect {
         if first.is_some_and(is_ascii_whitespace) || last.is_some_and(is_ascii_whitespace) {
             v.invalid_text(
                 "target",
-                Some(target),
+                Some(&uri::redacted(target)),
                 "a redirect target must not start or end with whitespace, which browsers strip before following it",
             );
         } else if let Some(separator) = separator.filter(|s| *s > 0)
@@ -730,19 +730,19 @@ impl FilterConfig for TemplateRedirect {
         {
             v.invalid_text(
                 "target",
-                Some(target),
+                Some(&uri::redacted(target)),
                 "the scheme of a redirect target must be literal: a capture group or query value there lets any request choose where it is redirected to",
             );
         } else if origin_end == NO_AUTHORITY {
             v.invalid_text(
                 "target",
-                Some(target),
+                Some(&uri::redacted(target)),
                 "a redirect target must be a path, //host... or http(s)://host...: other schemes (javascript:, data:), a scheme without '//' and a host, or an empty host are not a safe origin",
             );
         } else if origin_end >= 0 && has_placeholder(&target[..origin_end as usize]) {
             v.invalid_text(
                 "target",
-                Some(target),
+                Some(&uri::redacted(target)),
                 "the scheme and host of a redirect target must be literal: a capture group or query value there lets any request choose where it is redirected to",
             );
         }

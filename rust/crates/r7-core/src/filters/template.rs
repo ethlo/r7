@@ -100,7 +100,7 @@ pub fn parse(template: &str, groups: &Groups, wire: bool) -> Result<Vec<Part>, S
             let Some(mut reference) = chars.get(i + 1).and_then(|d| d.to_digit(10)).map(|d| d as usize) else {
                 return Err(format!(
                     "Illegal group reference in: {} (write \\$ for a literal $)",
-                    masked(template)
+                    in_message(template, wire)
                 ));
             };
             if groups.pattern.is_none() || reference > group_count {
@@ -122,7 +122,7 @@ pub fn parse(template: &str, groups: &Groups, wire: bool) -> Result<Vec<Part>, S
             let Some(close) = chars[i..].iter().position(|c| *c == '}').map(|p| p + i) else {
                 return Err(format!(
                     "Unterminated {{ in: {} (write \\{{ for a literal brace)",
-                    masked(template)
+                    in_message(template, wire)
                 ));
             };
             let name: String = chars[i + 1..close].iter().collect();
@@ -203,6 +203,15 @@ pub fn masked(template: &str) -> String {
             shown.push('&');
         }
         rest = &rest[token.len()..];
+    }
+}
+
+/// `template` as an error shows it. In TemplateRedirect's form an escaped `?` starts the query too.
+fn in_message(template: &str, wire: bool) -> String {
+    if wire {
+        crate::uri::redacted(template).into_owned()
+    } else {
+        masked(template)
     }
 }
 
@@ -318,8 +327,13 @@ mod tests {
             assert_eq!(masked(template), shown, "{template}");
         }
         let p = pattern("/(.*)");
-        for refused in ["/x?key=hunter2$$", "/x?key=hunter2{"] {
-            let message = parse(refused, &Groups::of(&p), false).unwrap_err();
+        for (refused, wire) in [
+            ("/x?key=hunter2$$", false),
+            ("/x?key=hunter2{", false),
+            ("/x\\?key=hunter2$", true),
+            ("/x\\?key=hunter2{", true),
+        ] {
+            let message = parse(refused, &Groups::of(&p), wire).unwrap_err();
             assert!(!message.contains("hunter2"), "{message}");
         }
     }
