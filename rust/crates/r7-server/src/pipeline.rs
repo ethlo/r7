@@ -186,6 +186,11 @@ pub(crate) fn whole_number(value: &str) -> Option<u64> {
         .flatten()
 }
 
+/// An authority with what comes before its `@` masked, or `None` when there is none.
+fn without_user_info(authority: &str) -> Option<String> {
+    authority.rfind('@').map(|at| format!("******{}", &authority[at..]))
+}
+
 impl Exchange {
     pub fn new(
         mut request: Request<Incoming>,
@@ -204,10 +209,7 @@ impl Exchange {
         let authority = uri.authority().map(|a| a.as_str().to_owned());
         let raw_path = match &authority {
             // A user and a password in it are not for the journal
-            Some(authority) if authority_form => match authority.rfind('@') {
-                Some(at) => format!("******{}", &authority[at..]),
-                None => authority.clone(),
-            },
+            Some(authority) if authority_form => without_user_info(authority).unwrap_or_else(|| authority.clone()),
             _ => uri.path().to_owned(),
         };
         let raw_query = uri.query().unwrap_or_default().to_owned();
@@ -233,6 +235,17 @@ impl Exchange {
             headers.add_wire(name, value);
         }
         let header_count = headers.len();
+        // Such a Host is refused, and its value is one the journal keeps
+        if malformed && headers.all("Host").any(|host| host.contains('@')) {
+            let hosts: Vec<String> = headers
+                .all("Host")
+                .map(|host| without_user_info(host).unwrap_or_else(|| host.to_owned()))
+                .collect();
+            headers.remove("Host");
+            for host in hosts {
+                headers.add("Host", host);
+            }
+        }
         // The authority of an absolute-form target is the request's host. Of a malformed request it
         // may be no host at all, or name a user and a password
         if let Some(authority) = authority
