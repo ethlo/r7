@@ -303,7 +303,7 @@ At least one output must be enabled.
 | `enabled`             | `true`   | Write WARC files |
 | `exchanges`           | `with_body` | Which exchanges get records. `with_body` archives only exchanges with a captured request or response body; `all` archives every exchange, so every JSON line points into the WARC files. Whether the records hold the bodies is `bodies` |
 | `output_dir`          | `/warc`  | Directory the files are written to. How files are named, sealed and recovered after a crash is in [the WARC profile](warc.md#files) |
-| `file_prefix`         | `r7`     | Filename prefix |
+| `file_prefix`         | `r7`     | Filename prefix, without a directory |
 | `max_file_size`       | `1gb`    | Roll to a new file once the current one reaches this size (at least `64kb`). Supports `b`, `kb`, `mb`, `gb` |
 | `max_file_age`        | `15m`    | Roll to a new file once the current one is this old, even with little traffic. Supports `ms`, `s`, `m`, `h`, `d` |
 | `zstd_level`          | `9`      | Zstandard compression level (1-22), applied per record |
@@ -336,7 +336,7 @@ payload digest, and the file name, offset and length of the response record.
 | `enabled`           | `true`   | Write JSON lines |
 | `output`            | `stdout` | `stdout`, or `file` for rotating files. Each file is written as `<file_prefix>-<millis>-<uuid>.jsonl.open` and renamed to `.jsonl` once finished, so a shipper that picks up `*.jsonl` never reads one still being written. A file left `.open` by a crash is sealed on the next start, minus a torn last line, whose record is written again |
 | `output_dir`        | `/json`  | With `output: file`: directory the files are written to |
-| `file_prefix`       | `r7`     | With `output: file`: filename prefix |
+| `file_prefix`       | `r7`     | With `output: file`: filename prefix, without a directory |
 | `max_file_size`     | `256mb`  | With `output: file`: roll to a new file once the current one reaches this size (at least `64kb`). Supports `b`, `kb`, `mb`, `gb` |
 | `max_file_age`      | `15m`    | With `output: file`: roll to a new file once the current one is this old, even with little traffic. Supports `ms`, `s`, `m`, `h`, `d` |
 | `bodies`            | `none`   | Where a captured body goes when no WARC record stores it. `none`: nowhere, payloads stay out of the log, and `body_bytes` and the checksums still show there was a body. `inline`: into the line, base64 encoded. `files`: into [body files](#body-files), with a `body_ref` on the line |
@@ -375,7 +375,7 @@ ship them to, and expire the JSON rows that point into them at the same age.
 | Field                 | Default   | Meaning |
 |-----------------------|-----------|---------|
 | `output_dir`          | `/bodies` | Directory the files are written to |
-| `file_prefix`         | `r7`      | Filename prefix |
+| `file_prefix`         | `r7`      | Filename prefix, without a directory |
 | `max_file_size`       | `1gb`     | Roll to a new file once the current one reaches this size (at least `64kb`). Supports `b`, `kb`, `mb`, `gb` |
 | `max_file_age`        | `15m`     | Roll to a new file once the current one is this old, even with little traffic. Supports `ms`, `s`, `m`, `h`, `d` |
 | `zstd_level`          | `3`       | Zstandard compression level (1-22), applied per body. For one body at a time a higher level gains little |

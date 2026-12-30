@@ -208,7 +208,7 @@ r7 probes each target in the background, takes it out when it fails and puts it 
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `path` | String | `/health` | The URI path appended to the target URL for the ping request. |
+| `path` | String | `/health` | The path each probe requests, percent-encoded where it needs to be. |
 | `interval` | Duration | `10s` | The frequency of background HTTP probes. |
 | `rise` | Integer | `2` | Consecutive successes required to mark an offline node healthy. |
 | `fall` | Integer | `2` | Consecutive failures required to evict a healthy node. |
@@ -1337,7 +1337,7 @@ Without the file, r7 uses the defaults in the tables below, and says so in the s
 
 ### Checking a configuration before it ships
 
-Run `--validate-only` in CI. It loads `routes.yaml` and `server.yaml` exactly as a start does, builds every route, filter and predicate, and exits. It binds no port, creates no journal directory and contacts no upstream. A JSON Schema can't replace it, because it doesn't see a duplicate route id, a fallback loop, or two settings of a filter that contradict each other.
+Run `--validate-only` in CI. It loads `routes.yaml` and `server.yaml` exactly as a start does, builds every route, filter and predicate, reads `R7_LOG` and the certificates `SSL_CERT_FILE` and `SSL_CERT_DIR` name, and exits. It binds no port, creates no journal directory and contacts no upstream. A JSON Schema can't replace it, because it doesn't see a duplicate route id, a fallback loop, or two settings of a filter that contradict each other.
 
 ```bash
 r7 --validate-only
@@ -1377,7 +1377,7 @@ Where the gateway listens, and how many connections it holds.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `host` | String | The IP address or interface the primary gateway binds to (e.g., `0.0.0.0` for all interfaces). |
+| `host` | String | The IP address or host name the primary gateway binds to, without a port. Defaults to `0.0.0.0`, all IPv4 interfaces. |
 | `port` | Integer | The primary port the gateway listens on for incoming traffic. |
 | `max_connections` | Integer | When this many client connections are open, the gateway stops accepting new ones; they wait in the accept backlog. Defaults to `20000`. Keep it below the process's open-file limit, less what upstream connections and journals need. |
 | `idle_timeout` | Duration | Closes a connection that sits between requests for this long, and a WebSocket that carries nothing either way for this long - a client that keeps a quiet WebSocket open must ping more often. A client that takes nothing of what r7 is sending it for this long (at most `15m`) is disconnected too: its side of the connection acknowledges no data and makes no room for more. A slow download that keeps moving is not. Defaults to `30s`; at most `24d`. |
@@ -1394,7 +1394,7 @@ The management port has the dashboard, the health checks and the metrics.
 | Parameter | Type | Description |
 | --- | --- | --- |
 | `host` | String | The interface for the internal management server. Defaults to `127.0.0.1`, or to the `R7_MANAGEMENT_HOST` environment variable when set; the container images set it to `0.0.0.0` so the published status port works. The endpoint has no authentication: publish it only on a private network. |
-| `port` | Integer | The port for the internal management server. |
+| `port` | Integer | The port for the internal management server. Defaults to `18888`. It can't be `server.port`, not even on another `host`. |
 | `request_parse_timeout` | Duration | Time allowed to receive a complete request head. Defaults to `2s`. |
 | `idle_timeout` | Duration | Closes a connection that sits between requests, or whose client takes nothing of its answer, for this long. Defaults to `30s`. |
 | `max_connections` | Integer | Connections the management port accepts at once; more wait in the accept backlog until one closes. Defaults to `64`. |

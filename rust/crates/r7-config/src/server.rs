@@ -180,7 +180,16 @@ impl ServerConfig {
         let mut problems = Vec::new();
         let mut v = Validation::new(&mut problems);
         self.server().validate(&mut v.nested("server"));
-        self.management().validate(&mut v.nested("management"));
+        self.management().validate(&mut v.nested("management"), env);
+        if self.management().port() == self.server().port() {
+            v.nested("management").field_error(
+                "port",
+                format!(
+                    "must differ from server.port, but both are {}: the gateway and the management port each need their own, whatever host they bind to",
+                    self.server().port()
+                ),
+            );
+        }
         self.http().validate(&mut v.nested("http"));
         self.proxy().validate(&mut v.nested("proxy"));
         self.limits().validate(&mut v.nested("limits"));
@@ -278,6 +287,7 @@ impl ServerCore {
     }
 
     fn validate(&self, v: &mut Validation<'_>) {
+        listen_host(v, &self.host(), "");
         if !(1..=65535).contains(&self.port()) {
             v.field_error("port", "must be between 1 and 65535");
         }
@@ -312,7 +322,13 @@ impl Management {
         self.max_connections.unwrap_or(64)
     }
 
-    fn validate(&self, v: &mut Validation<'_>) {
+    fn validate(&self, v: &mut Validation<'_>, env: Environment) {
+        let from = if self.host.is_none() {
+            format!(" (from {MANAGEMENT_HOST_VARIABLE})")
+        } else {
+            String::new()
+        };
+        listen_host(v, &self.host(env), &from);
         if !(1..=65535).contains(&self.port()) {
             v.field_error("port", "must be between 1 and 65535");
         }
@@ -463,6 +479,7 @@ impl Storage {
 
     fn validate(&self, v: &mut Validation<'_>, env: Environment) {
         self.journal_security().validate(&mut v.nested("journal_security"), env);
+        v.not_blank("work_dir", Some(&self.work_dir(env)));
         let compression = self.compression();
         if compression != COMPRESSION_ZSTD && compression != COMPRESSION_NONE {
             let written = self.compression.as_deref().unwrap_or("null");
@@ -647,6 +664,22 @@ impl JournalSecurity {
     }
 }
 
+/// Refuses a `host` that no address or name can be written as, which the start would only find out
+/// when it listens. Whether a name resolves, or an address is this machine's, is not known here.
+fn listen_host(v: &mut Validation<'_>, host: &str, from: &str) {
+    let bare = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
+    let address = bare.split_once('%').map_or(bare, |(address, _zone)| address);
+    let named = !host.is_empty() && host.chars().all(|c| c.is_alphanumeric() || "-_.".contains(c));
+    if !named && address.parse::<std::net::Ipv6Addr>().is_err() {
+        v.field_error(
+            "host",
+            format!(
+                "must be an IP address or a host name, without a scheme or port (0.0.0.0 is every IPv4 interface), got '{host}'{from}"
+            ),
+        );
+    }
+}
+
 fn highest_one_bit(value: i32) -> i32 {
     if value <= 0 {
         0
@@ -778,6 +811,67 @@ mod tests {
             let refused = read(&format!("  retention:\n    {retention}\n")).expect_err(retention);
             assert_eq!(refused.lines().first().map(String::as_str), Some(line));
         }
+    }
+
+    #[test]
+    fn what_cannot_be_listened_on_is_refused() {
+        let read = |text: &str, management_host: Option<&str>| {
+            let env = |name: &str| match name {
+                FINGERPRINT_KEY_VARIABLE => Some("k".repeat(40)),
+                MANAGEMENT_HOST_VARIABLE => management_host.map(str::to_owned),
+                _ => None,
+            };
+            load(Path::new("server.yaml"), Some(text), &env)
+                .map(|_| ())
+                .map_err(|e| e.lines().first().cloned().unwrap_or_default())
+        };
+        for host in [
+            "127.0.0.1",
+            "::",
+            "[::1]",
+            "fe80::1%eth0",
+            "localhost",
+            "r7_a.internal.",
+        ] {
+            assert_eq!(
+                read(&format!("server: {{host: '{host}'}}"), Some(host)),
+                Ok(()),
+                "{host}"
+            );
+        }
+        for host in [
+            "",
+            " ",
+            "*",
+            "0.0.0.0:80",
+            "http://0.0.0.0",
+            " 0.0.0.0",
+            "[0.0.0.0]",
+            "::1:80:x",
+        ] {
+            for section in ["server", "management"] {
+                let refused = read(&format!("{section}: {{host: '{host}'}}"), None).expect_err(host);
+                assert!(
+                    refused.contains(&format!("{section}.host: must be an IP address")),
+                    "{refused}"
+                );
+            }
+        }
+        let refused = read("", Some("0.0.0.0:9")).expect_err("a port");
+        assert!(
+            refused.ends_with("got '0.0.0.0:9' (from R7_MANAGEMENT_HOST)"),
+            "{refused}"
+        );
+        let refused = read("server: {port: 18888}", None).expect_err("one port twice");
+        assert!(
+            refused.contains("management.port: must differ from server.port, but both are 18888"),
+            "{refused}"
+        );
+        let refused = read("storage: {work_dir: ''}", None).expect_err("no directory");
+        assert!(
+            refused.contains("storage.work_dir: 'work_dir' cannot be blank"),
+            "{refused}"
+        );
     }
 
     #[test]

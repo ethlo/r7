@@ -692,6 +692,13 @@ fn quote_duration(duration: Duration) -> String {
     r7_config::human_units::format_duration(duration)
 }
 
+/// Whether the HTTP client takes this path and query and sends all of it. One it does not take
+/// would fail every probe, and the target would be out for good.
+fn can_be_requested(path: &str) -> bool {
+    let before_query = path.split('?').next().unwrap_or(path);
+    !path.contains(|c: char| c.is_ascii_control() || " #<>".contains(c)) && !before_query.contains('`')
+}
+
 impl HealthCheckConfig {
     pub fn path(&self) -> &str {
         self.path.as_deref().unwrap_or("/health")
@@ -727,6 +734,15 @@ impl HealthCheckConfig {
                 "path",
                 Some(path),
                 "Health check path must not begin with '//', which names a host rather than a path",
+            );
+        }
+        if let Some(path) = &self.path
+            && !can_be_requested(path)
+        {
+            v.invalid_text(
+                "path",
+                Some(path),
+                "Health check path must be written as it goes in a request, with spaces, '#', '<', '>' and '`' percent-encoded",
             );
         }
         if let Some(interval) = self.interval

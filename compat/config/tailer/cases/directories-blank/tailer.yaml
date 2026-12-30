@@ -1,0 +1,7 @@
+journal_dir: ''
+checkpoint_dir: ' '
+warc:
+  output_dir: ''
+json:
+  output: file
+  output_dir: ''
