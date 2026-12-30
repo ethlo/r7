@@ -981,7 +981,12 @@ fn mask_line(node: &mut Value, ports: &[(u16, &str)]) {
                             let own = name == "x-request-id" || name == "x-correlation-id" && made_up;
                             value[name] = if own { json!(["<request-id>"]) } else { values };
                         }
-                        mask_line(value, ports);
+                        mask_ports(value, ports);
+                        continue;
+                    }
+                    // The names in here are not the line's own
+                    "attributes" => {
+                        mask_ports(value, ports);
                         continue;
                     }
                     _ => {
@@ -993,6 +998,15 @@ fn mask_line(node: &mut Value, ports: &[(u16, &str)]) {
             }
         }
         Value::Array(items) => items.iter_mut().for_each(|item| mask_line(item, ports)),
+        _ => mask_ports(node, ports),
+    }
+}
+
+/// The part of [`mask_line`] that goes by values alone.
+fn mask_ports(node: &mut Value, ports: &[(u16, &str)]) {
+    match node {
+        Value::Object(fields) => fields.values_mut().for_each(|value| mask_ports(value, ports)),
+        Value::Array(items) => items.iter_mut().for_each(|item| mask_ports(item, ports)),
         Value::String(text) => {
             for (port, token) in ports {
                 *text = text.replace(&format!(":{port}"), &format!(":{token}"));
