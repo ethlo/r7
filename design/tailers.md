@@ -44,6 +44,9 @@ The reader's YAML keys stay at the top level; each output has a block of its own
   checkpointed past, so they stay. The file is truncated to where the failed append began, and
   the retry lands there. If even the truncation fails, the file is left `.open` for the next
   start to cut back to its last complete record.
+- **Outputs are synced before the checkpoint.** The checkpoint is synced, so without this a power
+  loss leaves it saying "delivered" about records the disk never got. If the sync fails, no
+  checkpoint is written. Standard output has nothing to sync.
 - **Roll between appends, never inside one.** An append is one record or one exchange group, so
   nothing is split across files, and the size limit is a ceiling a file crosses.
 - **A file opens on its first record.** A file holding only its header (a WARC `warcinfo`) is

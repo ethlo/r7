@@ -564,7 +564,7 @@ storage:
 | Setting | Default | Meaning |
 |---|---|---|
 | `tailers` | none | The checkpoint directories of the tailers that must all be done with a segment before it is deleted. A segment is done for a tailer when its checkpoint file says it was read to the end and everything in it delivered, and the tailer does not need it to rebuild an exchange still open. The gateway mounts them read-only and writes nothing there. |
-| `min_age` | `1h` | How old a segment must be before it is deleted because the tailers are done with it. A tailer counts a segment as done once its output reached the OS, not the disk; keep this above the tailers' `max_file_age` (15 minutes by default), after which their output files are fsync'd, so a power loss cannot take both copies. |
+| `min_age` | `1h` | How old a segment must be before it is deleted because the tailers are done with it. A tailer syncs its output files to disk before it counts a segment as done, so a power loss cannot take both copies. It can't do that for standard output: with JSON lines there, keep this longer than your log shipper needs to store them. |
 | `ttl` | none | Deletes a segment once it is older than this, **read or not**. Only with this set does the gateway delete what a tailer has not read, or what recovery quarantined (`*.corrupt`). With `tailers` listed, the log has a warning for each one deleted unread. |
 
 If you set neither `tailers` nor `ttl`, nothing is deleted, and the gateway logs a warning about it

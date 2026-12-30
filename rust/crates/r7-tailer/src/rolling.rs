@@ -65,7 +65,7 @@ pub struct RollingFiles<F> {
     rollover: Rollover,
     pub format: F,
     open: Option<Open>,
-    /// A sealed file whose name a power loss could still take away.
+    /// A file whose name a power loss could still take away.
     unsynced: bool,
     #[cfg(test)]
     pub faults: Faults,
@@ -79,6 +79,7 @@ pub struct Faults {
     pub write_after: Option<usize>,
     pub cut: bool,
     pub sync_directory: bool,
+    pub sync: bool,
 }
 
 impl<F: Format> RollingFiles<F> {
@@ -189,6 +190,10 @@ impl<F: Format> RollingFiles<F> {
     /// What was appended is on disk once this returns, and so are the names of the files.
     pub fn sync(&mut self) -> io::Result<()> {
         if let Some(open) = &self.open {
+            #[cfg(test)]
+            if self.faults.sync {
+                return Err(io::ErrorKind::StorageFull.into());
+            }
             open.file.sync_data()?;
         }
         self.sync_directory()
@@ -219,8 +224,7 @@ impl<F: Format> RollingFiles<F> {
     }
 
     /// The names of the sealed files, and what [`Format::sealing`] put beside them, survive a power
-    /// loss from here on. A failure is told by every call until one succeeds: the tailer's
-    /// checkpoints, by which the journal is deleted, are synced on their own.
+    /// loss from here on. A failure is told by every call until one succeeds.
     fn sync_directory(&mut self) -> io::Result<()> {
         if self.unsynced {
             #[cfg(test)]
@@ -477,6 +481,24 @@ mod tests {
         files.roll_if_due().expect("synced");
         assert_eq!(dir.holds(OPEN_SUFFIX), ["h;2;"]);
         assert!(!files.unsynced);
+    }
+
+    #[test]
+    fn what_was_appended_is_on_disk_only_once_the_file_and_its_name_are() {
+        let dir = Dir::new("sync");
+        let mut files = dir.files(LONG);
+        files.sync().expect("nothing to do");
+        files.append(b"one;").expect("written");
+        files.faults.sync = true;
+        assert!(files.sync().is_err());
+        files.faults.sync = false;
+        files.faults.sync_directory = true;
+        assert!(files.sync().is_err(), "the file is new");
+        files.faults.sync_directory = false;
+        files.sync().expect("synced");
+        files.faults.sync_directory = true;
+        files.append(b"2;").expect("written");
+        files.sync().expect("its name is there already");
     }
 
     #[test]
