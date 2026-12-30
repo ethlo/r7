@@ -13,7 +13,7 @@
         <link rel="canonical" href="https://r7.ethlo.com/journaling/">
       
       
-        <link rel="prev" href="../config/">
+        <link rel="prev" href="../server/">
       
       
         <link rel="next" href="../journaling_reference/">
@@ -560,7 +560,34 @@
   <span class="md-ellipsis">
     
   
-  Configuration
+  Routes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Server
 
     
   </span>
@@ -1149,7 +1176,7 @@ may be the secret.</p>
 </span><span id="True-12-5"><a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="p">{</span><span class="nt">"error"</span><span class="p">:</span><span class="s2">"quantity must be a number"</span><span class="p">}</span>
 </span></code></pre></div>
 <p>If a body is missing and the header says <code>WARC-Type: revisit</code>, r7 has stored the same body before.
-<a href="../warc/#where-the-body-is">Finding the body</a> says where to look.</p>
+<a href="../warc/#finding-the-body">Finding the body</a> says where to look.</p>
 <p><strong>Give clients an id to quote.</strong> Add the <a href="../config/#addcorrelationid"><code>AddCorrelationId</code></a> filter, and
 every response has an <code>x-correlation-id</code> header with the <code>request_id</code> in it.</p>
 <p><strong>See who called.</strong> Behind <code>BasicAuth</code>, <code>JwtAuth</code> or <code>ClientCredentials</code>, the line also has the
@@ -1184,7 +1211,8 @@ the tailer is done with it. If the tailer stops, the journals wait for it. If yo
 <code>max_file_age</code> above 15 minutes, keep <code>storage.retention.min_age</code> well above it, or a power loss can take both
 the journal and the copy.</p>
 <p>That means the disk can fill up, and then <strong>r7 answers <code>500</code> or <code>503</code> on the routes it
-records, rather than let traffic through without a record</strong>. So:</p>
+records, rather than let traffic through without a record</strong>. Requests that finished just before the disk
+filled up can still be missing from the journal. So:</p>
 <ul>
 <li>Size the disk for the longest time the tailer may be down.</li>
 <li>Alert on <code>r7_gateway_health</code>. It goes above <code>0</code> before the disk is full.</li>

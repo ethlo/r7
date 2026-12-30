@@ -560,7 +560,34 @@
   <span class="md-ellipsis">
     
   
-  Configuration
+  Routes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Server
 
     
   </span>
@@ -706,10 +733,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#the-warcinfo-record" class="md-nav__link">
+  <a href="#the-records-of-an-exchange" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        The <code>warcinfo</code> record
+        The records of an exchange
       </span>
     </span>
   </a>
@@ -717,30 +744,13 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#one-exchange-up-to-four-records" class="md-nav__link">
+  <a href="#finding-the-body" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        One exchange, up to four records
+        Finding the body
       </span>
     </span>
   </a>
-  
-    <nav class="md-nav" aria-label="One exchange, up to four records">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#where-the-body-is" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Where the body is
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -967,63 +977,30 @@
 
 
 <h1 id="the-warc-profile">The WARC profile</h1>
-<p>The tailer writes standard <a href="https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/">WARC 1.1</a>,
-compressed with Zstandard. A WARC reader without Zstandard support can read them after <code>zstd -d</code>. This
-page specifies what r7 puts in them on top of the standard: which records an exchange becomes, the
-<code>WARC-R7-*</code> fields, and what a reader can rely on.
-How to run the tailer is in <a href="../journaling/">Journaling</a>.</p>
+<p>This page is for you who write a program that reads r7's archive. To look up a single exchange, see
+<a href="../journaling/#find-an-exchange">Find an exchange</a>.</p>
+<p>The files are standard <a href="https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/">WARC 1.1</a>,
+compressed with Zstandard. If your tool doesn't read Zstandard, run <code>zstd -d</code> on the file first.</p>
 <h2 id="files">Files</h2>
-<table>
-<thead>
-<tr>
-<th></th>
-<th></th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Name</td>
-<td><code>&lt;file_prefix&gt;-&lt;millis&gt;-&lt;uuid&gt;.warc.zst</code>, where <code>&lt;millis&gt;</code> is when the file was opened</td>
-</tr>
-<tr>
-<td>While written</td>
-<td><code>&lt;name&gt;.open</code>. Never read a <code>.open</code> file: it is renamed once finished, and a file left <code>.open</code> by a crash is cut back to its last complete exchange and renamed on the tailer's next start</td>
-</tr>
-<tr>
-<td>Sealed</td>
-<td>Renamed to <code>&lt;name&gt;</code> only after its contents are flushed to disk. A sealed file never changes again</td>
-</tr>
-<tr>
-<td>Compression</td>
-<td>Each record is one independent <a href="https://facebook.github.io/zstd/">Zstandard</a> frame with its content size and checksum, and the frames are concatenated. <code>zstd -d</code> turns a file into a plain WARC file; a reader with an offset can decompress one record without touching the rest</td>
-</tr>
-<tr>
-<td>Index</td>
-<td>With <code>cdxj_index: true</code>, a sorted <code>&lt;file_prefix&gt;-&lt;millis&gt;-&lt;uuid&gt;.cdxj</code> beside it, sealed before the WARC file is. See <a href="../journaling_reference/#warc">the <code>cdxj_index</code> setting</a></td>
-</tr>
-</tbody>
-</table>
-<p>A file is only rolled between exchanges, so the records of one exchange are always in the same file. An
-exchange larger than <code>max_file_size</code> makes its file larger than the limit.</p>
-<h2 id="the-warcinfo-record">The <code>warcinfo</code> record</h2>
-<p>Every file starts with a <code>warcinfo</code> record, <code>Content-Type: application/warc-fields</code>:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="True-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>software: ethlo-r7-tailer-warc
-</span><span id="True-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>format: WARC File Format 1.1
-</span><span id="True-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>conformsTo: https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/
-</span><span id="True-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>r7-profile: 1
-</span></code></pre></div>
-<p><code>r7-profile</code> is the version of this page that the file follows. If your reader doesn't know the version,
-it should stop rather than guess. Every other record names the file's <code>warcinfo</code> in <code>WARC-Warcinfo-ID</code>.</p>
-<h2 id="one-exchange-up-to-four-records">One exchange, up to four records</h2>
-<p>The records of an exchange are written together, in the order the messages happened:</p>
+<ul>
+<li><strong>Name:</strong> <code>&lt;file_prefix&gt;-&lt;millis&gt;-&lt;uuid&gt;.warc.zst</code>, where <code>&lt;millis&gt;</code> is when the file was opened.</li>
+<li><strong>Finished or not:</strong> a file is named <code>.open</code> at the end until it is finished. Don't read it before that. A
+  finished file never changes.</li>
+<li><strong>Compression:</strong> every record is a Zstandard frame of its own, so you can decompress one record without
+  the rest.</li>
+<li><strong>Whole exchanges:</strong> the records of an exchange are always in the same file.</li>
+</ul>
+<p>Each file starts with a <code>warcinfo</code> record that has <code>r7-profile: 1</code>. That is the version of this page. If your
+reader doesn't know the version, let it stop rather than guess.</p>
+<h2 id="the-records-of-an-exchange">The records of an exchange</h2>
+<p>An exchange has up to four records, in this order:</p>
 <table>
 <thead>
 <tr>
 <th>#</th>
 <th><code>WARC-Type</code></th>
 <th>Message</th>
-<th><code>WARC-Target-URI</code></th>
-<th>Holds the body</th>
+<th>Has the body</th>
 </tr>
 </thead>
 <tbody>
@@ -1031,159 +1008,74 @@ it should stop rather than guess. Every other record names the file's <code>warc
 <td>1</td>
 <td><code>request</code></td>
 <td>client to r7</td>
-<td>as the client asked</td>
-<td>the request body</td>
+<td>yes</td>
 </tr>
 <tr>
 <td>2</td>
 <td><code>request</code></td>
-<td>r7 to the upstream</td>
-<td>as r7 forwarded it</td>
-<td>no, see below</td>
+<td>r7 to your service</td>
+<td>no, it is the one in record 1</td>
 </tr>
 <tr>
 <td>3</td>
 <td><code>response</code></td>
-<td>upstream to r7</td>
-<td>as r7 forwarded it</td>
-<td>no, see below</td>
+<td>your service to r7</td>
+<td>no, it is the one in record 4</td>
 </tr>
 <tr>
 <td>4</td>
 <td><code>response</code></td>
 <td>r7 to the client</td>
-<td>as the client asked</td>
-<td>the response body</td>
+<td>yes</td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li>A record is written for each message whose start line was journaled. A route with journal
-  level <code>NONE</code> for the response has no response records; an exchange with nothing journaled has
-  none at all. A request at <code>NONE</code> still gets its request records when the response is journaled,
-  since the journal then <a href="../config/#logging-levels-routesyaml-journal">records it at <code>METADATA</code></a>.</li>
-<li>Records 2 and 3 exist only for an exchange that was proxied. A request that a filter answered
-  itself (a rate limit, a redirect) has records 1 and 4.</li>
-<li>Record 3 exists only when an upstream sent a response head. A proxied request whose upstream
-  refused the connection, timed out or broke the protocol before answering has records 1, 2 and
-  4, and record 4 is r7's own <code>502</code>, <code>503</code> or <code>504</code>. A head r7 refuses to relay, such as a <code>101</code>
-  the client never asked for, is still record 3, followed by r7's <code>502</code> as record 4.</li>
-<li>Every record of an exchange names all the others in <code>WARC-Concurrent-To</code>, and carries the
-  same <code>WARC-R7-Request-Id</code>.</li>
-<li>An incomplete exchange (the gateway stopped before it finished, or it was evicted while being
-  reassembled) gets no records. Its JSON line still says what is known about it.</li>
-<li>With <code>exchanges: with_body</code>, only exchanges with a captured request or response body get
-  records; with <code>exchanges: all</code>, every exchange does.</li>
+<li>They share a <code>WARC-R7-Request-Id</code>, and each names the others in <code>WARC-Concurrent-To</code>.</li>
+<li>Records 2 and 3 are missing when r7 answered without asking your service. Record 3 is missing when your
+  service never answered.</li>
+<li>A message that the <a href="../journaling/#choose-how-much-to-record">journal level</a> left out has no record.</li>
+<li>An exchange that is not complete has no records. Its JSON line says what is known.</li>
 </ul>
-<p>Each record's block is an <code>application/http</code> message: the start line and headers as journaled,
-a blank line, and the body when this record stores it. Header values are ISO-8859-1, as in the
-journal; <a href="../journaling/#redacted-header-and-query-parameter-values">redacted values</a> appear as
-their fingerprints.</p>
-<p>r7 streams bodies without changing them, so the body r7 forwarded is the body the client sent,
-and the body the client got is the body the upstream returned. Each is stored once: the request
-body in record 1, the response body in record 4.</p>
-<h3 id="where-the-body-is">Where the body is</h3>
-<p><code>WARC-Payload-Digest</code> is always the digest of the message's body, wherever the bytes are. A
-record says plainly when it does not hold them:</p>
+<p>Each record holds the message as HTTP: the start line, the headers and the body. Secrets are
+<a href="../journaling/#redacted-header-and-query-parameter-values">fingerprints</a>.</p>
+<h2 id="finding-the-body">Finding the body</h2>
+<p>Look at record 1 for the request's body and record 4 for the response's:</p>
 <table>
 <thead>
 <tr>
-<th>Case</th>
-<th>Record</th>
-<th>Fields</th>
+<th>The record has</th>
+<th>Then</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>The body is in this record</td>
-<td><code>request</code> / <code>response</code></td>
-<td><code>WARC-Payload-Digest</code></td>
+<td>No <code>WARC-Truncated</code></td>
+<td>It has the whole body. Without a <code>WARC-Payload-Digest</code>, there was none</td>
 </tr>
 <tr>
-<td>Records 2 and 3, always: any body is in record 1 or 4 of the same exchange</td>
-<td><code>request</code> / <code>response</code></td>
-<td><code>WARC-Truncated: unspecified</code>, and <code>WARC-Payload-Digest</code> when there is a body</td>
+<td><code>WARC-Type: revisit</code></td>
+<td>The same body is in an earlier record. <code>WARC-Refers-To</code> says which. Ignore <code>WARC-Truncated</code> here</td>
 </tr>
 <tr>
-<td>Record 3 for a head r7 refused to relay: its body was never read, and record 4 is r7's own answer</td>
-<td><code>response</code></td>
-<td><code>WARC-Truncated: unspecified</code>, no digest</td>
+<td><code>WARC-Truncated: length</code></td>
+<td>Only the first <a href="../journaling/#capping-bodies"><code>truncate_body_at</code></a> bytes were recorded</td>
 </tr>
 <tr>
-<td><code>warc.bodies: false</code>: the body was captured, but this output leaves it out</td>
-<td><code>request</code> / <code>response</code></td>
-<td><code>WARC-Truncated: unspecified</code>, <code>WARC-Payload-Digest</code>. The JSON line holds the body, or points at it in a body file, as <code>json.bodies</code> says</td>
+<td><code>WARC-Truncated: unspecified</code></td>
+<td>The archive doesn't have it: it was not recorded, or <code>warc.bodies</code> is <code>false</code></td>
 </tr>
 <tr>
-<td>A body crossed the wire, but the journal level was below <code>FULL</code></td>
-<td><code>request</code> / <code>response</code></td>
-<td><code>WARC-Truncated: unspecified</code>, no digest</td>
-</tr>
-<tr>
-<td>The journaled body failed its checksum when read back</td>
-<td><code>request</code> / <code>response</code></td>
-<td><code>WARC-Truncated: unspecified</code>, <code>WARC-R7-Checksum-Mismatch: true</code>, no digest. The damaged bytes are never archived</td>
-</tr>
-<tr>
-<td>Records 1 and 4: the journal kept only the body's first <a href="../journaling/#capping-bodies"><code>truncate_body_at</code></a> bytes</td>
-<td><code>request</code> / <code>response</code></td>
-<td><code>WARC-Truncated: length</code>, and <code>WARC-Payload-Digest</code> of the prefix the record holds. Never a <code>revisit</code>, and never the target of one: a prefix is not the payload. Records 2 and 3, and a body left out by <code>warc.bodies: false</code>, also carry <code>length</code> in place of <code>unspecified</code>, since their digest is of the same prefix</td>
-</tr>
-<tr>
-<td>The same body is already stored by an earlier exchange</td>
-<td><code>revisit</code></td>
-<td>The WARC 1.1 <code>identical-payload-digest</code> profile: <code>WARC-Refers-To</code>, <code>WARC-Refers-To-Target-URI</code>, <code>WARC-Refers-To-Date</code>, <code>WARC-Truncated: length</code></td>
-</tr>
-<tr>
-<td>Records 1 and 4: no body</td>
-<td><code>request</code> / <code>response</code></td>
-<td>No digest, no <code>WARC-Truncated</code></td>
+<td><code>WARC-R7-Checksum-Mismatch: true</code></td>
+<td>The body was damaged on disk, and is left out</td>
 </tr>
 </tbody>
 </table>
-<p>To find a body:</p>
-<ul>
-<li><strong>No <code>WARC-Truncated</code>:</strong> the record has the whole body. The headers are what the journal level kept.</li>
-<li><strong>Record 2 or 3:</strong> they never have a body, so they carry <code>WARC-Truncated</code> even when the message had
-  none. Follow <code>WARC-Concurrent-To</code>: the body of record 2 is in record 1, and the body of record 3 is in
-  record 4. A head that r7 refused to relay is the exception, and its body is in no record.</li>
-<li><strong>A <code>revisit</code>:</strong> <code>WARC-Refers-To</code> leads to the earlier record that has the bytes.</li>
-<li><strong><code>WARC-Truncated: unspecified</code> on record 1 or 4:</strong> the archive does not have the body.</li>
-<li><strong><code>WARC-Truncated: length</code> on a <code>request</code> or <code>response</code>:</strong> the journal kept only the first bytes of the
-  body. Record 1 or 4 has them, unless you set <code>warc.bodies: false</code>.</li>
-</ul>
-<p>Deduplication remembers the last <code>dedup_cache_entries</code> digests, per tailer process. A body that comes
-again after that, or after a restart, is stored in full again. A <code>revisit</code> always points at an earlier
-record from the same tailer.</p>
+<p>A body cut by <code>truncate_body_at</code> is left out too when <code>warc.bodies</code> is <code>false</code>.</p>
+<p><code>WARC-Payload-Digest</code> is the SHA-256 of the recorded body in base32, also on a record that doesn't hold it.
+r7 doesn't change bodies on the way through, so records 1 and 2 have the same one, and so have 3 and 4. The
+exception is a response that r7 refused to pass on: record 4 then has r7's own error, and record 3 has no digest.</p>
 <h2 id="fields">Fields</h2>
-<p>Standard fields with r7-specific values:</p>
-<table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Value</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>WARC-Date</code></td>
-<td>When r7 began capturing that message, to the precision the journal recorded: the client request when it arrived, the forwarded request when r7 started sending it, both responses when the upstream's response headers had arrived (or, for a response r7 produced itself, when the request arrived). Not when the tailer wrote the record, so it matches the exchange's JSON line. When the journal lacks that timestamp, a forwarded message falls back to the next one recorded: the upstream's end (responses only), then the client request's arrival, and with none at all the record is dated when the tailer wrote it</td>
-</tr>
-<tr>
-<td><code>WARC-Target-URI</code></td>
-<td><code>http://</code> + the request's <code>Host</code> header + the request target. r7 does not journal whether the client connection used TLS, so the scheme is always <code>http</code>. Without a <code>Host</code> header, <code>urn:r7:request:&lt;request id&gt;</code></td>
-</tr>
-<tr>
-<td><code>WARC-Payload-Digest</code></td>
-<td><code>sha256:</code> and the base32 SHA-256 of the body</td>
-</tr>
-<tr>
-<td><code>WARC-Record-ID</code></td>
-<td><code>urn:uuid:</code> and a random UUID</td>
-</tr>
-</tbody>
-</table>
-<p>The r7 fields. A reader that does not know them can ignore them, as WARC requires:</p>
 <table>
 <thead>
 <tr>
@@ -1194,50 +1086,48 @@ record from the same tailer.</p>
 </thead>
 <tbody>
 <tr>
+<td><code>WARC-Date</code></td>
+<td>every record</td>
+<td>When r7 saw the message, not when the file was written. Both responses have the time your service started to answer</td>
+</tr>
+<tr>
+<td><code>WARC-Target-URI</code></td>
+<td>every exchange record</td>
+<td>The URL, always with <code>http://</code>, since r7 doesn't handle TLS. Without a <code>Host</code> header it is <code>urn:r7:request:&lt;request id&gt;</code></td>
+</tr>
+<tr>
 <td><code>WARC-R7-Request-Id</code></td>
 <td>every exchange record</td>
-<td>The exchange's request id, the same as <code>request_id</code> in its JSON line</td>
+<td>The <code>request_id</code> of the JSON line</td>
 </tr>
 <tr>
 <td><code>WARC-R7-Client-IP</code></td>
 <td>records 1 and 4</td>
-<td>The client's address as r7 resolved it (see <code>trusted_proxies</code>). <code>WARC-IP-Address</code> is not used for this: it means the server a record was fetched from</td>
+<td>The client's address</td>
 </tr>
 <tr>
 <td><code>WARC-R7-Sequence</code></td>
 <td>every record</td>
-<td>The record's number within its file: 0 for the <code>warcinfo</code> record, then one more for each record, with no gaps</td>
+<td>The record's number in the file, from 0 and without gaps</td>
 </tr>
 <tr>
 <td><code>WARC-R7-Group-End</code></td>
-<td>the last record of each exchange, and the <code>warcinfo</code> record</td>
-<td><code>true</code>. The records from just after one group end up to the next one belong together</td>
+<td>the last record of an exchange</td>
+<td><code>true</code>. The next record belongs to another exchange</td>
 </tr>
 <tr>
 <td><code>WARC-R7-Checksum-Mismatch</code></td>
-<td>a record whose body failed its checksum</td>
+<td>a record with a damaged body</td>
 <td><code>true</code></td>
 </tr>
 </tbody>
 </table>
 <h2 id="what-a-reader-can-rely-on">What a reader can rely on</h2>
 <ul>
-<li><strong>A gap in <code>WARC-R7-Sequence</code> means that records are missing.</strong> Without it, a file that lost data in
-  the middle looks like a shorter file that is whole. Check the sequence if completeness matters.</li>
-<li><strong>Groups are whole.</strong> A sealed file never ends partway through an exchange, and an exchange is never
-  split across files.</li>
-<li><strong>A failed write is taken back.</strong> If the tailer fails partway through an exchange, it removes the
-  records before it tries again, so there is no second copy. The exception is when the JSON line goes to
-  standard output and may have got out before the failure. Then the records stay, because that line may
-  point at them. The retry normally points at the same records, but it can write a second copy.</li>
-<li><strong>A crash can archive an exchange twice.</strong> An exchange is checkpointed once both outputs have it. If
-  the tailer crashes after writing the WARC records but before the checkpoint, it writes them again on
-  the next start. If you count exchanges, deduplicate on <code>WARC-R7-Request-Id</code>.</li>
-<li><strong>The JSON line points here.</strong> With both outputs on, the JSON line of every archived exchange has
-  <code>warc: {file, offset, length}</code>: the sealed file's name and the byte range of the records. Decompress
-  from <code>offset</code> to read them. A line without <code>warc</code> is an exchange that is not archived, because it is
-  incomplete, or the journal has no body for it and <code>exchanges</code> is <code>with_body</code>. See
-  <a href="../journaling_reference/#the-json-line">The JSON line</a>.</li>
+<li><strong>A gap in <code>WARC-R7-Sequence</code> means that records are missing.</strong> Check it if completeness matters.</li>
+<li><strong>An exchange can be in the archive twice</strong> after a crash or a failed write. If you count exchanges,
+  deduplicate on <code>WARC-R7-Request-Id</code>.</li>
+<li><strong>The JSON line points here.</strong> It has the file, the offset and the length of the exchange's records.</li>
 </ul>
 
 

@@ -653,7 +653,34 @@
   <span class="md-ellipsis">
     
   
-  Configuration
+  Routes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Server
 
     
   </span>
@@ -1007,19 +1034,9 @@ it recorded. It takes about five minutes.</p>
 <p>Then create the fingerprint key, once:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="True-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="o">(</span><span class="nb">umask</span><span class="w"> </span><span class="m">077</span><span class="p">;</span><span class="w"> </span><span class="nb">set</span><span class="w"> </span>-C<span class="p">;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"R7_FINGERPRINT_KEY=</span><span class="k">$(</span>openssl<span class="w"> </span>rand<span class="w"> </span>-base64<span class="w"> </span><span class="m">32</span><span class="k">)</span><span class="s2">"</span><span class="w"> </span>&gt;<span class="w"> </span>.env<span class="o">)</span>
 </span></code></pre></div>
-<p>r7 does not start without this key. It puts
-<a href="../journaling/#redacted-header-and-query-parameter-values">fingerprints</a> in the record instead of
-values that may be secrets, and the key is what stops anyone from guessing the values behind them.
-Compose reads <code>.env</code> on its own. Keep the file, and keep it out of version control. The command
-does not overwrite a key you already have.</p>
-<p>Two choices in the Compose file are worth keeping in your own setup:</p>
-<ul>
-<li><strong>The dashboard is published on <code>127.0.0.1</code> only.</strong> It has no authentication, and a bare
-  <code>19999:18888</code> would open it on every network interface, past firewalls such as ufw. Read
-  <a href="../config/#management-configuration-management">Management Configuration</a> before you expose it.</li>
-<li><strong>The journals are in a named volume.</strong> r7 does not run as root in the image, and Docker makes a
-  new named volume writable for it. A host directory you create yourself would not be.</li>
-</ul>
+<p>r7 puts <a href="../journaling/#redacted-header-and-query-parameter-values">fingerprints</a> in the record in place of
+values that may be secret, and it needs this key to make them. Keep the file, and keep it out of version
+control.</p>
 <h2 id="send-a-request">Send a request</h2>
 <div class="language-bash highlight"><pre><span></span><code><span id="True-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
 </span><span id="True-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>curl<span class="w"> </span>-i<span class="w"> </span>http://localhost:9999/api/test
@@ -1042,8 +1059,7 @@ does not overwrite a key you already have.</p>
 </span><span id="True-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="w">  </span><span class="nt">"x-forwarded-proto"</span><span class="p">:</span><span class="w"> </span><span class="s2">"http"</span>
 </span><span id="True-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a><span class="p">}</span>
 </span></code></pre></div>
-<p>The correlation id is the same in both places, and it is also the <code>request_id</code> in the record.
-Open <a href="http://localhost:19999">http://localhost:19999</a> to see the route, its traffic and its response
+<p>The correlation id is also the <code>request_id</code> in the record, so a client can quote it to you. Open <a href="http://localhost:19999">http://localhost:19999</a> to see the route, its traffic and its response
 times.</p>
 <h2 id="see-what-r7-recorded">See what r7 recorded</h2>
 <p>Send a request with a secret in it:</p>
@@ -1063,23 +1079,21 @@ times.</p>
 </span><span id="True-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="w">  </span><span class="nt">"warc"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"file"</span><span class="p">:</span><span class="w"> </span><span class="s2">"r7-1759320000000-6f1c….warc.zst"</span><span class="p">,</span><span class="w"> </span><span class="nt">"offset"</span><span class="p">:</span><span class="w"> </span><span class="mi">48211</span><span class="p">,</span><span class="w"> </span><span class="nt">"length"</span><span class="p">:</span><span class="w"> </span><span class="mi">1873</span><span class="p">}</span>
 </span><span id="True-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="p">}</span>
 </span></code></pre></div>
-<p>The cookie is a <a href="../journaling/#redacted-header-and-query-parameter-values">fingerprint</a>, because
-<code>cookie</code> is not on the safe list. The same value always gives the same fingerprint, so you can see
-which requests carried it. The <code>warc</code> field points to the full record, response body included, in the
-<code>r7-warc</code> volume.</p>
-<p><strong>Bodies are recorded as sent.</strong> Fingerprints cover header and query values, nothing else. The echo
-server copies your headers into its response, so the session value is in that WARC record in plain
-text. On your own routes, use <code>FULL</code> only where you are allowed to keep the payloads.</p>
+<p>The cookie is stored as a fingerprint. The same value always gives the same one, so you can see which
+requests carried it. <code>warc</code> says where the full record is, response body included. How to open it is in
+<a href="../journaling/#find-an-exchange">Find an exchange</a>.</p>
+<p><strong>Bodies are recorded as sent.</strong> The echo server copies your headers into its response, so the session
+value is in that body in plain text. On your own routes, use <code>FULL</code> only where you are allowed to keep the
+payloads.</p>
 <h2 id="next-steps">Next steps</h2>
 <ul>
-<li><strong>Delete old journals.</strong> Nothing in this setup does, so they grow until the disk is full. Set up
-  <a href="../journaling/#4-retention">retention</a> before you use it for real.</li>
-<li><strong>Add routes and filters.</strong> They are all in the <a href="../config/">config reference</a>.</li>
-<li><strong>Choose what each route records</strong>, and send the JSON lines to ClickHouse, Loki or an OpenTelemetry
-  backend: <a href="../journaling/">Journaling</a> and <a href="../where-r7-fits/">Where r7 fits</a>.</li>
-<li><strong>Change ports, limits or timeouts</strong> in a <code>server.yaml</code>, mounted at <code>/app/config/server.yaml</code>:
-  <a href="../config/#9-server-configuration">Server Configuration</a>.</li>
+<li><strong>Set up journaling for real</strong>, with old journals deleted: <a href="../journaling/">Journaling</a>.</li>
+<li><strong>Add your own routes and filters:</strong> <a href="../config/">Configuration</a>.</li>
+<li><strong>Send the record to ClickHouse, Loki or OpenTelemetry:</strong> <a href="../where-r7-fits/">Where r7 fits</a>.</li>
 </ul>
+<p>Nothing in this setup deletes the journals, and the dashboard has no login. That is why the Compose file
+publishes the dashboard on <code>127.0.0.1</code> only. Read
+<a href="../server/#management-configuration-management">Management Configuration</a> before you open it to others.</p>
 
 
 

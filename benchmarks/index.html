@@ -553,7 +553,34 @@
   <span class="md-ellipsis">
     
   
-  Configuration
+  Routes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Server
 
     
   </span>
@@ -858,28 +885,6 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#method" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Method
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#hardware" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Hardware
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#results" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -892,21 +897,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#latency-at-a-fixed-20000-reqs" class="md-nav__link">
+  <a href="#latency" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Latency at a fixed 20,000 req/s
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#saturation-throughput" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Saturation throughput
+        Latency at 20,000 requests per second
       </span>
     </span>
   </a>
@@ -918,6 +912,17 @@
     <span class="md-ellipsis">
       <span class="md-typeset">
         Against other gateways
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-record-costs-in-throughput" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What the record costs in throughput
       </span>
     </span>
   </a>
@@ -941,10 +946,21 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#how-it-was-measured" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How it was measured
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#reproduce" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Reproduce
+        Run it yourself
       </span>
     </span>
   </a>
@@ -987,70 +1003,11 @@
 
 
 <h1 id="benchmarks">Benchmarks</h1>
-<p>What does it cost to put r7 in front of your service? Against the no-gateway baseline you see the cost of
-the extra hop. Against the passthrough run (r7 with no filters and no journal) you see what a journal
-level adds: the topology is the same, so the noise cancels. Throughput and tail latency are reported
-together.</p>
-<h2 id="method">Method</h2>
-<ul>
-<li><strong>One command.</strong> <code>sudo benchmark/bench.sh</code> produces the numbers in under an hour. It measures
-  the published image <code>ghcr.io/ethlo/r7</code>, resolved to its digest.</li>
-<li><strong>Pinned toolchain.</strong> wrk and wrk2 are built from pinned commits, and the nginx backend image
-  is pinned by digest.</li>
-<li><strong>Tuned host.</strong> SMT and turbo off, the <code>performance</code> governor, network sysctls, and every
-  other process confined to housekeeping cores through systemd.</li>
-<li><strong>Separate cores.</strong> nginx, the gateway and the load generator each run on cores of their own.</li>
-<li><strong>Scenarios.</strong> <code>baseline</code> (no gateway), <code>passthrough</code> (r7, no filters, no journal), <code>filtered</code>
-  (header filters), <code>journal</code> at <code>METADATA</code>, <code>HEADERS</code> and <code>FULL</code>, <code>peers</code> (an nginx reverse
-  proxy and Spring Cloud Gateway in r7's place), <code>startup</code>, and a <code>sweep</code> of fixed offered rates
-  that shows p99 against load. The scenarios run over three requests a gateway sees, each
-  answered with a response of matching shape: a browser page GET (20 headers, 8 KB of HTML back),
-  an API GET (10 headers, 2 KB of JSON back) and an API POST (a 1 KB JSON body, a 201 with a small
-  JSON body back).</li>
-<li><strong>Repeats.</strong> One gateway process per configuration, warmed for 30 s and for 15 s more on each workload
-  switch. wrk runs three times for 15 s, and the spread between those runs is printed next to every
-  throughput figure. wrk2 runs once for 30 s.</li>
-<li><strong>Tools.</strong> wrk finds saturation throughput. wrk2 holds a fixed rate and records latency in an
-  HdrHistogram, so its p99 and p99.9 are free of coordinated omission.</li>
-<li><strong>Verdict.</strong> Each report opens with PUBLISHABLE or NOT PUBLISHABLE: a pulled image with a
-  registry digest, clean tree, every tuning step applied, every planned run present and valid,
-  and the backend faster than every r7 row by 10%. The spread is not part of the verdict; each row
-  carries its own. A peer that reaches the backend's limit, and a fixed-rate run above what its
-  configuration saturates at, are marked in the report as results rather than failing the run.</li>
-</ul>
-<p>The full methodology is in <a href="https://github.com/ethlo/r7/blob/main/benchmark/README.md"><code>benchmark/README.md</code></a>.</p>
-<h2 id="hardware">Hardware</h2>
-<p>Two runs of <code>sudo benchmark/bench.sh</code> on the same 12th Gen Intel Core i5-12500 (six performance
-cores, SMT and turbo off, <code>performance</code> governor, 62 GiB RAM), with the same core layout, memory
-limit, nginx backend image, workloads and wrk <code>a211dd5</code> / wrk2 <code>44a94c1</code>:</p>
-<ul>
-<li><strong>r7</strong>, on 2026-12-28 (Linux 7.0.0-56): the image
-  <code>ghcr.io/ethlo/r7@sha256:198d5afd175cd9d2993cb7ac1945c2eb87cdc1e4b9f8de144839a1f6e2030286</code>.
-  The verdict says PUBLISHABLE. Its <a href="../assets/benchmarks/20261228-110527/REPORT/">report</a>,
-  <a href="../assets/benchmarks/20261228-110527/environment.txt"><code>environment.txt</code></a> and
-  <a href="../assets/benchmarks/20261228-110527/host.txt"><code>host.txt</code></a> are published as they came out of it;
-  r7's rows there are the ones named <code>peer-r7-rust</code>.</li>
-<li><strong>nginx as a reverse proxy and cloud-gateway</strong>, on 2026-10-11 (Linux 6.8.0-142), with the same
-  peer images: <a href="../assets/benchmarks/20261011-093954/REPORT.txt">report</a>,
-  <a href="../assets/benchmarks/20261011-093954/environment.txt"><code>environment.txt</code></a>,
-  <a href="../assets/benchmarks/20261011-093954/host.txt"><code>host.txt</code></a> and the
-  <a href="../assets/benchmarks/20261011-093954/verdict-current.txt">current verdict over its files</a>.</li>
-</ul>
-<p>The December run measured the API GET and the browser page, with the journal off and at <code>METADATA</code>. The
-API POST, the header filters, <code>HEADERS</code>, <code>FULL</code> and the sweep are not in it, so they are not on this page
-yet. Each run has its own no-gateway baseline, and the other gateways are read against theirs. Between the
-two runs, that baseline moved by under 5% in throughput and up to 0.35 ms at p99.</p>
-<p>The six cores are split four ways: nginx on one, <strong>the gateway on two</strong>, the load generator on two, the OS
-on one. Everything the gateway does, the journal included, shares those two cores under a 990 MB memory
-limit. So read the absolute throughput per core, and compare the scenarios with each other.</p>
+<p>What does it cost to put r7 in front of your service, and what does the record add? On two CPU cores at
+20,000 requests per second, r7 adds up to 0.5 ms at p99, and recording every exchange adds 0.2 ms more.</p>
 <h2 id="results">Results</h2>
-<p>Read these as an indication of the cost, not as a measurement to the decimal. Every throughput figure for a
-gateway has the spread of its three repeats, which run one after another against one gateway process. It is
-the noise within a run, not between runs. A difference smaller than the spread is not a finding.</p>
-<h3 id="latency-at-a-fixed-20000-reqs">Latency at a fixed 20,000 req/s</h3>
-<p>wrk2 holds the rate and corrects for coordinated omission, so these are the figures to read for
-latency. All runs use 200 connections. 20,000 req/s is at most 34% of what r7 passthrough saturates at
-on two cores for the API GET and 30% for the browser page; with <code>METADATA</code>, 36% and 35%. Milliseconds, p50 / p99 / p99.9:</p>
+<h3 id="latency">Latency at 20,000 requests per second</h3>
+<p>Milliseconds, p50 / p99 / p99.9:</p>
 <table>
 <thead>
 <tr>
@@ -1066,59 +1023,19 @@ on two cores for the API GET and 30% for the browser page; with <code>METADATA</
 <td>1.08 / 2.46 / 2.79</td>
 </tr>
 <tr>
-<td>r7 passthrough</td>
+<td>r7, journal off</td>
 <td>1.46 / 2.84 / 3.17</td>
 <td>1.20 / 2.46 / 2.85</td>
 </tr>
 <tr>
-<td>Journal <code>METADATA</code></td>
+<td>r7, recording every exchange</td>
 <td>1.65 / 3.03 / 3.44</td>
 <td>1.27 / 2.64 / 3.05</td>
 </tr>
 </tbody>
 </table>
-<p>On the API GET, r7 adds nothing measurable at p99 over nginx direct. On the browser page, which returns
-8 KB per request, it adds 0.5 ms. <code>METADATA</code> records every exchange and adds 0.2 ms at p99 on both. At this
-rate the gateway uses 27 µs of CPU per request on the API GET and 33 µs on the browser page, or 31 and 38 µs
-with <code>METADATA</code>.</p>
-<h3 id="saturation-throughput">Saturation throughput</h3>
-<p>wrk measures the most the gateway can sustain. Its latency figures understate the tail, so use the table
-above for latency. Requests per second, with the spread of the three repeats:</p>
-<table>
-<thead>
-<tr>
-<th>Scenario</th>
-<th>Browser page GET</th>
-<th>API GET</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>No gateway (nginx direct)</td>
-<td>81,600</td>
-<td>63,700</td>
-</tr>
-<tr>
-<td>r7 passthrough</td>
-<td>65,600 (±2.8%)</td>
-<td>58,250 (±1.6%), the backend's limit</td>
-</tr>
-<tr>
-<td>Journal <code>METADATA</code></td>
-<td>−14% (±0.9%)</td>
-<td>−5% (±9.6%)</td>
-</tr>
-</tbody>
-</table>
-<p>On the API GET, r7 is within 10% of the backend answering directly, so its own ceiling is higher than that
-figure. <code>METADATA</code> costs 5% on the API GET, within that run's spread, and 14% on the browser page.</p>
 <h3 id="against-other-gateways">Against other gateways</h3>
-<p>nginx as a reverse proxy and cloud-gateway ran in r7's place, each as configured in
-<a href="https://github.com/ethlo/r7/tree/main/benchmark/peers"><code>benchmark/peers/</code></a>: same port, same two
-cores, same 990 MB memory limit, same backend and workloads. nginx has upstream keep-alive and no
-access log. <a href="https://github.com/ethlo/cloud-gateway">cloud-gateway</a> is Spring Cloud Gateway on
-WebFlux with one route and its own capture off, on G1. These figures are from the October run;
-the configurations are the same in <code>benchmark/peers/</code> today. Saturation in requests per second:</p>
+<p>The most each one can sustain on the same two cores, in requests per second:</p>
 <table>
 <thead>
 <tr>
@@ -1134,7 +1051,7 @@ the configurations are the same in <code>benchmark/peers/</code> today. Saturati
 <td>60,300 (±8.9%), the backend's limit</td>
 </tr>
 <tr>
-<td>r7 passthrough</td>
+<td>r7, journal off</td>
 <td>65,600 (±2.8%)</td>
 <td>58,250 (±1.6%), the backend's limit</td>
 </tr>
@@ -1145,9 +1062,7 @@ the configurations are the same in <code>benchmark/peers/</code> today. Saturati
 </tr>
 </tbody>
 </table>
-<p>nginx and r7 on the API GET both proxy as fast as the backend answers on its one core. r7 sustains
-4.7 times cloud-gateway's throughput on the browser page and at least 3.1 times on the API GET.
-At a fixed 20,000 req/s, milliseconds, p50 / p99 / p99.9, with each run's own baseline:</p>
+<p>And p99 at 20,000 requests per second, in milliseconds:</p>
 <table>
 <thead>
 <tr>
@@ -1158,44 +1073,36 @@ At a fixed 20,000 req/s, milliseconds, p50 / p99 / p99.9, with each run's own ba
 </thead>
 <tbody>
 <tr>
-<td>nginx direct, October</td>
-<td>1.0 / 2.2 / 2.6</td>
-<td>1.0 / 2.1 / 2.4</td>
+<td>nginx reverse proxy</td>
+<td>2.6</td>
+<td>2.4</td>
 </tr>
 <tr>
-<td>nginx reverse proxy</td>
-<td>1.3 / 2.6 / 2.9</td>
-<td>1.2 / 2.4 / 2.8</td>
+<td>r7, journal off</td>
+<td>2.84</td>
+<td>2.46</td>
 </tr>
 <tr>
 <td>cloud-gateway</td>
-<td>above capacity</td>
-<td>above capacity</td>
-</tr>
-<tr>
-<td>nginx direct, December</td>
-<td>0.99 / 2.32 / 2.63</td>
-<td>1.08 / 2.46 / 2.79</td>
-</tr>
-<tr>
-<td>r7 passthrough</td>
-<td>1.46 / 2.84 / 3.17</td>
-<td>1.20 / 2.46 / 2.85</td>
+<td>can't keep up</td>
+<td>can't keep up</td>
 </tr>
 </tbody>
 </table>
-<p>Over its own run's baseline, the nginx proxy adds 0.4 and 0.3 ms at p99 and r7 adds 0.5 and
-0.0 ms. cloud-gateway saturates below 20,000 req/s on both requests, so at that rate its latency
-is a queue of seconds rather than its latency at that load.</p>
+<p>nginx has no access log here, and <a href="https://github.com/ethlo/cloud-gateway">cloud-gateway</a>, built on Spring
+Cloud Gateway, has its own recording off. "The backend's limit" means that the service behind the gateway
+was the bottleneck.</p>
+<h3 id="what-the-record-costs-in-throughput">What the record costs in throughput</h3>
+<p>Recording every exchange at <code>METADATA</code> takes 14% off the highest throughput for the browser page. For the
+API GET it is 5%, but those runs vary by almost 10%, so read it as too small to measure here.</p>
 <h3 id="startup-and-memory">Startup and memory</h3>
-<p>From the gateway's exec to its first 2xx answer through a route, five starts, each with a fresh
-journal directory: median 49 ms, from 33 to 53 ms. Container setup is not counted.</p>
+<p>r7 answers its first request about 50 ms after it starts.</p>
 <table>
 <thead>
 <tr>
 <th></th>
-<th>Held MB</th>
-<th>RSS MB</th>
+<th>Held by r7, MB</th>
+<th>Resident, MB</th>
 </tr>
 </thead>
 <tbody>
@@ -1210,25 +1117,41 @@ journal directory: median 49 ms, from 33 to 53 ms. Container setup is not counte
 <td>48</td>
 </tr>
 <tr>
-<td>Peak under load, <code>METADATA</code></td>
+<td>Peak under load, recording every exchange</td>
 <td>54</td>
 <td>62</td>
 </tr>
 </tbody>
 </table>
-<p>Held is anonymous plus shared memory, which the process cannot give back; RSS is the process's
-resident memory. Neither counts the journal's page cache: r7 writes its segments rather than
-mapping them, and that cache counts against a container's memory limit apart from both (see
-<a href="../performance_tuning/#reading-the-numbers-in-a-container">Performance tuning</a>). Peak is the highest one-second sample over the
-scenario's runs, at 200 connections.</p>
-<h2 id="reproduce">Reproduce</h2>
+<p>The file cache for the journal comes on top, see
+<a href="../performance_tuning/#reading-the-numbers-in-a-container">Performance tuning</a>.</p>
+<h2 id="how-it-was-measured">How it was measured</h2>
+<ul>
+<li><strong>The machine:</strong> an Intel Core i5-12500 with turbo and SMT off. The gateway has two cores and 990 MB of
+  memory. The load generator and the backend have cores of their own.</li>
+<li><strong>The requests:</strong> an API GET that returns 2 KB of JSON, and a browser page GET with 20 headers that
+  returns 8 KB of HTML, over 200 connections.</li>
+<li><strong>The tools:</strong> wrk2 for latency at a fixed rate, and wrk for the highest throughput.</li>
+<li><strong>The runs:</strong> r7 is from 2026-12-28, and nginx and cloud-gateway are from 2026-10-11, on the same machine
+  and setup. The run without a gateway moved by up to 0.35 ms at p99 between the two, so don't read
+  smaller differences as a win for either.</li>
+<li><strong>Not measured yet:</strong> <code>HEADERS</code>, <code>FULL</code>, POST requests and filters.</li>
+</ul>
+<p>Everything is published as it came out:
+<a href="../assets/benchmarks/20261228-110527/REPORT/">r7's report</a> and
+<a href="../assets/benchmarks/20261228-110527/environment.txt">environment</a>, and the
+<a href="../assets/benchmarks/20261011-093954/REPORT.txt">report</a>,
+<a href="../assets/benchmarks/20261011-093954/environment.txt">environment</a> and
+<a href="../assets/benchmarks/20261011-093954/verdict-current.txt">verdict</a> for the other gateways. r7's rows are named
+<code>peer-r7-rust</code>. The full method is in
+<a href="https://github.com/ethlo/r7/blob/main/benchmark/README.md"><code>benchmark/README.md</code></a>.</p>
+<h2 id="reproduce">Run it yourself</h2>
 <p>On an x86_64 Linux host with systemd, Docker and <code>build-essential libssl-dev</code>:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="True-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/ethlo/r7<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">cd</span><span class="w"> </span>r7
 </span><span id="True-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>sudo<span class="w"> </span>benchmark/bench.sh
 </span></code></pre></div>
-<p>The report and a tarball of everything it measured, including <code>host.txt</code> with the image
-digest, CPU, kernel and tuning, land in <code>benchmark/results/</code>. The tuning is restored when the
-script exits.</p>
+<p>It takes under an hour. The report lands in <code>benchmark/results/</code>, and your machine's settings are put back
+when it is done.</p>
 
 
 

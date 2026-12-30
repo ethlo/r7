@@ -555,7 +555,34 @@
   <span class="md-ellipsis">
     
   
-  Configuration
+  Routes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Server
 
     
   </span>
@@ -836,71 +863,21 @@
   <a href="#journal-storage-shard_count-pre_fault-and-where-segments-live" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Journal storage: <code>shard_count</code>, <code>pre_fault</code> and where segments live
-      </span>
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Journal storage: shard_count, pre_fault and where segments live">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#how-the-journal-writes" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        How the journal writes
+        Requests slow down while journaling
       </span>
     </span>
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
-  <a href="#the-settings" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        The settings
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#recommendations" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Recommendations
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
+      
+        <li class="md-nav__item">
   <a href="#reading-the-numbers-in-a-container" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Reading the numbers in a container
+        The container uses a lot of memory
       </span>
     </span>
   </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#how-to-check-yours" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        How to check yours
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -908,49 +885,10 @@
   <a href="#journal-compression-compression-and-compression_level" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Journal compression: <code>compression</code> and <code>compression_level</code>
+        Compression
       </span>
     </span>
   </a>
-  
-    <nav class="md-nav" aria-label="Journal compression: compression and compression_level">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#what-it-does" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        What it does
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#what-it-costs" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        What it costs
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#recommendations_1" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Recommendations
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -1017,122 +955,34 @@
 
 
 <h1 id="performance-tuning">Performance tuning</h1>
-<p>You probably don't need this page. The defaults give high throughput and a short tail, and there is
-nothing to set for threads, memory or startup. The gateway runs one worker thread for each CPU it is
-given, by its cpuset or container limit and not the host's. It is written in Rust on hyper and tokio, and
-it streams bodies through without buffering them whole, so a large upload does not cost a lot of memory.</p>
-<p>What is left to tune is the journal. Each setting below trades one resource for another, and which side
-you want depends on where r7 runs. Measure before and after with <code>benchmark/run.sh</code> (see
-<a href="../benchmarks/">Benchmarks</a>). Only the deltas relative to passthrough carry over to other hardware.</p>
-<hr />
-<h2 id="journal-storage-shard_count-pre_fault-and-where-segments-live">Journal storage: <code>shard_count</code>, <code>pre_fault</code> and where segments live</h2>
-<h3 id="how-the-journal-writes">How the journal writes</h3>
-<p>The journal is split into shards, by default one per CPU, rounded down to a power of two, from 2 to 16.
-The request id decides which shard a request goes to. Each shard writes to one segment file at a time
-(200 MB by default), with ordinary positioned writes through the page cache. Segments are not
-memory-mapped, so a write never waits on a page fault.</p>
-<p>The request's worker encodes the entry. With compression, the default, the shard's own writer thread
-compresses and writes it in batches. With <code>compression: none</code> the request's worker writes it.</p>
-<p>What can still hold up a shard is the disk. When enough journal pages are dirty, the kernel makes the
-writing thread wait for the disk to catch up. So a journal that outruns its disk shows as a slowdown
-that grows over a run. With <code>compression: none</code> the thread that waits is a request worker, and every
-connection on it waits too. With compression, the shard holds back new entries when two full stages are
-waiting for the writer.</p>
-<h3 id="the-settings">The settings</h3>
-<table>
-<thead>
-<tr>
-<th>Setting</th>
-<th>Effect</th>
-<th>Cost</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>storage.shard_count</code></td>
-<td>With compression, more writer threads, so more of the compression and writing runs in parallel. Must be a power of two.</td>
-<td>More segment files open at once, and with compression one writer thread per shard.</td>
-</tr>
-<tr>
-<td><code>storage.pre_fault</code></td>
-<td>Allocates each segment's disk blocks when it is created, off the request path, so a full disk shows when a segment is made rather than halfway through one.</td>
-<td>Each segment takes its full <code>shard_size</code> on disk at once rather than as it is written.</td>
-</tr>
-<tr>
-<td><code>storage.shard_size</code></td>
-<td>Larger segments rotate less often.</td>
-<td>A segment is deleted whole, so retention frees disk in steps of this size.</td>
-</tr>
-<tr>
-<td>Journal medium</td>
-<td>Where <code>work_dir</code> lives: a disk-backed volume or tmpfs.</td>
-<td>tmpfs is memory that cannot be reclaimed. See below.</td>
-</tr>
-</tbody>
-</table>
-<h3 id="recommendations">Recommendations</h3>
-<ul>
-<li><strong>Keep the default of one shard per CPU.</strong> Each shard has one thread that compresses, so the count has
-  to grow with the cores. The default stops at 16. If you have more CPUs than that, set <code>shard_count</code>
-  yourself.</li>
-<li><strong>Leave <code>pre_fault</code> off</strong>, unless you want to find out that the disk is full when a segment is created.</li>
-<li><strong>Give the container headroom for page cache.</strong> The journal goes through it, and it counts against the
-  memory limit. It can be reclaimed, but how much is dirty depends on how fast the disk and your tailer
-  are.</li>
-</ul>
-<p><strong>Never put journals on tmpfs</strong> (<code>emptyDir: {medium: Memory}</code>, <code>--tmpfs</code>, <code>/dev/shm</code>) unless something
-deletes sealed segments as fast as they are written. tmpfs can't be reclaimed and counts fully against
-the container's limit. <a href="../journaling/#4-retention">Retention</a> only looks once a minute, and that is too
-slow at full load.</p>
-<h3 id="reading-the-numbers-in-a-container">Reading the numbers in a container</h3>
-<p>The kernel's memory counters for the container (cgroup v2 <code>memory.stat</code>) show where the memory goes:</p>
-<ul>
-<li><strong><code>file</code> and <code>file_dirty</code>:</strong> journal segments in the page cache, and the part of them not yet
-  written to disk. If <code>file_dirty</code> stays high, the disk is the bottleneck, not r7.</li>
-<li><strong><code>anon</code>:</strong> the gateway's own memory: buffers, connections, the compression stages.</li>
-<li><strong><code>shmem</code>:</strong> journals on tmpfs. It should be close to zero.</li>
-</ul>
-<p>A working set near the limit is normal when you journal under load. It is mostly page cache. An OOM kill
-is not normal: check <code>shmem</code> for journals on tmpfs.</p>
-<h3 id="how-to-check-yours">How to check yours</h3>
+<p>You probably don't need this page. r7 sizes its threads and memory from the CPUs it is given, and the
+defaults are fast. Come here when journaling slows down or the container uses more memory than you
+expected.</p>
+<h2 id="journal-storage-shard_count-pre_fault-and-where-segments-live">Requests slow down while journaling</h2>
+<p>The disk is usually the reason. When it can't keep up with the journal, requests have to wait.</p>
+<ol>
+<li><strong>Look at the disk first.</strong> In the container's <code>memory.stat</code>, a <code>file_dirty</code> that stays high means that
+   data is waiting to be written. Use a faster disk, or <a href="../journaling/#choose-how-much-to-record">record less</a>.</li>
+<li><strong>More than 16 CPUs?</strong> r7 stops at 16 journal shards by itself. Set <code>storage.shard_count</code> to the next
+   power of two.</li>
+<li>
+<p><strong>Measure the change</strong> with the setting on and off, against the same backend:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="True-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>benchmark/run.sh<span class="w"> </span>--scenario<span class="w"> </span>journal<span class="w"> </span>--journal-levels<span class="w"> </span>HEADERS,FULL<span class="w"> </span>--workload<span class="w"> </span>browser<span class="w"> </span>--repeat<span class="w"> </span><span class="m">3</span>
 </span></code></pre></div>
-<p>Run it once with your current <code>storage</code> settings and once with the change, against the same backend.
-Compare the <code>vs r7</code> column, and the p99 at the rate you actually serve, not only the throughput at
-saturation. In a container, watch <code>memory.stat</code> while it runs.</p>
-<hr />
-<h2 id="journal-compression-compression-and-compression_level">Journal compression: <code>compression</code> and <code>compression_level</code></h2>
-<h3 id="what-it-does">What it does</h3>
-<p>The request does not wait for compression. With <code>compression: zstd</code>, the default, its entry is copied
-into a stage, a 32 KB buffer that each shard has. The shard's writer thread compresses the stage as one
-zstd frame and writes it as one batch, when it is full or 10 ms after its first entry.</p>
-<p>A batch compresses far better than single entries, because the entries repeat each other's headers and
-bodies. It also takes a fraction of the CPU.</p>
-<h3 id="what-it-costs">What it costs</h3>
-<ul>
-<li><strong>The tailer sees an entry a little later.</strong> At low traffic it is 10 ms plus the time to compress and
-  write the batch. The more traffic, the sooner a stage fills.</li>
-<li><strong>A crash loses what is staged</strong>, usually up to about 128 KB of entries per shard: the stage being
-  filled, up to two full ones waiting, and the one being written. At low traffic it is the last 10 ms.
-  Entries larger than a stage, and the records that end an exchange, are not held back by that limit, so
-  more can be waiting when the disk stalls. A graceful shutdown writes everything first.</li>
-<li><strong>Damage costs a batch</strong>, about 32 KB of entries before compression. Uncompressed, it costs the rest of
-  a 32 KB block.</li>
-<li><strong>One writer thread per shard</strong>, busy in proportion to the bytes journaled.</li>
-<li><strong>A full disk stops the shard</strong> until the gateway restarts. The requests whose entries were staged have
-  already completed, so they can't be failed. Gateway health shows it as <code>ERROR</code> (see the
-  <a href="../config/#paths">management paths</a>).</li>
-</ul>
-<p>What you save is everything after the write: most of the disk, the page cache, the writeback, and what a
-tailer has to read.</p>
-<h3 id="recommendations_1">Recommendations</h3>
-<ul>
-<li><strong>Leave it on.</strong> You won't notice the cost at any normal load, and the journal is a fraction of the
-  size.</li>
-<li><strong>Use <code>compression: none</code> only when an entry must be written the moment its request completes</strong>, or
-  when disk and page cache are cheap and every core is busy.</li>
-<li><strong>Leave <code>compression_level</code> at 1.</strong></li>
-</ul>
+<p>Compare the p99 at the rate you serve, not only the highest throughput.</p>
+</li>
+</ol>
+<p>Leave <code>storage.pre_fault</code> off. It only makes a full disk show a little earlier.</p>
+<h2 id="reading-the-numbers-in-a-container">The container uses a lot of memory</h2>
+<p>That is normal when you journal under load. Most of it is the system's file cache, which counts against the
+container's limit but is given back when something needs it. r7's own memory is <code>anon</code> in <code>memory.stat</code>.</p>
+<p><strong>Never put journals on tmpfs</strong> (<code>emptyDir: {medium: Memory}</code>, <code>/dev/shm</code>). They count as memory that can't
+be given back, and r7 is killed when it runs out.</p>
+<h2 id="journal-compression-compression-and-compression_level">Compression</h2>
+<p>Leave it on, at level 1. The requests don't wait for it, and the journal is a fraction of the size.</p>
+<p>It has one cost you should know about: entries are written in batches, so a crash can lose the last few,
+usually about 10 ms of traffic. A normal shutdown writes everything. If every entry has to be written the
+moment its request completes, set <code>compression: none</code> and give the journal more disk.</p>
 
 
 

@@ -681,7 +681,34 @@
   <span class="md-ellipsis">
     
   
-  Configuration
+  Routes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Server
 
     
   </span>
@@ -1037,7 +1064,7 @@ start, and tells you where the typo is:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="True-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>routes.yaml:14:9: routes.api.filters[0].AddResponseHeadr: unknown filter: 'AddResponseHeadr'. Did you mean 'AddResponseHeader'? Available filters are: …
 </span></code></pre></div>
 <p>Save a bad edit while r7 is running, and it keeps serving the routes it had. Run the same check in CI
-with <a href="config/#checking-a-configuration-before-it-ships"><code>--validate-only</code></a>.</p>
+with <a href="server/#checking-a-configuration-before-it-ships"><code>--validate-only</code></a>.</p>
 <h2 id="most-routes-need-no-code">Most routes need no code</h2>
 <p>r7 comes with 34 filters and 16 predicates: JWT and basic auth, rate limits, circuit breaking, CORS,
 rewrites, redirects, static files and more. Routes are tried in the order you wrote them, so anyone on
