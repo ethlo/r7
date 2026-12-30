@@ -154,7 +154,8 @@ The two requests and the two responses:
 
 | Field | Type | In | Meaning |
 |---|---|---|---|
-| `level` | string | all | How much was recorded: `NONE`, `METADATA`, `HEADERS` or `FULL` |
+| `level` | string | all | How much was recorded: `NONE`, `METADATA`, `HEADERS` or `FULL`. Also `NONE` with `head_missing` |
+| `head_missing` | boolean | all but `client_request` | Only when this was recorded and is lost, as after a power loss. If both responses are lost and no response body was recorded, neither has it. A lost `client_request` makes the line `incomplete` instead |
 | `method`, `path`, `query` | string | requests | The request line |
 | `protocol` | string | all | Such as `HTTP/1.1` |
 | `status` | number | responses | The status code |
@@ -167,6 +168,7 @@ The two requests and the two responses:
 | `body_ref` | object | client | With `bodies: files`: `file`, `offset` and `length` of the body |
 | `checksum` | string | client | At `FULL`: the CRC32C of the recorded body |
 | `observed_checksum` | string | client | Only when the body was damaged on disk, and no longer matches `checksum` |
+| `body_missing` | boolean | client | Only when there is a `checksum` and none of the body was found |
 | `start`, `first_byte`, `end` | timestamp | `upstream_response` | When r7 started the call, when the response head was in, and when the body was |
 | `duration` | number | `upstream_response` | The time from `start` to `end` |
 
