@@ -199,11 +199,11 @@ fn the_files_beside_the_segments_keep_their_format() {
     let segments = r7_journal::sealed_segments(&dir).expect("listed");
     let numbers = numbers(&dir);
     assert!(numbers.windows(2).all(|pair| pair[1] == pair[0] + 1), "{numbers:?}");
-    // One more number was taken by the warmed segment no writer used, deleted at close
-    assert_eq!(
-        Some(seq.parse().expect("a number")),
-        numbers.last().map(|last| last + 1)
-    );
+    // One more number is taken by the warmed segment no writer used, deleted at close, unless the
+    // close came before it was created
+    let taken: u64 = seq.parse().expect("a number");
+    let last = numbers.last().expect("segments");
+    assert!((*last..=last + 1).contains(&taken), "{taken} after {last}");
     let ctl = fs::read(dir.join("shard-3.ctl")).expect("commit signal");
     assert_eq!((ctl.len(), &ctl[0..4]), (64, &b"R7CS"[..]));
     assert!(u64::from_be_bytes(ctl[8..16].try_into().expect("8")) > 0);
@@ -231,8 +231,7 @@ fn the_files_beside_the_segments_keep_their_format() {
         .map(|e| e.file_name().into_string().expect("utf-8"))
         .find(|n| n.ends_with(".flux"))
         .expect("a warmed file");
-    let last = numbers.last().expect("segments");
-    assert!(name.ends_with(&format!("-{}.flux", last + 2)), "{name}");
+    assert!(name.ends_with(&format!("-{}.flux", taken + 1)), "{name}");
     next.discard();
 }
 
