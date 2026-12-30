@@ -23,7 +23,7 @@ Start in an empty folder: the builder image writes a plug-in crate with a filter
 and your coding agent.
 
 ```bash
-docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/plugins" ghcr.io/ethlo/r7-builder:1.0.0-beta.4 r7-build new tenant-gate
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/plugins" ghcr.io/ethlo/r7-builder:1.0.0-beta.5 r7-build new tenant-gate
 docker build --target test --output type=cacheonly .    # its tests
 docker build -t my-r7 .          # the image
 ```
@@ -193,11 +193,11 @@ Beside it, a Dockerfile that builds them into r7 and puts the result in the publ
 image:
 
 ```dockerfile title="Dockerfile"
-FROM ghcr.io/ethlo/r7-builder:1.0.0-beta.4 AS build
+FROM ghcr.io/ethlo/r7-builder:1.0.0-beta.5 AS build
 COPY . /plugins
 RUN r7-build
 
-FROM ghcr.io/ethlo/r7:1.0.0-beta.4
+FROM ghcr.io/ethlo/r7:1.0.0-beta.5
 COPY --from=build /out/r7 /app/r7
 ```
 

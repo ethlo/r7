@@ -46,7 +46,7 @@ route above):
 ```yaml title="docker-compose.yaml"
 services:
   r7-api:
-    image: ghcr.io/ethlo/r7:1.0.0-beta.4
+    image: ghcr.io/ethlo/r7:1.0.0-beta.5
     ports:
       - "8888:8888"
     environment:
@@ -57,7 +57,7 @@ services:
       - r7-journals:/journals:rw
 
   r7-tailer:
-    image: ghcr.io/ethlo/r7:1.0.0-beta.4
+    image: ghcr.io/ethlo/r7:1.0.0-beta.5
     command: ["tail"]
     volumes:
       - r7-journals:/journals:ro
@@ -251,7 +251,7 @@ Gateway and tailer share the `journal_dir` volume: the gateway writes, the taile
 
 ## 3. The tailer
 
-**Image:** `ghcr.io/ethlo/r7:1.0.0-beta.4`, started with the argument `tail`
+**Image:** `ghcr.io/ethlo/r7:1.0.0-beta.5`, started with the argument `tail`
 
 The tailer reads the journals once and writes each exchange to one or both of two outputs:
 
@@ -574,7 +574,7 @@ tailer's checkpoints, is in the log and in `journaling.retention.problem` of the
 ```yaml title="docker-compose.yaml"
 services:
   r7-api:
-    image: ghcr.io/ethlo/r7:1.0.0-beta.4
+    image: ghcr.io/ethlo/r7:1.0.0-beta.5
     environment:
       R7_FINGERPRINT_KEY: ${R7_FINGERPRINT_KEY:?set it in .env}
     volumes:
@@ -583,7 +583,7 @@ services:
       - r7-tailer-checkpoints:/checkpoints:ro   # read to learn what the tailer is done with
 
   r7-tailer:
-    image: ghcr.io/ethlo/r7:1.0.0-beta.4
+    image: ghcr.io/ethlo/r7:1.0.0-beta.5
     command: ["tail"]
     volumes:
       - ./config/tailer.yaml:/app/config/tailer.yaml:ro
