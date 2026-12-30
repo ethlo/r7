@@ -334,6 +334,8 @@ fn gateway(dir: &Path, routes: &str, server: Option<&str>) -> Result<(), String>
         if routes.contains(host) {
             let local = dir.join(format!("host{host}"));
             std::fs::create_dir_all(&local).expect("a host directory");
+            // What a `fallback` names must exist too
+            std::fs::write(local.join("index.html"), "").expect("index.html");
             routes = routes.replace(host, &format!("{}/", local.display()));
         }
     }
