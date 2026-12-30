@@ -249,7 +249,7 @@ A `fallback` on a group is inherited by every route in it, also by the fallback 
 
 A predicate is a condition. Routes use them to match requests, and so do [journal rules](#journal-rules-on_request-on_response).
 
-* **Regex Semantics:** All regex predicates and `RequireMatch*` filters use Java regular expression syntax (`java.util.regex`, with the corners listed in [Known limitations](https://github.com/ethlo/r7/blob/main/design/limitations.md)) and must match the **whole value**, as if anchored with `^` and `$`: `user` does not match `superuser`. Use `.*user.*` to match anywhere in the value. Matching is **case-sensitive** unless the inline flag `(?i)` is used.
+* **Regex Semantics:** All regex predicates and `RequireMatch*` filters take the syntax of Rust's [`fancy-regex`](https://docs.rs/fancy-regex/latest/fancy_regex/#syntax): that of the [`regex`](https://docs.rs/regex/latest/regex/#syntax) crate, with look-around, back-references and atomic groups. They must match the **whole value**, as if anchored with `^` and `$`: `user` does not match `superuser`. Use `.*user.*` to match anywhere in the value. Matching is **case-sensitive** unless the inline flag `(?i)` is used. `\d`, `\w` and `\s` match **ASCII only**, where the engine's own documentation says Unicode: a pattern often decides what gets through. Write `\p{Nd}` for any digit and `\p{L}` for any letter. `\b` and `(?i)` do know letters outside ASCII.
 * **Repeated Values:** When a query parameter, header or cookie occurs more than once, a value check (`QueryParameter`, `MatchQueryParameter`, `RequestHeader`, `MatchRequestHeader`, `Cookie`, `MatchCookie`, and the `RequireMatch*` filters) passes only if **every** occurrence passes. Upstream frameworks disagree about which occurrence wins (the first, the last, or all of them combined), so `?role=user&role=admin` must not satisfy a check on `role` that the upstream then reads as `admin`. A header value that is a comma-separated list on one line is matched as one value. Presence checks (`Has*`, `Require*` without a pattern) are unaffected.
 * **Regex Cost:** A pattern without look-around, back-references and atomic or possessive groups runs in time linear in its input, whatever it is matched against. Any other is given up on once one match has stepped back 250,000 times, a few milliseconds of work, and a match that exceeds the limit answers the request with `500` instead of keeping a core busy. In a filter this is an ordinary refusal: response filters still run and the exchange is journaled. A normal, linear pattern never comes close; if requests fail this way, rewrite the pattern.
 * **Exact or Regex:** `Path`, `PathPrefix`, `Host`, `RequestHeader`, `QueryParameter` and `Cookie` compare values literally; their `Match*` siblings take a regex. A literal value that looks like a regex (`/api/.*`, `^Bearer .+$`, `[a-f0-9]{32}`), or a path or host with Spring Cloud Gateway wildcards or templates (`/api/**`, `/users/{id}`, `*.example.com`), is logged as a warning when the routes load, with its path and line, because it would only match a client that sends those exact characters.
@@ -320,7 +320,7 @@ Evaluates the request path against a regular expression pattern.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `regexp` | String | Yes | A valid Java regular expression pattern to evaluate against the URI. |
+| `regexp` | String | Yes | A regex pattern the path must match. |
 
 ---
 
