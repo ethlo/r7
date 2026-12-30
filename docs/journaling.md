@@ -15,6 +15,9 @@ graph LR
 
 ```
 
+A journal is a set of segment files in a binary format, r7f, and r7 only ever appends to them. If r7 is
+killed halfway through an entry, recovery drops that entry and keeps the ones written before it.
+
 ## Quick start
 
 This is the setup most people want: everything is recorded, the headers and timings come out as JSON

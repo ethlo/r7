@@ -211,6 +211,8 @@ that claim. Keep the copy confident and exact:
 - Point first, in short sentences and plain words. If a sentence can lose a word, drop the word. Give
   the reason with the rule. No em-dashes and no corporate phrasing.
 - Each topic is explained on one page, and the others link to it.
+- The front page sells. Every line says what the reader gets, and how r7 does it is on a detail page: no
+  threads, sockets, file formats or library names there.
 
 ## Git commits
 

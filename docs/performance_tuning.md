@@ -2,7 +2,8 @@
 
 You probably don't need this page. The defaults give high throughput and a short tail, and there is
 nothing to set for threads, memory or startup. The gateway runs one worker thread for each CPU it is
-given, by its cpuset or container limit and not the host's.
+given, by its cpuset or container limit and not the host's. It is written in Rust on hyper and tokio, and
+it streams bodies through without buffering them whole, so a large upload does not cost a lot of memory.
 
 What is left to tune is the journal. Each setting below trades one resource for another, and which side
 you want depends on where r7 runs. Measure before and after with `benchmark/run.sh` (see

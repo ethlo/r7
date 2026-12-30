@@ -5,9 +5,8 @@ hide:
 
 # r7: the gateway that remembers every request { .r7-hero }
 
-r7 is an HTTP gateway that routes traffic to your services and writes every exchange to local disk.
-When someone asks what a client actually sent, you look it up. All of it is set up in one
-`routes.yaml`.
+When someone asks what a client actually sent you, you look it up. r7 is an HTTP gateway that routes
+traffic to your services and keeps a record of every exchange. All of it is set up in one file.
 
 - **[Every exchange on record.](journaling.md)** You choose per route: the essentials, the
   headers, or the full bodies too. Secrets are stored as fingerprints.
@@ -15,8 +14,8 @@ When someone asks what a client actually sent, you look it up. All of it is set 
   at 20,000 requests per second, on two cores.
 - **[Config errors stop at startup.](config.md)** The message gives the line and what is wrong. A
   bad edit to a running gateway is rejected, and the old routes keep serving.
-- **[Extensions in plain Rust.](extensibility.md)** A filter is a struct and a method, compiled
-  into your own image and checked like the built-in ones.
+- **[Extensions in plain Rust.](extensibility.md)** Write the filter you are missing, and use it like
+  the built-in ones.
 
 [Get started in five minutes](quickstart.md){ .md-button .md-button--primary }
 [Try the config editor](editor.md){ .md-button }
@@ -88,14 +87,15 @@ journal:
       response: { level: FULL }   # keep the whole response whenever one fails
 ```
 
-The record goes to files on local disk, so there is no network call while the client waits. The
-tailer is the same binary, started as `r7 tail`. It turns the files into JSON lines, which Vector,
-Fluent Bit and the OpenTelemetry Collector read as they are, and into WARC, the format web
-archives use.
+Your clients won't notice. Recording every exchange adds
+[0.1 ms at p99](#fast-with-the-record-on).
 
-Header and query values are stored as keyed fingerprints unless the name is on the safe list. The
-same token gives the same fingerprint, so you can follow it across requests, but nobody can read
-it. Bodies are recorded as sent, so use `FULL` where you are allowed to keep the payloads.
+The record fits the tools you have. It comes out as JSON lines, which Vector, Fluent Bit and the
+OpenTelemetry Collector read as they are, and as WARC, the open format web archives use.
+
+Secrets stay secret. r7 stores a fingerprint of every header and query value it can't tell is safe, so
+you can follow a token from request to request, but nobody can read it. Bodies are recorded as sent,
+and only on the routes where you ask for them.
 
 [How journaling works](journaling.md) · [Where r7 fits in your stack](where-r7-fits.md)
 
@@ -146,8 +146,8 @@ Most routes need no code. r7 has 34 filters and 16 predicates, all configured in
 
 ### Extensions in plain Rust
 
-When the built-in filters are not enough, write your own as a Rust crate. This one turns away a
-token:
+When the built-in filters are not enough, write your own. This is a whole filter, and it turns away a
+blocked token:
 
 ```rust
 pub struct BlockToken(BlockTokenConfig);
@@ -179,20 +179,18 @@ impl Filter for BlockToken {
 }
 ```
 
-The builder image creates the project and compiles it into a gateway of your own. You need Docker,
-not a Rust toolchain:
+Two commands give you a working project and a gateway with your filter in it. You need Docker, not a
+Rust toolchain:
 
 ```bash
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/plugins" ghcr.io/ethlo/r7-builder:1.0.0-beta.5 r7-build new tenant-gate
 docker build -t my-r7 .
 ```
 
-Each stage of a request has its own method, and the method only gets what may change at that point.
-No filter can change the request as the client sent it, because that would not compile. So the journal
-has what actually arrived.
+Your filter gets the same treatment as the built-in ones. A mistake in its settings stops r7 at
+startup, with the line in `routes.yaml`. The project comes with tests that run it in a real gateway.
 
-A mistake in your filter's settings is reported at startup with its line in `routes.yaml`, like
-any other. The tests run your filter in a real gateway.
+And you can trust the record whatever you write: no filter can change what the client sent.
 
 [Write a filter or predicate](extensibility.md)
 
@@ -215,6 +213,19 @@ published. Run `sudo benchmark/bench.sh` to repeat it on your own hardware.
 
 ---
 
+## Easy to run
+
+- **One program, one image.** The gateway, the export of the record and the cleanup of old journals
+  come together, so there is one version to keep track of.
+- **Large uploads are no problem.** Bodies go straight through to your service, so a big file does
+  not cost you a lot of memory.
+- **The record survives a crash.** What was written before it is still there, and still readable.
+- **You can see how it is doing.** The dashboard, health checks and Prometheus metrics are built in.
+
+[Performance tuning](performance_tuning.md) · [Licensing](licensing.md)
+
+---
+
 ## Choose r7 when
 
 - You have to show what was sent and returned: a dispute with an API client, an audit, an incident.
@@ -233,30 +244,3 @@ published. Run `sudo benchmark/bench.sh` to repeat it on your own hardware.
   HTTP/3 to your clients.
 
 The full list is in [Known limitations](https://github.com/ethlo/r7/blob/main/design/limitations.md).
-
----
-
-## Under the hood
-
-```mermaid
-graph LR
-    Client[Clients] --> R7[r7 gateway]
-    R7 -->|routes + filters| Up[Your services]
-    R7 -->|local file write| Journal[(Journal on disk)]
-    Journal --> Tailers[Tailer<br/>JSON + WARC]
-    Tailers --> Store[ClickHouse / S3 / Elasticsearch]
-    R7 --> Dash[Live dashboard]
-```
-
-- **Runtime:** one native binary in a distroless image, written in Rust on hyper and tokio. There is
-  one worker thread per core, and a connection stays on the worker that accepted it. Its
-  requests run there start to finish, the upstream call included.
-- **Streaming:** bodies are streamed through and never buffered whole, so a large upload does not
-  cost you a lot of memory.
-- **Journal:** append-only segment files in a binary format, r7f. If r7 is killed halfway through an
-  entry, recovery drops that entry and keeps the ones written before it.
-- **One program:** the gateway, the tailer and journal retention are the same binary, so there is one
-  image and one version to keep track of.
-- **Plug-ins:** crates compiled into the binary. Nothing is loaded at run time.
-
-[Performance tuning](performance_tuning.md) · [Licensing](licensing.md)
