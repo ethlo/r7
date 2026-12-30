@@ -1,0 +1,12 @@
+{
+  "static-rewrite-slash.client_statuses.400" : 1,
+  "static-rewrite-slash.egress.body_bytes" : 35,
+  "static-rewrite-slash.egress.header_bytes" : 90,
+  "static-rewrite-slash.egress.total_bytes" : 125,
+  "static-rewrite-slash.ingress.header_bytes" : 82,
+  "static-rewrite-slash.ingress.total_bytes" : 82,
+  "static-rewrite-slash.total" : 1,
+  "listener.bytes_received" : 82,
+  "listener.bytes_sent" : 125,
+  "listener.request_count" : 1
+}

@@ -529,6 +529,14 @@ routes:
       - StaticContent:
           directories: ["${COMPAT_STATIC_DIR}/main", "${COMPAT_STATIC_DIR}/lower"]
 
+  - id: static-rewrite-slash
+    match:
+      - PathPrefix: { prefix: /static-bare }
+    filters:
+      - RewritePath: { regexp: "^/static-bare/(.*)", replacement: "$1" }
+      - StaticContent:
+          directories: ["${COMPAT_STATIC_DIR}/main"]
+
   - id: static-sniffable
     match:
       - PathPrefix: { prefix: /static-sniffable }

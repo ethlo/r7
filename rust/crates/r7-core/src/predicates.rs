@@ -799,8 +799,9 @@ const METHODS: [&str; 9] = [
     "GET", "HEAD", "POST", "PUT", "DELETE", "CONNECT", "OPTIONS", "TRACE", "PATCH",
 ];
 
-/// Why no request r7 routes has this path, or a path with this prefix. Paths are compared
-/// decoded and without their query, and r7 refuses the ambiguous ones before it chooses a route.
+/// Why this path, or a path with this prefix, is a mistake. Paths are compared decoded and without
+/// their query, and r7 refuses the ambiguous ones before it chooses a route. A `?` or an escape could
+/// only match `/a%3Fb` or `/a%2520b`: refusing it catches the query and the encoded path that never match.
 fn path_problem(path: &str, prefix: bool) -> Option<&'static str> {
     // `OPTIONS *`
     if path == "*" {
@@ -810,7 +811,9 @@ fn path_problem(path: &str, prefix: bool) -> Option<&'static str> {
         return Some("must start with '/', as every request path does");
     }
     if path.contains('?') {
-        return Some("must not hold a query, which is not part of the path: use QueryParameter for it");
+        return Some(
+            "must not hold a '?': a query is not part of the path, so use QueryParameter for it. MatchPath matches a path with an encoded '?' in it",
+        );
     }
     let escaped = |(i, _): (usize, &str)| {
         path.as_bytes()
@@ -818,7 +821,9 @@ fn path_problem(path: &str, prefix: bool) -> Option<&'static str> {
             .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit))
     };
     if path.match_indices('%').any(escaped) {
-        return Some("must be written decoded, such as '/a b' for '/a%20b': that is how request paths are compared");
+        return Some(
+            "must be written decoded, such as '/a b' for '/a%20b': that is how request paths are compared. MatchPath matches a path that is encoded twice",
+        );
     }
     let mut segments: Vec<&str> = path[1..].split('/').collect();
     // A trailing '/' leaves no segment empty, and what ends a prefix is only the start of one
