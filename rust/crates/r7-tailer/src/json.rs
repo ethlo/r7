@@ -1,4 +1,4 @@
-//! One JSON line per exchange (`docs/journaling.md`, "The JSON line").
+//! One JSON line per exchange (`docs/journaling_reference.md`, "The JSON line").
 
 use std::cmp::Ordering;
 use std::io::{self, Write};
