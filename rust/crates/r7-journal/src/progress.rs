@@ -39,18 +39,21 @@ pub struct Shard {
 }
 
 /// How far a segment has been read.
+///
+/// The states without fields have braces so that one with fields it should not have is refused: serde
+/// takes any for a unit variant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Progress {
     /// Up to an offset, and the sequence expected there.
     Reading { offset: u64, next_sequence: i64 },
     /// To its end and delivered in full: it may be deleted.
-    Finished,
+    Finished {},
     /// To its end, but something readable in it was not delivered: it must not be deleted.
-    Undelivered,
+    Undelivered {},
     /// Not readable by this tailer. Looked at again on every listing: a newer tailer, or the file
     /// replaced, may change that.
-    Unreadable,
+    Unreadable {},
 }
 
 /// The exchanges of a shard that have not ended, and the first entry of the oldest.
@@ -109,7 +112,7 @@ impl Checkpoints {
     /// need it to rebuild an exchange still open.
     pub fn is_done_with(&self, shard: i32, sequence: i64) -> bool {
         self.shards.get(&shard).is_some_and(|shard| {
-            shard.segments.get(&sequence) == Some(&Progress::Finished)
+            shard.segments.get(&sequence) == Some(&Progress::Finished {})
                 && shard.open.as_ref().is_none_or(|open| open.segment > sequence)
         })
     }
@@ -155,9 +158,9 @@ fn old_entry(line: &str, read: &mut Checkpoints, ids: &mut BTreeMap<i32, BTreeSe
     if let Some(segment) = key.strip_prefix("journal-") {
         let (shard, sequence) = segment.split_once('-')?;
         let progress = match numbers()?[..] {
-            [-1, _] => Progress::Finished,
-            [-2, _] => Progress::Undelivered,
-            [-3, _] => Progress::Unreadable,
+            [-1, _] => Progress::Finished {},
+            [-2, _] => Progress::Undelivered {},
+            [-3, _] => Progress::Unreadable {},
             [offset, next_sequence] => Progress::Reading {
                 offset: offset.try_into().ok()?,
                 next_sequence,
@@ -220,9 +223,9 @@ mod tests {
         let mut checkpoints = Checkpoints::default();
         let shard = checkpoints.shards.entry(0).or_default();
         shard.segments.extend([
-            (1, Progress::Finished),
-            (2, Progress::Undelivered),
-            (3, Progress::Unreadable),
+            (1, Progress::Finished {}),
+            (2, Progress::Undelivered {}),
+            (3, Progress::Unreadable {}),
             (
                 10,
                 Progress::Reading {
@@ -278,6 +281,9 @@ mod tests {
             r#"{"version": 2, "shards": {}}"#,
             r#"{"version": 1, "shards": {"0": {"segments": {"1": {"state": "done"}}}}}"#,
             r#"{"version": 1, "shards": {"0": {"segments": {"1": {"state": "reading"}}}}}"#,
+            r#"{"version": 1, "shards": {"0": {"segments": {"1": {"state": "finished", "more": 1}}}}}"#,
+            r#"{"version": 1, "shards": {"0": {"segments": {"1": {"state": "undelivered", "more": 1}}}}}"#,
+            r#"{"version": 1, "shards": {"0": {"segments": {"1": {"state": "unreadable", "more": 1}}}}}"#,
             r#"{"version": 1, "shards": {"0": {"segments": {}, "opne": {}}}}"#,
             r#"{"version": 1, "shards": {}, "more": 1}"#,
             r#"{"version": 1, "shards": {"0": {"segments": {}, "open": {"segment": 1, "offset": 1, "sequence": 1, "request_ids": []}}}}"#,
@@ -306,17 +312,17 @@ mod tests {
     #[test]
     fn a_tailer_is_done_with_what_it_finished_and_does_not_need_again() {
         let mut read = Checkpoints::default();
-        read.shards.entry(1).or_default().segments = [(2, Progress::Finished)].into();
+        read.shards.entry(1).or_default().segments = [(2, Progress::Finished {})].into();
         let shard = read.shards.entry(0).or_default();
         let reading = Progress::Reading {
             offset: 4096,
             next_sequence: 12,
         };
         shard.segments = [
-            (1, Progress::Finished),
-            (2, Progress::Finished),
+            (1, Progress::Finished {}),
+            (2, Progress::Finished {}),
             (3, reading),
-            (5, Progress::Undelivered),
+            (5, Progress::Undelivered {}),
         ]
         .into();
         assert!(read.is_done_with(0, 1) && read.is_done_with(0, 2) && read.is_done_with(1, 2));

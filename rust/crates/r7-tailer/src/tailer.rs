@@ -298,7 +298,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             let given_up = self
                 .checkpoints
                 .get(&segment.key())
-                .is_some_and(|read| matches!(read, Progress::Undelivered | Progress::Unreadable));
+                .is_some_and(|read| matches!(read, Progress::Undelivered {} | Progress::Unreadable {}));
             if !finished && !given_up {
                 unfinished.insert(segment.shard, segment);
             }
@@ -324,10 +324,10 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
     /// Reads on in one segment. Returns whether it is done with: read to its end and delivered.
     fn read_segment(&mut self, segment: &Segment, tick: &mut Tick) -> io::Result<bool> {
         let (from, expected) = match self.checkpoints.get(&segment.key()) {
-            Some(Progress::Finished) => return Ok(true),
-            Some(Progress::Undelivered) => return Ok(false),
+            Some(Progress::Finished {}) => return Ok(true),
+            Some(Progress::Undelivered {}) => return Ok(false),
             Some(&Progress::Reading { offset, next_sequence }) => (offset, next_sequence),
-            None | Some(Progress::Unreadable) => (0, FIRST_SEQUENCE),
+            None | Some(Progress::Unreadable {}) => (0, FIRST_SEQUENCE),
         };
         let kept = self
             .open
@@ -370,7 +370,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
                 return Ok(false);
             }
         };
-        if self.checkpoints.get(&segment.key()) == Some(&Progress::Unreadable) {
+        if self.checkpoints.get(&segment.key()) == Some(&Progress::Unreadable {}) {
             tracing::info!("Segment {} can be read now; reading it", segment.name);
             self.checkpoints.insert(segment.key(), START);
         }
@@ -424,9 +424,9 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
                      Inspect it, and remove it by hand once they are accounted for",
                     segment.name
                 );
-                Progress::Undelivered
+                Progress::Undelivered {}
             } else {
-                Progress::Finished
+                Progress::Finished {}
             }
         } else {
             Progress::Reading {
@@ -437,7 +437,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         self.checkpoints.insert(segment.key(), progress);
         match passed.failure {
             Some(e) => Err(e),
-            None => Ok(progress == Progress::Finished),
+            None => Ok(progress == Progress::Finished {}),
         }
     }
 
@@ -492,7 +492,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
 
     fn quarantine(&mut self, segment: &Segment, reason: &str) {
         // Told once, however often it is looked at
-        if self.checkpoints.insert(segment.key(), Progress::Unreadable) != Some(Progress::Unreadable) {
+        if self.checkpoints.insert(segment.key(), Progress::Unreadable {}) != Some(Progress::Unreadable {}) {
             self.integrity.segment_quarantined(&segment.name, reason);
         }
     }
@@ -540,7 +540,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             let Some(read) = self.checkpoints.get(&segment.key()).copied() else {
                 break;
             };
-            if read == Progress::Unreadable {
+            if read == (Progress::Unreadable {}) {
                 continue;
             }
             let from = if segment.sequence == from.segment {

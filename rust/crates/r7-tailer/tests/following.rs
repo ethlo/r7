@@ -340,7 +340,7 @@ fn the_checkpoint_file_goes_with_the_last_segment() {
     journal.close().expect("closed");
     one_tick(&dir);
     let saved = Checkpoints::read(&dir).expect("kept while the segment is there");
-    assert_eq!(saved.shards[&0].segments[&1], Progress::Finished);
+    assert_eq!(saved.shards[&0].segments[&1], Progress::Finished {});
     for segment in segments(&dir, ".r7f") {
         std::fs::remove_file(segment).expect("removed");
     }
