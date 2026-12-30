@@ -139,7 +139,7 @@ The exchange:
 | `start`, `end` | timestamp | When r7 received the request, and when the client had the whole response |
 | `duration` | number | The time between them |
 | `remote_address` | string | The client's address |
-| `remote_address_source` | string | Where the address came from: `SOCKET`, `X_FORWARDED_FOR`, `X_REAL_IP`, or `UNKNOWN` when a [trusted proxy](config.md#limits-configuration-limits) sent one r7 can't read |
+| `remote_address_source` | string | Where the address came from: `SOCKET`, `X_FORWARDED_FOR`, `X_REAL_IP`, or `UNKNOWN` when a [trusted proxy](server.md#limits-configuration-limits) sent one r7 can't read |
 | `identity` | object | Who the caller is, see below |
 | `client_request` | object | The request from the client |
 | `upstream_request` | object | The request r7 sent to your service, if it sent one |

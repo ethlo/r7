@@ -7,7 +7,7 @@ Guidance for coding agents working in this repository.
 `ethlo r7` is an HTTP gateway in Rust (hyper 1.x on tokio, one single-threaded runtime per core)
 that routes and filters requests and records them into binary journals on local disk.
 Pre-release. Docs source lives in `docs/` (published to https://r7.ethlo.com); `docs/config.md`,
-`docs/extensibility.md`, `docs/journaling.md` and `docs/journaling_reference.md` are the user-facing contracts and should be
+`docs/server.md`, `docs/extensibility.md`, `docs/journaling.md` and `docs/journaling_reference.md` are the user-facing contracts and should be
 updated when behaviour changes. The earlier Java implementation is archived on the `java`
 branch; nothing on `main` builds or reads it.
 
@@ -109,7 +109,7 @@ part of the workspace.
 
 ## Request lifecycle
 
-The ordering the pipeline implements is specified in `docs/config.md` §3:
+The ordering the pipeline implements is specified in `docs/config.md`, "How a request is handled":
 
 1. route predicates in declaration order, a group's match tested once before its routes', first
 match wins (404 if none) → 2. root, then group, then route request filters → 3. upstream proxy →

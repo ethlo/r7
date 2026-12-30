@@ -164,4 +164,4 @@ payloads.
 
 Nothing in this setup deletes the journals, and the dashboard has no login. That is why the Compose file
 publishes the dashboard on `127.0.0.1` only. Read
-[Management Configuration](config.md#management-configuration-management) before you open it to others.
+[Management Configuration](server.md#management-configuration-management) before you open it to others.

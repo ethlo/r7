@@ -99,7 +99,7 @@ routes.yaml:14:9: routes.api.filters[0].AddResponseHeadr: unknown filter: 'AddRe
 ```
 
 Save a bad edit while r7 is running, and it keeps serving the routes it had. Run the same check in CI
-with [`--validate-only`](config.md#checking-a-configuration-before-it-ships).
+with [`--validate-only`](server.md#checking-a-configuration-before-it-ships).
 
 ## Most routes need no code
 

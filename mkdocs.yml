@@ -50,7 +50,8 @@ nav:
       - Quickstart: quickstart.md
       - Config editor: editor.md
   - Reference:
-      - Configuration: config.md
+      - Routes: config.md
+      - Server: server.md
       - Journaling: journaling.md
       - Tailer and record: journaling_reference.md
       - WARC profile: warc.md

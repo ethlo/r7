@@ -22,7 +22,7 @@ flowchart LR
 | --- | --- | --- |
 | Search, build dashboards, get alerts | The JSON lines | [The JSON line](journaling_reference.md#the-json-line) |
 | Keep evidence, replay traffic | The archive | [WARC](warc.md) |
-| Know that the gateway is well | Prometheus, `/health`, `/ready` | [Metrics](config.md#metrics) |
+| Know that the gateway is well | Prometheus, `/health`, `/ready` | [Metrics](server.md#metrics) |
 
 A JSON line says where the full exchange is in the archive, so a hit in any of the tools below takes you
 [straight to it](journaling.md#find-an-exchange).
