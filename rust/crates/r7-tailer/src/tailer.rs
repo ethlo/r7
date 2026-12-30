@@ -783,7 +783,14 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         if self.checkpoints == self.saved && open == self.saved_open {
             return true;
         }
-        match self.write_checkpoints(&open) {
+        // The outputs first: what a checkpoint covers is never read again, so it must not be on disk
+        // before what was made of it
+        let written = self
+            .reassembler
+            .listener_mut()
+            .sync()
+            .and_then(|()| self.write_checkpoints(&open));
+        match written {
             Ok(()) => {
                 self.saved = self.checkpoints.clone();
                 self.saved_open = open;

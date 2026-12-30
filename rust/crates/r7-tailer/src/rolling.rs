@@ -186,6 +186,14 @@ impl<F: Format> RollingFiles<F> {
         if due { self.seal() } else { self.sync_directory() }
     }
 
+    /// What was appended is on disk once this returns, and so are the names of the files.
+    pub fn sync(&mut self) -> io::Result<()> {
+        if let Some(open) = &self.open {
+            open.file.sync_data()?;
+        }
+        self.sync_directory()
+    }
+
     /// Seals the open file; one with nothing in it is deleted. After an error it is still the open
     /// file, and is sealed by the next call.
     pub fn seal(&mut self) -> io::Result<()> {
@@ -253,6 +261,7 @@ impl<F: Format> RollingFiles<F> {
             since: Instant::now(),
             uncut: false,
         });
+        self.unsynced = true;
         Ok(())
     }
 
