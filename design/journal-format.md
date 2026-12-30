@@ -520,7 +520,8 @@ power loss**. The kernel may write dirty pages in any order, so a segment can co
 entries after a region that never reached the device, and a split entry can lose its FIRST
 fragment while its continuations survive. This is why Sequence (§4.2) is mandatory: the
 format does not promise that data survives a power cut, but it does promise that a reader
-can tell when data did not.
+can tell when an entry before one that survived did not. Entries lost at the end of an unsealed
+segment leave no trace in it.
 
 ---
 

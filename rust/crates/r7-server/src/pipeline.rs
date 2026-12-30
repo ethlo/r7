@@ -57,7 +57,7 @@ const INVALID_REDIRECT: &[u8] = b"Redirect target could not be computed for this
 const REGEX_BUDGET_EXCEEDED: &str =
     "Internal Server Error: a configured regular expression could not be evaluated for this request";
 const AMBIGUOUS_PATH: &str = "Bad Request: ambiguous request path";
-const UNSUPPORTED_TRANSFER_ENCODING: &str = "Bad Request: Transfer-Encoding must be exactly 'chunked'";
+const UNSUPPORTED_TRANSFER_ENCODING: &str = "Transfer-Encoding must be exactly 'chunked'";
 
 pub mod extension;
 
@@ -89,6 +89,7 @@ impl ShortCircuit {
 /// One request and its response.
 pub struct Exchange {
     method: http::Method,
+    version: http::Version,
     raw_path: String,
     decoded_path: String,
     /// The live query: the client's, then what filters make of it.
@@ -231,26 +232,35 @@ fn java_parse_long(value: &str) -> Option<i64> {
     t.parse().ok()
 }
 
+/// An authority with what comes before its `@` masked, or `None` when there is none.
+fn without_user_info(authority: &str) -> Option<String> {
+    authority.rfind('@').map(|at| format!("******{}", &authority[at..]))
+}
+
 impl Exchange {
     pub fn new(
         mut request: Request<Incoming>,
         peer: remote::Peer,
         slot: Option<crate::server::ConnectionSlot>,
+        malformed: bool,
     ) -> Self {
         let method = request.method().clone();
+        let version = request.version();
         // Taken whole: its names and values move into the exchange's list, none copied
         let fields = std::mem::take(request.headers_mut());
         let uri = request.uri();
         // CONNECT names an authority and nothing else (RFC 9112 §3.2.3): that is its target
-        let connect = request.method() == http::Method::CONNECT;
+        // A malformed one of another method is journaled as it was asked
+        let authority_form = uri.scheme().is_none();
         let authority = uri.authority().map(|a| latin1(a.as_str().as_bytes()));
         let raw_path = match &authority {
-            Some(authority) if connect => authority.clone(),
+            // A user and a password in it are not for the journal
+            Some(authority) if authority_form => without_user_info(authority).unwrap_or_else(|| authority.clone()),
             _ => ascii(uri.path().as_bytes()),
         };
         let raw_query = uri.query().map(|q| ascii(q.as_bytes())).unwrap_or_default();
         let decoded_path = paths::decode(&raw_path);
-        let mut size = units(method.as_str()) + 1 + absolute_form_prefix(uri) + units(&raw_path) + 1 + 8 + 2;
+        let mut size = units(method.as_str()) + 1 + before_path(uri) + uri.path().len() as u64 + 1 + 8 + 2;
         if !raw_query.is_empty() {
             size += 1 + units(&raw_query);
         }
@@ -272,18 +282,34 @@ impl Exchange {
             headers.add_wire(name, value);
         }
         let header_count = headers.len();
-        // The authority of an absolute-form target is the request's host
+        // Such a Host is refused, and its value is one the journal keeps
+        if malformed && headers.all("Host").any(|host| host.contains('@')) {
+            let hosts: Vec<String> = headers
+                .all("Host")
+                .map(|host| without_user_info(host).unwrap_or_else(|| host.to_owned()))
+                .collect();
+            headers.remove("Host");
+            for host in hosts {
+                headers.add("Host", host);
+            }
+        }
+        // The authority of an absolute-form target is the request's host. Of a malformed request it
+        // may be no host at all, or name a user and a password
         if let Some(authority) = authority
-            && !connect
+            && !authority_form
+            && !malformed
         {
             headers.set("Host", authority);
         }
         let chunked = headers.contains("Transfer-Encoding");
         let length = headers.first("Content-Length").and_then(java_parse_long).unwrap_or(0);
-        let takes_upgrade = crate::sanitize::asks_for_web_socket(&headers);
+        // An HTTP/1.0 request's Upgrade is ignored (RFC 9110 §7.8)
+        let old = version == http::Version::HTTP_10;
+        let takes_upgrade = !old && crate::sanitize::asks_for_web_socket(&headers);
         let upgrade = takes_upgrade.then(|| (hyper::upgrade::on(&mut request), slot));
         Self {
             method,
+            version,
             raw_path,
             decoded_path,
             client_query: Query::parse(&raw_query),
@@ -305,7 +331,7 @@ impl Exchange {
             status: 200,
             response: Headers::new(),
             head_sent: None,
-            close_after: false,
+            close_after: old || malformed,
             body_limit: u64::MAX,
             identity: None,
             jwt_claims: None,
@@ -417,6 +443,7 @@ impl Exchange {
         let facts = Facts {
             identity: self.identity.take(),
             unsent,
+            protocol: self.protocol(),
             status: self.status,
             response: self.response.clone(),
             started: self.started,
@@ -499,6 +526,8 @@ impl Exchange {
         {
             response.extensions_mut().insert(reason);
         }
+        // Left at HTTP/1.1, hyper would tell an HTTP/1.0 client that asks for it that it keeps the connection
+        *response.version_mut() = self.version;
         let headers = response.headers_mut();
         if self.close_after {
             headers.append(http::header::CONNECTION, http::HeaderValue::from_static("close"));
@@ -656,10 +685,13 @@ impl Exchange {
         }
     }
 
-    /// `refuse`: the connection closes after the answer.
-    fn refuse(&mut self, status: u16, message: &str) -> Response<RtBody> {
-        self.close_after = true;
-        self.send_own(status, message)
+    /// The version the client speaks, and is answered in.
+    fn protocol(&self) -> &'static str {
+        if self.version == http::Version::HTTP_10 {
+            "HTTP/1.0"
+        } else {
+            "HTTP/1.1"
+        }
     }
 
     fn view(&self) -> RequestView<'_> {
@@ -695,6 +727,9 @@ impl Exchange {
         self.request_id = crate::ids::generate();
         self.client_headers = self.headers.clone();
         let trusted = self.remote.as_ref().is_some_and(|r| r.trusted_peer);
+        if self.version == http::Version::HTTP_10 {
+            self.headers.remove("Upgrade");
+        }
         sanitize(&mut self.headers, trusted);
         let (policy, journaling) = (route.journal.as_ref()?, rt.shared.journaling.as_ref()?);
         let query = self.client_query.to_query_string();
@@ -705,7 +740,8 @@ impl Exchange {
             &self.raw_path,
             separator,
             &query,
-            " HTTP/1.1",
+            " ",
+            self.protocol(),
         ]);
         let mut recording = Recording::new(
             journaling,
@@ -758,60 +794,51 @@ impl Exchange {
     }
 }
 
-/// The `scheme://authority` an absolute-form request target carries before its path, in bytes:
-/// part of the request line the limits count.
-fn absolute_form_prefix(uri: &http::Uri) -> u64 {
+/// The bytes a request target has before its path, which the limits count: `scheme://authority`, or
+/// an authority that is all there is.
+fn before_path(uri: &http::Uri) -> u64 {
     match (uri.scheme_str(), uri.authority()) {
         (Some(scheme), Some(authority)) => (scheme.len() + 3 + authority.as_str().len()) as u64,
+        (None, Some(authority)) => authority.as_str().len() as u64,
         _ => 0,
     }
 }
 
-/// What the Java gateway's HTTP layer (Helidon's `Http1Connection`) refuses before r7 sees the
-/// request, where hyper reads it: the status, or `None` to go on.
-fn refused_by_http_layer(request: &Request<Incoming>, max_head_bytes: u64) -> Option<u16> {
-    if request.version() != http::Version::HTTP_11 {
-        return Some(505);
-    }
+/// Why a request is answered without being routed, and with what.
+struct Refused {
+    status: u16,
+    body: &'static str,
+    reason: UnroutedReason,
+}
+
+/// What hyper reads as a request and r7 does not take for one, or `None` to go on. The connection
+/// closes after it: where the next request starts is not to be trusted.
+fn malformed(request: &Request<Incoming>, max_head_bytes: u64) -> Option<Refused> {
+    let refused = |status, body, reason| Some(Refused { status, body, reason });
+    let bad = |body| refused(400, body, UnroutedReason::MalformedRequest);
     let uri = request.uri();
     let target = uri.path_and_query().map_or(uri.path(), |p| p.as_str());
-    let line = request.method().as_str().len() as u64 + 1 + absolute_form_prefix(uri) + target.len() as u64 + 9;
+    let line = request.method().as_str().len() as u64 + 1 + before_path(uri) + target.len() as u64 + 9;
     if line > max_head_bytes {
-        return Some(414);
+        return refused(414, "URI Too Long", UnroutedReason::TooLarge);
     }
     if !target_form_ok(request.method(), uri) {
-        return Some(400);
+        return bad("Bad Request: Malformed request target");
     }
     let headers = request.headers();
-    let count = |name: http::header::HeaderName| headers.get_all(name).iter().count();
-    // Also beside an absolute-form target, which names the host itself (RFC 9112 §3.2)
+    // Also beside an absolute-form target, which names the host itself (RFC 9112 §3.2), and of
+    // HTTP/1.0, which does not ask for one: routes are found by it
     let mut hosts = headers.get_all(http::header::HOST).iter();
     if !hosts.next().is_some_and(|host| host_ok(host.as_bytes())) || hosts.next().is_some() {
-        return Some(400);
+        return bad("Bad Request: Exactly one valid Host is required");
     }
-    let lengths = count(http::header::CONTENT_LENGTH);
+    let lengths = headers.get_all(http::header::CONTENT_LENGTH).iter().count();
     let chunked = headers.contains_key(http::header::TRANSFER_ENCODING);
     if lengths > 1 || (lengths == 1 && chunked) {
-        return Some(400);
-    }
-    if chunked {
-        let codings: Vec<String> = headers
-            .get_all(http::header::TRANSFER_ENCODING)
-            .iter()
-            .flat_map(|v| {
-                latin1(v.as_bytes())
-                    .split(',')
-                    .map(|c| c.trim().to_ascii_lowercase())
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        let last_chunked = codings.last().is_some_and(|c| c == "chunked");
-        if codings.len() > 1 && last_chunked && codings.iter().filter(|c| *c == "chunked").count() == 1 {
-            return Some(501);
-        }
+        return bad("Bad Request: Ambiguous body length");
     }
     if !escapes_ok(uri.path()) || !uri.query().is_none_or(valid_query) {
-        return Some(400);
+        return bad("Bad Request: Malformed request target");
     }
     None
 }
@@ -876,25 +903,10 @@ fn escapes_ok(text: &str) -> bool {
     true
 }
 
-/// A query as Helidon's `UriValidator.validateQuery` accepts it (RFC 3986 `query`).
+/// A query of ASCII whose escapes are whole. What it may hold unescaped is left to hyper, which
+/// takes `[ ] { } | ^ \` and the backtick: browsers send them.
 fn valid_query(query: &str) -> bool {
-    escapes_ok(query)
-        && query
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-._~!$&'()*+,;=:@/?%".contains(c))
-}
-
-/// The HTTP layer's refusal: the status, and the connection closes.
-fn refusal(status: u16) -> Response<RtBody> {
-    let mut response = Response::new(body::empty());
-    *response.status_mut() = http::StatusCode::from_u16(status).unwrap_or(http::StatusCode::BAD_REQUEST);
-    if let Ok(reason) = hyper::ext::ReasonPhrase::try_from(crate::status::reason(status).into_owned()) {
-        response.extensions_mut().insert(reason);
-    }
-    response
-        .headers_mut()
-        .insert(http::header::CONNECTION, http::HeaderValue::from_static("close"));
-    response
+    query.is_ascii() && escapes_ok(query)
 }
 
 /// `BlockingGateway.handle`.
@@ -906,18 +918,14 @@ pub async fn handle(
     peer: remote::Peer,
     slot: Option<crate::server::ConnectionSlot>,
 ) -> Answer {
-    if let Some(status) = refused_by_http_layer(&request, rt.settings.max_head_bytes) {
-        return (refusal(status), None);
-    }
-    let mut ex = Exchange::new(request, peer, slot);
+    let malformed = malformed(&request, rt.settings.max_head_bytes);
+    let mut ex = Exchange::new(request, peer, slot, malformed.is_some());
     ex.served = Some(Served::new(&rt.shared.listener, ex.started, ex.header_bytes));
     ex.idle_timeout = rt.settings.idle_timeout;
-    let mut response = match within_limits(rt, &mut ex) {
-        Some(refused) => refused,
-        None => match unless_it_panics(pipeline(rt, &mut ex)).await {
-            Some(response) => response,
-            None => ex.failed(),
-        },
+    let refused = malformed.or_else(|| over_limits(rt, &mut ex));
+    let mut response = match unless_it_panics(answer(rt, &mut ex, refused)).await {
+        Some(response) => response,
+        None => ex.failed(),
     };
     if !ex.close_after && ex.body_outstanding() {
         // What arrives next belongs to this request, whatever the client takes it for: it must not
@@ -926,6 +934,16 @@ pub async fn handle(
         response.headers_mut().append(http::header::CONNECTION, close);
     }
     (response, ex.served())
+}
+
+async fn answer(rt: &Runtime, ex: &mut Exchange, refused: Option<Refused>) -> Response<RtBody> {
+    match refused {
+        Some(Refused { status, body, reason }) => {
+            ex.close_after = true;
+            refuse_unrouted(rt, ex, status, body, reason).await
+        }
+        None => pipeline(rt, ex).await,
+    }
 }
 
 /// What `future` ends with; `None` once it panics, which the panic's own message reports.
@@ -942,26 +960,38 @@ async fn unless_it_panics<F: Future>(future: F) -> Option<F::Output> {
     .await
 }
 
-fn within_limits(rt: &Runtime, ex: &mut Exchange) -> Option<Response<RtBody>> {
+fn over_limits(rt: &Runtime, ex: &mut Exchange) -> Option<Refused> {
     let settings = &rt.settings;
+    let refused = |status, body| {
+        let reason = UnroutedReason::TooLarge;
+        Some(Refused { status, body, reason })
+    };
     if ex.header_bytes > settings.max_head_bytes || ex.header_count > settings.max_header_count {
-        return Some(ex.refuse(431, "Request Header Fields Too Large"));
+        return refused(431, "Request Header Fields Too Large");
     }
     if let Some(length) = ex.headers.first("Content-Length").and_then(java_parse_long)
         && length > 0
         && length as u64 > settings.max_entity
     {
-        return Some(ex.refuse(413, "Request Entity Too Large"));
+        return refused(413, "Request Entity Too Large");
     }
     ex.body_limit = ex.body_limit.min(settings.max_entity);
     None
 }
 
-fn transfer_encoding_acceptable(headers: &Headers) -> bool {
-    let mut values = headers.all("Transfer-Encoding");
-    match values.next() {
-        None => true,
-        Some(first) => values.next().is_none() && first.trim().eq_ignore_ascii_case("chunked"),
+/// The status that refuses a Transfer-Encoding other than one `chunked`: 501 for further codings
+/// under it, which r7 does not know (RFC 9112 §6.1), 400 for what frames no body.
+fn refused_transfer_encoding(headers: &Headers) -> Option<u16> {
+    let codings: Vec<&str> = headers
+        .all("Transfer-Encoding")
+        .flat_map(|value| value.split(',').map(str::trim))
+        .collect();
+    let chunked = |coding: &&str| coding.eq_ignore_ascii_case("chunked");
+    match codings.split_last() {
+        None => None,
+        Some((last, [])) if chunked(last) => None,
+        Some((last, rest)) if chunked(last) && !rest.iter().any(chunked) => Some(501),
+        Some(_) => Some(400),
     }
 }
 
@@ -1018,12 +1048,12 @@ fn client_address(rt: &Runtime, ex: &Exchange) -> RemoteInfo {
 
 /// `GatewayPipeline.handle`.
 async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
-    if !transfer_encoding_acceptable(&ex.headers) {
+    if let Some(status) = refused_transfer_encoding(&ex.headers) {
         ex.close_after = true;
         return refuse_unrouted(
             rt,
             ex,
-            400,
+            status,
             UNSUPPORTED_TRANSFER_ENCODING,
             UnroutedReason::TransferEncoding,
         )
