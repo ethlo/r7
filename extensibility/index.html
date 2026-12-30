@@ -607,6 +607,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../journaling_reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Tailer and record
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warc/" class="md-nav__link">
         
   
@@ -1203,8 +1230,8 @@ version for both images:</p>
 </span><span id="True-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>build<span class="w"> </span>/out/r7<span class="w"> </span>/app/r7
 </span></code></pre></div>
 <p><code>docker build -t my-r7 .</code> gives you an image that runs like the published one, <code>tail</code> included, and
-knows <code>BlockToken</code> and whatever <code>geo</code> registers. Check a <code>routes.yaml</code> with it before you deploy. r7
-needs the <a href="../config/#journal-redaction-storagejournal_security"><code>R7_FINGERPRINT_KEY</code></a> for that too,
+knows <code>BlockToken</code> and whatever <code>geo</code> registers. There is no shell in the image. Check a
+<code>routes.yaml</code> with it before you deploy. r7 needs the <a href="../config/#journal-redaction-storagejournal_security"><code>R7_FINGERPRINT_KEY</code></a> for that too,
 unless it is in your <code>server.yaml</code>:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="True-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/config:/app/config:ro"</span><span class="w"> </span>-e<span class="w"> </span>R7_FINGERPRINT_KEY<span class="w"> </span>my-r7<span class="w"> </span>--validate-only
 </span></code></pre></div>

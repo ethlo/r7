@@ -423,6 +423,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#look-it-up-dont-guess" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Look it up, don't guess
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#your-first-gateway" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -434,74 +445,35 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#what-r7-does-that-other-gateways-leave-to-you" class="md-nav__link">
+  <a href="#mistakes-stop-at-startup" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        What r7 does that other gateways leave to you
-      </span>
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="What r7 does that other gateways leave to you">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#every-request-on-the-record" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Every request, on the record
+        Mistakes stop at startup
       </span>
     </span>
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
-  <a href="#a-config-that-is-checked-before-it-serves" class="md-nav__link">
+      
+        <li class="md-nav__item">
+  <a href="#most-routes-need-no-code" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        A config that is checked before it serves
+        Most routes need no code
       </span>
     </span>
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
-  <a href="#routing-you-can-read-top-to-bottom" class="md-nav__link">
+      
+        <li class="md-nav__item">
+  <a href="#write-the-filter-you-are-missing" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Routing you can read top to bottom
+        Write the filter you are missing
       </span>
     </span>
   </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#batteries-included" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Batteries included
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#extensions-in-plain-rust" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Extensions in plain Rust
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -517,32 +489,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#choose-r7-when" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Choose r7 when
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#use-something-else-when" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Use something else when
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#under-the-hood" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Under the hood
       </span>
     </span>
   </a>
@@ -778,6 +728,33 @@
   
   
     <li class="md-nav__item">
+      <a href="./journaling_reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Tailer and record
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="./warc/" class="md-nav__link">
         
   
@@ -990,154 +967,93 @@
 
 
 <h1 class="r7-hero" id="r7-the-gateway-that-remembers-every-request">r7: the gateway that remembers every request</h1>
-<p>r7 is an HTTP gateway that routes traffic to your services and writes every exchange to local disk.
-When someone asks what a client actually sent, you look it up. All of it is set up in one
-<code>routes.yaml</code>.</p>
+<p>When someone asks what a client actually sent you, you look it up. r7 is an HTTP gateway that routes
+traffic to your services and keeps a record of every exchange. All of it is set up in one file.</p>
 <ul>
-<li><strong><a href="journaling/">Every exchange on record.</a></strong> You choose per route: the essentials, the
-  headers, or the full bodies too. Secrets are stored as fingerprints.</li>
+<li><strong><a href="journaling/">Every exchange on record.</a></strong> The essentials, the headers or the full bodies. You
+  choose per route.</li>
 <li><strong><a href="benchmarks/#against-other-gateways">Fast, with a short tail.</a></strong> p99 within 0.3 ms of nginx
   at 20,000 requests per second, on two cores.</li>
-<li><strong><a href="config/">Config errors stop at startup.</a></strong> The message gives the line and what is wrong. A
-  bad edit to a running gateway is rejected, and the old routes keep serving.</li>
-<li><strong><a href="extensibility/">Extensions in plain Rust.</a></strong> A filter is a struct and a method, compiled
-  into your own image and checked like the built-in ones.</li>
+<li><strong><a href="config/">Config errors stop at startup.</a></strong> Not in production, at the first request that hits
+  them.</li>
+<li><strong><a href="extensibility/">Extensions in plain Rust.</a></strong> Write the filter you are missing, and use it like
+  the built-in ones.</li>
 </ul>
 <p><a class="md-button md-button--primary" href="quickstart/">Get started in five minutes</a>
 <a class="md-button" href="editor/">Try the config editor</a></p>
 <hr />
+<h2 id="look-it-up-dont-guess">Look it up, don't guess</h2>
+<p>A client says that your API rejected a valid order. Your access log has a <code>422</code> and a path. r7 has what
+they sent, and what they got back:</p>
+<div class="language-http highlight"><pre><span></span><code><span id="True-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">POST</span> <span class="nn">/orders</span> <span class="kr">HTTP</span><span class="o">/</span><span class="m">1.1</span>
+</span><span id="True-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="na">host</span><span class="o">:</span> <span class="l">api.example.com</span>
+</span><span id="True-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="na">content-type</span><span class="o">:</span> <span class="l">application/json</span>
+</span><span id="True-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="na">authorization</span><span class="o">:</span> <span class="l">fp:EORdk-q6SCw</span>
+</span><span id="True-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>
+</span><span id="True-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="p">{</span><span class="nt">"item"</span><span class="p">:</span><span class="s2">"A-17"</span><span class="p">,</span><span class="nt">"quantity"</span><span class="p">:</span><span class="s2">"two"</span><span class="p">}</span>
+</span></code></pre></div>
+<div class="language-http highlight"><pre><span></span><code><span id="True-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kr">HTTP</span><span class="o">/</span><span class="m">1.1</span> <span class="m">422</span> <span class="ne">Unprocessable Content</span>
+</span><span id="True-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="na">content-type</span><span class="o">:</span> <span class="l">application/json</span>
+</span><span id="True-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
+</span><span id="True-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="p">{</span><span class="nt">"error"</span><span class="p">:</span><span class="s2">"quantity must be a number"</span><span class="p">}</span>
+</span></code></pre></div>
+<p>The token is stored as a fingerprint. You can follow it from request to request, but nobody can read
+it. Bodies are recorded as sent, and only on the routes where you ask for them.</p>
+<p>The record comes out as JSON lines for the log tools you already have, and as an archive you can keep
+for years.</p>
+<p><a href="journaling/">Turn on journaling</a> · <a href="where-r7-fits/">Use it with your tools</a></p>
 <h2 id="your-first-gateway">Your first gateway</h2>
-<p>This is a complete <code>routes.yaml</code>. It sends <code>/api</code> to a service on port 3000 and records the
-headers in both directions:</p>
-<div class="language-yaml highlight"><span class="filename">routes.yaml</span><pre><span></span><code><span id="True-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">routes</span><span class="p">:</span>
-</span><span id="True-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">api</span>
-</span><span id="True-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">    </span><span class="nt">match</span><span class="p">:</span>
-</span><span id="True-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">PathPrefix</span><span class="p">:</span>
-</span><span id="True-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">          </span><span class="nt">prefix</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/api</span>
-</span><span id="True-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w">    </span><span class="nt">upstream</span><span class="p">:</span>
-</span><span id="True-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="w">      </span><span class="nt">targets</span><span class="p">:</span>
-</span><span id="True-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">http://host.docker.internal:3000</span>
-</span><span id="True-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="w">    </span><span class="nt">journal</span><span class="p">:</span>
-</span><span id="True-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="w">      </span><span class="nt">request</span><span class="p">:</span>
-</span><span id="True-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="w">        </span><span class="nt">level</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">HEADERS</span>
-</span><span id="True-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="w">      </span><span class="nt">response</span><span class="p">:</span>
-</span><span id="True-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="w">        </span><span class="nt">level</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">HEADERS</span>
+<p>This is a complete <code>routes.yaml</code>. It sends <code>/api</code> to a service on port 3000 and records the headers in
+both directions:</p>
+<div class="language-yaml highlight"><span class="filename">routes.yaml</span><pre><span></span><code><span id="True-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">routes</span><span class="p">:</span>
+</span><span id="True-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">api</span>
+</span><span id="True-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="nt">match</span><span class="p">:</span>
+</span><span id="True-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">PathPrefix</span><span class="p">:</span>
+</span><span id="True-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">          </span><span class="nt">prefix</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/api</span>
+</span><span id="True-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">    </span><span class="nt">upstream</span><span class="p">:</span>
+</span><span id="True-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">      </span><span class="nt">targets</span><span class="p">:</span>
+</span><span id="True-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">http://host.docker.internal:3000</span>
+</span><span id="True-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">    </span><span class="nt">journal</span><span class="p">:</span>
+</span><span id="True-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="w">      </span><span class="nt">request</span><span class="p">:</span>
+</span><span id="True-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="w">        </span><span class="nt">level</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">HEADERS</span>
+</span><span id="True-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="w">      </span><span class="nt">response</span><span class="p">:</span>
+</span><span id="True-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="w">        </span><span class="nt">level</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">HEADERS</span>
 </span></code></pre></div>
 <p>Create a key for the fingerprints, once, and start r7:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="True-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="o">(</span><span class="nb">umask</span><span class="w"> </span><span class="m">077</span><span class="p">;</span><span class="w"> </span><span class="nb">set</span><span class="w"> </span>-C<span class="p">;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"R7_FINGERPRINT_KEY=</span><span class="k">$(</span>openssl<span class="w"> </span>rand<span class="w"> </span>-base64<span class="w"> </span><span class="m">32</span><span class="k">)</span><span class="s2">"</span><span class="w"> </span>&gt;<span class="w"> </span>.env<span class="o">)</span><span class="w">   </span><span class="c1"># keep it, and keep it private</span>
-</span><span id="True-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-p<span class="w"> </span><span class="m">8888</span>:8888<span class="w"> </span>-p<span class="w"> </span><span class="m">127</span>.0.0.1:18888:18888<span class="w"> </span><span class="se">\</span>
-</span><span id="True-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span>--add-host<span class="o">=</span>host.docker.internal:host-gateway<span class="w"> </span><span class="se">\</span>
-</span><span id="True-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">  </span>--env-file<span class="w"> </span>.env<span class="w"> </span><span class="se">\</span>
-</span><span id="True-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">  </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/routes.yaml:/app/config/routes.yaml:ro"</span><span class="w"> </span><span class="se">\</span>
-</span><span id="True-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">  </span>-v<span class="w"> </span>r7-journals:/journals<span class="w"> </span><span class="se">\</span>
-</span><span id="True-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">  </span>ghcr.io/ethlo/r7:1.0.0-beta.5
+<div class="language-bash highlight"><pre><span></span><code><span id="True-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="o">(</span><span class="nb">umask</span><span class="w"> </span><span class="m">077</span><span class="p">;</span><span class="w"> </span><span class="nb">set</span><span class="w"> </span>-C<span class="p">;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"R7_FINGERPRINT_KEY=</span><span class="k">$(</span>openssl<span class="w"> </span>rand<span class="w"> </span>-base64<span class="w"> </span><span class="m">32</span><span class="k">)</span><span class="s2">"</span><span class="w"> </span>&gt;<span class="w"> </span>.env<span class="o">)</span><span class="w">   </span><span class="c1"># keep it, and keep it private</span>
+</span><span id="True-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-p<span class="w"> </span><span class="m">8888</span>:8888<span class="w"> </span>-p<span class="w"> </span><span class="m">127</span>.0.0.1:18888:18888<span class="w"> </span><span class="se">\</span>
+</span><span id="True-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">  </span>--add-host<span class="o">=</span>host.docker.internal:host-gateway<span class="w"> </span><span class="se">\</span>
+</span><span id="True-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">  </span>--env-file<span class="w"> </span>.env<span class="w"> </span><span class="se">\</span>
+</span><span id="True-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">  </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/routes.yaml:/app/config/routes.yaml:ro"</span><span class="w"> </span><span class="se">\</span>
+</span><span id="True-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">  </span>-v<span class="w"> </span>r7-journals:/journals<span class="w"> </span><span class="se">\</span>
+</span><span id="True-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">  </span>ghcr.io/ethlo/r7:1.0.0-beta.5
 </span></code></pre></div>
-<p><code>http://localhost:8888/api/...</code> now reaches your service, and every request is written to the
-<code>r7-journals</code> volume. The dashboard on <code>http://localhost:18888</code> shows your routes and their health.</p>
-<p>That's the whole setup. Ports, limits and journal storage have safe defaults. Add a <code>server.yaml</code>
-when you want to change them.</p>
+<p>That's the whole setup. The dashboard on <code>http://localhost:18888</code> shows your routes, their traffic and
+their health:</p>
 <p><img alt="The r7 dashboard" src="assets/overview.png" /></p>
-<hr />
-<h2 id="what-r7-does-that-other-gateways-leave-to-you">What r7 does that other gateways leave to you</h2>
-<h3 id="every-request-on-the-record">Every request, on the record</h3>
-<p>An access log has the method, path, status and timing. That's not enough when a client disputes
-what it sent, or when you need the payload that broke something. The usual answer is a mirror, a tap
-or a script that somebody has to maintain.</p>
-<p>r7 records the exchange itself. You set the level per route, and a rule can raise it for the
-exchanges that fail:</p>
-<div class="language-yaml highlight"><pre><span></span><code><span id="True-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">journal</span><span class="p">:</span>
-</span><span id="True-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">response</span><span class="p">:</span>
-</span><span id="True-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="nt">level</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">METADATA</span>
-</span><span id="True-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span><span class="nt">on_response</span><span class="p">:</span>
-</span><span id="True-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">match</span><span class="p">:</span>
-</span><span id="True-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">Status</span><span class="p">:</span>
-</span><span id="True-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">            </span><span class="nt">include</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">5xx</span><span class="p p-Indicator">]</span>
-</span><span id="True-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">      </span><span class="nt">response</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> level</span><span class="p">:</span><span class="w"> </span><span class="nv">FULL</span><span class="w"> </span><span class="p p-Indicator">}</span><span class="w">   </span><span class="c1"># keep the whole response whenever one fails</span>
+<h2 id="mistakes-stop-at-startup">Mistakes stop at startup</h2>
+<p>A typo in a gateway config often shows up as a request that went to the wrong place. r7 refuses to
+start, and tells you where the typo is:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="True-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>routes.yaml:14:9: routes.api.filters[0].AddResponseHeadr: unknown filter: 'AddResponseHeadr'. Did you mean 'AddResponseHeader'? Available filters are: …
 </span></code></pre></div>
-<p>The record goes to files on local disk, so there is no network call while the client waits. The
-tailer is the same binary, started as <code>r7 tail</code>. It turns the files into JSON lines, which Vector,
-Fluent Bit and the OpenTelemetry Collector read as they are, and into WARC, the format web
-archives use.</p>
-<p>Header and query values are stored as keyed fingerprints unless the name is on the safe list. The
-same token gives the same fingerprint, so you can follow it across requests, but nobody can read
-it. Bodies are recorded as sent, so use <code>FULL</code> where you are allowed to keep the payloads.</p>
-<p><a href="journaling/">How journaling works</a> · <a href="where-r7-fits/">Where r7 fits in your stack</a></p>
-<h3 id="a-config-that-is-checked-before-it-serves">A config that is checked before it serves</h3>
-<p>A typo in a gateway config often shows up as a request that went to the wrong place. r7 refuses
-to start, and tells you where the typo is:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="True-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>routes.yaml:14:9: routes.api.filters[0].AddResponseHeadr: unknown filter: 'AddResponseHeadr'. Did you mean 'AddResponseHeader'? Available filters are: …
-</span><span id="True-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>routes.yaml: 1 error
-</span></code></pre></div>
-<p>It also catches unknown keys, invalid regular expressions, duplicate route ids, fallback loops and
-missing environment variables.</p>
-<p>r7 reloads <code>routes.yaml</code> when you save it. If the new version has an error, it is rejected and the
-routes you had keep serving. In CI, <code>--validate-only</code> runs the same checks and exits <code>1</code> on an
-error (<a href="config/#checking-a-configuration-before-it-ships">checking a configuration</a>). The
-<a href="editor/">config editor</a> checks as you type.</p>
-<h3 id="routing-you-can-read-top-to-bottom">Routing you can read top to bottom</h3>
-<p>Routes are tried in the order you wrote them, and the first match wins. There are no priorities to
-work out, and no rule about regex against prefix to remember. Each filter does one job, and filters
-run in the order they are listed.</p>
-<p>r7 refuses paths that your service could read differently than the gateway does, such as
-<code>/public/../admin</code> or an encoded slash. That's how people get past a route that is supposed to
-protect something.</p>
+<p>Save a bad edit while r7 is running, and it keeps serving the routes it had. Run the same check in CI
+with <a href="config/#checking-a-configuration-before-it-ships"><code>--validate-only</code></a>.</p>
+<h2 id="most-routes-need-no-code">Most routes need no code</h2>
+<p>r7 comes with 34 filters and 16 predicates: JWT and basic auth, rate limits, circuit breaking, CORS,
+rewrites, redirects, static files and more. Routes are tried in the order you wrote them, so anyone on
+the team can read the file and tell what happens to a request.</p>
 <p><a href="config/">Configuration reference</a></p>
-<h3 id="batteries-included">Batteries included</h3>
-<p>Most routes need no code. r7 has 34 filters and 16 predicates, all configured in YAML:</p>
-<ul>
-<li><strong>Matching:</strong> path, prefix and regex paths, host, method, client address, headers, query
-  parameters, cookies, or a random share of the traffic. Combine them with <code>and</code>, <code>or</code> and <code>not</code>.</li>
-<li><strong>Rewriting:</strong> add, set and remove headers, cookies and query parameters; strip a prefix,
-  rewrite a path, redirect, add a correlation id.</li>
-<li><strong>Guarding:</strong> required headers, parameters and cookies, JWT and basic auth, Basic
-  credentials exchanged for an access token, CORS and request size limits.</li>
-<li><strong>Traffic:</strong> rate limiting, circuit breaking and upstream fallback.</li>
-<li><strong>Answering directly:</strong> a fixed response or static files, without an upstream.</li>
-</ul>
-<p><a href="config/#5-predicates">Every filter and predicate</a></p>
-<h3 id="extensions-in-plain-rust">Extensions in plain Rust</h3>
-<p>When the built-in filters are not enough, write your own as a Rust crate. This one turns away a
-token:</p>
-<div class="language-rust highlight"><pre><span></span><code><span id="True-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="k">pub</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">BlockToken</span><span class="p">(</span><span class="n">BlockTokenConfig</span><span class="p">);</span>
-</span><span id="True-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
-</span><span id="True-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="c1">// The settings, read from the route's YAML</span>
-</span><span id="True-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="cp">#[derive(Deserialize)]</span>
-</span><span id="True-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="k">pub</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">BlockTokenConfig</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="w">    </span><span class="n">token_header</span><span class="p">:</span><span class="w"> </span><span class="nb">String</span><span class="p">,</span>
-</span><span id="True-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="w">    </span><span class="n">blocked_token</span><span class="p">:</span><span class="w"> </span><span class="nb">String</span><span class="p">,</span>
-</span><span id="True-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="p">}</span>
-</span><span id="True-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>
-</span><span id="True-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="k">impl</span><span class="w"> </span><span class="n">Filter</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">BlockToken</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="n">NAME</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="o">'</span><span class="nb">static</span><span class="w"> </span><span class="kt">str</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"BlockToken"</span><span class="p">;</span>
-</span><span id="True-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="w">    </span><span class="k">type</span><span class="w"> </span><span class="nc">Config</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">BlockTokenConfig</span><span class="p">;</span>
-</span><span id="True-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a>
-</span><span id="True-4-14"><a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a><span class="w">    </span><span class="k">fn</span><span class="w"> </span><span class="nf">new</span><span class="p">(</span><span class="n">config</span><span class="p">:</span><span class="w"> </span><span class="nc">BlockTokenConfig</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="bp">Self</span><span class="p">,</span><span class="w"> </span><span class="nb">String</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-4-15"><a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a><span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="n">config</span><span class="p">.</span><span class="n">blocked_token</span><span class="p">.</span><span class="n">is_empty</span><span class="p">()</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-4-16"><a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a><span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="nb">Err</span><span class="p">(</span><span class="s">"blocked_token must not be empty"</span><span class="p">.</span><span class="n">to_owned</span><span class="p">());</span>
-</span><span id="True-4-17"><a id="__codelineno-4-17" name="__codelineno-4-17" href="#__codelineno-4-17"></a><span class="w">        </span><span class="p">}</span>
-</span><span id="True-4-18"><a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a><span class="w">        </span><span class="nb">Ok</span><span class="p">(</span><span class="bp">Self</span><span class="p">(</span><span class="n">config</span><span class="p">))</span>
-</span><span id="True-4-19"><a id="__codelineno-4-19" name="__codelineno-4-19" href="#__codelineno-4-19"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-4-20"><a id="__codelineno-4-20" name="__codelineno-4-20" href="#__codelineno-4-20"></a>
-</span><span id="True-4-21"><a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a><span class="w">    </span><span class="k">async</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">on_client_request</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">,</span><span class="w"> </span><span class="n">exchange</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="nc">mut</span><span class="w"> </span><span class="n">ClientRequest</span><span class="o">&lt;'</span><span class="nb">_</span><span class="o">&gt;</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="p">(),</span><span class="w"> </span><span class="n">Answer</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-4-22"><a id="__codelineno-4-22" name="__codelineno-4-22" href="#__codelineno-4-22"></a><span class="w">        </span><span class="k">match</span><span class="w"> </span><span class="n">exchange</span><span class="p">.</span><span class="n">request</span><span class="p">().</span><span class="n">header</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">.</span><span class="mf">0.</span><span class="n">token_header</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
-</span><span id="True-4-23"><a id="__codelineno-4-23" name="__codelineno-4-23" href="#__codelineno-4-23"></a><span class="w">            </span><span class="nb">Some</span><span class="p">(</span><span class="n">token</span><span class="p">)</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="n">token</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="bp">self</span><span class="p">.</span><span class="mf">0.</span><span class="n">blocked_token</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="nb">Err</span><span class="p">(</span><span class="n">Answer</span><span class="p">::</span><span class="n">text</span><span class="p">(</span><span class="mi">403</span><span class="p">,</span><span class="w"> </span><span class="s">"Access Denied"</span><span class="p">)),</span>
-</span><span id="True-4-24"><a id="__codelineno-4-24" name="__codelineno-4-24" href="#__codelineno-4-24"></a><span class="w">            </span><span class="n">_</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="nb">Ok</span><span class="p">(()),</span>
-</span><span id="True-4-25"><a id="__codelineno-4-25" name="__codelineno-4-25" href="#__codelineno-4-25"></a><span class="w">        </span><span class="p">}</span>
-</span><span id="True-4-26"><a id="__codelineno-4-26" name="__codelineno-4-26" href="#__codelineno-4-26"></a><span class="w">    </span><span class="p">}</span>
-</span><span id="True-4-27"><a id="__codelineno-4-27" name="__codelineno-4-27" href="#__codelineno-4-27"></a><span class="p">}</span>
+<h2 id="write-the-filter-you-are-missing">Write the filter you are missing</h2>
+<p>This is what it takes to turn away a blocked token:</p>
+<div class="language-rust highlight"><pre><span></span><code><span id="True-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="k">async</span><span class="w"> </span><span class="k">fn</span><span class="w"> </span><span class="nf">on_client_request</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">,</span><span class="w"> </span><span class="n">exchange</span><span class="p">:</span><span class="w"> </span><span class="kp">&amp;</span><span class="nc">mut</span><span class="w"> </span><span class="n">ClientRequest</span><span class="o">&lt;'</span><span class="nb">_</span><span class="o">&gt;</span><span class="p">)</span><span class="w"> </span><span class="p">-&gt;</span><span class="w"> </span><span class="nb">Result</span><span class="o">&lt;</span><span class="p">(),</span><span class="w"> </span><span class="n">Answer</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">    </span><span class="k">match</span><span class="w"> </span><span class="n">exchange</span><span class="p">.</span><span class="n">request</span><span class="p">().</span><span class="n">header</span><span class="p">(</span><span class="o">&amp;</span><span class="bp">self</span><span class="p">.</span><span class="mf">0.</span><span class="n">token_header</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">        </span><span class="nb">Some</span><span class="p">(</span><span class="n">token</span><span class="p">)</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="n">token</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="bp">self</span><span class="p">.</span><span class="mf">0.</span><span class="n">blocked_token</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="nb">Err</span><span class="p">(</span><span class="n">Answer</span><span class="p">::</span><span class="n">text</span><span class="p">(</span><span class="mi">403</span><span class="p">,</span><span class="w"> </span><span class="s">"Access Denied"</span><span class="p">)),</span>
+</span><span id="True-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">        </span><span class="n">_</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="nb">Ok</span><span class="p">(()),</span>
+</span><span id="True-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="True-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="p">}</span>
 </span></code></pre></div>
-<p>The builder image creates the project and compiles it into a gateway of your own. You need Docker,
-not a Rust toolchain:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="True-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--user<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="s2">:</span><span class="k">$(</span>id<span class="w"> </span>-g<span class="k">)</span><span class="s2">"</span><span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/plugins"</span><span class="w"> </span>ghcr.io/ethlo/r7-builder:1.0.0-beta.5<span class="w"> </span>r7-build<span class="w"> </span>new<span class="w"> </span>tenant-gate
-</span><span id="True-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span>my-r7<span class="w"> </span>.
-</span></code></pre></div>
-<p>Each stage of a request has its own method, and the method only gets what may change at that point.
-No filter can change the request as the client sent it, because that would not compile. So the journal
-has what actually arrived.</p>
-<p>A mistake in your filter's settings is reported at startup with its line in <code>routes.yaml</code>, like
-any other. The tests run your filter in a real gateway.</p>
-<p><a href="extensibility/">Write a filter or predicate</a></p>
-<hr />
+<p>One command gives you a working project with tests. You need Docker, not a Rust toolchain.</p>
+<p><a href="extensibility/">Write a filter</a></p>
 <h2 id="fast-with-the-record-on">Fast, with the record on</h2>
 <p>p99 for an API GET at 20,000 req/s, on the same two cores:</p>
 <table>
@@ -1162,50 +1078,17 @@ any other. The tests run your filter in a real gateway.</p>
 </tr>
 </tbody>
 </table>
-<p>r7 starts in about 50 ms and holds under 60 MB of memory at full load. All the result files are
-published. Run <code>sudo benchmark/bench.sh</code> to repeat it on your own hardware.</p>
-<p><a href="benchmarks/">Benchmarks and method</a></p>
-<hr />
-<h2 id="choose-r7-when">Choose r7 when</h2>
-<ul>
-<li>You have to show what was sent and returned: a dispute with an API client, an audit, an incident.</li>
-<li>You want that record from the gateway, not from a mirror or a script you maintain.</li>
-<li>Anyone on the team should be able to read one file and tell what the gateway does.</li>
-<li>You want to extend it in a compiled language, not in a scripting runtime.</li>
-</ul>
+<p>r7 starts in about 50 ms and holds under 60 MB of memory at full load.</p>
+<p><a href="benchmarks/">Benchmarks, and how to repeat them</a></p>
 <h2 id="use-something-else-when">Use something else when</h2>
 <ul>
-<li><strong>You want the gateway to handle TLS and certificates.</strong> r7 does not terminate TLS. Put Caddy,
-  nginx or your cloud load balancer in front of it.</li>
-<li><strong>You want scripting or a plugin marketplace.</strong> Use Envoy, Kong or nginx with Lua. In r7, custom
-  behaviour is a Rust filter that you compile in.</li>
-<li><strong>You need HTTP/2 or HTTP/3 all the way to the gateway, or mTLS to your upstreams.</strong> r7 speaks
-  HTTP/1.1 on both sides and has no client certificates. The proxy in front can speak HTTP/2 and
-  HTTP/3 to your clients.</li>
+<li><strong>You want the gateway to handle TLS and certificates.</strong> r7 leaves that to Caddy, nginx or your cloud
+  load balancer in front of it.</li>
+<li><strong>You need HTTP/2 or HTTP/3 all the way to the gateway, or mTLS to your services.</strong> r7 speaks
+  HTTP/1.1 on both sides.</li>
+<li><strong>You want scripting or a plugin marketplace.</strong> Envoy, Kong and nginx with Lua have that.</li>
 </ul>
-<p>The full list is in <a href="https://github.com/ethlo/r7/blob/main/design/limitations.md">Known limitations</a>.</p>
-<hr />
-<h2 id="under-the-hood">Under the hood</h2>
-<pre class="mermaid"><code>graph LR
-    Client[Clients] --&gt; R7[r7 gateway]
-    R7 --&gt;|routes + filters| Up[Your services]
-    R7 --&gt;|local file write| Journal[(Journal on disk)]
-    Journal --&gt; Tailers[Tailer&lt;br/&gt;JSON + WARC]
-    Tailers --&gt; Store[ClickHouse / S3 / Elasticsearch]
-    R7 --&gt; Dash[Live dashboard]</code></pre>
-<ul>
-<li><strong>Runtime:</strong> one native binary in a distroless image, written in Rust on hyper and tokio. There is
-  one worker thread per core, and a connection stays on the worker that accepted it. Its
-  requests run there start to finish, the upstream call included.</li>
-<li><strong>Streaming:</strong> bodies are streamed through and never buffered whole, so a large upload does not
-  cost you a lot of memory.</li>
-<li><strong>Journal:</strong> append-only segment files in a binary format, r7f. If r7 is killed halfway through an
-  entry, recovery drops that entry and keeps the ones written before it.</li>
-<li><strong>One program:</strong> the gateway, the tailer and journal retention are the same binary, so there is one
-  image and one version to keep track of.</li>
-<li><strong>Plug-ins:</strong> crates compiled into the binary. Nothing is loaded at run time.</li>
-</ul>
-<p><a href="performance_tuning/">Performance tuning</a> · <a href="licensing/">Licensing</a></p>
+<p><a href="https://github.com/ethlo/r7/blob/main/design/limitations.md">Known limitations</a> · <a href="licensing/">Licensing</a></p>
 
   
 

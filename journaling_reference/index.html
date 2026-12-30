@@ -1,0 +1,1511 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The gateway that remembers every request">
+      
+      
+      
+        <link rel="canonical" href="https://r7.ethlo.com/journaling_reference/">
+      
+      
+        <link rel="prev" href="../journaling/">
+      
+      
+        <link rel="next" href="../warc/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/r7-icon.svg">
+      <meta name="generator" content="zensical-0.0.66">
+    
+    
+      
+        <title>Tailer and record - r7 Gateway</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../assets/stylesheets/classic/main.5da0f285.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../assets/stylesheets/classic/palette.c7ab7c71.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter+Tight:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter Tight";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/custom.css">
+    
+    <script>__md_scope=new URL("..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce(((e,t)=>(e<<5)-e+t.charCodeAt(0)),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-label="Navigation"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#tailer-and-record-reference" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+        <aside class="md-banner">
+          <div class="md-banner__inner md-grid md-typeset">
+            
+              <button class="md-banner__button md-icon" aria-label="Don't show this again">
+                
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+              </button>
+            
+            
+<div class="r7-banner">
+    <strong>Note:</strong> r7 is currently in active pre-release development. Documentation, features, and configuration may change without notice.
+</div>
+
+          </div>
+          
+            <script>var el=document.querySelector("[data-md-component=announce]");if(el){var content=el.querySelector(".md-typeset");__md_hash(content.innerHTML)===__md_get("__announce")&&(el.hidden=!0)}</script>
+          
+        </aside>
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="./.." title="r7 Gateway" class="md-header__button md-logo" aria-label="r7 Gateway" data-md-component="logo">
+      
+  <img src="../assets/r7.svg" alt="r7 Gateway">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer" aria-label="Navigation">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            r7 Gateway
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Tailer and record
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-sun-moon" viewBox="0 0 24 24"><path d="M12 2v2M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715M16 12a4 4 0 0 0-4-4M19 5l-1.256 1.256M20 12h2"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to system preference"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Switch to system preference" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search" aria-label="Search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/ethlo/r7" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    ethlo/r7
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="./.." class="md-tabs__link">
+        
+  
+  Overview
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../quickstart/" class="md-tabs__link">
+          
+  
+  Get started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../config/" class="md-tabs__link">
+          
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../where-r7-fits/" class="md-tabs__link">
+          
+  
+  Operate
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+  
+
+<nav class="md-nav md-nav--primary md-nav--lifted md-nav--integrated" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="./.." title="r7 Gateway" class="md-nav__button md-logo" aria-label="r7 Gateway" data-md-component="logo">
+      
+  <img src="../assets/r7.svg" alt="r7 Gateway">
+
+    </a>
+    r7 Gateway
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/ethlo/r7" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    ethlo/r7
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Overview
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Get started
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Get started
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Quickstart
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../editor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Config editor
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Configuration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../journaling/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Journaling
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+        <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Tailer and record
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Tailer and record
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#tailer" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>tailer.yaml</code>
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="tailer.yaml">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#warc" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>warc</code>: the archive
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#json" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>json</code>: the JSON lines
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#body-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Body files
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-json-line" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The JSON line
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The JSON line">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-callers-identity" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The caller's identity
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../warc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  WARC profile
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../extensibility/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Extensibility
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Operate
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Operate
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../where-r7-fits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Where r7 fits
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../performance_tuning/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Performance tuning
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Benchmarks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+  
+  
+
+
+<h1 id="tailer-and-record-reference">Tailer and record reference</h1>
+<p>Look up a <code>tailer.yaml</code> setting or a field of the record here. How to turn journaling on, choose what to
+record and find an exchange is in <a href="../journaling/">Journaling</a>.</p>
+<h2 id="tailer"><code>tailer.yaml</code></h2>
+<p>The tailer reads <code>tailer.yaml</code> from the directory it starts in, <code>/app/config</code> in the image, or the file named in the <code>TAILER_CONFIG</code> environment
+variable. Without one it uses the defaults below. Sizes take <code>kb</code>, <code>mb</code> and <code>gb</code>, and times take <code>ms</code>,
+<code>s</code>, <code>m</code>, <code>h</code> and <code>d</code>. <code>${VAR:default}</code> works as in <code>routes.yaml</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>journal_dir</code></td>
+<td><code>/journals</code></td>
+<td>Where the gateway's journals are. Mount it read-only</td>
+</tr>
+<tr>
+<td><code>checkpoint_dir</code></td>
+<td><code>/checkpoints</code></td>
+<td>Where the tailer keeps its progress. Give it a volume of its own, and let the gateway read it</td>
+</tr>
+<tr>
+<td><code>poll_interval</code></td>
+<td><code>1s</code></td>
+<td>How often to look for new entries when the journals are on another host. On the same host the tailer sees them at once</td>
+</tr>
+</tbody>
+</table>
+<p>You can turn off one of the two outputs, but not both.</p>
+<h3 id="warc"><code>warc</code>: the archive</h3>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>enabled</code></td>
+<td><code>true</code></td>
+<td>Write WARC files</td>
+</tr>
+<tr>
+<td><code>exchanges</code></td>
+<td><code>with_body</code></td>
+<td><code>with_body</code> archives complete exchanges with a recorded body, <code>all</code> every complete exchange</td>
+</tr>
+<tr>
+<td><code>bodies</code></td>
+<td><code>true</code></td>
+<td>Store the bodies. With <code>false</code> you get the headers only, and <code>json.bodies</code> decides where the bodies go</td>
+</tr>
+<tr>
+<td><code>output_dir</code></td>
+<td><code>/warc</code></td>
+<td>Where the files go</td>
+</tr>
+<tr>
+<td><code>file_prefix</code></td>
+<td><code>r7</code></td>
+<td>What file names start with</td>
+</tr>
+<tr>
+<td><code>max_file_size</code></td>
+<td><code>1gb</code></td>
+<td>Start a new file at this size</td>
+</tr>
+<tr>
+<td><code>max_file_age</code></td>
+<td><code>15m</code></td>
+<td>Start a new file at this age</td>
+</tr>
+<tr>
+<td><code>zstd_level</code></td>
+<td><code>9</code></td>
+<td>Compression, 1 to 22</td>
+</tr>
+<tr>
+<td><code>dedup_cache_entries</code></td>
+<td><code>100000</code></td>
+<td>How many bodies to remember, so that a repeated body is stored once</td>
+</tr>
+<tr>
+<td><code>cdxj_index</code></td>
+<td><code>false</code></td>
+<td>Write an index next to each file, see below</td>
+</tr>
+</tbody>
+</table>
+<p>What is in the files is in <a href="../warc/">The WARC profile</a>.</p>
+<p>With <code>cdxj_index: true</code> you can find an exchange by URL and time without reading the whole archive. Each
+finished <code>.warc.zst</code> gets a <code>.cdxj</code> file in the format <a href="https://github.com/webrecorder/pywb">pywb</a> and
+OutbackCDX read. An exchange without a response is not in the index. The positions are those of the
+compressed file, so if your reader needs plain WARC, decompress the file with <code>zstd -d</code> and build a new
+index.</p>
+<h3 id="json"><code>json</code>: the JSON lines</h3>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>enabled</code></td>
+<td><code>true</code></td>
+<td>Write JSON lines</td>
+</tr>
+<tr>
+<td><code>output</code></td>
+<td><code>stdout</code></td>
+<td><code>stdout</code> or <code>file</code>. A file is named <code>.jsonl.open</code> until it is finished, and then <code>.jsonl</code></td>
+</tr>
+<tr>
+<td><code>output_dir</code></td>
+<td><code>/json</code></td>
+<td>Where the files go</td>
+</tr>
+<tr>
+<td><code>file_prefix</code></td>
+<td><code>r7</code></td>
+<td>What file names start with</td>
+</tr>
+<tr>
+<td><code>max_file_size</code></td>
+<td><code>256mb</code></td>
+<td>Start a new file at this size</td>
+</tr>
+<tr>
+<td><code>max_file_age</code></td>
+<td><code>15m</code></td>
+<td>Start a new file at this age</td>
+</tr>
+<tr>
+<td><code>bodies</code></td>
+<td><code>none</code></td>
+<td>Where a body goes when it is not in the archive: <code>none</code> drops it, <code>inline</code> puts it in the line as base64, <code>files</code> puts it in body files</td>
+</tr>
+<tr>
+<td><code>body_files</code></td>
+<td></td>
+<td>Settings for <code>bodies: files</code>, see below</td>
+</tr>
+</tbody>
+</table>
+<p>If you set <code>warc.bodies: false</code> and leave <code>json.bodies</code> at <code>none</code>, no body is stored anywhere.</p>
+<p>Count on the JSON lines at least once: after a crash or a failed write you can get the same exchange
+twice. Deduplicate on <code>request_id</code>.</p>
+<h3 id="body-files">Body files</h3>
+<p>Use body files when the JSON lines go to a database such as ClickHouse, and you want the bodies stored
+compactly beside it. They replace the archive's bodies, so set <code>warc.enabled</code> or <code>warc.bodies</code> to <code>false</code>.</p>
+<div class="language-yaml highlight"><span class="filename">tailer.yaml</span><pre><span></span><code><span id="True-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">warc</span><span class="p">:</span>
+</span><span id="True-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
+</span><span id="True-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="nt">json</span><span class="p">:</span>
+</span><span id="True-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">  </span><span class="nt">output</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">file</span>
+</span><span id="True-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">  </span><span class="nt">bodies</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">files</span>
+</span><span id="True-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w">  </span><span class="nt">body_files</span><span class="p">:</span>
+</span><span id="True-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="w">    </span><span class="nt">output_dir</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/bodies</span>
+</span></code></pre></div>
+<p>The line's <code>body_ref</code> says where the body is. Read <code>length</code> bytes at <code>offset</code> and decompress them with
+<code>zstd -d</code>. If you don't find the file, look for the same name with <code>.open</code> at the end.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>output_dir</code></td>
+<td><code>/bodies</code></td>
+<td>Where the files go</td>
+</tr>
+<tr>
+<td><code>file_prefix</code></td>
+<td><code>r7</code></td>
+<td>What file names start with</td>
+</tr>
+<tr>
+<td><code>max_file_size</code></td>
+<td><code>1gb</code></td>
+<td>Start a new file at this size</td>
+</tr>
+<tr>
+<td><code>max_file_age</code></td>
+<td><code>15m</code></td>
+<td>Start a new file at this age</td>
+</tr>
+<tr>
+<td><code>zstd_level</code></td>
+<td><code>3</code></td>
+<td>Compression, 1 to 22</td>
+</tr>
+<tr>
+<td><code>dedup_cache_entries</code></td>
+<td><code>100000</code></td>
+<td>How many bodies to remember, so that a repeated body is stored once per file</td>
+</tr>
+</tbody>
+</table>
+<p>The tailer never deletes body files. Expire them together with the JSON lines that point to them.</p>
+<h2 id="the-json-line">The JSON line</h2>
+<p>One JSON object per exchange, one per line. This is a proxied <code>GET</code> recorded at <code>HEADERS</code>, formatted for
+reading:</p>
+<div class="language-json highlight"><pre><span></span><code><span id="True-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="p">{</span>
+</span><span id="True-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">"request_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"1pFJWFSJz5Wnj7NL"</span><span class="p">,</span>
+</span><span id="True-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span><span class="nt">"route_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"items"</span><span class="p">,</span>
+</span><span id="True-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">  </span><span class="nt">"start"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-10-01T12:00:00.000120Z"</span><span class="p">,</span>
+</span><span id="True-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">  </span><span class="nt">"end"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-10-01T12:00:00.004410Z"</span><span class="p">,</span>
+</span><span id="True-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">  </span><span class="nt">"duration"</span><span class="p">:</span><span class="w"> </span><span class="mf">0.004290</span><span class="p">,</span>
+</span><span id="True-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">  </span><span class="nt">"remote_address"</span><span class="p">:</span><span class="w"> </span><span class="s2">"10.0.0.7"</span><span class="p">,</span>
+</span><span id="True-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="w">  </span><span class="nt">"remote_address_source"</span><span class="p">:</span><span class="w"> </span><span class="s2">"SOCKET"</span><span class="p">,</span>
+</span><span id="True-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="w">  </span><span class="nt">"client_request"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="w">    </span><span class="nt">"level"</span><span class="p">:</span><span class="w"> </span><span class="s2">"HEADERS"</span><span class="p">,</span><span class="w"> </span><span class="nt">"method"</span><span class="p">:</span><span class="w"> </span><span class="s2">"GET"</span><span class="p">,</span><span class="w"> </span><span class="nt">"path"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/items"</span><span class="p">,</span><span class="w"> </span><span class="nt">"query"</span><span class="p">:</span><span class="w"> </span><span class="s2">"page=fp:b9ZtS0R2qzY"</span><span class="p">,</span><span class="w"> </span><span class="nt">"protocol"</span><span class="p">:</span><span class="w"> </span><span class="s2">"HTTP/1.1"</span><span class="p">,</span>
+</span><span id="True-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="w">    </span><span class="nt">"headers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"host"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"api.example.com"</span><span class="p">]},</span><span class="w"> </span><span class="nt">"header_bytes"</span><span class="p">:</span><span class="w"> </span><span class="mi">142</span><span class="p">,</span><span class="w"> </span><span class="nt">"body_bytes"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span>
+</span><span id="True-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="w">  </span><span class="p">},</span>
+</span><span id="True-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="w">  </span><span class="nt">"upstream_request"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="w">    </span><span class="nt">"level"</span><span class="p">:</span><span class="w"> </span><span class="s2">"HEADERS"</span><span class="p">,</span><span class="w"> </span><span class="nt">"method"</span><span class="p">:</span><span class="w"> </span><span class="s2">"GET"</span><span class="p">,</span><span class="w"> </span><span class="nt">"path"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/v1/items"</span><span class="p">,</span><span class="w"> </span><span class="nt">"query"</span><span class="p">:</span><span class="w"> </span><span class="s2">"page=fp:b9ZtS0R2qzY"</span><span class="p">,</span><span class="w"> </span><span class="nt">"protocol"</span><span class="p">:</span><span class="w"> </span><span class="s2">"HTTP/1.1"</span><span class="p">,</span>
+</span><span id="True-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="w">    </span><span class="nt">"targets"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"http://backend:8080"</span><span class="p">],</span><span class="w"> </span><span class="nt">"headers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"host"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"backend:8080"</span><span class="p">]}</span>
+</span><span id="True-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="w">  </span><span class="p">},</span>
+</span><span id="True-1-17"><a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a><span class="w">  </span><span class="nt">"upstream_response"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-1-18"><a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a><span class="w">    </span><span class="nt">"level"</span><span class="p">:</span><span class="w"> </span><span class="s2">"HEADERS"</span><span class="p">,</span><span class="w"> </span><span class="nt">"protocol"</span><span class="p">:</span><span class="w"> </span><span class="s2">"HTTP/1.1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="mi">200</span><span class="p">,</span><span class="w"> </span><span class="nt">"reason"</span><span class="p">:</span><span class="w"> </span><span class="s2">"OK"</span><span class="p">,</span>
+</span><span id="True-1-19"><a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a><span class="w">    </span><span class="nt">"headers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"content-type"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"application/json"</span><span class="p">]},</span>
+</span><span id="True-1-20"><a id="__codelineno-1-20" name="__codelineno-1-20" href="#__codelineno-1-20"></a><span class="w">    </span><span class="nt">"start"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-10-01T12:00:00.000300Z"</span><span class="p">,</span><span class="w"> </span><span class="nt">"first_byte"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-10-01T12:00:00.004100Z"</span><span class="p">,</span>
+</span><span id="True-1-21"><a id="__codelineno-1-21" name="__codelineno-1-21" href="#__codelineno-1-21"></a><span class="w">    </span><span class="nt">"end"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-10-01T12:00:00.004380Z"</span><span class="p">,</span><span class="w"> </span><span class="nt">"duration"</span><span class="p">:</span><span class="w"> </span><span class="mf">0.004080</span>
+</span><span id="True-1-22"><a id="__codelineno-1-22" name="__codelineno-1-22" href="#__codelineno-1-22"></a><span class="w">  </span><span class="p">},</span>
+</span><span id="True-1-23"><a id="__codelineno-1-23" name="__codelineno-1-23" href="#__codelineno-1-23"></a><span class="w">  </span><span class="nt">"client_response"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+</span><span id="True-1-24"><a id="__codelineno-1-24" name="__codelineno-1-24" href="#__codelineno-1-24"></a><span class="w">    </span><span class="nt">"level"</span><span class="p">:</span><span class="w"> </span><span class="s2">"HEADERS"</span><span class="p">,</span><span class="w"> </span><span class="nt">"protocol"</span><span class="p">:</span><span class="w"> </span><span class="s2">"HTTP/1.1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="mi">200</span><span class="p">,</span><span class="w"> </span><span class="nt">"reason"</span><span class="p">:</span><span class="w"> </span><span class="s2">"OK"</span><span class="p">,</span>
+</span><span id="True-1-25"><a id="__codelineno-1-25" name="__codelineno-1-25" href="#__codelineno-1-25"></a><span class="w">    </span><span class="nt">"headers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"content-type"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"application/json"</span><span class="p">]},</span><span class="w"> </span><span class="nt">"header_bytes"</span><span class="p">:</span><span class="w"> </span><span class="mi">98</span><span class="p">,</span><span class="w"> </span><span class="nt">"body_bytes"</span><span class="p">:</span><span class="w"> </span><span class="mi">1274</span>
+</span><span id="True-1-26"><a id="__codelineno-1-26" name="__codelineno-1-26" href="#__codelineno-1-26"></a><span class="w">  </span><span class="p">},</span>
+</span><span id="True-1-27"><a id="__codelineno-1-27" name="__codelineno-1-27" href="#__codelineno-1-27"></a><span class="w">  </span><span class="nt">"warc"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"file"</span><span class="p">:</span><span class="w"> </span><span class="s2">"r7-1759320000000-6f1c….warc.zst"</span><span class="p">,</span><span class="w"> </span><span class="nt">"offset"</span><span class="p">:</span><span class="w"> </span><span class="mi">48211</span><span class="p">,</span><span class="w"> </span><span class="nt">"length"</span><span class="p">:</span><span class="w"> </span><span class="mi">1873</span><span class="p">}</span>
+</span><span id="True-1-28"><a id="__codelineno-1-28" name="__codelineno-1-28" href="#__codelineno-1-28"></a><span class="p">}</span>
+</span></code></pre></div>
+<ul>
+<li>A field without a value is left out. It is never <code>null</code>.</li>
+<li>Times are UTC, and durations are in seconds.</li>
+<li>Header values are always lists, also when the header was sent once.</li>
+<li>Values that may be secrets are <a href="../journaling/#redacted-header-and-query-parameter-values">fingerprints</a>.</li>
+<li>New fields will come, so ignore the ones you don't know.</li>
+</ul>
+<p>The exchange:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>request_id</code></td>
+<td>string</td>
+<td>The id of the exchange, the same as in the archive</td>
+</tr>
+<tr>
+<td><code>incomplete</code></td>
+<td>string</td>
+<td>Only when part of the exchange is missing, for instance because the gateway was stopped halfway: <code>NO_START_EVENT</code>, <code>NO_STATUS</code>, <code>TIMED_OUT</code>, <code>CAPACITY_EVICTED</code> or <code>SHUTDOWN</code>. Times, status and sizes may be missing then</td>
+</tr>
+<tr>
+<td><code>route_id</code></td>
+<td>string</td>
+<td>The route that matched, or <code>&lt;unrouted&gt;</code></td>
+</tr>
+<tr>
+<td><code>start</code>, <code>end</code></td>
+<td>timestamp</td>
+<td>When r7 received the request, and when the client had the whole response</td>
+</tr>
+<tr>
+<td><code>duration</code></td>
+<td>number</td>
+<td>The time between them</td>
+</tr>
+<tr>
+<td><code>remote_address</code></td>
+<td>string</td>
+<td>The client's address</td>
+</tr>
+<tr>
+<td><code>remote_address_source</code></td>
+<td>string</td>
+<td>Where the address came from: <code>SOCKET</code>, <code>X_FORWARDED_FOR</code>, <code>X_REAL_IP</code>, or <code>UNKNOWN</code> when a <a href="../config/#limits-configuration-limits">trusted proxy</a> sent one r7 can't read</td>
+</tr>
+<tr>
+<td><code>identity</code></td>
+<td>object</td>
+<td>Who the caller is, see below</td>
+</tr>
+<tr>
+<td><code>client_request</code></td>
+<td>object</td>
+<td>The request from the client</td>
+</tr>
+<tr>
+<td><code>upstream_request</code></td>
+<td>object</td>
+<td>The request r7 made for your service, if there was one to ask. If no connection could be made, it was never sent</td>
+</tr>
+<tr>
+<td><code>upstream_response</code></td>
+<td>object</td>
+<td>What your service answered. If it never answered, this has no <code>status</code>, and the <code>502</code>, <code>503</code> or <code>504</code> in <code>client_response</code> is r7's own</td>
+</tr>
+<tr>
+<td><code>client_response</code></td>
+<td>object</td>
+<td>The response to the client</td>
+</tr>
+<tr>
+<td><code>attributes</code></td>
+<td>object of string lists</td>
+<td>What else r7 noted, such as the journal rule that applied (<code>gateway.journal.rule</code>), the fallback used (<code>gateway.fallback.id</code>) or why no route was chosen (<code>gateway.unrouted.reason</code>)</td>
+</tr>
+<tr>
+<td><code>warc</code></td>
+<td>object</td>
+<td>Where the exchange is in the archive: <code>file</code>, <code>offset</code> and <code>length</code>. See <a href="../journaling/#find-an-exchange">Find an exchange</a></td>
+</tr>
+</tbody>
+</table>
+<p>The two requests and the two responses:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>In</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>level</code></td>
+<td>string</td>
+<td>all</td>
+<td>How much was recorded: <code>NONE</code>, <code>METADATA</code>, <code>HEADERS</code> or <code>FULL</code></td>
+</tr>
+<tr>
+<td><code>method</code>, <code>path</code>, <code>query</code></td>
+<td>string</td>
+<td>requests</td>
+<td>The request line</td>
+</tr>
+<tr>
+<td><code>protocol</code></td>
+<td>string</td>
+<td>all</td>
+<td>Such as <code>HTTP/1.1</code></td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>number</td>
+<td>responses</td>
+<td>The status code</td>
+</tr>
+<tr>
+<td><code>reason</code></td>
+<td>string</td>
+<td>responses</td>
+<td>The standard phrase for the code, not the one your service sent</td>
+</tr>
+<tr>
+<td><code>targets</code></td>
+<td>list of strings</td>
+<td><code>upstream_request</code></td>
+<td>The upstream URLs r7 tried, in order</td>
+</tr>
+<tr>
+<td><code>headers</code></td>
+<td>object of string lists</td>
+<td>all</td>
+<td>At <code>HEADERS</code> and <code>FULL</code></td>
+</tr>
+<tr>
+<td><code>header_bytes</code>, <code>body_bytes</code></td>
+<td>number</td>
+<td>client</td>
+<td>Size on the wire</td>
+</tr>
+<tr>
+<td><code>body_truncated</code></td>
+<td>boolean</td>
+<td>client</td>
+<td>Only the first <a href="../journaling/#capping-bodies"><code>truncate_body_at</code></a> bytes were kept</td>
+</tr>
+<tr>
+<td><code>body</code></td>
+<td>string</td>
+<td>client</td>
+<td>With <code>bodies: inline</code>: the body in base64</td>
+</tr>
+<tr>
+<td><code>body_ref</code></td>
+<td>object</td>
+<td>client</td>
+<td>With <code>bodies: files</code>: <code>file</code>, <code>offset</code> and <code>length</code> of the body</td>
+</tr>
+<tr>
+<td><code>checksum</code></td>
+<td>string</td>
+<td>client</td>
+<td>At <code>FULL</code>: the CRC32C of the recorded body</td>
+</tr>
+<tr>
+<td><code>observed_checksum</code></td>
+<td>string</td>
+<td>client</td>
+<td>Only when the body was damaged on disk, and no longer matches <code>checksum</code></td>
+</tr>
+<tr>
+<td><code>start</code>, <code>first_byte</code>, <code>end</code></td>
+<td>timestamp</td>
+<td><code>upstream_response</code></td>
+<td>When r7 started the call, when the response head was in, and when the body was</td>
+</tr>
+<tr>
+<td><code>duration</code></td>
+<td>number</td>
+<td><code>upstream_response</code></td>
+<td>The time from <code>start</code> to <code>end</code></td>
+</tr>
+</tbody>
+</table>
+<p>"Client" is <code>client_request</code> and <code>client_response</code>.</p>
+<h3 id="the-callers-identity">The caller's identity</h3>
+<p>When an auth filter has verified the caller, the line says who it is:</p>
+<div class="language-json highlight"><pre><span></span><code><span id="True-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">"identity"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"scheme"</span><span class="p">:</span><span class="w"> </span><span class="s2">"jwt"</span><span class="p">,</span><span class="w"> </span><span class="nt">"issuer"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://auth.example.com/realms/acme"</span><span class="p">,</span>
+</span><span id="True-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">             </span><span class="nt">"subject"</span><span class="p">:</span><span class="w"> </span><span class="s2">"6f1c2b8e-4d3a-4f0e-9a51-2c7d8e9f0a1b"</span><span class="p">,</span><span class="w"> </span><span class="nt">"username"</span><span class="p">:</span><span class="w"> </span><span class="s2">"alice"</span><span class="p">}</span>
+</span></code></pre></div>
+<p>It is in plain text, because who made the request is the first thing you ask of an audit record. The
+credentials are fingerprinted.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>scheme</code></td>
+<td><code>basic</code>, <code>jwt</code> or <code>client_credentials</code>, or what your own filter sets</td>
+</tr>
+<tr>
+<td><code>issuer</code></td>
+<td>The token's <code>iss</code></td>
+</tr>
+<tr>
+<td><code>subject</code></td>
+<td>The token's <code>sub</code>, or the <code>BasicAuth</code> user name</td>
+</tr>
+<tr>
+<td><code>username</code></td>
+<td>The token's <a href="../config/#jwtauth"><code>username_claim</code></a>, the <code>BasicAuth</code> user name, or the client id</td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      An <a href="https://ethlo.com">ethlo</a> project
+    </div>
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"..","features":["navigation.tabs","content.code.copy","toc.integrate","announce.dismiss"],"redirect":null,"search":"../assets/javascripts/workers/search.7d14d953.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.b7d3f789.min.js"></script>
+      
+    
+  </body>
+</html>

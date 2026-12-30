@@ -2016,6 +2016,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../journaling_reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Tailer and record
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warc/" class="md-nav__link">
         
   
@@ -3719,7 +3746,7 @@ match both the group's <code>match</code> and its own:</p>
 </tbody>
 </table>
 <h4 id="basicauth">BasicAuth</h4>
-<p>Checks HTTP Basic credentials against a list of bcrypt hashes. If they are missing or wrong, the answer is <code>401 Unauthorized</code> with a <code>WWW-Authenticate</code> challenge. If they are right, the caller's <a href="../journaling/#the-callers-identity">identity</a> is journaled in plain text, with scheme <code>basic</code> and the username as subject.</p>
+<p>Checks HTTP Basic credentials against a list of bcrypt hashes. If they are missing or wrong, the answer is <code>401 Unauthorized</code> with a <code>WWW-Authenticate</code> challenge. If they are right, the caller's <a href="../journaling_reference/#the-callers-identity">identity</a> is journaled in plain text, with scheme <code>basic</code> and the username as subject.</p>
 <table>
 <thead>
 <tr>
@@ -3782,7 +3809,7 @@ match both the group's <code>match</code> and its own:</p>
 <p><strong>Failed logins are in the journal, not in the log.</strong> The record has the request id, the client address and the time. The <code>failed-logins</code> rule above records them even on a route that otherwise journals nothing, and names itself in <code>gateway.journal.rule</code>.</p>
 <p><strong>Use the same cost for every user.</strong> A failed check always costs a full bcrypt, whether the username exists or not, so the response time does not show which usernames exist. With mixed costs it does, because a faster answer points to a cheaper user.</p>
 <h4 id="jwtauth">JwtAuth</h4>
-<p>Checks a <code>Bearer</code> JWT against the signing keys of its issuer. If the token is missing or invalid, the answer is <code>401 Unauthorized</code> with a <code>WWW-Authenticate: Bearer</code> challenge. If it is valid, the caller's <a href="../journaling/#the-callers-identity">identity</a> is journaled in plain text: the issuer, the subject (<code>sub</code>) and the username.</p>
+<p>Checks a <code>Bearer</code> JWT against the signing keys of its issuer. If the token is missing or invalid, the answer is <code>401 Unauthorized</code> with a <code>WWW-Authenticate: Bearer</code> challenge. If it is valid, the caller's <a href="../journaling_reference/#the-callers-identity">identity</a> is journaled in plain text: the issuer, the subject (<code>sub</code>) and the username.</p>
 <table>
 <thead>
 <tr>
@@ -3951,7 +3978,7 @@ match both the group's <code>match</code> and its own:</p>
 </span><span id="True-7-10"><a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a><span class="w">      </span><span class="nt">scope</span><span class="p">:</span><span class="w"> </span><span class="s">"billing.read"</span>
 </span></code></pre></div>
 <p><strong>Where the credentials are checked.</strong> The token endpoint and the issuer are fixed for the filter. A client never chooses where its credentials are checked. If you have several tenants, give each one its own route, by host or path, with its own <code>ClientCredentials</code>. r7 sends the id and secret form-encoded (<code>client_secret_basic</code>, RFC 6749 §2.3.1) and follows no redirect from the token endpoint. The password grant is not supported, because OAuth 2.1 removes it.</p>
-<p><strong>What the upstream receives.</strong> The token is checked by the same rules as in <a href="#jwtauth"><code>JwtAuth</code></a> before it is used, so a token for another audience never reaches an upstream. The client's own <code>Authorization</code> header is always removed. The <a href="../journaling/#the-callers-identity">identity</a> is journaled with scheme <code>client_credentials</code> and the token's issuer and subject. The username is the token's <code>client_id</code> claim (Keycloak's), else <code>azp</code>, else the Basic client id.</p>
+<p><strong>What the upstream receives.</strong> The token is checked by the same rules as in <a href="#jwtauth"><code>JwtAuth</code></a> before it is used, so a token for another audience never reaches an upstream. The client's own <code>Authorization</code> header is always removed. The <a href="../journaling_reference/#the-callers-identity">identity</a> is journaled with scheme <code>client_credentials</code> and the token's issuer and subject. The username is the token's <code>client_id</code> claim (Keycloak's), else <code>azp</code>, else the Basic client id.</p>
 <p><strong>What the client is told:</strong></p>
 <ul>
 <li><code>401</code> with a Basic challenge when the identity provider refuses the credentials (<code>401</code>, or <code>400</code> with <code>invalid_client</code>, <code>unauthorized_client</code> or <code>invalid_grant</code>), and when the request has more than one <code>Authorization</code> value.</li>

@@ -13,7 +13,7 @@
         <link rel="canonical" href="https://r7.ethlo.com/warc/">
       
       
-        <link rel="prev" href="../journaling/">
+        <link rel="prev" href="../journaling_reference/">
       
       
         <link rel="next" href="../extensibility/">
@@ -604,6 +604,33 @@
                   
   
   
+  
+  
+    <li class="md-nav__item">
+      <a href="../journaling_reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Tailer and record
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
     
   
   
@@ -944,7 +971,7 @@
 compressed with Zstandard. A WARC reader without Zstandard support can read them after <code>zstd -d</code>. This
 page specifies what r7 puts in them on top of the standard: which records an exchange becomes, the
 <code>WARC-R7-*</code> fields, and what a reader can rely on.
-How to run the tailer is in <a href="../journaling/#3-the-tailer">Journaling</a>.</p>
+How to run the tailer is in <a href="../journaling/">Journaling</a>.</p>
 <h2 id="files">Files</h2>
 <table>
 <thead>
@@ -972,7 +999,7 @@ How to run the tailer is in <a href="../journaling/#3-the-tailer">Journaling</a>
 </tr>
 <tr>
 <td>Index</td>
-<td>With <code>cdxj_index: true</code>, a sorted <code>&lt;file_prefix&gt;-&lt;millis&gt;-&lt;uuid&gt;.cdxj</code> beside it, sealed before the WARC file is. See <a href="../journaling/#3-the-tailer">CDXJ index</a></td>
+<td>With <code>cdxj_index: true</code>, a sorted <code>&lt;file_prefix&gt;-&lt;millis&gt;-&lt;uuid&gt;.cdxj</code> beside it, sealed before the WARC file is. See <a href="../journaling_reference/#warc">the <code>cdxj_index</code> setting</a></td>
 </tr>
 </tbody>
 </table>
@@ -1210,7 +1237,7 @@ record from the same tailer.</p>
   <code>warc: {file, offset, length}</code>: the sealed file's name and the byte range of the records. Decompress
   from <code>offset</code> to read them. A line without <code>warc</code> is an exchange that is not archived, because it is
   incomplete, or the journal has no body for it and <code>exchanges</code> is <code>with_body</code>. See
-  <a href="../journaling/#the-json-line">The JSON line</a>.</li>
+  <a href="../journaling_reference/#the-json-line">The JSON line</a>.</li>
 </ul>
 
 

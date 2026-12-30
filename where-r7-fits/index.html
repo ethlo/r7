@@ -602,6 +602,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../journaling_reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Tailer and record
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warc/" class="md-nav__link">
         
   
@@ -973,7 +1000,7 @@ it is WARC, JSON lines and Prometheus metrics, and they already read those.</p>
 <tr>
 <td>Every exchange, as a log line</td>
 <td>JSON Lines</td>
-<td><a href="../journaling/#the-json-line">The JSON line</a></td>
+<td><a href="../journaling_reference/#the-json-line">The JSON line</a></td>
 <td>Search, dashboards, alerting</td>
 </tr>
 <tr>
@@ -986,7 +1013,7 @@ it is WARC, JSON lines and Prometheus metrics, and they already read those.</p>
 </table>
 <p>The JSON line and the WARC records have the same request id. When a WARC file has the exchange, the
 JSON line also has the file, offset and length, so a hit in any of the tools below takes you straight
-to the archived exchange. <a href="../journaling/#3-the-tailer"><code>warc.exchanges</code></a> decides which exchanges are
+to the archived exchange. <a href="../journaling_reference/#warc"><code>warc.exchanges</code></a> decides which exchanges are
 archived.</p>
 <p>The snippets on this page are the smallest configuration that works with each tool, with the version
 they were written against. For the rest, read the tool's own documentation.</p>
