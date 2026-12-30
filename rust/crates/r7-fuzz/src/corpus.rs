@@ -155,7 +155,11 @@ fn regexes() -> Vec<Vec<u8>> {
 
 fn values() -> Vec<Vec<u8>> {
     let written: [&[&str]; crate::values::KINDS as usize] = [
-        &["#c\n0-1=-1\\:5\nopen.0 = 12:4\n", "a\\u00e9:b\\\n  c\r\n!d"],
+        &[
+            r#"{"version": 1, "shards": {"0": {"segments": {"1": {"state": "reading", "offset": 1024, "next_sequence": 4}},
+                "open": {"segment": 1, "offset": 1024, "sequence": 3, "request_ids": ["a"]}}}}"#,
+            "#c\njournal-0-1=-1\\:5\nopen.0=1\\:1024\\:4\nopen.0.0=a\\u00e9\n",
+        ],
         &["10ms", "5S", "3d", "8kb", "1024", "9223372036854775807"],
         &[
             "10.0.0.0/8",
