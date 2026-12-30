@@ -199,7 +199,7 @@ fn serve() -> ExitCode {
     };
     let core = loaded.server.server();
     let address = format!("{}:{}", core.host(), core.port());
-    let mut listeners = match r7_server::server::bind(&address, workers) {
+    let mut listeners = match r7_server::server::bind(&address, workers, core.backlog()) {
         Ok(listeners) => listeners,
         Err(e) => {
             return failed(&format!("cannot listen on {address}: {e}"));
@@ -208,7 +208,7 @@ fn serve() -> ExitCode {
     let gateway = reload::Gateway::new(runtime);
     let port = loaded.server.management();
     let management_address = format!("{}:{}", port.host(&env), port.port());
-    let bound = r7_server::server::bind(&management_address, 1).map(|mut l| l.remove(0));
+    let bound = r7_server::server::bind(&management_address, 1, 1024).map(|mut l| l.remove(0));
     let management_listener = match bound {
         Ok(listener) => listener,
         Err(e) => {
