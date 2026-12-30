@@ -184,9 +184,10 @@ pub fn masked(template: &str) -> String {
             Some("&") | None => {
                 match value.take().as_deref() {
                     Some([one]) if is_reference(one) => shown.push_str(&format!("{name}={one}")),
-                    Some(_) => shown.push_str(&format!("{name}={MASK}")),
+                    Some(value) if value.iter().any(|t| *t != "=") => shown.push_str(&format!("{name}={MASK}")),
                     None if name.is_empty() => {}
-                    None => shown.push_str(MASK),
+                    // One with no value may be the key, as in `with_masked_query`
+                    _ => shown.push_str(MASK),
                 }
                 name.clear();
             }
@@ -321,8 +322,9 @@ mod tests {
             ),
             ("/x?key=first\\&hunter2=value&b=å", "/x?key=******&b=******"),
             ("/x?a\\=b=pw=pw&&pw", "/x?a\\=b=******&&******"),
-            ("/x?a=$12345&b=\\$&c={pw&d=", "/x?a=******&b=******&c=******&d=******"),
+            ("/x?a=$12345&b=\\$&c={pw&d=", "/x?a=******&b=******&c=******&******"),
             ("/x?a=pw\\", "/x?a=******"),
+            ("/x?cHc==", "/x?******"),
         ] {
             assert_eq!(masked(template), shown, "{template}");
         }
