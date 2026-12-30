@@ -1,78 +1,40 @@
 //! Query parameters and cookies as the Java gateway reads and rewrites them
 //! (`BlockingGatewayRequest.Query`, `HeaderCookies` and `RepeatedValues`).
 
+use r7_config::percent;
+
+use crate::filters::encode_query_value;
 use crate::headers::Headers;
 
-/// `URLDecoder.decode(s, UTF_8)`: `+` is a space, runs of `%XX` are UTF-8 (malformed bytes become
-/// U+FFFD); `None` where Java throws (a `%` without two hex digits after it).
-pub fn url_decode(s: &str) -> Option<String> {
-    if !s.contains(['%', '+']) {
-        return Some(s.to_owned());
-    }
-    let bytes = s.as_bytes();
-    let mut out = String::with_capacity(s.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'+' => {
-                out.push(' ');
-                i += 1;
-            }
-            b'%' => {
-                let mut run = Vec::new();
-                while i < bytes.len() && bytes[i] == b'%' {
-                    let hex = s.get(i + 1..i + 3)?;
-                    // `Integer.parseInt(s, i + 1, i + 3, 16)`, which takes a sign
-                    run.push(u8::from_str_radix(hex, 16).ok()?);
-                    i += 3;
-                }
-                out.push_str(&String::from_utf8_lossy(&run));
-            }
-            _ => {
-                let next = s[i..].find(['%', '+']).map_or(s.len(), |n| i + n);
-                out.push_str(&s[i..next]);
-                i = next;
-            }
-        }
-    }
-    Some(out)
+/// One `name=value` of a query: as it arrived or was encoded, and decoded.
+#[derive(Debug, Clone)]
+struct Pair {
+    written: String,
+    name: String,
+    value: String,
 }
 
-/// `URLEncoder.encode(s, UTF_8)`.
-pub fn url_encode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '*' | '_') {
-            out.push(c);
-        } else if c == ' ' {
-            out.push('+');
-        } else {
-            let mut buf = [0u8; 4];
-            for b in c.encode_utf8(&mut buf).bytes() {
-                out.push_str(&format!("%{b:02X}"));
-            }
-        }
-    }
-    out
-}
-
-/// The query of a request, decoded into pairs, and written back only once changed.
+/// The query of a request. Each pair is sent on as it arrived, but for those a filter changes.
 #[derive(Debug, Clone, Default)]
 pub struct Query {
+    /// Kept when it is unchanged, `&&` and all
     raw: String,
-    pairs: Vec<(String, String)>,
+    pairs: Vec<Pair>,
     changed: bool,
 }
 
 impl Query {
     pub fn parse(raw: &str) -> Self {
-        let decode = |s: &str| url_decode(s).unwrap_or_else(|| s.to_owned());
         let pairs = raw
             .split('&')
-            .filter(|p| !p.is_empty())
-            .map(|part| match part.find('=') {
-                Some(eq) => (decode(&part[..eq]), decode(&part[eq + 1..])),
-                None => (decode(part), String::new()),
+            .filter(|pair| !pair.is_empty())
+            .map(|pair| {
+                let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+                Pair {
+                    written: pair.to_owned(),
+                    name: percent::decode_query(name.as_bytes()),
+                    value: percent::decode_query(value.as_bytes()),
+                }
             })
             .collect();
         Self {
@@ -88,14 +50,17 @@ impl Query {
     }
 
     pub fn get_first(&self, name: &str) -> Option<&str> {
-        self.pairs.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+        self.pairs
+            .iter()
+            .find(|pair| pair.name == name)
+            .map(|pair| pair.value.as_str())
     }
 
     pub fn get_all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
         self.pairs
             .iter()
-            .filter(move |(n, _)| n == name)
-            .map(|(_, v)| v.as_str())
+            .filter(move |pair| pair.name == name)
+            .map(|pair| pair.value.as_str())
     }
 
     pub fn contains(&self, name: &str) -> bool {
@@ -103,7 +68,11 @@ impl Query {
     }
 
     pub fn add(&mut self, name: &str, value: &str) {
-        self.pairs.push((name.to_owned(), value.to_owned()));
+        self.pairs.push(Pair {
+            written: format!("{}={}", encode_query_value(name), encode_query_value(value)),
+            name: name.to_owned(),
+            value: value.to_owned(),
+        });
         self.changed = true;
     }
 
@@ -114,7 +83,7 @@ impl Query {
 
     pub fn remove(&mut self, name: &str) {
         let before = self.pairs.len();
-        self.pairs.retain(|(n, _)| n != name);
+        self.pairs.retain(|pair| pair.name != name);
         self.changed |= self.pairs.len() != before;
     }
 
@@ -122,23 +91,13 @@ impl Query {
         self.changed
     }
 
-    /// The query as it goes upstream: as received until changed, then re-encoded.
+    /// The query as it goes upstream.
     pub fn to_query_string(&self) -> String {
         if !self.changed {
             return self.raw.clone();
         }
-        let mut out = String::new();
-        for (name, value) in &self.pairs {
-            if !out.is_empty() {
-                out.push('&');
-            }
-            out.push_str(&url_encode(name));
-            if !value.is_empty() {
-                out.push('=');
-                out.push_str(&url_encode(value));
-            }
-        }
-        out
+        let written: Vec<&str> = self.pairs.iter().map(|pair| pair.written.as_str()).collect();
+        written.join("&")
     }
 }
 
@@ -247,12 +206,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn urls_decode_and_encode_as_java_does() {
-        assert_eq!(url_decode("a+b%20c%C3%A6").as_deref(), Some("a b cæ"));
-        assert_eq!(url_decode("%FF").as_deref(), Some("\u{FFFD}"));
-        assert_eq!(url_decode("100%"), None);
-        assert_eq!(url_decode("%zz"), None);
-        assert_eq!(url_encode("a b&c=æ*~"), "a+b%26c%3D%C3%A6*%7E");
+    fn a_rewrite_leaves_the_other_parameters_as_they_arrived() {
+        let mut q = Query::parse("sig=a%20b~(c)+%2f&empty=&flag&drop=1");
+        q.remove("drop");
+        q.add("næme", "");
+        assert_eq!(q.to_query_string(), "sig=a%20b~(c)+%2f&empty=&flag&n%C3%A6me=");
     }
 
     #[test]
@@ -262,8 +220,8 @@ mod tests {
         assert_eq!(q.get_first("b"), Some(""));
         assert_eq!(q.get_first("c"), Some("%zz"));
         assert_eq!(q.to_query_string(), "a=1&&b&a=2&c=%zz");
-        q.set("a", "x y");
-        assert_eq!(q.to_query_string(), "b&c=%25zz&a=x+y");
+        q.set("a", "x y&z");
+        assert_eq!(q.to_query_string(), "b&c=%zz&a=x%20y%26z");
     }
 
     #[test]
