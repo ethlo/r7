@@ -95,7 +95,7 @@ archives use.
 
 Header and query values are stored as keyed fingerprints unless the name is on the safe list. The
 same token gives the same fingerprint, so you can follow it across requests, but nobody can read
-it.
+it. Bodies are recorded as sent, so use `FULL` where you are allowed to keep the payloads.
 
 [How journaling works](journaling.md) · [Where r7 fits in your stack](where-r7-fits.md)
 
