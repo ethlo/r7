@@ -109,10 +109,10 @@ Configuration values support environment variable injection using the `${VAR_NAM
 
 ### Deterministic Behavior
 
-The same request always takes the same way through the gateway:
+The order never changes from one request to the next:
 
 * Routes are tried in the order you wrote them.
-* Filters run in the order you wrote them, one at a time.
+* Request filters run in the order you wrote them, one at a time. Response filters run in the reverse order.
 * The upstream target is chosen by the load-balancing strategy and nothing else.
 
 ### Failure Boundaries (Fail-Closed)
@@ -607,7 +607,7 @@ Deletes a specific query parameter from the URL before forwarding.
 
 #### AddCorrelationId
 
-Sends r7's own request id as `X-Correlation-Id`, both to the upstream and to the client. It is the same id as `request_id` in the journal. If the client sent an `X-Correlation-Id`, it is **replaced**. Otherwise a client could put any value it liked in your upstream's logs.
+Sends r7's own request id as `X-Correlation-Id`, both to the upstream and to the client. It is the same id as `request_id` in the journal. If the client sent an `X-Correlation-Id`, it is **replaced**. Otherwise a client could put any value it liked in your upstream's logs. With `trust_incoming: true` the client's id is kept, and it is then not the `request_id` in the journal.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1017,7 +1017,7 @@ Serves static files from disk.
 
 * **Only `GET` and `HEAD`.** Anything else gets `405`. Conditional requests get `304` or `412`, by `Last-Modified` and `ETag`, and a `GET` can ask for a single byte `Range`.
 * **No directory listings.** A directory is served by its welcome file (`index.html`, `index.htm`, `default.html` or `default.htm`), or answered with `403 Forbidden`. Without its trailing slash it is redirected to the path the client sent plus `/`, whatever `StripPathPrefix` did to the path.
-* **Nothing outside the directories.** A path with `..` in it is refused.
+* **A path can't climb out of the directories.** One with a `..` segment is refused. Symbolic links are not followed unless you set `follow_symlinks`, and then they may lead anywhere.
 * **The gateway's user must be able to read the files.** Otherwise the answer is `403`, and r7 logs a warning with the path, once per directory. The images run as uid `65532`, so a bind-mounted folder needs `chmod -R a+rX`.
 * **`X-Content-Type-Options: nosniff`** is on every answer. Response filters run after that and have the last word, so they can remove it.
 
