@@ -64,6 +64,11 @@ impl<W: Write> Write for Tidy<W> {
     }
 }
 
+/// Whether the levels can be read, without starting anything: `Err` as [`start`] gives it.
+pub fn check(env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
+    levels(env(VARIABLE).as_deref()).map(drop)
+}
+
 /// Starts the logging of this process. `Err` for levels that cannot be read.
 pub fn start(env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
     let levels = levels(env(VARIABLE).as_deref())?;

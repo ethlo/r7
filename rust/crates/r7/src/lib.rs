@@ -124,7 +124,11 @@ impl Gateway {
         match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
             [] => self.installed(serve),
             [VALIDATE_ONLY] => self.installed(|| {
-                let outcome = check::run(&env, &env);
+                // In the order `serve` finds them
+                if let Err(message) = r7_config::logging::check(&env).and_then(|()| r7_server::tls::trust_named(&env)) {
+                    return failed(&message);
+                }
+                let outcome = check::run_and(&env, &env, |loaded| Runtime::check(&loaded.server, &loaded.snapshot));
                 print!("{}", outcome.out);
                 eprint!("{}", outcome.err);
                 ExitCode::from(u8::try_from(outcome.status).unwrap_or(1))
@@ -133,13 +137,17 @@ impl Gateway {
                 Ok(signal) => ExitCode::from(u8::try_from(128 + signal).unwrap_or(1)),
                 Err(message) => failed(&message),
             },
-            [TAIL, VALIDATE_ONLY] => match r7_config::tailer::check(&env) {
-                Ok(checked) => {
-                    println!("{checked}");
-                    ExitCode::SUCCESS
+            [TAIL, VALIDATE_ONLY] => {
+                let checked = r7_config::logging::check(&env)
+                    .and_then(|()| r7_config::tailer::check(&env).map_err(|e| e.to_string()));
+                match checked {
+                    Ok(checked) => {
+                        println!("{checked}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(message) => failed(&message),
                 }
-                Err(e) => failed(&e.to_string()),
-            },
+            }
             _ => {
                 eprint!("Unknown arguments: {}\n{USAGE}", args.join(" "));
                 ExitCode::from(USAGE_ERROR)

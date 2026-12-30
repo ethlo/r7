@@ -1,0 +1,13 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix: {prefix: /api}
+    filters:
+      - AddRequestHeader: {name: content-length, value: '5'}
+      - SetRequestHeader: {name: Transfer-Encoding, value: chunked}
+      - AddResponseHeader: {name: Transfer-Encoding, value: chunked}
+      - SetResponseHeader: {name: Content-Length, value: '1'}
+      - JwtAuth: {jwks_url: 'https://auth.example.com/keys', issuer: 'https://auth.example.com', audience: api, forward_claims_as_headers: {sub: Content-Length}}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9

@@ -119,6 +119,16 @@ impl Files {
     }
 
     fn validate(&self, v: &mut Validation) {
+        v.not_blank("output_dir", Some(&self.output_dir));
+        // The files go in `output_dir` itself: with a directory in it, none could be opened, and
+        // the tailer would try the same record again for as long as it runs
+        if self.file_prefix.contains(['/', '\0']) {
+            v.invalid_text(
+                "file_prefix",
+                Some(&self.file_prefix),
+                "must be the start of a file name, without '/'; set output_dir for the directory",
+            );
+        }
         if self.max_file_size < MIN_FILE_SIZE {
             let message = format!("must be at least {MIN_FILE_SIZE} bytes, but was {}", self.max_file_size);
             v.field_error("max_file_size", message);
@@ -170,6 +180,8 @@ impl TailerConfig {
         let mut problems = Vec::new();
         let mut v = Validation::new(&mut problems);
         let (warc, json) = (self.warc(), self.json());
+        v.not_blank("journal_dir", Some(self.journal_dir()));
+        v.not_blank("checkpoint_dir", Some(self.checkpoint_dir()));
         positive(&mut v, "poll_interval", self.poll_interval());
         warc.validate(&mut v.nested("warc"));
         json.validate(&mut v.nested("json"));
