@@ -668,9 +668,12 @@ impl JournalSecurity {
 /// when it listens. Whether a name resolves, or an address is this machine's, is not known here.
 fn listen_host(v: &mut Validation<'_>, host: &str, from: &str) {
     let bare = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
-    let address = bare.split_once('%').map_or(bare, |(address, _zone)| address);
+    let (address, zone) = bare
+        .split_once('%')
+        .map_or((bare, None), |(address, zone)| (address, Some(zone)));
+    let address = address.parse::<std::net::Ipv6Addr>().is_ok() && zone.is_none_or(is_interface);
     let named = !host.is_empty() && host.chars().all(|c| c.is_alphanumeric() || "-_.".contains(c));
-    if !named && address.parse::<std::net::Ipv6Addr>().is_err() {
+    if !named && !address {
         v.field_error(
             "host",
             format!(
@@ -678,6 +681,11 @@ fn listen_host(v: &mut Validation<'_>, host: &str, from: &str) {
             ),
         );
     }
+}
+
+/// What Linux takes as an interface's name, or its number.
+fn is_interface(zone: &str) -> bool {
+    (1..=15).contains(&zone.len()) && !zone.contains(|c: char| c.is_whitespace() || c.is_control() || "/:%".contains(c))
 }
 
 fn highest_one_bit(value: i32) -> i32 {
@@ -848,6 +856,10 @@ mod tests {
             " 0.0.0.0",
             "[0.0.0.0]",
             "::1:80:x",
+            "::1%",
+            "::1%bad zone",
+            "::1%a%b",
+            "::1%longer-than-an-interface",
         ] {
             for section in ["server", "management"] {
                 let refused = read(&format!("{section}: {{host: '{host}'}}"), None).expect_err(host);
