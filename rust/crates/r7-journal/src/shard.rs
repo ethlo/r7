@@ -217,15 +217,19 @@ impl Warmer {
             .name(format!("r7-warmer-shard-{shard}"))
             .spawn(move || {
                 loop {
-                    let warmed = provider.create();
-                    let failed = warmed.is_err();
+                    let mut warmed = provider.create();
+                    let started = warmed.as_mut().ok().map(Warmed::until_started);
                     if let Err(unsent) = tx.send(warmed) {
                         if let Ok(w) = unsent.0 {
                             w.discard();
                         }
                         return;
                     }
-                    if failed || stop_rx.try_recv().is_ok() {
+                    let Some(started) = started else { return };
+                    // The next file is there only once this one has a preamble: recovery takes a
+                    // file without one, and with a file after it, for one a power loss emptied
+                    let _ = started.recv();
+                    if stop_rx.try_recv().is_ok() {
                         return;
                     }
                 }
@@ -756,6 +760,27 @@ mod tests {
 
     /// While a disk hangs, an append still returns at once, whatever its size, and it is
     /// `poll_ready` that holds back; what was added is then placed in order.
+    #[test]
+    fn a_segment_file_is_created_only_once_the_one_before_it_has_a_preamble() {
+        let dir = std::env::temp_dir().join(format!("r7-journal-warmer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("created");
+        let files = || {
+            crate::files_ending_in(&dir, crate::format::ACTIVE_EXTENSION)
+                .expect("listed")
+                .len()
+        };
+        let provider = Provider::new(&dir, 0, 1 << 20, false).expect("a provider");
+        let mut warmer = Warmer::start(provider, 0, 0).expect("started");
+        let warmed = warmer.take().expect("warmed");
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(files(), 1);
+        let _segment = Segment::start(warmed, 1 << 20, DEFAULT_BLOCK_SIZE, 0).expect("started");
+        wait_until("the next file", || files() == 2);
+        drop(warmer);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_slow_disk_holds_back_who_asks_and_blocks_nobody() {
         let dir = std::env::temp_dir().join(format!("r7-journal-slow-disk-{}", std::process::id()));
