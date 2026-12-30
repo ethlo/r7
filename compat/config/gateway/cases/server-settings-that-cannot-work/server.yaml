@@ -1,0 +1,7 @@
+management:
+  allowed_hosts: ['r7.example.com:18888', 'https://r7.example.com', '*']
+proxy:
+  max_queue_size: -5
+  max_request_time: 0s
+storage:
+  shard_count: 2048

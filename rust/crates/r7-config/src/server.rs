@@ -11,7 +11,7 @@ use crate::bind::{ConfigDuration, DataSize};
 use crate::cidr::CidrRange;
 use crate::human_units::{format_duration, format_size};
 use crate::problem::{ConfigError, ConfigProblem};
-use crate::validation::{MAX_TIMEOUT, Validation, is_blank};
+use crate::validation::{MAX_TIMEOUT, Validation, is_blank, is_host_name};
 
 pub use crate::load::Environment;
 
@@ -295,6 +295,9 @@ impl ServerCore {
     }
 }
 
+/// Each shard has files of its own open and mapped: thousands take longer to open than a start may.
+const MAX_SHARDS: i32 = 1024;
+
 impl Management {
     /// `R7_MANAGEMENT_HOST`, when set, is the default; an explicit host takes precedence.
     pub fn host(&self, env: Environment) -> String {
@@ -335,6 +338,15 @@ impl Management {
         v.require_positive_int("max_connections", Some(i64::from(self.max_connections())));
         for host in list(&self.allowed_hosts) {
             v.not_blank("allowed_hosts", host.as_deref());
+            if let Some(host) = host.as_deref().map(str::trim).filter(|h| !h.is_empty())
+                && !is_host_name(host)
+            {
+                v.invalid_text(
+                    "allowed_hosts",
+                    Some(host),
+                    "must be a host name or an IP address, without a scheme, port or wildcard: the port is not compared",
+                );
+            }
         }
     }
 }
@@ -369,6 +381,15 @@ impl Proxy {
     fn validate(&self, v: &mut Validation<'_>) {
         if self.max_connections_per_target() < 1 {
             v.field_error("max_connections_per_target", "must be >= 1");
+        }
+        if self.max_queue_size() < 0 {
+            v.field_error("max_queue_size", "must be >= 0");
+        }
+        if self.max_request_time().is_zero() {
+            v.field_error(
+                "max_request_time",
+                "must be longer than 0: every request would be answered 504",
+            );
         }
         v.at_most_max_timeout("max_request_time", Some(self.max_request_time()));
         v.at_most_max_timeout("ttl", Some(self.ttl()));
@@ -490,6 +511,11 @@ impl Storage {
         let shard_count = self.shard_count(2);
         if shard_count < 1 {
             v.field_error("shard_count", "must be >= 1");
+        } else if shard_count > MAX_SHARDS {
+            v.field_error(
+                "shard_count",
+                format!("must be at most {MAX_SHARDS}, but was {shard_count}"),
+            );
         } else if shard_count & (shard_count - 1) != 0 {
             let highest = highest_one_bit(shard_count);
             let next = if highest >= 1 << 30 { highest } else { highest << 1 };

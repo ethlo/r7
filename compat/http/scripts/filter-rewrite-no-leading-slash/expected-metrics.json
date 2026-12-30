@@ -1,0 +1,12 @@
+{
+  "f-rewrite-slash.client_statuses.400" : 1,
+  "f-rewrite-slash.egress.body_bytes" : 35,
+  "f-rewrite-slash.egress.header_bytes" : 90,
+  "f-rewrite-slash.egress.total_bytes" : 125,
+  "f-rewrite-slash.ingress.header_bytes" : 76,
+  "f-rewrite-slash.ingress.total_bytes" : 76,
+  "f-rewrite-slash.total" : 1,
+  "listener.bytes_received" : 76,
+  "listener.bytes_sent" : 125,
+  "listener.request_count" : 1
+}

@@ -1,0 +1,16 @@
+routes:
+  - id: api
+    match:
+      - Path: {path: api}
+      - Path: {path: ''}
+      - Path: {path: '/a?b=c'}
+      - Path: {path: /a%20b}
+      - Path: {path: /a//b}
+      - Path: {path: /a/..}
+      - Path: {path: '/a\b'}
+      - PathPrefix: {prefix: api/}
+      - PathPrefix: {prefix: /a/../b}
+      - PathPrefix: {prefix: //}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9

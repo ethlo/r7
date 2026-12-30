@@ -460,13 +460,13 @@ Lets web pages from other origins call your API:
 ```yaml
 filters:
   - Cors:
-      allowed_origins: "https://app.example.com, https://admin.example.com"
-      allowed_methods: "GET, POST"
-      allowed_headers: "Content-Type, Authorization"
+      allowed_origins: [https://app.example.com, https://admin.example.com]
+      allowed_methods: [GET, POST]
+      allowed_headers: [Content-Type, Authorization]
       allow_credentials: true
 ```
 
-`allowed_origins` can be `*`. Browsers remember the answer for `max_age`, `30m` unless you set it. r7 answers
+`allowed_origins` can be `["*"]`. Otherwise write each origin as the browser sends it, without a `/` at the end. Browsers remember the answer for `max_age`, `30m` unless you set it. r7 answers
 the browser's preflight requests itself, and its rules replace any CORS headers from your service that would
 allow more.
 

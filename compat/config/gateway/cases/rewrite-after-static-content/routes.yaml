@@ -1,0 +1,8 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix: {prefix: /api}
+    filters:
+      - StaticContent: {directories: [/]}
+      - StripPathPrefix: {parts: 1}
+      - RewritePath: {regexp: a, replacement: b}

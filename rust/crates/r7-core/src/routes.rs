@@ -535,7 +535,7 @@ impl UpstreamConfig {
             timeouts.validate(&mut v.nested("timeouts"));
         }
         if let Some(fallback) = &self.fallback {
-            v.nested("fallback").required("route_id", fallback.route_id.as_ref());
+            v.nested("fallback").not_blank("route_id", fallback.route_id.as_deref());
         }
     }
 }
@@ -549,7 +549,8 @@ pub struct TargetAddress {
     pub port: u16,
     /// Whether the scheme is https, in any case.
     pub secure: bool,
-    /// The raw path prepended to every forwarded request target; empty for none or `/`.
+    /// The raw path prepended to every forwarded request target; empty for none or `/`,
+    /// and without a trailing `/`.
     pub base_path: String,
     /// The host, with the port only when the URL names one.
     pub host_header: String,
@@ -574,7 +575,8 @@ impl TargetAddress {
             None if secure => 443,
             None => 80,
         };
-        let base_path = if uri.path == "/" { String::new() } else { uri.path };
+        // The request's path starts with the '/' that would follow it
+        let base_path = uri.path.trim_end_matches('/').to_owned();
         let host_header = if uri.port.is_some() {
             format!("{host}:{port}")
         } else {
