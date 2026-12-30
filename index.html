@@ -990,23 +990,25 @@
 
 
 <h1 class="r7-hero" id="r7-the-gateway-that-remembers-every-request">r7: the gateway that remembers every request</h1>
-<p>r7 routes traffic to your services and records every exchange on local disk, with no network call
-while the client waits. One <code>routes.yaml</code>, checked before it serves a single request.</p>
+<p>r7 is an HTTP gateway that routes traffic to your services and writes every exchange to local disk.
+When someone asks what a client actually sent, you look it up. All of it is set up in one
+<code>routes.yaml</code>.</p>
 <ul>
-<li><strong><a href="journaling/">Every exchange on record.</a></strong> Headers or full bodies, chosen per route, with
-  secrets stored as fingerprints.</li>
-<li><strong><a href="benchmarks/#against-other-gateways">Performance you can measure.</a></strong> Tail latency
-  within 0.3 ms of nginx at 20,000 requests per second, on two cores.</li>
-<li><strong><a href="extensibility/">Extensions in plain Rust.</a></strong> Each stage of a request has its own method,
-  so a filter can only change what is valid at that point, and it compiles into your own image.</li>
-<li><strong><a href="config/">Configuration you can trust.</a></strong> Strictly validated before it serves, and a
-  bad edit is rejected while your routes keep running.</li>
+<li><strong><a href="journaling/">Every exchange on record.</a></strong> You choose per route: the essentials, the
+  headers, or the full bodies too. Secrets are stored as fingerprints.</li>
+<li><strong><a href="benchmarks/#against-other-gateways">Fast, with a short tail.</a></strong> p99 within 0.3 ms of nginx
+  at 20,000 requests per second, on two cores.</li>
+<li><strong><a href="config/">Config errors stop at startup.</a></strong> The message gives the line and what is wrong. A
+  bad edit to a running gateway is rejected, and the old routes keep serving.</li>
+<li><strong><a href="extensibility/">Extensions in plain Rust.</a></strong> A filter is a struct and a method, compiled
+  into your own image and checked like the built-in ones.</li>
 </ul>
 <p><a class="md-button md-button--primary" href="quickstart/">Get started in five minutes</a>
 <a class="md-button" href="editor/">Try the config editor</a></p>
 <hr />
 <h2 id="your-first-gateway">Your first gateway</h2>
-<p>All r7 needs is a <code>routes.yaml</code>:</p>
+<p>This is a complete <code>routes.yaml</code>. It sends <code>/api</code> to a service on port 3000 and records the
+headers in both directions:</p>
 <div class="language-yaml highlight"><span class="filename">routes.yaml</span><pre><span></span><code><span id="True-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">routes</span><span class="p">:</span>
 </span><span id="True-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">api</span>
 </span><span id="True-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">    </span><span class="nt">match</span><span class="p">:</span>
@@ -1021,8 +1023,8 @@ while the client waits. One <code>routes.yaml</code>, checked before it serves a
 </span><span id="True-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="w">      </span><span class="nt">response</span><span class="p">:</span>
 </span><span id="True-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="w">        </span><span class="nt">level</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">HEADERS</span>
 </span></code></pre></div>
-<p>Start it:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="True-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="o">(</span><span class="nb">umask</span><span class="w"> </span><span class="m">077</span><span class="p">;</span><span class="w"> </span><span class="nb">set</span><span class="w"> </span>-C<span class="p">;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"R7_FINGERPRINT_KEY=</span><span class="k">$(</span>openssl<span class="w"> </span>rand<span class="w"> </span>-base64<span class="w"> </span><span class="m">32</span><span class="k">)</span><span class="s2">"</span><span class="w"> </span>&gt;<span class="w"> </span>.env<span class="o">)</span><span class="w">   </span><span class="c1"># once: keep it, and keep it private</span>
+<p>Create a key for the fingerprints, once, and start r7:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="True-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="o">(</span><span class="nb">umask</span><span class="w"> </span><span class="m">077</span><span class="p">;</span><span class="w"> </span><span class="nb">set</span><span class="w"> </span>-C<span class="p">;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"R7_FINGERPRINT_KEY=</span><span class="k">$(</span>openssl<span class="w"> </span>rand<span class="w"> </span>-base64<span class="w"> </span><span class="m">32</span><span class="k">)</span><span class="s2">"</span><span class="w"> </span>&gt;<span class="w"> </span>.env<span class="o">)</span><span class="w">   </span><span class="c1"># keep it, and keep it private</span>
 </span><span id="True-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-p<span class="w"> </span><span class="m">8888</span>:8888<span class="w"> </span>-p<span class="w"> </span><span class="m">127</span>.0.0.1:18888:18888<span class="w"> </span><span class="se">\</span>
 </span><span id="True-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span>--add-host<span class="o">=</span>host.docker.internal:host-gateway<span class="w"> </span><span class="se">\</span>
 </span><span id="True-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">  </span>--env-file<span class="w"> </span>.env<span class="w"> </span><span class="se">\</span>
@@ -1030,20 +1032,19 @@ while the client waits. One <code>routes.yaml</code>, checked before it serves a
 </span><span id="True-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">  </span>-v<span class="w"> </span>r7-journals:/journals<span class="w"> </span><span class="se">\</span>
 </span><span id="True-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">  </span>ghcr.io/ethlo/r7:1.0.0-beta.5
 </span></code></pre></div>
-<p>Requests to <code>http://localhost:8888/api/...</code> now reach your service on port 3000, and every one of
-them is written with its headers to the journal, kept in the <code>r7-journals</code> volume. Open <code>http://localhost:18888</code> to see your routes,
-their upstream health, live response times and any filter that needs attention, such as an open circuit breaker.</p>
-<p>That is the whole setup. When you need to tune ports, limits or journal storage, add a
-<code>server.yaml</code>; until then the defaults are chosen to be safe.</p>
+<p><code>http://localhost:8888/api/...</code> now reaches your service, and every request is written to the
+<code>r7-journals</code> volume. The dashboard on <code>http://localhost:18888</code> shows your routes and their health.</p>
+<p>That's the whole setup. Ports, limits and journal storage have safe defaults. Add a <code>server.yaml</code>
+when you want to change them.</p>
 <p><img alt="The r7 dashboard" src="assets/overview.png" /></p>
 <hr />
 <h2 id="what-r7-does-that-other-gateways-leave-to-you">What r7 does that other gateways leave to you</h2>
 <h3 id="every-request-on-the-record">Every request, on the record</h3>
-<p>Most gateways log a line per request: method, path, status, timing. When a client disputes what
-it sent, or an incident review needs the actual payload, that line is not enough, and getting
-more means a mirror, a tap or a script you maintain. r7 records the exchange itself: just the
-essentials, the headers too, or the full bodies. You choose per route, and a rule raises the
-detail for the exchanges that fail:</p>
+<p>An access log has the method, path, status and timing. That's not enough when a client disputes
+what it sent, or when you need the payload that broke something. The usual answer is a mirror, a tap
+or a script that somebody has to maintain.</p>
+<p>r7 records the exchange itself. You set the level per route, and a rule can raise it for the
+exchanges that fail:</p>
 <div class="language-yaml highlight"><pre><span></span><code><span id="True-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">journal</span><span class="p">:</span>
 </span><span id="True-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">response</span><span class="p">:</span>
 </span><span id="True-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="nt">level</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">METADATA</span>
@@ -1053,85 +1054,50 @@ detail for the exchanges that fail:</p>
 </span><span id="True-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">            </span><span class="nt">include</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">5xx</span><span class="p p-Indicator">]</span>
 </span><span id="True-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">      </span><span class="nt">response</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> level</span><span class="p">:</span><span class="w"> </span><span class="nv">FULL</span><span class="w"> </span><span class="p p-Indicator">}</span><span class="w">   </span><span class="c1"># keep the whole response whenever one fails</span>
 </span></code></pre></div>
-<p>Entries are written to files on local disk; nothing goes over the network while
-the client waits. A tailer, the same binary started as <code>r7 tail</code>, turns them into standard formats: JSON lines that the
-OpenTelemetry Collector, Vector, Fluent Bit or Promtail read as they are, and WARC, the archive
-format pywb and other replay tools read. Secret header and query values stay out by default: a
-value whose name is not on an allow-list is stored as a keyed fingerprint, so you can see that two
-requests carried the same token without anyone reading the token. Bodies are recorded as sent,
-so record them only on routes whose payloads you may keep.</p>
+<p>The record goes to files on local disk, so there is no network call while the client waits. The
+tailer is the same binary, started as <code>r7 tail</code>. It turns the files into JSON lines, which Vector,
+Fluent Bit and the OpenTelemetry Collector read as they are, and into WARC, the format web
+archives use.</p>
+<p>Header and query values are stored as keyed fingerprints unless the name is on the safe list. The
+same token gives the same fingerprint, so you can follow it across requests, but nobody can read
+it. Bodies are recorded as sent, so use <code>FULL</code> where you are allowed to keep the payloads.</p>
 <p><a href="journaling/">How journaling works</a> · <a href="where-r7-fits/">Where r7 fits in your stack</a></p>
 <h3 id="a-config-that-is-checked-before-it-serves">A config that is checked before it serves</h3>
-<p>A typo in a gateway config usually shows up as a silent misroute in production. r7 refuses to
-start instead, and tells you exactly what is wrong:</p>
+<p>A typo in a gateway config often shows up as a request that went to the wrong place. r7 refuses
+to start, and tells you where the typo is:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="True-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>routes.yaml:14:9: routes.api.filters[0].AddResponseHeadr: unknown filter: 'AddResponseHeadr'. Did you mean 'AddResponseHeader'? Available filters are: …
 </span><span id="True-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>routes.yaml: 1 error
 </span></code></pre></div>
-<p>Unknown keys, invalid regular expressions, duplicate route ids, fallback loops and missing
-environment variables are all caught at startup. Every error names its file, line and column and
-the route, filter and option it is in. Edit <code>routes.yaml</code> while r7 runs and it reloads on its own; an edit
-that does not validate is rejected, and the routes you had keep serving traffic. In CI,
-<code>--validate-only</code> runs the same checks and exits <code>1</code> with the same messages, without starting
-anything (<a href="config/#checking-a-configuration-before-it-ships">checking a configuration</a>).</p>
-<p>The <a href="editor/">online config editor</a> checks your routes against the full schema as you type,
-with autocomplete for every filter and predicate.</p>
+<p>It also catches unknown keys, invalid regular expressions, duplicate route ids, fallback loops and
+missing environment variables.</p>
+<p>r7 reloads <code>routes.yaml</code> when you save it. If the new version has an error, it is rejected and the
+routes you had keep serving. In CI, <code>--validate-only</code> runs the same checks and exits <code>1</code> on an
+error (<a href="config/#checking-a-configuration-before-it-ships">checking a configuration</a>). The
+<a href="editor/">config editor</a> checks as you type.</p>
 <h3 id="routing-you-can-read-top-to-bottom">Routing you can read top to bottom</h3>
-<p>Gateways with priority rules make you work out which route wins. In r7, routes are tried in the
-order you wrote them, and the first one that matches wins. There is no hidden precedence between
-prefix and regex matches. Each filter does one job and runs in the order it is listed.</p>
-<p>r7 also refuses requests that the gateway and your service would read differently, such as
-<code>/public/../admin</code> or an encoded slash, so a route that protects a path really does protect it.</p>
+<p>Routes are tried in the order you wrote them, and the first match wins. There are no priorities to
+work out, and no rule about regex against prefix to remember. Each filter does one job, and filters
+run in the order they are listed.</p>
+<p>r7 refuses paths that your service could read differently than the gateway does, such as
+<code>/public/../admin</code> or an encoded slash. That's how people get past a route that is supposed to
+protect something.</p>
 <p><a href="config/">Configuration reference</a></p>
 <h3 id="batteries-included">Batteries included</h3>
-<p>Most routes need no code. r7 ships with 34 filters and 15 predicates, configured in YAML and
-validated at startup like everything else:</p>
+<p>Most routes need no code. r7 has 34 filters and 16 predicates, all configured in YAML:</p>
 <ul>
 <li><strong>Matching:</strong> path, prefix and regex paths, host, method, client address, headers, query
-  parameters and cookies, combined with <code>and</code>, <code>or</code> and <code>not</code>.</li>
+  parameters, cookies, or a random share of the traffic. Combine them with <code>and</code>, <code>or</code> and <code>not</code>.</li>
 <li><strong>Rewriting:</strong> add, set and remove headers, cookies and query parameters; strip a prefix,
   rewrite a path, redirect, add a correlation id.</li>
-<li><strong>Guarding:</strong> required headers, parameters and cookies, JWT and basic auth, CORS and request
-  size limits.</li>
+<li><strong>Guarding:</strong> required headers, parameters and cookies, JWT and basic auth, Basic
+  credentials exchanged for an access token, CORS and request size limits.</li>
 <li><strong>Traffic:</strong> rate limiting, circuit breaking and upstream fallback.</li>
-<li><strong>Answering directly:</strong> a fixed response or static content, without calling an upstream.</li>
+<li><strong>Answering directly:</strong> a fixed response or static files, without an upstream.</li>
 </ul>
 <p><a href="config/#5-predicates">Every filter and predicate</a></p>
 <h3 id="extensions-in-plain-rust">Extensions in plain Rust</h3>
-<p>When the built-in filters are not enough, you write a filter as a Rust crate, and the builder
-image compiles it into a gateway of your own, without a Rust toolchain on your machine. Each stage
-of a request has its own method, and each hands the filter only what it may change at that point:</p>
-<table>
-<thead>
-<tr>
-<th>Stage</th>
-<th>Can read</th>
-<th>Can change</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Client request</td>
-<td>the request as the client sent it</td>
-<td>nothing on the request; it can answer the client itself or cap the body size</td>
-</tr>
-<tr>
-<td>Upstream request</td>
-<td>the client's request</td>
-<td>the request r7 sends upstream: path, query, headers, cookies</td>
-</tr>
-<tr>
-<td>Client response</td>
-<td>the client's request, the upstream request and response</td>
-<td>the status and headers the client gets</td>
-</tr>
-<tr>
-<td>Completed</td>
-<td>the whole exchange, once the response has been sent</td>
-<td>nothing that was sent</td>
-</tr>
-</tbody>
-</table>
-<p>A filter that turns away one token is a settings struct and one method:</p>
+<p>When the built-in filters are not enough, write your own as a Rust crate. This one turns away a
+token:</p>
 <div class="language-rust highlight"><pre><span></span><code><span id="True-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="k">pub</span><span class="w"> </span><span class="k">struct</span><span class="w"> </span><span class="nc">BlockToken</span><span class="p">(</span><span class="n">BlockTokenConfig</span><span class="p">);</span>
 </span><span id="True-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
 </span><span id="True-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="c1">// The settings, read from the route's YAML</span>
@@ -1160,69 +1126,84 @@ of a request has its own method, and each hands the filter only what it may chan
 </span><span id="True-4-26"><a id="__codelineno-4-26" name="__codelineno-4-26" href="#__codelineno-4-26"></a><span class="w">    </span><span class="p">}</span>
 </span><span id="True-4-27"><a id="__codelineno-4-27" name="__codelineno-4-27" href="#__codelineno-4-27"></a><span class="p">}</span>
 </span></code></pre></div>
-<p>One command starts a plug-in with its tests, and two build and test the image:</p>
+<p>The builder image creates the project and compiles it into a gateway of your own. You need Docker,
+not a Rust toolchain:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="True-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--user<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="s2">:</span><span class="k">$(</span>id<span class="w"> </span>-g<span class="k">)</span><span class="s2">"</span><span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/plugins"</span><span class="w"> </span>ghcr.io/ethlo/r7-builder:1.0.0-beta.5<span class="w"> </span>r7-build<span class="w"> </span>new<span class="w"> </span>tenant-gate
-</span><span id="True-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>docker<span class="w"> </span>build<span class="w"> </span>--target<span class="w"> </span><span class="nb">test</span><span class="w"> </span>--output<span class="w"> </span><span class="nv">type</span><span class="o">=</span>cacheonly<span class="w"> </span>.
-</span><span id="True-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span>my-r7<span class="w"> </span>.
+</span><span id="True-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span>my-r7<span class="w"> </span>.
 </span></code></pre></div>
-<p>The compiler enforces the stages: no filter can change the request as the client sent it, so the
-journal's record of it is what arrived. A missing or unknown setting, or an <code>Err</code> from <code>new</code>, is
-reported at startup with its line in <code>routes.yaml</code>, like a mistake in a built-in filter. Tests
-run the real gateway in the test's process and send it requests, and every type is in the
-<a href="https://r7.ethlo.com/rust/api/r7/">API reference</a>.</p>
+<p>Each stage of a request has its own method, and the method only gets what may change at that point.
+No filter can change the request as the client sent it, because that would not compile. So the journal
+has what actually arrived.</p>
+<p>A mistake in your filter's settings is reported at startup with its line in <code>routes.yaml</code>, like
+any other. The tests run your filter in a real gateway.</p>
 <p><a href="extensibility/">Write a filter or predicate</a></p>
 <hr />
 <h2 id="fast-with-the-record-on">Fast, with the record on</h2>
-<p>On two gateway cores at 20,000 req/s, an API GET has a p99 of 2.5 ms without the journal and
-2.6 ms with it recording every exchange, next to 2.4 ms for nginx as a reverse proxy on the same
-cores. It starts in about 50 ms and holds under 60 MB of memory at full load. Every result file is
-published, and <code>sudo benchmark/bench.sh</code> repeats the run on your own hardware.</p>
+<p>p99 for an API GET at 20,000 req/s, on the same two cores:</p>
+<table>
+<thead>
+<tr>
+<th>Gateway</th>
+<th>p99</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>nginx as a reverse proxy</td>
+<td>2.4 ms</td>
+</tr>
+<tr>
+<td>r7, journal off</td>
+<td>2.5 ms</td>
+</tr>
+<tr>
+<td>r7, recording every exchange</td>
+<td>2.6 ms</td>
+</tr>
+</tbody>
+</table>
+<p>r7 starts in about 50 ms and holds under 60 MB of memory at full load. All the result files are
+published. Run <code>sudo benchmark/bench.sh</code> to repeat it on your own hardware.</p>
 <p><a href="benchmarks/">Benchmarks and method</a></p>
 <hr />
 <h2 id="choose-r7-when">Choose r7 when</h2>
 <ul>
-<li>You have to show what was sent and returned: disputes with API clients, audits, incident
-  reviews, record-keeping rules.</li>
-<li>You want that record from the gateway itself, not from a mirror, a tap or a script you
-  maintain.</li>
-<li>Your team should be able to tell what the gateway does from one file, read top to bottom.</li>
-<li>You want to extend the gateway in a compiled language, with the same checks as the built-in
-  filters, instead of a scripting runtime.</li>
+<li>You have to show what was sent and returned: a dispute with an API client, an audit, an incident.</li>
+<li>You want that record from the gateway, not from a mirror or a script you maintain.</li>
+<li>Anyone on the team should be able to read one file and tell what the gateway does.</li>
+<li>You want to extend it in a compiled language, not in a scripting runtime.</li>
 </ul>
 <h2 id="use-something-else-when">Use something else when</h2>
 <ul>
-<li><strong>You want TLS and certificates handled by the gateway.</strong> r7 does not terminate TLS. Put
-  Caddy, nginx or your cloud load balancer in front; r7 runs behind it.</li>
-<li><strong>You want to script the gateway, or pick from a plugin marketplace.</strong> Envoy, Kong and nginx
-  with Lua do that. r7 has no embedded scripting language; custom behaviour is a Rust filter, compiled in.</li>
-<li><strong>You need HTTP/2 or HTTP/3 to the gateway, or mTLS towards your upstreams.</strong> r7 speaks
-  HTTP/1.1 on both sides, which the proxy in front of it translates, and has no client
-  certificates. The full list is in
-  <a href="https://github.com/ethlo/r7/blob/main/design/limitations.md">Known limitations</a>.</li>
+<li><strong>You want the gateway to handle TLS and certificates.</strong> r7 does not terminate TLS. Put Caddy,
+  nginx or your cloud load balancer in front of it.</li>
+<li><strong>You want scripting or a plugin marketplace.</strong> Use Envoy, Kong or nginx with Lua. In r7, custom
+  behaviour is a Rust filter that you compile in.</li>
+<li><strong>You need HTTP/2 or HTTP/3 all the way to the gateway, or mTLS to your upstreams.</strong> r7 speaks
+  HTTP/1.1 on both sides and has no client certificates. The proxy in front can speak HTTP/2 and
+  HTTP/3 to your clients.</li>
 </ul>
+<p>The full list is in <a href="https://github.com/ethlo/r7/blob/main/design/limitations.md">Known limitations</a>.</p>
 <hr />
 <h2 id="under-the-hood">Under the hood</h2>
-<p>r7 is built for high throughput and a low, steady tail together; none of the choices below
-trades one for the other.</p>
 <pre class="mermaid"><code>graph LR
     Client[Clients] --&gt; R7[r7 gateway]
     R7 --&gt;|routes + filters| Up[Your services]
-    R7 --&gt;|memory-mapped write| Journal[(Journal on disk)]
+    R7 --&gt;|local file write| Journal[(Journal on disk)]
     Journal --&gt; Tailers[Tailer&lt;br/&gt;JSON + WARC]
     Tailers --&gt; Store[ClickHouse / S3 / Elasticsearch]
     R7 --&gt; Dash[Live dashboard]</code></pre>
 <ul>
-<li><strong>Runtime:</strong> one native binary in a distroless image, written in Rust on hyper and tokio. It
-  runs one worker thread per core, each with its own listening socket and event loop; a
-  connection stays on the worker that accepted it, and its requests run there start to finish,
-  the upstream call included.</li>
-<li><strong>Streaming:</strong> request and response bodies are streamed through, not buffered or modified, which
-  keeps memory use predictable under load.</li>
-<li><strong>Journal:</strong> an append-only binary format (r7f) in segment files on local disk. It is crash-consistent at segment level: after an abrupt kill, a partially written entry
-  at the tail is discarded on recovery and every complete entry is kept.</li>
-<li><strong>One program:</strong> the gateway, the tailer (<code>r7 tail</code>) and journal retention are the same binary,
-  so one image and one version cover all of them.</li>
-<li><strong>Extensibility:</strong> plug-ins are crates compiled into the binary; nothing is loaded at run time.</li>
+<li><strong>Runtime:</strong> one native binary in a distroless image, written in Rust on hyper and tokio. There is
+  one worker thread per core, and a connection stays on the worker that accepted it. Its
+  requests run there start to finish, the upstream call included.</li>
+<li><strong>Streaming:</strong> bodies are streamed through and never buffered whole, so a large upload does not
+  cost you a lot of memory.</li>
+<li><strong>Journal:</strong> append-only segment files in a binary format, r7f. If r7 is killed halfway through an
+  entry, recovery drops that entry and keeps the ones written before it.</li>
+<li><strong>One program:</strong> the gateway, the tailer and journal retention are the same binary, so there is one
+  image and one version to keep track of.</li>
+<li><strong>Plug-ins:</strong> crates compiled into the binary. Nothing is loaded at run time.</li>
 </ul>
 <p><a href="performance_tuning/">Performance tuning</a> · <a href="licensing/">Licensing</a></p>
 
