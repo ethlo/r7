@@ -1,8 +1,7 @@
-//! What the journal writes in place of a value it may not keep: a keyed fingerprint, as the
-//! Java gateway's `Fingerprint`, `RedactingQuery` and `QueryParameterNameSet` write it.
+//! What the journal writes in place of a value it may not keep: a keyed fingerprint.
 //!
-//! The journal is the contract here, so this follows Java to the byte, decoding quirks
-//! included: the same value must fingerprint the same whichever gateway journaled it.
+//! The journal is the contract here: the same value must fingerprint the same in every version of r7,
+//! so the bytes that are keyed do not change.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -33,8 +32,7 @@ impl fmt::Debug for Fingerprint {
 }
 
 impl Fingerprint {
-    /// The key's UTF-8 bytes key the HMAC, as Java's `key.getBytes(UTF_8)`. Its length is
-    /// checked where the configuration is.
+    /// The key's UTF-8 bytes key the HMAC. Its length is checked where the configuration is.
     pub fn new(key: &str) -> Fingerprint {
         Fingerprint {
             key: hmac::Key::new(hmac::HMAC_SHA256, key.as_bytes()),

@@ -1,6 +1,6 @@
 //! The management port: the dashboard, the status JSON it reads, `/metrics`, `/health` and
 //! `/ready`. It only reads, and answers from a report rendered every two seconds, so asking
-//! costs nothing however often (Java's `ManagementEndpoint`).
+//! costs nothing however often.
 
 use std::collections::HashSet;
 use std::net::Ipv4Addr;

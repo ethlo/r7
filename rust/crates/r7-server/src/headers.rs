@@ -306,7 +306,7 @@ impl Headers {
     }
 
     /// Replaces every value of `name`: the first entry keeps its slot and its name as first
-    /// written, later ones go; a new name goes last (`ArrayBackedPairStorage.putInternal`).
+    /// written, later ones go; a new name goes last.
     pub fn set(&mut self, name: &str, value: impl Into<String>) {
         self.set_entry(name, || Name::of(name), Value::text(value.into()));
     }

@@ -1,5 +1,5 @@
-//! YAML text to a tree, as the Java loader reads it before binding: Jackson's YAML parser over
-//! snakeyaml-engine, with YAML 1.2's JSON schema for untagged plain scalars.
+//! YAML text to a tree, before it is bound to settings: YAML 1.2 with the JSON schema for untagged
+//! plain scalars.
 //!
 //! `compat/vectors/yaml-trees.json` is the contract: for each text, the tree with every node's
 //! type, where each value and key was written, or the position at which the text is refused.
@@ -10,8 +10,7 @@ use saphyr_parser::{Event, Marker, Parser, ScalarStyle, Tag};
 
 use crate::problem::{ConfigProblem, Position};
 
-/// A node as Jackson's tree model holds it. The number variants follow Jackson's choice of node:
-/// an integer that fits an `int` is `Int`, one that fits a `long` is `Long`, any other `BigInt`.
+/// An integer that fits 32 bits is `Int`, one that fits 64 bits is `Long`, any other `BigInt`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Node {
     Null,
@@ -20,8 +19,8 @@ pub enum Node {
     Long(i64),
     /// The decimal digits, with a leading `-` when negative.
     BigInt(String),
-    /// Text, and a float of the JSON schema as it was written (`1.10`, `1e3`, `.inf`): Java keeps
-    /// a float as text, since no setting is a float that text would not serve.
+    /// Text, and a float of the JSON schema as it was written (`1.10`, `1e3`, `.inf`), since no setting
+    /// is a float that text would not serve.
     Str(String),
     /// In the order the keys were first written. A key written twice keeps its first place and
     /// takes its last value.
@@ -62,9 +61,8 @@ impl Document {
     }
 }
 
-/// Java's `ConfigurationManager.decode`: a config file's bytes as strict UTF-8, a malformed file
-/// refused as a problem in it (`<file>: is not valid UTF-8`) rather than read with replacement
-/// characters.
+/// A config file's bytes as strict UTF-8, a malformed file refused as a problem in it
+/// (`<file>: is not valid UTF-8`) rather than read with replacement characters.
 pub fn decode(file: &std::path::Path, bytes: Vec<u8>) -> Result<String, crate::ConfigError> {
     String::from_utf8(bytes).map_err(|_| {
         crate::ConfigError::new(vec![ConfigProblem::new(None, "is not valid UTF-8")]).in_file(file, |_| None)
@@ -281,8 +279,8 @@ fn escape(key: &str) -> String {
     key.replace('~', "~0").replace('/', "~1")
 }
 
-/// A scalar as Jackson's YAML parser types it. The caller has refused every tag but `!!str`
-/// and the non-specific `!`, both of which make the value text.
+/// The caller has refused every tag but `!!str` and the non-specific `!`, both of which make the
+/// value text.
 fn scalar(value: &str, style: ScalarStyle, tag: Option<&Tag>) -> Node {
     if tag.is_none() && style == ScalarStyle::Plain {
         implicit(value)
@@ -291,8 +289,7 @@ fn scalar(value: &str, style: ScalarStyle, tag: Option<&Tag>) -> Node {
     }
 }
 
-/// YAML 1.2's JSON schema, as snakeyaml-engine's `JsonScalarResolver` applies it to an untagged
-/// plain scalar.
+/// An untagged plain scalar by YAML 1.2's JSON schema.
 fn implicit(value: &str) -> Node {
     match value {
         "" | "null" => Node::Null,

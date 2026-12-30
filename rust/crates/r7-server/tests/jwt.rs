@@ -1,5 +1,5 @@
-//! JwtAuth against keys generated here: the cases Java's `JwtAuthFactoryTest` covers, and the
-//! key cache's rules. No token or key is kept in the repository.
+//! JwtAuth against keys generated here, and the key cache's rules. No token or key is kept in the
+//! repository.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -198,7 +198,7 @@ async fn refused_tokens() {
     let mut no_subject = claims();
     no_subject.as_object_mut().unwrap().remove("sub");
     assert_invalid(&token(no_subject)).await;
-    // The names alone pass nimbus's check; Java refuses these since #358
+    // The names are there, and say nothing
     let mut null_expiry = claims();
     null_expiry["exp"] = json!(null);
     assert_invalid(&token(null_expiry)).await;

@@ -1,4 +1,4 @@
-//! `compat/config/gateway`: every case's routes.yaml refused with Java's lines, or built.
+//! `compat/config/gateway`: every case's routes.yaml refused with the expected lines, or built.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -67,7 +67,7 @@ fn lines(error: &ConfigError, case_dir: &str) -> Vec<String> {
 }
 
 #[test]
-fn routes_yaml_as_java_builds_it() {
+fn routes_yaml_is_built_or_refused_as_expected() {
     let base = environment();
     let mut failures = Vec::new();
     let mut checked = 0;

@@ -1,7 +1,5 @@
 //! One request through the gateway: the limits, the guards, routing, the filters and the relay to
-//! the upstream, in the order and with the answers of Java's `BlockingGateway`,
-//! `GatewayPipeline`, `BlockingServerExchange` and `UpstreamRelay`. hyper reads and writes the
-//! HTTP/1.1 on both sides.
+//! the upstream. hyper reads and writes the HTTP/1.1 on both sides.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -41,7 +39,6 @@ use r7_core::predicates::UnroutedReason;
 const NOSNIFF: &str = "nosniff";
 const X_CONTENT_TYPE_OPTIONS: &str = "X-Content-Type-Options";
 
-/// `ErrorMessages`.
 const RESPONSE_UNRECORDED: &str = "Internal Server Error: the response cannot be recorded";
 const JOURNAL_UNAVAILABLE: &str = "Service Unavailable: the request cannot be recorded";
 /// The body was refused by the journal: r7's failure, not the upstream's.
@@ -63,7 +60,7 @@ pub mod extension;
 
 use extension::{ClientRequest, ClientResponse, Kept, UpstreamRequest};
 
-/// A filter's answer in place of the upstream's (`ShortCircuitGatewayResponse`).
+/// A filter's answer in place of the upstream's.
 struct ShortCircuit {
     status: u16,
     /// Set on the client response, in order, before the response filters run.
@@ -106,8 +103,7 @@ pub struct Exchange {
     body: Option<Incoming>,
     /// Whether the request frames a body: chunked, or a length above zero.
     has_body: bool,
-    /// The client's side of a switch, when r7's WebSocket upgrader takes the request
-    /// (`Http1Connection.handle`).
+    /// The client's side of a switch, when r7's WebSocket upgrader takes the request.
     upgrade: Option<(OnUpgrade, Option<crate::server::ConnectionSlot>)>,
     peer: SocketAddr,
     /// The peer's address as `X-Forwarded-For` names it
@@ -235,7 +231,6 @@ impl Exchange {
             let Some(name) = (if more { current.clone() } else { current.take() }) else {
                 continue;
             };
-            // One character per byte, as Java reads it
             size += name.as_str().len() as u64 + 2 + value.len() as u64 + 2;
             headers.add_wire(name, value);
         }
@@ -323,9 +318,8 @@ impl Exchange {
         }
     }
 
-    /// `BlockingServerExchange.commit`: the response filters run once, in reverse, then the
-    /// journal's response rules. False when the exchange is to be journaled and cannot be: the
-    /// client must not get this response.
+    /// The response filters run once, in reverse, then the journal's response rules. False when the
+    /// exchange is to be journaled and cannot be: the client must not get this response.
     fn commit(&mut self) -> bool {
         let Some(route) = self.response_route.clone() else {
             return true;
@@ -499,9 +493,9 @@ impl Exchange {
         response
     }
 
-    /// `GatewayPipeline.replaceUnrecordedResponse`: r7's own 500 where a response stood that cannot
-    /// be journaled. Nothing of that response goes out, but an upstream's is still read to its end,
-    /// so that a circuit breaker judges the upstream by what the upstream did.
+    /// r7's own 500 where a response stood that cannot be journaled. Nothing of that response goes out,
+    /// but an upstream's is still read to its end, so that a circuit breaker judges the upstream by what
+    /// the upstream did.
     fn replace_unrecorded(&mut self, body: RtBody) -> RtBody {
         self.recording = None;
         let head = self.method.as_str().eq_ignore_ascii_case("HEAD");
@@ -591,15 +585,15 @@ impl Exchange {
         self.response.set(X_CONTENT_TYPE_OPTIONS, NOSNIFF);
     }
 
-    /// `sendOwnResponse`.
+    /// r7's own answer, past the filters.
     fn send_own(&mut self, status: u16, body: &str) -> Response<RtBody> {
         self.status = status;
         self.set_text_plain();
         self.finish(body::full(body.as_bytes().to_vec()))
     }
 
-    /// `GatewayPipeline.answerFault`: r7's own 500 after an unexpected failure, completed like any
-    /// other answer. No response filter runs, which could make it look like a success.
+    /// r7's own 500 after an unexpected failure, completed like any other answer. No response filter runs,
+    /// which could make it look like a success.
     fn fault(&mut self, route: &Arc<Route>) -> Response<RtBody> {
         self.faulted = true;
         self.response_route = Some(route.clone());
@@ -665,9 +659,9 @@ impl Exchange {
         }
     }
 
-    /// `GatewayPipeline.open`: what a request needs before its filters run: its id, the
-    /// client's headers as filters and the journal see them, the live ones sanitised, and its
-    /// journal opened. The answer when it must be journaled and cannot be.
+    /// What a request needs before its filters run: its id, the client's headers as filters and the
+    /// journal see them, the live ones sanitised, and its journal opened. The answer when it must be
+    /// journaled and cannot be.
     async fn open(
         &mut self,
         rt: &Runtime,
@@ -861,7 +855,6 @@ fn target_ok(part: &str) -> bool {
     part.is_ascii() && escapes_ok(part)
 }
 
-/// `BlockingGateway.handle`.
 /// `slot` is the connection's place, for a request that may switch to a WebSocket tunnel: the
 /// tunnel keeps it once hyper lets go of the connection.
 pub async fn handle(
@@ -941,8 +934,8 @@ fn refused_transfer_encoding(headers: &Headers) -> Option<u16> {
 }
 
 /// An exchange that is cut off without an answer, its client gone or the gateway stopping: what
-/// was asked is on record all the same, with the status Java's interrupted relay would have
-/// answered, and the filters that wait for its end are told.
+/// was asked is on record all the same, with the status it would have been answered, and the filters
+/// that wait for its end are told.
 impl Drop for Exchange {
     fn drop(&mut self) {
         self.record_request();
@@ -991,7 +984,6 @@ fn client_address(rt: &Runtime, ex: &Exchange) -> RemoteInfo {
     remote
 }
 
-/// `GatewayPipeline.handle`.
 async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
     if let Some(status) = refused_transfer_encoding(&ex.headers) {
         ex.close_after = true;
@@ -1050,7 +1042,7 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
                 if let Some(recording) = &mut ex.recording {
                     recording.attributes.set(FALLBACK_KEY, fallback.id.as_str());
                 }
-                // Told to the started filters that judge upstream health (`onFallback`)
+                // Told to the started filters that judge upstream health
                 for filter in fallback.client_request.iter().take(fallback.started_client_request) {
                     if matches!(filter.as_ref(), RtFilter::CircuitBreaker(_)) {
                         ex.mark(filter).fell_back = true;
@@ -1063,8 +1055,8 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
     }
 }
 
-/// `GatewayPipeline.refuseBeforeRouting`: with an `unrouted` section, answered and journaled
-/// as a route's refusal is; otherwise answered directly, leaving no entry.
+/// With an `unrouted` section, answered and journaled as a route's refusal is; otherwise answered
+/// directly, leaving no entry.
 async fn refuse_unrouted(
     rt: &Runtime,
     ex: &mut Exchange,
@@ -1309,7 +1301,7 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> Opti
     None
 }
 
-/// `GatewayPipeline.shortCircuit`: `filter` is the one that answered, none when r7 did.
+/// `filter` is the one that answered, none when r7 did.
 fn short_circuit(ex: &mut Exchange, route: &Arc<Route>, filter: Option<&'static str>) -> Response<RtBody> {
     if let Some(recording) = &mut ex.recording {
         recording.short_circuit = filter;
@@ -1326,7 +1318,7 @@ fn short_circuit(ex: &mut Exchange, route: &Arc<Route>, filter: Option<&'static 
     ex.finish(body::full(content))
 }
 
-/// `refuseRegexBudget`: a deliberate refusal, answered as a short-circuit.
+/// A deliberate refusal, answered as a short-circuit.
 fn refuse_regex_budget(ex: &mut Exchange) {
     say_over_budget(format_args!("Request {} refused", ex.request_id));
     ex.short = Some(ShortCircuit::text(500, REGEX_BUDGET_EXCEEDED.as_bytes()));
@@ -1352,7 +1344,7 @@ fn required(ex: &Exchange, name: &str, check: &Required) -> Result<bool, OverBud
     })
 }
 
-/// `CorsFactory.GF.onClientRequest`: a preflight is answered here.
+/// A preflight is answered here.
 fn cors_preflight(ex: &mut Exchange, cors: &filters::Cors) {
     if ex.method.as_str() != "OPTIONS" {
         return;
@@ -1385,7 +1377,6 @@ fn cors_preflight(ex: &mut Exchange, cors: &filters::Cors) {
     });
 }
 
-/// `CorsFactory.GF.onClientResponse`.
 fn cors_response(client: &Headers, response: &mut Headers, cors: &filters::Cors) {
     if !cors.any_origin && !response.all("Vary").any(names_origin_or_any) {
         response.add("Vary", "Origin");
@@ -1407,7 +1398,7 @@ fn cors_response(client: &Headers, response: &mut Headers, cors: &filters::Cors)
     }
 }
 
-/// `CorsFactory.namesOriginOrAny`: a `Vary` line that lists `*` or `Origin`.
+/// A `Vary` line that lists `*` or `Origin`.
 fn names_origin_or_any(line: &str) -> bool {
     line.split(',')
         .map(|token| token.trim_matches([' ', '\t']))
@@ -1420,7 +1411,7 @@ enum Rewrite {
     MissingValue,
 }
 
-/// `RewritePathFactory.GF.onUpstreamRequest`: the decoded path to send, after the query it sets.
+/// The decoded path to send, after the query it sets.
 fn rewrite_path(
     ex: &mut Exchange,
     regexp: &filters::Search,
@@ -1460,8 +1451,8 @@ fn rewrite_path(
     Ok(Rewrite::Path(out))
 }
 
-/// `RewritePathFactory.GF.rewriteWithQuery`: the template's query replaces the parameters it
-/// names; what follows the match goes into its last value.
+/// The template's query replaces the parameters it names; what follows the match goes into its last
+/// value.
 fn rewrite_with_query(ex: &mut Exchange, found: &filters::Found<'_>, parts: &[Part], path: &str) -> Rewrite {
     let whole = found.get(0).map_or(0..0, |m| m.range());
     let mut new_path = path[..whole.start].to_owned();
@@ -1555,7 +1546,6 @@ impl QueryBuilder {
     }
 }
 
-/// `TemplateRedirectFactory.GF.onClientRequest`.
 fn template_redirect(
     ex: &mut Exchange,
     source: Option<&filters::Search>,
@@ -1750,8 +1740,8 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
     })
 }
 
-/// `StaticContent` short-circuits with 200, and the server answers from the files
-/// (`serveStatic`): its own status and headers are what the response filters then see.
+/// `StaticContent` short-circuits with 200, and the server answers from the files: its own status and
+/// headers are what the response filters then see.
 async fn serve_static(
     ex: &mut Exchange,
     route: &Arc<Route>,
@@ -1807,7 +1797,6 @@ async fn serve_static(
 
 type Failed = (u16, &'static str);
 
-/// `UpstreamRelay.relay`.
 async fn relay(ex: &mut Exchange, upstream: &Upstream) -> Result<Response<RtBody>, Failed> {
     ex.proxy_started = Some(Instant::now());
     let Some(mut target) = upstream.pick() else {
@@ -2076,7 +2065,7 @@ async fn exchange_with(
     let mut response = ex.finish(upstream_body.boxed());
     if ex.method.as_str().eq_ignore_ascii_case("HEAD") || matches!(ex.status, 100..=199 | 204 | 304) {
         // A response filter made it bodiless: the client gets no body, but the upstream's is read
-        // to its end before the answer goes, as Java does, so the exchange is judged on it (and
+        // to its end before the answer goes, so the exchange is judged on it (and
         // the connection can be used again) before the client's next request
         let suppressed = std::mem::replace(response.body_mut(), body::empty());
         crate::completion::drain(suppressed).await;
@@ -2085,8 +2074,8 @@ async fn exchange_with(
 }
 
 /// The wait for the response head: until `deadline` (`max_request_time`), and no longer than
-/// `read_timeout` once the request has gone out whole, as Java's read of the head is bounded.
-/// While the client's body is still being sent upstream, the read timeout does not run.
+/// `read_timeout` once the request has gone out whole. While the client's body is still being sent
+/// upstream, the read timeout does not run.
 async fn await_head<F: std::future::Future>(
     exchange: F,
     outcome: &ClientOutcome,
@@ -2114,8 +2103,7 @@ async fn await_head<F: std::future::Future>(
     }
 }
 
-/// `UpstreamRelay.switchProtocols`: the 101 relayed, then bytes copied both ways until either
-/// side ends.
+/// The 101 relayed, then bytes copied both ways until either side ends.
 fn switch_protocols(
     ex: &mut Exchange,
     mut response: Response<Incoming>,
@@ -2176,7 +2164,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn paths_encode_as_java_encodes_them() {
+    fn paths_are_encoded_for_the_upstream() {
         assert_eq!(encode_path("/users?admin=true#frag"), "/users%3Fadmin=true%23frag");
         assert_eq!(encode_path("/100%.txt"), "/100%25.txt");
         assert_eq!(encode_path("/a\"<>\\^`{|}"), "/a%22%3C%3E%5C%5E%60%7B%7C%7D");

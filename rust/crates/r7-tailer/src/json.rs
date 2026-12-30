@@ -1,5 +1,6 @@
-//! One JSON line per exchange (`docs/journaling_reference.md`, "The JSON line"), byte for byte as the Java tailer writes it.
+//! One JSON line per exchange (`docs/journaling_reference.md`, "The JSON line").
 
+use std::cmp::Ordering;
 use std::io::{self, Write};
 
 use r7_journal::events::{Checksum, Level};
@@ -170,9 +171,9 @@ pub fn write_line(
         };
         if attributes.iter().any(|(name, _)| told(name)) {
             let others: Headers = attributes.iter().filter(|(name, _)| !told(name)).collect();
-            line.headers("attributes", Some(&others));
+            line.attributes(&others);
         } else {
-            line.headers("attributes", Some(attributes));
+            line.attributes(attributes);
         }
     }
     if let Some(warc) = warc {
@@ -289,8 +290,19 @@ impl Object<'_> {
         self.bytes("reason", parts.next().filter(|reason| !reason.is_empty()));
     }
 
-    /// Each name once, where it first came, with all of its values. Left out when there are none.
+    /// A header is one header however its name is spelled: an upstream's `vary` and a filter's `Vary`.
     fn headers(&mut self, name: &str, headers: Option<&Headers>) {
+        self.grouped(name, headers, |a, b| {
+            (a.iter().map(u8::to_ascii_lowercase)).cmp(b.iter().map(u8::to_ascii_lowercase))
+        });
+    }
+
+    fn attributes(&mut self, attributes: &Headers) {
+        self.grouped("attributes", Some(attributes), Ord::cmp);
+    }
+
+    /// Each name once, where it first came, with all of its values. Left out when there are none.
+    fn grouped(&mut self, name: &str, headers: Option<&Headers>, compare: impl Fn(&[u8], &[u8]) -> Ordering) {
         let Some(headers) = headers.filter(|h| !h.is_empty()) else {
             return;
         };
@@ -298,8 +310,10 @@ impl Object<'_> {
         // values of a name in order.
         let name_at = |&index: &usize| headers.at(index).0;
         let mut sorted: Vec<usize> = (0..headers.len()).collect();
-        sorted.sort_by_key(name_at);
-        let mut fields: Vec<&[usize]> = sorted.chunk_by(|a, b| name_at(a) == name_at(b)).collect();
+        sorted.sort_by(|a, b| compare(name_at(a), name_at(b)));
+        let mut fields: Vec<&[usize]> = sorted
+            .chunk_by(|a, b| compare(name_at(a), name_at(b)).is_eq())
+            .collect();
         fields.sort_unstable_by_key(|field| field[0]);
 
         self.name(name);
@@ -456,7 +470,7 @@ mod tests {
     }
 
     #[test]
-    fn strings_are_escaped_as_jackson_escapes_them() {
+    fn strings_are_escaped() {
         assert_eq!(quoted(b"a\"b\\c/\x08\x09\x0a\x0c\x0d"), r#""a\"b\\c/\b\t\n\f\r""#);
         assert_eq!(quoted(b"\x00\x1f\x7f"), "\"\\u0000\\u001F\u{7f}\"");
         assert_eq!(quoted("caf\u{e9} \u{20ac}".as_bytes()), "\"caf\u{e9} \u{20ac}\"");
@@ -482,6 +496,23 @@ mod tests {
             .duration("d", nanos);
             assert_eq!(String::from_utf8_lossy(&out), format!("\"d\":{text}"));
         }
+    }
+
+    #[test]
+    fn a_header_has_one_key_however_it_is_spelled_and_an_attribute_has_not() {
+        let mut fields = Headers::default();
+        for (name, value) in [("vary", "Accept"), ("etag", "x"), ("Vary", "Origin")] {
+            fields.push(name.as_bytes(), value.as_bytes());
+        }
+        let mut out = Vec::new();
+        let mut object = Object::open(&mut out);
+        object.headers("headers", Some(&fields));
+        object.attributes(&fields);
+        object.close();
+        assert_eq!(
+            String::from_utf8(out).expect("UTF-8"),
+            r#"{"headers":{"vary":["Accept","Origin"],"etag":["x"]},"attributes":{"vary":["Accept"],"etag":["x"],"Vary":["Origin"]}}"#
+        );
     }
 
     #[test]

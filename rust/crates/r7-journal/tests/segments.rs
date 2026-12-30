@@ -1,5 +1,5 @@
-//! The writer, the reader and recovery against each other and against the golden journals the
-//! Java writer made (`compat/journal`).
+//! The writer, the reader and recovery against each other and against the golden journals in
+//! `compat/journal`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -192,7 +192,7 @@ fn an_emptied_directory_does_not_give_its_numbers_out_again() {
 }
 
 #[test]
-fn the_files_beside_the_segments_are_the_java_writers() {
+fn the_files_beside_the_segments_keep_their_format() {
     let dir = temp_dir("bookkeeping");
     written(&dir, 1, 256 * 1024);
     let seq = fs::read_to_string(dir.join("shard-3.seq")).expect("sequence marker");
@@ -258,10 +258,9 @@ fn an_entry_no_segment_can_hold_is_refused_and_the_shard_carries_on() {
     }
 }
 
-/// The golden journals of `compat/journal` read as the Java tailer read them: every entry, in
-/// order, and the damage it reported where it reported it.
+/// Every entry of the golden journals, in order, and the damage where it is.
 #[test]
-fn the_golden_journals_read_as_the_java_reader_read_them() {
+fn the_golden_journals_read_as_expected() {
     for case in ["codec0", "codec2"] {
         let mut count = 0;
         for path in r7_journal::sealed_segments(&corpus(case)).expect("listed") {
@@ -309,10 +308,9 @@ fn the_golden_journals_read_as_the_java_reader_read_them() {
     );
 }
 
-/// The damage the Java tailer reported in the golden journals, as the seal record and the end
-/// of the data show it.
+/// The damage in the golden journals, as the seal record and the end of the data show it.
 #[test]
-fn a_sealed_segment_reports_damage_at_its_end_and_against_its_seal_as_the_java_reader_did() {
+fn a_sealed_segment_reports_damage_at_its_end_and_against_its_seal() {
     let first = |case: &str| r7_journal::sealed_segments(&corpus(case)).expect("listed").remove(0);
     let truncated = r7_journal::read_segment(&first("damaged-truncated"))
         .expect("readable")

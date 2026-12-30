@@ -181,7 +181,7 @@ fn address(stored: Option<Vector<'_, u8>>) -> Result<Option<IpAddr>, String> {
     match bytes.len() {
         0 => Ok(None),
         4 => Ok(<[u8; 4]>::try_from(bytes).ok().map(IpAddr::from)),
-        // An IPv4-mapped address is the IPv4 one, as in Java
+        // An IPv4-mapped address is the IPv4 one
         16 => Ok(<[u8; 16]>::try_from(bytes)
             .ok()
             .map(|octets| IpAddr::from(octets).to_canonical())),

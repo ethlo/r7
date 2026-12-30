@@ -723,7 +723,6 @@ fn a_request_cut_off_while_the_journal_holds_it_back_is_on_record() {
     assert_eq!(asked.load(Ordering::SeqCst), 0);
 }
 
-/// As Java's `JournalStoppedTest`.
 #[test]
 fn a_stopped_journal_refuses_what_it_cannot_record() {
     let (port, asked) = upstream(|request, stream| match request.split(' ').nth(1).unwrap_or_default() {

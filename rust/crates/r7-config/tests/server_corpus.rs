@@ -1,5 +1,5 @@
 //! `compat/config/gateway`: every case's server.yaml (or the built-in defaults where it has
-//! none) refused with Java's lines, or read to the effective configuration Java shows.
+//! none) refused with the expected lines, or read to the expected effective configuration.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -38,7 +38,7 @@ fn cases() -> Vec<PathBuf> {
 }
 
 #[test]
-fn server_yaml_as_java_reads_it() {
+fn server_yaml_is_read_or_refused_as_expected() {
     let base = environment();
     let mut failures = Vec::new();
     let mut checked = 0;

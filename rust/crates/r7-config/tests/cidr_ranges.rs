@@ -1,4 +1,4 @@
-//! `compat/vectors/cidr-ranges.json`: address ranges parsed, refused and matched as Java does.
+//! `compat/vectors/cidr-ranges.json`: address ranges parsed, refused and matched.
 
 use std::path::PathBuf;
 

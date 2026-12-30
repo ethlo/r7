@@ -1,6 +1,5 @@
 //! Wires an exchange to the journal: opens it at startup, tees bodies as they pass, and writes
-//! the exchange's records and its end when the response is over, as Java's
-//! `GatewayPipeline.completeJournal` does.
+//! the exchange's records and its end when the response is over.
 
 use std::cell::Cell;
 use std::net::IpAddr;
@@ -358,7 +357,7 @@ fn response_line(protocol: &str, status: u16) -> Vec<u8> {
     line
 }
 
-/// A response head's size on the wire, as Java counts it.
+/// A response head's size on the wire.
 pub fn head_bytes(headers: &Headers) -> u64 {
     "HTTP/1.1".len() as u64 + 1 + 3 + 2 + headers.field_bytes() as u64 + 2
 }
@@ -452,8 +451,7 @@ impl Finished {
         });
     }
 
-    /// `GatewayPipeline.tagExchangeAttributes`: the exchange's attributes and the gateway's
-    /// own, borrowed where they are kept rather than copied.
+    /// The exchange's attributes and the gateway's own, borrowed where they are kept rather than copied.
     fn attributes<'a>(&'a self, identity: Option<&'a Identity>) -> Vec<(&'a str, &'a str)> {
         let recording = &self.recording;
         let mut attributes = recording.attributes.pairs_with_room(4);
