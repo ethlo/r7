@@ -138,7 +138,9 @@ fn tag_problem(tag: Option<&Tag>, scalar: bool, position: Position) -> Option<Co
     if full == "!" || (scalar && full == "tag:yaml.org,2002:str") {
         return None;
     }
-    let shown = full.replacen("tag:yaml.org,2002:", "!!", 1);
+    let shown = full
+        .strip_prefix("tag:yaml.org,2002:")
+        .map_or_else(|| full.clone(), |name| format!("!!{name}"));
     Some(problem(
         position,
         format!("{shown} is a YAML tag, which r7 does not read; write the value without it"),
@@ -334,6 +336,18 @@ mod tests {
     }
 
     #[test]
+    fn a_version_directive_changes_nothing() {
+        for version in ["0.9", "1.1", "1.2", "2.0"] {
+            let read = parse(&format!("%YAML {version}\n---\na: yes\n")).unwrap();
+            assert_eq!(
+                read.root,
+                Some(Node::Map(vec![("a".to_owned(), Node::Str("yes".to_owned()))])),
+                "{version}"
+            );
+        }
+    }
+
+    #[test]
     fn what_r7_does_not_read_is_refused_where_it_stands() {
         for (yaml, line, column, message) in [
             ("a: 1\n---\nb: 2\n", 2, 1, "a second YAML document"),
@@ -341,6 +355,12 @@ mod tests {
             ("a: &x 1\nb: [*x]", 2, 5, "*x is an alias"),
             ("a: 1\nb: !!int 2\n", 2, 4, "!!int is a YAML tag"),
             ("a: !own {b: 1}\n", 1, 4, "!own is a YAML tag"),
+            (
+                "a: !<tag:example.com,2026:tag:yaml.org,2002:int> 1\n",
+                1,
+                4,
+                "tag:example.com,2026:tag:yaml.org,2002:int is a YAML tag",
+            ),
         ] {
             let problem = parse(yaml).unwrap_err();
             assert_eq!(problem.position, Some(Position { line, column }), "{yaml:?}");

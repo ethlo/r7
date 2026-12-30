@@ -37,6 +37,22 @@
       "closes": true
     },
     {
+      "name": "HTTP/1.0 with a Transfer-Encoding on two lines, beside Content-Length",
+      "level": "must",
+      "request": "POST /x HTTP/1.0\r\nHost: a.example\r\nTransfer-Encoding: identity\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\nGET /smuggled HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 400,
+      "closes": true
+    },
+    {
+      "name": "HTTP/1.0 without a length: no body, and what follows goes nowhere",
+      "level": "must",
+      "request": "POST /x HTTP/1.0\r\nHost: a.example\r\nConnection: keep-alive\r\n\r\nGET /smuggled HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 200,
+      "closes": true,
+      "upstream_requests": ["POST /x HTTP/1.1"],
+      "upstream_bodies": [""]
+    },
+    {
       "name": "an Upgrade in HTTP/1.0, which is ignored (RFC 9110 section 7.8)",
       "level": "must",
       "request": "GET /x HTTP/1.0\r\nHost: a.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
