@@ -117,7 +117,7 @@ fn exchanges() -> Vec<Vec<u8>> {
 
 /// What compat/management asks and more of it, alone and after some of the scripts to the gateway.
 fn managed() -> Vec<Vec<u8>> {
-    const ASKED: [&[u8]; 7] = [
+    const ASKED: [&[u8]; 8] = [
         b"GET / HTTP/1.1\r\nHost: localhost\r\nAccept: application/json\r\n\r\nGET /health HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n",
         b"GET /metrics HTTP/1.1\r\nHost: [::1]\r\n\r\nHEAD /ready HTTP/1.1\r\nHost: localhost\r\n\r\n",
         b"GET / HTTP/1.1\r\nHost: evil.example.com\r\n\r\n",
@@ -125,6 +125,7 @@ fn managed() -> Vec<Vec<u8>> {
         b"GET http://evil/ HTTP/1.1\r\nHost: localhost\r\n\r\n",
         b"OPTIONS * HTTP/1.0\r\n\r\n",
         b"GET /health HTTP/1.1\r\nHost: localhost :80\r\n\r\n",
+        b"GET / HTTP/1.0\r\nHost: localhost\r\n\r\nGET /health HTTP/1.1\r\nHost: localhost\r\n\r\n",
     ];
     let input = |traffic: &[u8], asked: &[u8]| {
         let length = u16::try_from(traffic.len()).unwrap_or(u16::MAX);
