@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use r7_config::human_units::format_duration;
 use r7_config::server::{Environment, Storage};
 use r7_journal::format::{ACTIVE_EXTENSION, CORRUPT_EXTENSION, SEALED_EXTENSION, SegmentName};
-use r7_journal::progress::Progress;
+use r7_journal::progress::Checkpoints;
 use r7_journal::segment;
 
 const INTERVAL: Duration = Duration::from_secs(60);
@@ -116,7 +116,7 @@ impl Retention {
     fn delete(
         &self,
         now: i64,
-        progress: Option<&[Progress]>,
+        progress: Option<&[Checkpoints]>,
         told: &mut Told,
         deleted: &mut usize,
         problem: &mut Option<String>,
@@ -142,7 +142,8 @@ impl Retention {
                 i128::from(now) - i128::from(time) > age.as_millis().cast_signed()
             };
             // A quarantined segment is never done with: nothing reads it
-            let done = |tailers: &[Progress]| tailers.iter().all(|t| t.is_done_with(segment.shard, segment.sequence));
+            let done =
+                |tailers: &[Checkpoints]| tailers.iter().all(|t| t.is_done_with(segment.shard, segment.sequence));
             let read = sealed && progress.is_some_and(done);
             let expired = self.ttl.is_some_and(older_than);
             if !(expired || read && older_than(self.min_age)) {
@@ -181,13 +182,13 @@ impl Retention {
 
     /// Every tailer's progress, or why not. Neither when there are no tailers. Without all of them
     /// nothing is proven, and only a ttl deletes.
-    fn progress(&self, told: &mut Told) -> (Option<Vec<Progress>>, Option<String>) {
+    fn progress(&self, told: &mut Told) -> (Option<Vec<Checkpoints>>, Option<String>) {
         if self.tailers.is_empty() {
             return (None, None);
         }
         let mut all = Vec::with_capacity(self.tailers.len());
         for tailer in &self.tailers {
-            match Progress::read(tailer) {
+            match Checkpoints::read(tailer) {
                 Ok(progress) => all.push(progress),
                 Err(e) => {
                     let only = self.ttl.map_or("nothing", |_| "by ttl only");

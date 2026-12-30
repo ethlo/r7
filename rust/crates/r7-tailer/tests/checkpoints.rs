@@ -1,26 +1,21 @@
-//! `compat/checkpoints`: the checkpoint file the Java tailer leaves is the one this tailer leaves,
-//! and carries on from.
+//! `compat/checkpoints`: a tailer carries on from the checkpoint file of beta.5 and earlier, and
+//! writes the same down in its own.
 
 mod common;
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use common::*;
-use r7_journal::progress::{FILE_NAME, parse_properties};
+use r7_journal::progress::{Checkpoints, FILE_NAME};
 use r7_tailer::tailer::Stop;
 
-/// The entries, and the ids of the open exchanges, whose order means nothing. The start of the open
-/// ones is without its sequence, which may be that of any that began in the batch.
-fn entries(file: &Path) -> (BTreeMap<String, String>, BTreeSet<String>) {
-    let mut entries = parse_properties(&std::fs::read(file).expect("read")).expect("valid");
-    let ids = entries
-        .extract_if(.., |key, _| key.starts_with("open.0."))
-        .map(|(_, id)| id)
-        .collect();
-    let start = entries.get_mut("open.0").expect("exchanges are open");
-    start.truncate(start.rfind(':').expect("a sequence"));
-    (entries.into_iter().collect(), ids)
+/// Without the sequence the open exchanges begin with, which may be that of any that began in the
+/// batch.
+fn checkpoints(bytes: &[u8]) -> Checkpoints {
+    let mut checkpoints = Checkpoints::parse(bytes).expect("valid");
+    let open = checkpoints.shards.get_mut(&0).and_then(|shard| shard.open.as_mut());
+    open.expect("exchanges are open").sequence = 0;
+    checkpoints
 }
 
 fn read(dir: &Path, refuse: &[&str]) -> String {
@@ -38,7 +33,7 @@ fn read(dir: &Path, refuse: &[&str]) -> String {
 }
 
 #[test]
-fn a_tailer_carries_on_from_the_checkpoints_of_the_other() {
+fn a_tailer_carries_on_from_a_checkpoint_file_of_before_version_1() {
     for name in ["codec0", "codec2"] {
         let case = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../compat/checkpoints")
@@ -55,7 +50,8 @@ fn a_tailer_carries_on_from_the_checkpoints_of_the_other() {
         add(&first);
         assert_eq!(read(&dir, &["refused"]), expected("expected-before.txt"));
         let golden = case.join("checkpoints.properties");
-        assert_eq!(entries(&dir.join(FILE_NAME)), entries(&golden));
+        let bytes = |file: &Path| std::fs::read(file).expect("read");
+        assert_eq!(checkpoints(&bytes(&dir.join(FILE_NAME))), checkpoints(&bytes(&golden)));
 
         std::fs::copy(golden, dir.join(FILE_NAME)).expect("copied");
         add(&second);

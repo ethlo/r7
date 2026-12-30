@@ -136,13 +136,14 @@ point at the right frames is checked before they are replaced. The Rust tailer d
 
 ## Checkpoints (`checkpoints/`)
 
-A tailer carries on where the last one stopped, and reads checkpoint files the Java tailer left. The cases are one journal uncompressed (`codec0`) and as zstd batches (`codec2`), of
-two sealed segments. A first run sees only the first segment, and its consumer refuses the
+A tailer carries on where the last one stopped, also from a checkpoint file that beta.5 or an earlier
+version left, which was a properties file. The cases are one journal uncompressed (`codec0`) and as
+zstd batches (`codec2`), of two sealed segments. A first run sees only the first segment, and its consumer refuses the
 exchange `refused`; a second run starts from the file and sees both.
 
 | File | Holds |
 | --- | --- |
-| `checkpoints.properties` | What the first run leaves in `.r7_checkpoints`, in order and without the time. Where two exchanges began in one batch, the last number of `open.0` may be the sequence of either |
+| `checkpoints.properties` | What the first run left in `.r7_checkpoints` before the file became JSON. Today's file says the same. Where two exchanges began in one batch, the last number of `open.0` may be the sequence of either |
 | `expected-before.txt`, `expected-after.txt` | The exchanges each run delivers, with their request bodies |
 
 The segments are inputs. The Rust tailer runs the cases in

@@ -1,201 +1,201 @@
 //! `.r7_checkpoints`: how far a tailer has read each segment, and where the exchanges it still
-//! has open began. The Java tailer's file, a `java.util.Properties` one, which a Rust tailer
-//! carries on from and which the gateway decides by when a segment may go.
+//! has open began. A tailer carries on from it, and the gateway decides by it when a segment may
+//! go.
 //!
-//! ```text
-//! journal-<shard>-<segment>=<offset>:<next sequence>
-//! open.<shard>=<segment>:<offset>:<sequence>
-//! open.<shard>.<n>=<request id>
+//! ```json
+//! {"version": 1, "shards": {"0": {
+//!   "segments": {"1": {"state": "finished"}, "2": {"state": "reading", "offset": 4096, "next_sequence": 7}},
+//!   "open": {"segment": 1, "offset": 1024, "sequence": 1, "request_ids": ["..."]}
+//! }}}
 //! ```
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
+
 pub const FILE_NAME: &str = ".r7_checkpoints";
-/// Begins the keys that say where open exchanges began.
-pub const OPEN_PREFIX: &str = "open.";
-/// The offset of a segment read to its end and delivered in full: it may be deleted.
-pub const FINISHED: i64 = -1;
+const VERSION: u32 = 1;
 
-pub fn segment_key(shard: i32, sequence: i64) -> String {
-    format!("journal-{shard}-{sequence}")
+/// How far one tailer has come.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Checkpoints {
+    version: u32,
+    pub shards: BTreeMap<i32, Shard>,
+    /// Files told about for having a name that gives them no place in any shard.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub unplaced: BTreeSet<String>,
 }
 
-/// How far one tailer has come, for whoever deletes what it no longer needs.
-#[derive(Debug)]
-pub struct Progress {
-    entries: BTreeMap<String, String>,
-    /// By shard, the segment its oldest open exchange began in. `None` for what cannot be read.
-    oldest_open: Vec<(Option<i32>, Option<i64>)>,
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shard {
+    /// By their sequence.
+    pub segments: BTreeMap<i64, Progress>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<Open>,
 }
 
-impl Progress {
+/// How far a segment has been read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "lowercase")]
+pub enum Progress {
+    /// Up to an offset, and the sequence expected there.
+    Reading { offset: u64, next_sequence: i64 },
+    /// To its end and delivered in full: it may be deleted.
+    Finished,
+    /// To its end, but something readable in it was not delivered: it must not be deleted.
+    Undelivered,
+    /// Not readable by this tailer. Looked at again on every listing: a newer tailer, or the file
+    /// replaced, may change that.
+    Unreadable,
+}
+
+/// The exchanges of a shard that have not ended, and the first entry of the oldest.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Open {
+    pub segment: i64,
+    pub offset: u64,
+    pub sequence: i64,
+    pub request_ids: BTreeSet<String>,
+}
+
+impl Default for Checkpoints {
+    fn default() -> Checkpoints {
+        Checkpoints {
+            version: VERSION,
+            shards: BTreeMap::new(),
+            unplaced: BTreeSet::new(),
+        }
+    }
+}
+
+impl Checkpoints {
     /// Of the tailer whose checkpoint directory this is.
-    pub fn read(checkpoint_dir: &Path) -> io::Result<Progress> {
+    pub fn read(checkpoint_dir: &Path) -> io::Result<Checkpoints> {
         let bytes = std::fs::read(checkpoint_dir.join(FILE_NAME))?;
-        let entries = parse_properties(&bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        Ok(Progress::of(entries))
+        Checkpoints::parse(&bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
     }
 
-    fn of(entries: BTreeMap<String, String>) -> Progress {
-        let open = entries
-            .iter()
-            .filter_map(|(key, value)| Some((key.strip_prefix(OPEN_PREFIX)?, value)));
-        let oldest_open = open
-            // `<shard>` says where its oldest open exchange began; `<shard>.<n>` names them
-            .filter(|(shard, _)| !shard.contains('.'))
-            .map(|(shard, value)| (shard.parse().ok(), first_number(value)))
-            .collect();
-        Progress { entries, oldest_open }
+    /// An error for anything it cannot tell: a segment taken for finished is deleted, and one taken
+    /// for unread is delivered again.
+    pub fn parse(bytes: &[u8]) -> Result<Checkpoints, String> {
+        if !bytes.trim_ascii_start().starts_with(b"{") {
+            return before_version_1(bytes);
+        }
+        let read: Checkpoints = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        if read.version != VERSION {
+            return Err(format!("version {} of the checkpoint file is not known", read.version));
+        }
+        Ok(read)
+    }
+
+    pub fn to_json(&self) -> Vec<u8> {
+        let mut json = serde_json::to_vec_pretty(self).expect("only numbers and strings");
+        json.push(b'\n');
+        json
     }
 
     /// Whether the tailer has read the segment to its end, delivered everything in it, and does not
-    /// need it to rebuild an exchange still open. Anything it cannot tell is a no.
+    /// need it to rebuild an exchange still open.
     pub fn is_done_with(&self, shard: i32, sequence: i64) -> bool {
-        let finished = self.entries.get(&segment_key(shard, sequence));
-        let needed = |&(of, oldest): &(Option<i32>, Option<i64>)| {
-            // Of a shard that cannot be read, it could be any segment of any
-            of.is_none_or(|of| of == shard && oldest.is_none_or(|oldest| oldest <= sequence))
+        self.shards.get(&shard).is_some_and(|shard| {
+            shard.segments.get(&sequence) == Some(&Progress::Finished)
+                && shard.open.as_ref().is_none_or(|open| open.segment > sequence)
+        })
+    }
+}
+
+/// The file as beta.5 and earlier wrote it, so that a tailer carries on after an upgrade:
+///
+/// ```text
+/// journal-<shard>-<segment>=<offset>\:<next sequence>
+/// open.<shard>=<segment>\:<offset>\:<sequence>
+/// open.<shard>.<n>=<request id>
+/// unparsed-<file name>=-3\:-1
+/// ```
+fn before_version_1(bytes: &[u8]) -> Result<Checkpoints, String> {
+    let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
+    let mut read = Checkpoints::default();
+    let mut ids: BTreeMap<i32, BTreeSet<String>> = BTreeMap::new();
+    for line in text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
+        old_entry(line, &mut read, &mut ids).ok_or_else(|| format!("cannot be read: {line:?}"))?;
+    }
+    for (shard, request_ids) in ids {
+        let open = read.shards.get_mut(&shard).and_then(|shard| shard.open.as_mut());
+        open.ok_or_else(|| format!("does not say where the open exchanges of shard {shard} began"))?
+            .request_ids = request_ids;
+    }
+    Ok(read)
+}
+
+fn old_entry(line: &str, read: &mut Checkpoints, ids: &mut BTreeMap<i32, BTreeSet<String>>) -> Option<()> {
+    // A name in the key can hold an escaped `=`
+    let mut escaped = false;
+    let end = line.find(|c| {
+        let found = c == '=' && !escaped;
+        escaped = c == '\\' && !escaped;
+        found
+    })?;
+    let (key, value) = (unescaped(&line[..end])?, unescaped(&line[end + 1..])?);
+    let numbers = || -> Option<Vec<i64>> { value.split(':').map(|n| n.parse().ok()).collect() };
+    if let Some(segment) = key.strip_prefix("journal-") {
+        let (shard, sequence) = segment.split_once('-')?;
+        let progress = match numbers()?[..] {
+            [-1, _] => Progress::Finished,
+            [-2, _] => Progress::Undelivered,
+            [-3, _] => Progress::Unreadable,
+            [offset, next_sequence] => Progress::Reading {
+                offset: offset.try_into().ok()?,
+                next_sequence,
+            },
+            _ => return None,
         };
-        finished.and_then(|v| first_number(v)) == Some(FINISHED) && !self.oldest_open.iter().any(needed)
+        let shard = read.shards.entry(shard.parse().ok()?).or_default();
+        shard.segments.insert(sequence.parse().ok()?, progress);
+    } else if let Some(open) = key.strip_prefix("open.") {
+        if let Some((shard, _)) = open.split_once('.') {
+            ids.entry(shard.parse().ok()?).or_default().insert(value);
+        } else {
+            let [segment, offset, sequence] = numbers()?[..] else {
+                return None;
+            };
+            read.shards.entry(open.parse().ok()?).or_default().open = Some(Open {
+                segment,
+                offset: offset.try_into().ok()?,
+                sequence,
+                request_ids: BTreeSet::new(),
+            });
+        }
+    } else {
+        read.unplaced.insert(key.strip_prefix("unparsed-")?.to_owned());
     }
+    Some(())
 }
 
-/// The number before the first colon, with Java's idea of what may be around it (`String.trim`).
-fn first_number(value: &str) -> Option<i64> {
-    value.split(':').next()?.trim_matches(|c| c <= ' ').parse().ok()
-}
-
-/// The entries of a properties file; of a repeated key the last. An error for a `\u` escape
-/// without four hex digits, as in Java.
-pub fn parse_properties(bytes: &[u8]) -> Result<BTreeMap<String, String>, String> {
-    let mut entries = BTreeMap::new();
-    let mut rest = bytes;
-    while !rest.is_empty() {
-        let line;
-        (line, rest) = logical_line(rest);
-        if line.is_empty() {
-            continue;
-        }
-        let mut key_end = 0;
-        while key_end < line.len() && !is_blank(line[key_end]) && !matches!(line[key_end], b'=' | b':') {
-            key_end += if line[key_end] == b'\\' { 2 } else { 1 };
-        }
-        let key_end = key_end.min(line.len());
-        let mut value = trim_start(&line[key_end..]);
-        if let [b'=' | b':', after @ ..] = value {
-            value = trim_start(after);
-        }
-        entries.insert(unescape(&line[..key_end])?, unescape(value)?);
-    }
-    Ok(entries)
-}
-
-/// Written as `Properties.store` does, but in the order of the keys and without the date.
-pub fn write_properties(comment: &str, entries: &BTreeMap<String, String>) -> Vec<u8> {
-    let mut out = format!("#{comment}\n");
-    for (key, value) in entries {
-        escape(key, true, &mut out);
-        out.push('=');
-        escape(value, false, &mut out);
-        out.push('\n');
-    }
-    // Everything outside printable ASCII is escaped
-    out.into_bytes()
-}
-
-/// The next line with its continuations joined, without leading blanks; empty for a comment or a
-/// blank line. And what follows it.
-fn logical_line(bytes: &[u8]) -> (Vec<u8>, &[u8]) {
-    let mut line = Vec::new();
-    let mut rest = bytes;
-    let mut first = true;
-    loop {
-        let end = rest
-            .iter()
-            .position(|b| matches!(b, b'\n' | b'\r'))
-            .unwrap_or(rest.len());
-        let natural = trim_start(&rest[..end]);
-        rest = &rest[end..];
-        rest = rest
-            .strip_prefix(b"\r\n")
-            .unwrap_or_else(|| rest.get(1..).unwrap_or_default());
-        if first && matches!(natural.first(), Some(b'#' | b'!')) {
-            return (Vec::new(), rest);
-        }
-        let backslashes = natural.iter().rev().take_while(|b| **b == b'\\').count();
-        if backslashes % 2 == 0 {
-            line.extend_from_slice(natural);
-            return (line, rest);
-        }
-        line.extend_from_slice(&natural[..natural.len() - 1]);
-        if rest.is_empty() {
-            return (line, rest);
-        }
-        first = false;
-    }
-}
-
-fn is_blank(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t' | 0x0C)
-}
-
-fn trim_start(bytes: &[u8]) -> &[u8] {
-    let blanks = bytes.iter().take_while(|b| is_blank(**b)).count();
-    &bytes[blanks..]
-}
-
-fn unescape(text: &[u8]) -> Result<String, String> {
-    // UTF-16 units, as Java's: a pair of `\u` escapes is one character
+fn unescaped(text: &str) -> Option<String> {
     let mut units: Vec<u16> = Vec::with_capacity(text.len());
-    let mut bytes = text.iter().copied();
-    while let Some(byte) = bytes.next() {
-        if byte != b'\\' {
-            units.push(u16::from(byte));
-            continue;
-        }
-        units.push(match bytes.next() {
-            None => break,
-            Some(b't') => 0x09,
-            Some(b'n') => 0x0A,
-            Some(b'f') => 0x0C,
-            Some(b'r') => 0x0D,
-            Some(b'u') => {
-                let mut unit = 0;
-                for _ in 0..4 {
-                    let digit = bytes.next().and_then(|d| char::from(d).to_digit(16));
-                    unit = unit << 4 | digit.ok_or("malformed \\uxxxx escape")? as u16;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        let c = match c {
+            '\\' => match chars.next()? {
+                't' => '\t',
+                'n' => '\n',
+                'f' => '\u{C}',
+                'r' => '\r',
+                'u' => {
+                    // Half of a pair may stand in it
+                    units.push(u16::from_str_radix(chars.as_str().get(..4)?, 16).ok()?);
+                    chars = chars.as_str().get(4..)?.chars();
+                    continue;
                 }
-                unit
-            }
-            Some(other) => u16::from(other),
-        });
+                other => other,
+            },
+            c => c,
+        };
+        units.extend_from_slice(c.encode_utf16(&mut [0; 2]));
     }
-    Ok(String::from_utf16_lossy(&units))
-}
-
-fn escape(text: &str, key: bool, out: &mut String) {
-    use std::fmt::Write;
-    for (index, c) in text.chars().enumerate() {
-        match c {
-            ' ' if key || index == 0 => out.push_str("\\ "),
-            '\t' => out.push_str("\\t"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\u{C}' => out.push_str("\\f"),
-            '\\' | '=' | ':' | '#' | '!' => {
-                out.push('\\');
-                out.push(c);
-            }
-            ' '..='~' => out.push(c),
-            _ => {
-                for unit in c.encode_utf16(&mut [0; 2]) {
-                    let _ = write!(out, "\\u{unit:04X}");
-                }
-            }
-        }
-    }
+    String::from_utf16(&units).ok()
 }
 
 #[cfg(test)]
@@ -203,73 +203,116 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_file_the_java_tailer_stored_is_read() {
-        // As java.util.Properties stores it
-        let stored =
-            b"#R7 Tailer Progress\n#Sun Dec 27 17:00:00 UTC 2026\njournal-0-1=-1\\:213\njournal-0-2=4096\\:7\nopen.0=1\\:1024\\:1\nopen.0.0=a\\ b\\u00E6\n";
-        let read = parse_properties(stored).expect("valid");
-        assert_eq!(read["journal-0-1"], "-1:213");
-        assert_eq!(read["journal-0-2"], "4096:7");
-        assert_eq!(read["open.0"], "1:1024:1");
-        assert_eq!(read["open.0.0"], "a b\u{e6}");
-        assert_eq!(read.len(), 4);
+    fn what_is_written_reads_back() {
+        let mut checkpoints = Checkpoints::default();
+        let shard = checkpoints.shards.entry(0).or_default();
+        shard.segments.extend([
+            (1, Progress::Finished),
+            (2, Progress::Undelivered),
+            (3, Progress::Unreadable),
+            (
+                10,
+                Progress::Reading {
+                    offset: 4096,
+                    next_sequence: 7,
+                },
+            ),
+        ]);
+        shard.open = Some(Open {
+            segment: 2,
+            offset: 1024,
+            sequence: 1,
+            request_ids: ["\"a\" \u{e6}\n".to_owned()].into(),
+        });
+        let json = checkpoints.to_json();
+        assert_eq!(Checkpoints::parse(&json).expect("valid"), checkpoints);
+        let json: serde_json::Value = serde_json::from_slice(&json).expect("JSON");
+        assert_eq!(
+            json,
+            serde_json::json!({"version": 1, "shards": {"0": {
+                "segments": {
+                    "1": {"state": "finished"},
+                    "2": {"state": "undelivered"},
+                    "3": {"state": "unreadable"},
+                    "10": {"state": "reading", "offset": 4096, "next_sequence": 7},
+                },
+                "open": {"segment": 2, "offset": 1024, "sequence": 1, "request_ids": ["\"a\" \u{e6}\n"]},
+            }}})
+        );
+    }
+
+    #[test]
+    fn a_file_from_before_version_1_is_read() {
+        let old = "#R7 Tailer Progress\n#Sun Dec 27 17:00:00 UTC 2026\njournal-0-1=-1\\:213\njournal-0-2=4096\\:7\n\
+                   journal-1-4=-2\\:9\njournal-1-5=-3\\:-1\nunparsed-x\\=\\ y.r7f=-3\\:-1\nopen.0=1\\:1024\\:1\n\
+                   open.0.0=a\\ b\\u00E6\\uD83D\\uDE00=\\\\\n";
+        let new = br#"{"version": 1, "shards": {
+            "0": {
+                "segments": {"1": {"state": "finished"}, "2": {"state": "reading", "offset": 4096, "next_sequence": 7}},
+                "open": {"segment": 1, "offset": 1024, "sequence": 1, "request_ids": ["a b\u00e6\ud83d\ude00=\\"]}
+            },
+            "1": {"segments": {"4": {"state": "undelivered"}, "5": {"state": "unreadable"}}}
+        }, "unplaced": ["x= y.r7f"]}"#;
+        assert_eq!(Checkpoints::parse(old.as_bytes()), Checkpoints::parse(new));
+        assert!(Checkpoints::parse(new).is_ok());
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_in_full_is_refused() {
+        for file in [
+            "{",
+            "{}",
+            r#"{"version": 2, "shards": {}}"#,
+            r#"{"version": 1, "shards": {"0": {"segments": {"1": {"state": "done"}}}}}"#,
+            r#"{"version": 1, "shards": {"0": {"segments": {"1": {"state": "reading"}}}}}"#,
+            "journal-0-1",
+            "journal-0-1=x",
+            "journal-0-1=-4:1",
+            "journal-0-1=1024",
+            "journal-0-1=-1",
+            "journal-0-1=-1:garbage",
+            "journal-0-1=-1:5:6",
+            "journal-0-1\\=-1:5",
+            "journal-x-1=-1:1",
+            "open.0=?",
+            "open.0.0=req-x",
+            "open.0=1:1:1\nopen.0.0=\\u12",
+            "something=else",
+        ] {
+            assert!(Checkpoints::parse(file.as_bytes()).is_err(), "{file}");
+        }
     }
 
     #[test]
     fn a_tailer_is_done_with_what_it_finished_and_does_not_need_again() {
-        let done = |stored: &str, shard, sequence| {
-            let entries = parse_properties(stored.as_bytes()).expect("valid");
-            Progress::of(entries).is_done_with(shard, sequence)
+        let mut read = Checkpoints::default();
+        read.shards.entry(1).or_default().segments = [(2, Progress::Finished)].into();
+        let shard = read.shards.entry(0).or_default();
+        let reading = Progress::Reading {
+            offset: 4096,
+            next_sequence: 12,
         };
-        let read = "journal-0-1=-1:5\njournal-0-2=-1:9\njournal-0-3=4096:12\njournal-1-2=-1:4\n";
-        assert!(done(read, 0, 1) && done(read, 0, 2) && done(read, 1, 2));
-        assert!(!done(read, 0, 3), "read in part");
-        assert!(!done(read, 0, 4), "never read");
-        assert!(!done("journal-0-1=-2:5\njournal-0-2=x", 0, 1), "held back");
-        assert!(!done("journal-0-1=-2:5\njournal-0-2=x", 0, 2), "unreadable");
-        assert!(done("journal-0-1 = \\t-1 :5", 0, 1) && !done("journal-0-1=\\u2003-1:5", 0, 1));
-
-        let open = format!("{read}open.0=2\\:2048\\:7\nopen.0.0=req-x\n");
-        assert!(done(&open, 0, 1), "before the oldest open exchange");
-        assert!(!done(&open, 0, 2), "where the oldest open exchange began");
-        assert!(done(&open, 1, 2), "another shard");
-
-        let unreadable = format!("{read}open.0=?\n");
-        assert!(!done(&unreadable, 0, 1) && done(&unreadable, 1, 2));
-        assert!(!done(&format!("{read}open.x=3:1:1\n"), 1, 2), "of no known shard");
-    }
-
-    #[test]
-    fn the_syntax_of_a_properties_file() {
-        let text = b"  a : 1\r\n! note\nb=2\\\n   3\n\nc\nd = \\\\\ne\\=f==\n#x\\\ng=h";
-        let read = parse_properties(text).expect("valid");
-        let pairs: Vec<(&str, &str)> = read.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-        assert_eq!(
-            pairs,
-            [
-                ("a", "1"),
-                ("b", "23"),
-                ("c", ""),
-                ("d", "\\"),
-                ("e=f", "="),
-                ("g", "h")
-            ]
-        );
-        assert!(parse_properties(b"a=\\u12").is_err());
-    }
-
-    #[test]
-    fn what_is_written_reads_back() {
-        let entries: BTreeMap<String, String> = [
-            ("journal-0-1", "-1:213"),
-            ("open.0.0", " id: #1\t=\\\u{e6}\u{1F600}\n"),
-            ("k k", "v v"),
+        shard.segments = [
+            (1, Progress::Finished),
+            (2, Progress::Finished),
+            (3, reading),
+            (5, Progress::Undelivered),
         ]
-        .map(|(k, v)| (k.to_string(), v.to_string()))
         .into();
-        let written = write_properties("R7 Tailer Progress", &entries);
-        assert!(written.is_ascii());
-        assert_eq!(parse_properties(&written).expect("valid"), entries);
-        assert!(String::from_utf8_lossy(&written).starts_with("#R7 Tailer Progress\njournal-0-1=-1\\:213\n"));
+        assert!(read.is_done_with(0, 1) && read.is_done_with(0, 2) && read.is_done_with(1, 2));
+        assert!(!read.is_done_with(0, 3), "read in part");
+        assert!(!read.is_done_with(0, 4), "never read");
+        assert!(!read.is_done_with(0, 5), "held back");
+        assert!(!read.is_done_with(2, 1), "another shard");
+
+        read.shards.get_mut(&0).expect("there").open = Some(Open {
+            segment: 2,
+            offset: 2048,
+            sequence: 7,
+            request_ids: ["req-x".to_owned()].into(),
+        });
+        assert!(read.is_done_with(0, 1), "before the oldest open exchange");
+        assert!(!read.is_done_with(0, 2), "where the oldest open exchange began");
+        assert!(read.is_done_with(1, 2), "another shard");
     }
 }
