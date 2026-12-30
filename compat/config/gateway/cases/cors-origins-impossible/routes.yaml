@@ -1,0 +1,13 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix: {prefix: /api}
+    filters:
+      - Cors: {allowed_origins: ['https://a.example.com/'], allowed_methods: [GET]}
+      - Cors: {allowed_origins: ['https://A.example.com', a.example.com, 'https://*.example.com'], allowed_methods: [GET]}
+      - Cors: {allowed_origins: 'https://a.example.com, https://b.example.com', allowed_methods: [GET]}
+      - Cors: {allowed_origins: ['*', 'https://a.example.com'], allowed_methods: [GET]}
+      - Cors: {allowed_origins: ["*"], allowed_methods: ["GET\nX"]}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9

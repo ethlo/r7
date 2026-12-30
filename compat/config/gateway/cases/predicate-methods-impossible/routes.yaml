@@ -1,0 +1,10 @@
+routes:
+  - id: api
+    match:
+      - Method: {include: [get]}
+      - Method: {include: ['GET, POST']}
+      - Method: {include: ['GET ']}
+      - Method: {include: ['']}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9

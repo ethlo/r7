@@ -263,6 +263,17 @@ impl<'a> Validation<'a> {
     }
 }
 
+/// Whether a `Host` header without its port could be this: a name, or an IP address, an IPv6 one
+/// with or without its brackets.
+pub fn is_host_name(host: &str) -> bool {
+    let bare = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
+    bare.parse::<std::net::Ipv6Addr>().is_ok()
+        || (!host.is_empty()
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-._~%!$&'()+;=".contains(c)))
+}
+
 pub fn is_token_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c)
 }

@@ -43,7 +43,7 @@ routes:
           value: r7
     upstream:
       targets:
-        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}/base
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}/base/
 
   - id: preserve-host
     journal:
@@ -352,6 +352,15 @@ routes:
       targets:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
 
+  - id: f-rewrite-slash
+    match:
+      - PathPrefix: { prefix: /f/bare }
+    filters:
+      - RewritePath: { regexp: "^/f/bare/(.*)", replacement: "$1" }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
   - id: f-redirect
     match:
       - PathPrefix: { prefix: /f/old }
@@ -526,6 +535,14 @@ routes:
       - StaticContent:
           directories: ["${COMPAT_STATIC_DIR}/main", "${COMPAT_STATIC_DIR}/lower"]
 
+  - id: static-rewrite-slash
+    match:
+      - PathPrefix: { prefix: /static-bare }
+    filters:
+      - RewritePath: { regexp: "^/static-bare/(.*)", replacement: "$1" }
+      - StaticContent:
+          directories: ["${COMPAT_STATIC_DIR}/main"]
+
   - id: static-sniffable
     match:
       - PathPrefix: { prefix: /static-sniffable }
@@ -583,3 +600,5 @@ routes:
     filters:
       # Not on a failure of r7's own
       - SetStatus: { status: 200 }
+      # Answers only what its source matches, so not this
+      - TemplateRedirect: { source: ^/elsewhere$, target: / }
