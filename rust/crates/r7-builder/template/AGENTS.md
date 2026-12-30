@@ -35,7 +35,7 @@ compiled into the published image by the builder image. You need Docker, not a R
   `x-tenant` and `X_Tenant`, which many backends read as one. `remove_header` alone leaves
   `X_Tenant` behind.
 - **Headers you add are journaled as fingerprints** (`fp:…`) unless the operator lists them in
-  `storage.journal_security.additional_safe_request_headers` (config.md). Say so in your README.
+  `storage.journal_security.additional_safe_request_headers` (server.md). Say so in your README.
 - Other crates are fine: add them to `Cargo.toml`, and the build fetches them, which needs network
   access at build time.
 - **Use example names only** in code, tests and docs: `app.example.com`, `tenant-a`.
