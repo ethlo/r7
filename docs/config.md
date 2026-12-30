@@ -510,7 +510,7 @@ A `5xx`, a timeout and a broken connection are failures. It goes on a route, not
 ### ReturnResponse and SetStatus { #returnresponse }
 
 `ReturnResponse` answers without asking your service: `ReturnResponse: { status: 200, body: "ok" }`. The content
-type is plain text. Use `SetResponseHeader` to change it.
+type is plain text. Use `content_type` to change it.
 
 `SetStatus` replaces the status your service answered with: `SetStatus: { status: 202 }`.
 

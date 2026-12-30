@@ -1,0 +1,10 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix: {prefix: /api}
+    filters:
+      - ReturnResponse: {status: 200, body: a, content_type: "text/plain\nX-A: b"}
+      - ReturnResponse: {status: 200, body: a, content_type: ''}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9

@@ -5,6 +5,7 @@ pub mod build;
 pub mod check;
 pub mod extensions;
 pub mod filters;
+mod names;
 pub mod predicates;
 pub mod redaction;
 pub mod regex;

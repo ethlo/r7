@@ -1,0 +1,14 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix: {prefix: /api}
+    filters:
+      - SetRequestCookie: {name: 'a=b;c', value: d}
+      - SetRequestCookie: {name: a, value: 'secret; admin=1'}
+      - SetRequestCookie: {name: '', value: b}
+      - RemoveRequestCookie: {name: ' a'}
+      - RequireCookie: {name: ''}
+      - RequireMatchCookie: {name: 'a;b', regexp: a}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
