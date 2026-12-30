@@ -1,5 +1,5 @@
 //! Request paths: the origin form of a target, its decoding, and the guard against paths an
-//! upstream could read differently (Java's `RequestPaths` and `RequestPathGuard`).
+//! upstream could read differently.
 
 /// The target in origin form: an absolute-form target loses its scheme and authority.
 pub fn origin_form(target: &str) -> &str {
@@ -38,8 +38,7 @@ fn flush(bytes: &mut Vec<u8>, out: &mut String) {
             Err(e) => {
                 let (valid, after) = rest.split_at(e.valid_up_to());
                 out.push_str(std::str::from_utf8(valid).unwrap_or_default());
-                // Java's decoder reports the malformed length; Rust's error_len matches it for
-                // UTF-8, and a truncated sequence at the end is malformed as a whole
+                // A truncated sequence at the end is malformed as a whole
                 let bad = e.error_len().unwrap_or(after.len());
                 for &b in &after[..bad] {
                     out.push('%');
@@ -54,7 +53,7 @@ fn flush(bytes: &mut Vec<u8>, out: &mut String) {
 }
 
 /// The path with its escapes decoded as UTF-8, except `%2F`, which stays as written; bytes that
-/// are not UTF-8 come back escaped (`RequestPaths.decode`).
+/// are not UTF-8 come back escaped.
 pub fn decode(raw: &str) -> String {
     if !raw.contains('%') {
         return raw.to_owned();
@@ -122,7 +121,7 @@ fn is_encoded_separator(high: char, low: char) -> bool {
     }
 }
 
-/// The first reason the decoded path is ambiguous, if any (`RequestPathGuard.check`).
+/// The first reason the decoded path is ambiguous, if any.
 pub fn check(decoded: &str) -> Option<Violation> {
     // A path is nearly always ASCII, where a byte is a character: no list of characters needed
     if decoded.is_ascii() {

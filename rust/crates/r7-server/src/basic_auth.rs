@@ -1,4 +1,4 @@
-//! `BasicAuthFactory`: requests must carry Basic credentials that match one of the configured
+//! `BasicAuth`: requests must carry Basic credentials that match one of the configured
 //! `htpasswd -B` entries.
 
 use std::collections::HashMap;
@@ -70,7 +70,7 @@ impl BasicAuth {
         }
     }
 
-    /// `GF.onClientRequest` for the request's `Authorization` values.
+    /// For the request's `Authorization` values.
     pub async fn check(&self, authorization: &[&str]) -> Verdict {
         // A singleton field: with two, the second would ride along unchecked
         if authorization.len() != 1 {
@@ -145,7 +145,7 @@ impl BasicAuth {
     }
 }
 
-/// `BCrypt.costOf` for a validated hash; 0 for anything else.
+/// The cost of a validated hash; 0 for anything else.
 fn cost_of(hash: &str) -> u32 {
     let start = if hash.as_bytes().get(2) == Some(&b'$') { 3 } else { 4 };
     hash.get(start..start + 2).and_then(|c| c.parse().ok()).unwrap_or(0)

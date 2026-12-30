@@ -1,11 +1,10 @@
 # Dockerfile.rust
 #
-# r7 in Rust, one program and one image: it runs the gateway, and `tail` as its argument runs the
+# r7, one program and one image: it runs the gateway, and `tail` as its argument runs the
 # tailer. And the builder for an r7 with plug-ins:
 #   docker build -f Dockerfile.rust .
 #   docker build -f Dockerfile.rust --target builder .
-# The image takes the place of the Java gateway's and the Java tailer's: the same ports, mounts,
-# user and variables. There is no reaper: the gateway deletes its own segments (storage.retention).
+# There is no reaper: the gateway deletes its own segments (storage.retention).
 # Builds from the sources alone, for the platform it runs on: a profile of the program at work goes
 # into the build, so cross-building needs a machine (or a slow emulation) of the other kind.
 

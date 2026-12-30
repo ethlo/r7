@@ -1,12 +1,11 @@
-//! Binding a YAML tree to r7's settings, as the Java loader's Jackson mapper binds it: the same
-//! values accepted, the same refused, and the same message at the same path for each refusal.
+//! Binding a YAML tree to r7's settings: which values each kind of setting accepts, and the message
+//! and path of each refusal.
 //!
 //! `compat/vectors/yaml-binding.json` is the contract: every kind of setting r7 has, bound from
 //! the same set of YAML values.
 //!
-//! Settings are plain `serde` types. A setting Java leaves `null` when it is not written is an
-//! `Option`; a primitive one takes `#[serde(default)]`. A record refuses keys it does not have
-//! (as `FAIL_ON_UNKNOWN_PROPERTIES` does), whatever its `serde` attributes say.
+//! Settings are plain `serde` types. A setting that may be left out is an `Option`, or takes
+//! `#[serde(default)]`. A mapping refuses keys it does not have, whatever its `serde` attributes say.
 
 use std::fmt;
 use std::time::Duration;
@@ -31,8 +30,7 @@ pub fn bind<T: DeserializeOwned>(node: &Node) -> Result<T, ConfigError> {
 }
 
 /// Binds `node`, a value read on its own (a filter's or a predicate's settings), to `T`; a
-/// refusal names the path within it after `prefix`, as Java's `ConfigMessages.problemOf` joins
-/// them.
+/// refusal names the path within it after `prefix`.
 pub fn bind_value<T: DeserializeOwned>(node: &Node, prefix: Option<&str>) -> Result<T, ConfigProblem> {
     T::deserialize(NodeDeserializer {
         node,
@@ -279,7 +277,7 @@ impl<'a> NodeDeserializer<'a> {
         self.fail(format!("expected {expected}, got {}", describe(self.node)))
     }
 
-    /// The scalar as Jackson's `getString` gives it, or `None` for null, a list or a mapping.
+    /// The scalar as text, or `None` for null, a list or a mapping.
     fn text(&self) -> Option<String> {
         match self.node {
             Node::Bool(b) => Some(b.to_string()),
@@ -338,7 +336,7 @@ impl<'a> NodeDeserializer<'a> {
     }
 }
 
-/// What a node is, in the words of Java's `ConfigMessages.describe`.
+/// What a node is, in the words of a message.
 fn describe(node: &Node) -> String {
     match node {
         Node::Null => "null".to_owned(),
@@ -550,8 +548,7 @@ impl<'de, 'a> de::Deserializer<'de> for NodeDeserializer<'a> {
         visitor.visit_u128(value).map_err(|e| self.place(e))
     }
 
-    /// A list, or a lone value as a list of one (Jackson's `ACCEPT_SINGLE_VALUE_AS_ARRAY`), read
-    /// at the lone value's own path.
+    /// A list, or a lone value as a list of one, read at the lone value's own path.
     fn deserialize_seq<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, BindError> {
         let items: Vec<NodeDeserializer<'a>> = match self.node {
             Node::Seq(items) => items
@@ -624,7 +621,7 @@ impl<'de, 'a> de::Deserializer<'de> for NodeDeserializer<'a> {
         visitor: V,
     ) -> Result<V::Value, BindError> {
         if name == ROUTE_ENTRY {
-            // As Java's RouteEntryDeserializer: a group when it names `group`, else a route
+            // A group when it names `group`, else a route
             let names_group = matches!(self.node, Node::Map(entries) if entries.iter().any(|(k, _)| k == "group"));
             return visitor.visit_enum(EntryAccess {
                 variant: if names_group { "group" } else { "route" },
@@ -795,7 +792,7 @@ mod tests {
     }
 
     #[test]
-    fn an_enum_name_is_trimmed_as_jackson_trims_it() {
+    fn an_enum_name_is_trimmed() {
         #[derive(serde::Deserialize, Debug, PartialEq)]
         #[allow(clippy::upper_case_acronyms)]
         enum Level {

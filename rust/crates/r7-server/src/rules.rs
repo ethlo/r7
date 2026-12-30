@@ -1,6 +1,6 @@
-//! Journal rules: `on_request` and `on_response` conditions tested against the exchange, as
-//! Java's `JournalRule` tests a `ConditionInput`. Unlike a route's `match`, a rule may look at
-//! the responses, draw a `Sample` and read why a request went unrouted.
+//! Journal rules: `on_request` and `on_response` conditions tested against the exchange. Unlike a
+//! route's `match`, a rule may look at the responses, draw a `Sample` and read why a request went
+//! unrouted.
 
 use std::cell::Cell;
 use std::sync::Arc;

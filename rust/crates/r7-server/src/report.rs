@@ -1,6 +1,5 @@
 //! What the gateway says about itself: the health its parts report, the status JSON the
-//! dashboard reads and the Prometheus metrics, both from one reading. Names and forms are those
-//! of Java's `ManagementEndpoint`, save what only a JVM has.
+//! dashboard reads and the Prometheus metrics, both from one reading.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::{Display, Write};
@@ -598,7 +597,7 @@ impl Text {
 }
 
 impl Text {
-    /// Left out until a plug-in has held a worker, as the Java gateway has no such series.
+    /// Left out until a plug-in has held a worker.
     fn held(&mut self, counts: &[(crate::held::Call, u64)]) {
         let name = "r7_extension_blocked_total";
         if counts.is_empty() {
@@ -625,7 +624,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sizes_read_as_java_writes_them() {
+    fn sizes_are_shown_in_the_largest_unit() {
         assert_eq!(readable(1023), "1023 B");
         assert_eq!(readable(1536), "1.5 KB");
         assert_eq!(readable(400 << 20), "400.0 MB");

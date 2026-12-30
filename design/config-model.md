@@ -85,7 +85,7 @@ rule said is answered by the config that was live: each load logs the `version` 
 digest of the file. Nothing about the config is written per exchange.
 
 **A route whose base and every reachable rule are `NONE` is silent** and skips the journal
-entirely, which `RequestPathCostTest` gates.
+entirely (`rules_that_raise_no_level_leave_a_route_silent`).
 
 ## Predicates and legs
 
@@ -158,6 +158,6 @@ answers it per exchange.
 | A startup warning for `FULL` without a cap | It would fire on every route where whole bodies are the point. |
 | `id` on filter entries | A label nothing reads. Rule ids pay for themselves in the journal. |
 | `not:` taking a list | Ambiguous between "neither" and "not both". `not` takes one condition. |
-| Rule reuse through YAML anchors | Jackson binds an alias to a mapping as a string. Reuse is what nesting is for. |
+| Rule reuse through YAML anchors | A setting would come from somewhere else in the file, and a small file could unfold into a large one. r7 refuses aliases. Reuse is what nesting is for. |
 | `{{VAR}}` for environment variables | Unquoted it parses as a flow mapping, and template tools in front of r7 would expand it. Templates use `{name}` instead. |
 | The config version on every record | Bytes on every exchange for what deployment history answers. |

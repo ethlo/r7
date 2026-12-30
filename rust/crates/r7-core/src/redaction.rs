@@ -1,8 +1,7 @@
-//! What the journal writes in place of a value it may not keep: a keyed fingerprint, as the
-//! Java gateway's `Fingerprint`, `RedactingQuery` and `QueryParameterNameSet` write it.
+//! What the journal writes in place of a value it may not keep: a keyed fingerprint.
 //!
-//! The journal is the contract here, so this follows Java to the byte, decoding quirks
-//! included: the same value must fingerprint the same whichever gateway journaled it.
+//! The journal is the contract here: the same value must fingerprint the same in every version of r7,
+//! so the bytes that are keyed do not change.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -33,8 +32,7 @@ impl fmt::Debug for Fingerprint {
 }
 
 impl Fingerprint {
-    /// The key's UTF-8 bytes key the HMAC, as Java's `key.getBytes(UTF_8)`. Its length is
-    /// checked where the configuration is.
+    /// The key's UTF-8 bytes key the HMAC. Its length is checked where the configuration is.
     pub fn new(key: &str) -> Fingerprint {
         Fingerprint {
             key: hmac::Key::new(hmac::HMAC_SHA256, key.as_bytes()),
@@ -46,16 +44,8 @@ impl Fingerprint {
         self.of_bytes(value.as_bytes())
     }
 
-    /// The fingerprint of a header value as it arrived: each byte is a character
-    /// (ISO-8859-1), and the characters' UTF-8 is what is keyed, as Java reads header values.
-    pub fn of_latin1(&self, value: &[u8]) -> String {
-        if value.is_ascii() {
-            return self.of_bytes(value);
-        }
-        self.of_text(&latin1(value))
-    }
-
-    fn of_bytes(&self, value: &[u8]) -> String {
+    /// The fingerprint of a header value as it arrived.
+    pub fn of_bytes(&self, value: &[u8]) -> String {
         let tag = hmac::sign(&self.key, value);
         let digest = tag.as_ref();
         let bits = u64::from_be_bytes(digest[..8].try_into().expect("32-byte tag"));
@@ -69,11 +59,6 @@ impl Fingerprint {
         out.push(char::from(BASE64URL[((bits << 2) & 0x3F) as usize]));
         out
     }
-}
-
-/// Bytes as ISO-8859-1 characters.
-pub fn latin1(bytes: &[u8]) -> String {
-    bytes.iter().map(|&b| char::from(b)).collect()
 }
 
 /// Query parameters whose values the journal keeps, matched against the decoded name.

@@ -1,5 +1,5 @@
-//! `tailer.yaml`: which journal the tailer reads and the files it writes, with Java's defaults,
-//! validation and messages.
+//! `tailer.yaml`: which journal the tailer reads and the files it writes, with their defaults and
+//! validation.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -165,7 +165,7 @@ impl TailerConfig {
         self.json.clone().unwrap_or_default()
     }
 
-    /// Every problem with the settings, in the order Java's `validate` finds them.
+    /// Every problem with the settings.
     pub fn validate(&self) -> Vec<ConfigProblem> {
         let mut problems = Vec::new();
         let mut v = Validation::new(&mut problems);

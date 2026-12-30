@@ -1,4 +1,4 @@
-//! The vectors in `compat/vectors/`, which the Java implementation wrote, read back here.
+//! The vectors in `compat/vectors/`, read back.
 
 use std::path::PathBuf;
 

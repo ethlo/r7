@@ -165,8 +165,8 @@ fn contains(list: &[Arc<RtFilter>], filter: &Arc<RtFilter>) -> bool {
     list.iter().any(|f| Arc::ptr_eq(f, filter))
 }
 
-/// `DefaultGatewayRoute.upstreamKey`: what identifies a route's upstream within one loaded
-/// configuration. Group and route ids are one namespace.
+/// What identifies a route's upstream within one loaded configuration. Group and route ids are one
+/// namespace.
 pub fn upstream_key(built: &BuiltRoute) -> String {
     match built.upstream_level {
         Level::Root => "root".to_owned(),
@@ -327,8 +327,8 @@ impl Routes {
         Ok(route)
     }
 
-    /// `route` falling back to `fallback` (`DefaultGatewayRoute.asFallbackOfThis`): the filters
-    /// whose request phase already ran, those the two share, then the fallback's own.
+    /// `route` falling back to `fallback`: the filters whose request phase already ran, those the two
+    /// share, then the fallback's own.
     fn fallback_of(route: &Route, fallback: &Route) -> Route {
         let started: Vec<Arc<RtFilter>> = route
             .filters
