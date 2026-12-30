@@ -1,5 +1,5 @@
-//! `server.yaml`: the gateway's listeners, limits, upstream pool and journal storage, with Java's
-//! defaults, validation and messages, and the effective configuration the management view shows.
+//! `server.yaml`: the gateway's listeners, limits, upstream pool and journal storage, with their
+//! defaults and validation, and the effective configuration the management view shows.
 
 use std::path::Path;
 use std::time::Duration;
@@ -19,11 +19,11 @@ const MANAGEMENT_HOST_VARIABLE: &str = "R7_MANAGEMENT_HOST";
 const WORK_DIR_VARIABLE: &str = "R7_JOURNAL_DIR";
 const FINGERPRINT_KEY_VARIABLE: &str = "R7_FINGERPRINT_KEY";
 
-/// The longest input a configured regular expression is budgeted for (Java's `RegexBudget`).
+/// The longest input a configured regular expression is budgeted for.
 pub const MAX_REGEX_INPUT_LENGTH: u64 = 62_500;
-/// The shortest fingerprint key (Java's `Fingerprint.MIN_KEY_LENGTH`).
+/// The shortest fingerprint key, in characters.
 pub const MIN_FINGERPRINT_KEY_LENGTH: usize = 32;
-/// Journal segment bounds (Java's `R7fJournalProvider`).
+/// Journal segment bounds.
 pub const MIN_SEGMENT_SIZE: u64 = 64 * 1024;
 pub const SEGMENT_SIZE_MULTIPLE: u64 = 32 * 1024;
 pub const MAX_SEGMENT_SIZE: u64 = (i32::MAX as u64) / SEGMENT_SIZE_MULTIPLE * SEGMENT_SIZE_MULTIPLE;
@@ -95,8 +95,7 @@ pub struct Storage {
     pub retention: Option<Retention>,
 }
 
-/// When the gateway deletes the journal's segments: never unless set. The Rust gateway's own:
-/// beside the Java one this is the reaper's work, and these are the settings of its `reaper.yaml`.
+/// When the gateway deletes the journal's segments: never unless set.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Retention {
     pub ttl: Option<ConfigDuration>,
@@ -115,8 +114,7 @@ pub struct JournalSecurity {
     pub safe_query_parameters_case_sensitive: Option<bool>,
 }
 
-/// The key never shows, as in Java's `JournalSecurityConfig.toString()`: it protects every
-/// fingerprinted value in the journal.
+/// The key never shows: it protects every fingerprinted value in the journal.
 impl std::fmt::Debug for JournalSecurity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("JournalSecurity")
@@ -174,7 +172,7 @@ impl ServerConfig {
         self.storage.clone().unwrap_or_default()
     }
 
-    /// Every problem with the settings, in the order Java's `validate` finds them.
+    /// Every problem with the settings.
     pub fn validate(&self, env: Environment) -> Vec<ConfigProblem> {
         let mut problems = Vec::new();
         let mut v = Validation::new(&mut problems);
@@ -538,7 +536,7 @@ impl Retention {
 }
 
 impl JournalSecurity {
-    /// The request headers whose values are shown: Java's `resolveSafeRequestHeaders`.
+    /// The request headers whose values are shown.
     pub fn safe_request_headers(&self) -> crate::safe_headers::HeaderNameSet {
         crate::safe_headers::HeaderNameSet::resolve(
             crate::safe_headers::SAFE_REQUEST_HEADERS,
@@ -547,7 +545,7 @@ impl JournalSecurity {
         )
     }
 
-    /// The response headers whose values are shown: Java's `resolveSafeResponseHeaders`.
+    /// The response headers whose values are shown.
     pub fn safe_response_headers(&self) -> crate::safe_headers::HeaderNameSet {
         crate::safe_headers::HeaderNameSet::resolve(
             crate::safe_headers::SAFE_RESPONSE_HEADERS,

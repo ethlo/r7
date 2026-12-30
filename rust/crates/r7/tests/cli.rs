@@ -1,5 +1,4 @@
-//! The `r7` binary as a shell runs it: arguments, the environment, and exit statuses, as Java's
-//! `R7Helidon.command` gives them.
+//! The `r7` binary as a shell runs it: arguments, the environment, and exit statuses.
 
 use std::path::PathBuf;
 use std::process::{Command, Output};

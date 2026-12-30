@@ -1,5 +1,5 @@
-//! `routes.yaml` as written: the root, groups and routes, their upstreams and journal blocks, with
-//! Java's checks before binding (`RoutesTreeCheck`) and its validation of each part.
+//! `routes.yaml` as written: the root, groups and routes, their upstreams and journal blocks, with the
+//! checks before binding ([`check_tree`]) and the validation of each part.
 
 use std::fmt;
 use std::sync::Arc;
@@ -197,7 +197,7 @@ impl<'de> Deserialize<'de> for FilterDefinition {
     }
 }
 
-/// What a value is, in the words of Java's `ConfigMessages.describe`.
+/// What a value is, in the words of a message.
 pub fn describe(node: &Node) -> String {
     match node {
         Node::Null => "null".to_owned(),
@@ -538,7 +538,7 @@ impl UpstreamConfig {
     }
 }
 
-/// Where a target URL sends requests, as Java's `TargetAddress` reads it from a valid target.
+/// Where a target URL sends requests, read from a valid target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetAddress {
     /// The URL's host, an IPv6 address in brackets.
@@ -589,7 +589,6 @@ impl TargetAddress {
 }
 
 impl TargetConfig {
-    /// Java's `TargetConfig.validate`.
     pub fn validate(&self, v: &mut Validation) {
         v.not_blank("url", self.url.as_deref());
         // Never sent upstream, and journaled as gateway.target: refused, and not repeated
@@ -879,8 +878,8 @@ fn unrouted_direction(v: &mut Validation, direction: Option<&JournalDirectionDef
     }
 }
 
-/// Java's `RoutesTreeCheck`: what binding cannot report well, found in the tree before it is
-/// bound. Entries are named by their id, as validation names them.
+/// What binding cannot report well, found in the tree before it is bound. Entries are named by their
+/// id, as validation names them.
 pub fn check_tree(root: &Node, v: &mut Validation) {
     let Node::Map(_) = root else { return };
     check_inherited_keys(root, v);

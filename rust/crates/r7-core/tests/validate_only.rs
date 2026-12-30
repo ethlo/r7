@@ -1,5 +1,5 @@
-//! `compat/config/gateway`: `r7 --validate-only` on every case, its exit status and output as
-//! Java's `ConfigCheck` gives them, the case directory written as `<case>`.
+//! `compat/config/gateway`: `r7 --validate-only` on every case, its exit status and output held to
+//! the expected ones, the case directory written as `<case>`.
 //! `R7_COMPAT_WRITE=1` writes what differs into the cases instead of failing.
 
 use std::collections::HashMap;
@@ -62,7 +62,7 @@ fn root() -> PathBuf {
 }
 
 #[test]
-fn validate_only_says_what_java_says() {
+fn validate_only_says_what_is_expected() {
     let json: Value = serde_json::from_str(&std::fs::read_to_string(root().join("environment.json")).unwrap()).unwrap();
     let base: HashMap<String, String> = json
         .as_object()

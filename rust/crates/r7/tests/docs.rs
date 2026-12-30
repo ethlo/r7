@@ -20,11 +20,9 @@ use r7_core::check::{self, ROUTES_VARIABLE, SERVER_VARIABLE, VALID};
 const ROUTES: &str = "routes.yaml";
 const SERVER: &str = "server.yaml";
 const TAILER: &str = "tailer.yaml";
-/// The JVM sidecar's file: Rust has no reaper, so it is only parsed here.
-const REAPER: &str = "reaper.yaml";
 /// Docker's format, only parsed: the r7 files it mounts are checked in their own snippets.
 const DOCKER_COMPOSE: &str = "docker-compose.yaml";
-const FILES: [&str; 5] = [ROUTES, SERVER, TAILER, REAPER, DOCKER_COMPOSE];
+const FILES: [&str; 4] = [ROUTES, SERVER, TAILER, DOCKER_COMPOSE];
 
 /// Values for the `${VAR}` references the snippets make without a default.
 const VARIABLES: [(&str, &str); 3] = [
@@ -367,7 +365,7 @@ fn check(snippet: &Snippet, dir: &Path) -> Result<(), String> {
         None | Some(ROUTES) => gateway(dir, &routes_file(snippet)?, None),
         Some(SERVER) => gateway(dir, &placeholder, Some(&snippet.yaml)),
         Some(TAILER) => tailer(dir, &snippet.yaml),
-        Some(REAPER | DOCKER_COMPOSE) => parses(&snippet.yaml),
+        Some(DOCKER_COMPOSE) => parses(&snippet.yaml),
         Some(other) => Err(format!("titled {other}, a file no docs test checks; one of {FILES:?}")),
     }
 }

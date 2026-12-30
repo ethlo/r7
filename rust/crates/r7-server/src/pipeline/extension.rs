@@ -1,6 +1,6 @@
 //! Filters and predicates of a user's own: the traits a crate implements, what each stage of an
-//! exchange lets it read and change, and how r7 runs them. The stages are those of the Java API;
-//! what a stage may not change, it has no method for.
+//! exchange lets it read and change, and how r7 runs them. What a stage may not change, it has no
+//! method for.
 //!
 //! This is the plug-in API: its documentation is published as the `r7` crate's, so every public
 //! item here carries a comment.
@@ -43,7 +43,7 @@ use crate::upstream;
 /// `docs/extensibility.md`. A call that holds the thread 10 ms or longer is logged with the
 /// filter's name. A panic in any of the first three answers the request with r7's own 500.
 pub trait Filter: Send + Sync + Sized + 'static {
-    /// Letters and digits, `BlockToken`.
+    /// Letters and digits.
     const NAME: &'static str;
     /// Where it may be declared: anywhere, unless its state belongs to one route.
     const LEVELS: &'static [DeclarationLevel] = ALL_LEVELS;

@@ -1,8 +1,7 @@
-//! Journal events as the Java gateway writes them: one FlatBuffers `JournalEvent` per entry,
-//! from `journal.fbs`, with a body's bytes carried as the entry's raw payload.
+//! Journal events: one FlatBuffers `JournalEvent` per entry, from `journal.fbs`, with a body's bytes
+//! carried as the entry's raw payload.
 //!
-//! The bytes need not equal Java's; what a reader decodes from them must. Header sets are
-//! written in order with every repeat, names and values as the bytes that arrived.
+//! Header sets are written in order with every repeat, names and values as the bytes that arrived.
 
 use r7_journal_fbs as fbs;
 use r7_journal_fbs::flatbuffers::{self, FlatBufferBuilder, ForwardsUOffset, Vector, WIPOffset};
@@ -111,7 +110,7 @@ impl Checksum {
     }
 }
 
-/// As Java prints one: the unsigned value.
+/// The unsigned value.
 impl std::fmt::Display for Checksum {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -168,9 +167,9 @@ pub enum Op {
     Emit(usize),
 }
 
-/// The target as its difference from the base: sequential match with one step of lookahead,
-/// as the Java gateway's `HeaderDeltaCodec.diff`. A copy is only made of an equal entry, so
-/// applying the ops rebuilds the target whatever the match finds; a poor match costs bytes.
+/// The target as its difference from the base: sequential match with one step of lookahead. A copy is
+/// only made of an equal entry, so applying the ops rebuilds the target whatever the match finds; a
+/// poor match costs bytes.
 pub fn diff<B: Fields + ?Sized, T: Fields + ?Sized>(base: &B, target: &T, ops: &mut Vec<Op>) {
     ops.clear();
     let base_count = base.count();
@@ -210,8 +209,9 @@ pub fn diff<B: Fields + ?Sized, T: Fields + ?Sized>(base: &B, target: &T, ops: &
     }
 }
 
-/// The shard an exchange's entries go to: Java's `String.hashCode` of the request id, spread
-/// as `h ^ (h >>> 16)` and masked, so a Rust and a Java gateway place an exchange alike.
+/// The shard an exchange's entries go to: a hash of the request id (`h = 31 * h + c` over its UTF-16
+/// units), spread as `h ^ (h >>> 16)` and masked. It stays as it is, so a journal's exchanges keep
+/// their shard over an upgrade.
 pub fn shard_of(request_id: &str, shard_count: usize) -> usize {
     debug_assert!(shard_count.is_power_of_two());
     let h = request_id
@@ -465,7 +465,7 @@ impl Encoder {
         Some(vector)
     }
 
-    /// None for an empty set, as Java leaves the field out.
+    /// None for an empty set.
     fn header_vector<H: Fields + ?Sized>(&mut self, headers: &H) -> Option<HeaderVector<'static>> {
         let count = headers.count();
         if count == 0 {

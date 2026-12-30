@@ -1,6 +1,5 @@
-//! `compat/management`: the management port's status JSON, metrics and answers, held to what
-//! Java's gateway shows of the same configuration after the same requests
-//! (`ManagementCompatTest`).
+//! `compat/management`: the management port's status JSON, metrics and answers after the same
+//! configuration and requests.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -25,7 +24,7 @@ fn read(name: &str) -> String {
     std::fs::read_to_string(compat(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
-/// Answers every request with the 200 of Java's recording upstream.
+/// Answers every request with a 200.
 fn upstream() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bound");
     let port = port_of(&listener);
@@ -184,7 +183,7 @@ impl Running {
     }
 }
 
-/// Java's `ManagementCompatTest.TOKENS`: what differs between runs or gateways, by name.
+/// What differs between runs, by name.
 const TOKENS: [(&str, &str); 13] = [
     ("rendered_at", "<time>"),
     ("started_at", "<time>"),
@@ -222,7 +221,7 @@ fn replace_differing(node: &mut Value) {
     }
 }
 
-/// Takes out what only the Rust gateway has: the reaper's work, which a Java one leaves to the reaper.
+/// Takes out what the gateway says of the segments it deletes, which holds a time.
 fn take_retention(status: &mut Value) -> Vec<Value> {
     let system = &mut status["system"];
     let mut taken: Vec<Value> = ["configuration", "configuration_defaults"]
@@ -243,7 +242,6 @@ fn normalised(mut status: Value) -> Value {
     for route in status["route_metrics"].as_array_mut().expect("routes") {
         for (name, series) in route["sparkline_data"].as_object_mut().expect("a sparkline") {
             if name != "metadata" {
-                // Java leaves the size of what is not a list at 0
                 *series = json!(series.as_array().map_or(0, Vec::len));
             }
         }
@@ -270,7 +268,7 @@ fn a_disk_that_is_filling_up_is_told_before_it_is_full() {
 }
 
 #[test]
-fn status_and_metrics_are_java_s_after_the_same_requests() {
+fn status_and_metrics_after_the_requests() {
     let gateway = start("status");
     gateway.await_dead_targets_down();
     read("requests.txt").lines().for_each(|request| gateway.send(request));
@@ -313,30 +311,27 @@ fn status_and_metrics_are_java_s_after_the_same_requests() {
             _ => line.to_owned(),
         })
         .collect();
-    // What only a JVM has
-    let of_a_jvm = |line: &&str| about(line).starts_with("r7_jvm_");
-    let expected: Vec<&str> = expected.lines().filter(|line| !of_a_jvm(line)).collect();
-    assert_same(&expected.join("\n"), &metrics.join("\n"));
+    assert_same(expected.trim_end(), &metrics.join("\n"));
 }
 
 /// Fails with the first line that differs and those around it.
 fn assert_same(expected: &str, actual: &str) {
-    let (java, rust): (Vec<&str>, Vec<&str>) = (expected.lines().collect(), actual.lines().collect());
-    let differs = (0..java.len().max(rust.len())).find(|i| java.get(*i) != rust.get(*i));
+    let (expected, actual): (Vec<&str>, Vec<&str>) = (expected.lines().collect(), actual.lines().collect());
+    let differs = (0..expected.len().max(actual.len())).find(|i| expected.get(*i) != actual.get(*i));
     if let Some(at) = differs {
         let around =
             |lines: &[&str]| lines[at.saturating_sub(6).min(lines.len())..(at + 4).min(lines.len())].join("\n");
         panic!(
-            "line {}\n--- Java\n{}\n--- Rust\n{}",
+            "line {}\n--- expected\n{}\n--- actual\n{}",
             at + 1,
-            around(&java),
-            around(&rust)
+            around(&expected),
+            around(&actual)
         );
     }
 }
 
 #[test]
-fn the_port_answers_as_java_s() {
+fn the_port_answers() {
     let gateway = start("answers");
     let answers: Vec<Value> = serde_json::from_str(&read("expected-answers.json")).expect("JSON");
     assert!(!answers.is_empty());

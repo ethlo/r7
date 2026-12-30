@@ -1,5 +1,5 @@
 //! `compat/vectors/fingerprints.json` and `redacted-queries.json`: values fingerprinted and
-//! queries redacted as the Java journal writes them.
+//! queries redacted as the journal writes them.
 
 use std::path::PathBuf;
 
@@ -14,7 +14,7 @@ fn vectors(name: &str) -> Value {
 }
 
 #[test]
-fn values_fingerprint_as_in_java() {
+fn values_fingerprint_as_expected() {
     let v = vectors("fingerprints.json");
     let fingerprint = Fingerprint::new(v["key"].as_str().unwrap());
     let cases = v["cases"].as_array().unwrap();
@@ -34,7 +34,7 @@ fn text(bytes: &[u8]) -> &str {
 }
 
 #[test]
-fn queries_redact_as_in_java() {
+fn queries_redact_as_expected() {
     let v = vectors("redacted-queries.json");
     let fingerprint = Fingerprint::new(v["key"].as_str().unwrap());
     let cases = v["cases"].as_array().unwrap();

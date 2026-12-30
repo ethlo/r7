@@ -37,7 +37,7 @@ fn rebuilt(base: &Set, target: &Set, ops: &[Op]) -> Set {
 }
 
 #[test]
-fn shards_are_picked_as_the_java_gateway_picks_them() {
+fn a_request_id_keeps_its_shard() {
     // String.hashCode, spread as h ^ (h >>> 16), masked: values from the JDK
     for (id, of8, of64) in [
         ("abc", 3, 35),

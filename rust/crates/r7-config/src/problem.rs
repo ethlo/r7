@@ -23,7 +23,7 @@ pub struct ConfigProblem {
 }
 
 impl ConfigProblem {
-    /// A blank path is the file as a whole, as in Java's `ConfigProblem.of`.
+    /// A blank path is the file as a whole.
     pub fn new(path: Option<String>, message: impl Into<String>) -> Self {
         ConfigProblem {
             path: path.filter(|p| !p.trim().is_empty()),
@@ -93,7 +93,7 @@ impl ConfigError {
     /// a line counting them when the file is known.
     pub fn lines(&self) -> Vec<String> {
         let mut located: Vec<&ConfigProblem> = self.problems.iter().collect();
-        // Stable, as Java's sort is: problems at the same place keep the order they were found in
+        // Stable: problems at the same place keep the order they were found in
         located.sort_by_key(|p| p.position.map_or((0, 0), |pos| (pos.line, pos.column)));
         let file = self.file.as_ref().map(|f| f.display().to_string());
         let mut lines: Vec<String> = located.into_iter().map(|p| format_line(file.as_deref(), p)).collect();

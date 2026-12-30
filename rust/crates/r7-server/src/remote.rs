@@ -1,5 +1,5 @@
 //! Who sent a request: the socket peer, or, behind a trusted proxy, the first untrusted address
-//! in `X-Forwarded-For` (Java's `RemoteAddressResolver`).
+//! in `X-Forwarded-For`.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -96,7 +96,7 @@ impl RemoteAddressResolver {
     }
 }
 
-/// An address as Java's `IpAddresses.format` writes it: dotted quad, or RFC 5952 IPv6.
+/// A dotted quad, or RFC 5952 IPv6.
 pub fn format(address: IpAddr) -> String {
     address.to_canonical().to_string()
 }

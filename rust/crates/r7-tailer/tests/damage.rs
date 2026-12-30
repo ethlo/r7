@@ -1,5 +1,4 @@
-//! What the tailer makes of damaged segments and of consumers that refuse, as Java's
-//! `JournalIntegrityTest` has it.
+//! What the tailer makes of damaged segments and of consumers that refuse.
 
 mod common;
 

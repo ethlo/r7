@@ -1,5 +1,5 @@
-//! Problems found in bound settings, each under the path of the setting, as Java's
-//! `ValidationResult` collects them, and the checks of its `ValidatorUtils` with their messages.
+//! Problems found in bound settings, each under the path of the setting, and the checks that settings
+//! share.
 
 use std::time::Duration;
 
@@ -17,7 +17,7 @@ pub const REDACTED: &str = "<redacted>";
 pub struct Validation<'a> {
     prefix: String,
     problems: &'a mut Vec<ConfigProblem>,
-    /// Settings whose value a message never repeats (Java's `ValidatorUtils.sensitive`).
+    /// Settings whose value a message never repeats.
     sensitive: Vec<String>,
 }
 
@@ -277,7 +277,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn paths_nest_as_java_joins_them() {
+    fn paths_nest() {
         let mut problems = Vec::new();
         let mut root = Validation::new(&mut problems);
         root.error(None, "file");

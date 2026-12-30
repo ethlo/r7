@@ -1,6 +1,5 @@
 //! The predicates a condition names, request and response predicates in one namespace with
-//! `Sample` and `UnroutedReason`, and the condition tree built from them, as Java's
-//! `PredicateRegistry` builds it: the same refusals, at the same paths, and the same summaries.
+//! `Sample` and `UnroutedReason`, and the condition tree built from them.
 
 use r7_config::bind::{bind_value, closest};
 use r7_config::cidr::CidrRange;
@@ -170,11 +169,9 @@ pub fn plain_number(value: f64) -> String {
         return if value > 0.0 { "Infinity" } else { "-Infinity" }.to_owned();
     }
     if value == 0.0 {
-        // BigDecimal has no negative zero
         return "0".to_owned();
     }
-    // Rust writes the shortest digits that read back, never with an exponent, as
-    // BigDecimal.valueOf(value).stripTrailingZeros().toPlainString() does; NaN is "NaN" in both
+    // Rust writes the shortest digits that read back, never with an exponent
     format!("{value}")
 }
 
@@ -320,7 +317,7 @@ impl Predicate {
             | Predicate::MatchQueryParameter { name: n, .. }
             | Predicate::MatchRequestHeader { name: n, .. }
             | Predicate::MatchResponseHeader { name: n, .. } => format!("{name}: {n} ~ {MASK}"),
-            // As Java's filter holds them: split, stripped, without brackets or a trailing dot
+            // As the filter holds them: split, trimmed, without brackets or a trailing dot
             Predicate::Host { names, .. } => format!(
                 "{name}: {}",
                 names.iter().map(|n| normalise_host(n)).collect::<Vec<_>>().join(", ")
@@ -338,8 +335,7 @@ impl Predicate {
     }
 }
 
-/// Java's `HostFactory.GP.normalise`: an IPv6 literal without its brackets, a name without its
-/// trailing dot.
+/// An IPv6 literal without its brackets, a name without its trailing dot.
 fn normalise_host(host: &str) -> &str {
     let name = host
         .strip_prefix('[')
@@ -453,7 +449,7 @@ fn build_at(definition: &ConditionDefinition, scope: Scope, v: &mut Validation, 
 /// the node holding it.
 pub fn condition(name: &str, value: &Node, scope: Scope, v: &mut Validation) -> Condition {
     let leg = match value {
-        // `leg: null` is no leg, as Java's `map.get` reads it
+        // `leg: null` is no leg
         Node::Map(entries) => entries
             .iter()
             .find(|(k, _)| k == LEG)
@@ -563,8 +559,7 @@ fn unknown(name: &str) -> String {
     )
 }
 
-/// The settings of the entry named `name`, bound and validated, or `None` with the problems on
-/// `v`: Java's `PredicateRegistry.bind`.
+/// The settings of the entry named `name`, bound and validated, or `None` with the problems on `v`.
 fn bind_checked<C: DeserializeOwned + Validate>(name: &str, value: &Node, v: &mut Validation) -> Option<C> {
     if *value == Node::Null {
         v.field_error(name, "Missing parameters");
@@ -657,7 +652,7 @@ impl Validate for NameRequired {
     }
 }
 
-/// `{name}` alone, the name `notBlank`.
+/// `{name}` alone, not blank.
 #[derive(Deserialize)]
 struct NameNotBlank {
     name: Option<String>,
@@ -683,7 +678,7 @@ impl Validate for NameValueRequired {
     }
 }
 
-/// `{name, value}`, both `notBlank`.
+/// `{name, value}`, neither blank.
 #[derive(Deserialize)]
 struct NameValueNotBlank {
     name: Option<String>,
@@ -697,7 +692,7 @@ impl Validate for NameValueNotBlank {
     }
 }
 
-/// `{name, regexp}`: Java's `GenericMatchConfig`.
+/// `{name, regexp}`.
 #[derive(Deserialize)]
 struct NameRegexp {
     name: Option<String>,

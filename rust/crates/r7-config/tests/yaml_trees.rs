@@ -1,5 +1,5 @@
-//! `compat/vectors/yaml-trees.json`: every YAML text read to the tree the Java loader reads, with
-//! the same positions, or refused at the same position.
+//! `compat/vectors/yaml-trees.json`: every YAML text read to its tree with the expected positions,
+//! or refused at the expected one.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

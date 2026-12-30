@@ -1,4 +1,4 @@
-//! A client connection's timeouts, as Java's listener keeps them: `idle_timeout` closes a
+//! A client connection's timeouts: `idle_timeout` closes a
 //! connection that sits between requests (or a WebSocket tunnel that carries nothing either way)
 //! for that long, and `request_parse_timeout` closes one that started a request head and did not
 //! finish it in time. hyper's own header read timeout is not used: it also runs while a kept-alive

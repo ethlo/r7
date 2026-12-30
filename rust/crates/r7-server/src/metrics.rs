@@ -1,6 +1,6 @@
 //! What the `SimpleMetrics` filter counts per route: totals since the counters were first made,
 //! kept across restarts in `telemetry.json`, and a sparkline and latency window over the last
-//! `period`. The file and the management port's view of it are Java's (`com.ethlo.r7.status`).
+//! `period`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -782,7 +782,7 @@ mod tests {
     }
 
     #[test]
-    fn counts_what_java_counts() {
+    fn counts_requests_traffic_and_latency() {
         let vectors: Value =
             serde_json::from_str(include_str!("../../../../compat/vectors/metrics.json")).expect("vectors");
         let cases = vectors["cases"].as_array().expect("cases");

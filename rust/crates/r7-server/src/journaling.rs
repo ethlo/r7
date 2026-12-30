@@ -1,6 +1,6 @@
-//! One exchange's journal, as Java's `StatefulJournal` keeps it: the route's levels resolved by
-//! its rules, records held until a level says they are written, headers and query values
-//! redacted, bodies capped and checksummed over exactly what the journal kept.
+//! One exchange's journal: the route's levels resolved by its rules, records held until a level says
+//! they are written, headers and query values redacted, bodies capped and checksummed over exactly
+//! what the journal kept.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -22,8 +22,8 @@ pub const RULE_KEY: &str = "gateway.journal.rule";
 /// Each rule whose condition could not be decided, and so did not fire.
 pub const RULE_ERROR_KEY: &str = "gateway.journal.rule_error";
 
-/// An exchange's attributes, as Java's `FastGatewayAttributes` keeps them: pairs in the order
-/// written, a name repeated by `add`, replaced by `set` where it first stood.
+/// An exchange's attributes: pairs in the order written, a name repeated by `add`, replaced by `set`
+/// where it first stood.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Attributes(Vec<(String, String)>);
 

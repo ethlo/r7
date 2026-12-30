@@ -1,4 +1,4 @@
-//! `CircuitBreakerFactory`: stops forwarding to a failing upstream until it recovers, judging
+//! `CircuitBreaker`: stops forwarding to a failing upstream until it recovers, judging
 //! each exchange by how its upstream fared once the exchange is over.
 
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -110,9 +110,8 @@ impl CircuitBreaker {
         self.phase.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// `onClientRequest`: closed lets everything through; open past its cool-down lets one
-    /// request probe; so does half-open with a probe that has had a whole cool-down without a
-    /// verdict. Everything else is refused.
+    /// Closed lets everything through; open past its cool-down lets one request probe; so does half-open
+    /// with a probe that has had a whole cool-down without a verdict. Everything else is refused.
     pub fn admit(&self) -> Admit {
         self.admit_at(now_millis())
     }
@@ -168,7 +167,6 @@ impl CircuitBreaker {
         }
     }
 
-    /// `onCompleted`.
     pub fn completed(&self, mark: Option<Mark>, outcome: Outcome) {
         self.completed_at(mark, outcome, now_millis());
     }

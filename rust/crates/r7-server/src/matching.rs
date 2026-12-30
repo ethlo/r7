@@ -1,6 +1,5 @@
-//! Testing a request against a route's `match`, as Java's predicates test a `GatewayRequest`.
-//! Conditions are compiled once per route; regular expressions take the whole value, as
-//! `Matcher.matches()` does.
+//! Testing a request against a route's `match`. Conditions are compiled once per route; regular
+//! expressions take the whole value.
 
 use std::cell::Cell;
 use std::net::IpAddr;
@@ -25,7 +24,7 @@ pub struct RequestView<'a> {
     pub remote: Option<IpAddr>,
 }
 
-/// A regular expression ran past its budget (`RegexBudgetExceededException`).
+/// A regular expression ran past its budget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OverBudget;
 
@@ -48,7 +47,7 @@ pub fn drawn(draw: &Cell<f64>) -> f64 {
     draw.get()
 }
 
-/// A compiled `regexp`, tested as `Matcher.matches()` tests it.
+/// A compiled `regexp`, which must match the whole value.
 pub struct Pattern(fancy_regex::Regex);
 
 impl Pattern {
@@ -99,7 +98,7 @@ pub enum Pred {
     Extension(Arc<dyn AnyPredicate>),
 }
 
-/// A host as `HostFactory.normalise` keeps it: no brackets, no trailing dot.
+/// A host as it is compared: no brackets, no trailing dot.
 fn normalise(host: &str) -> String {
     let mut name = host;
     if name.len() >= 2 && name.starts_with('[') && name.ends_with(']') {
@@ -111,7 +110,7 @@ fn normalise(host: &str) -> String {
     name.to_owned()
 }
 
-/// The host part of a `Host` value as `HostFactory` compares it; `None` for an unclosed bracket.
+/// The host part of a `Host` value; `None` for an unclosed bracket.
 fn request_host(value: &str) -> Option<&str> {
     if let Some(rest) = value.strip_prefix('[') {
         return rest.find(']').map(|close| &rest[..close]);
@@ -166,7 +165,7 @@ impl Cond {
     }
 }
 
-/// `RepeatedValues.allMatch` over any values: each must match, and there must be one.
+/// Each must match, and there must be one.
 pub fn all_match<'a>(values: impl Iterator<Item = &'a str>, pattern: &Pattern) -> Result<bool, OverBudget> {
     let mut any = false;
     for value in values {
@@ -178,7 +177,7 @@ pub fn all_match<'a>(values: impl Iterator<Item = &'a str>, pattern: &Pattern) -
     Ok(any)
 }
 
-/// `RepeatedValues.allCookiesMatch`: the cookie is there, and every occurrence matches.
+/// The cookie is there, and every occurrence matches.
 pub fn cookies_match(headers: &Headers, name: &str, pattern: &Pattern) -> Result<bool, OverBudget> {
     if params::cookie(&params::cookies(headers), name).is_none() {
         return Ok(false);
@@ -193,7 +192,7 @@ pub fn cookies_match(headers: &Headers, name: &str, pattern: &Pattern) -> Result
     if over { Err(OverBudget) } else { Ok(all) }
 }
 
-/// `RepeatedValues.allEqual`.
+/// Each must equal `expected`, and there must be one.
 fn all_equal<'a>(values: impl Iterator<Item = &'a str>, expected: &str) -> bool {
     let mut any = false;
     for value in values {
@@ -280,7 +279,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hosts_compare_as_java_compares_them() {
+    fn hosts_compare_without_case_port_or_trailing_dot() {
         assert_eq!(request_host("API.example.com.:8080"), Some("API.example.com"));
         assert_eq!(request_host("[::1]:80"), Some("::1"));
         assert_eq!(request_host("[::1"), None);

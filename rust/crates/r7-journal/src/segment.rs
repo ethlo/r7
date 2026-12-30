@@ -32,7 +32,7 @@ pub const DIRECTORY_MODE: u32 = 0o750;
 pub const MIN_SEGMENT_SIZE: u64 = 64 * 1024;
 /// Segments are whole blocks of the gateway's block size.
 pub const SEGMENT_SIZE_MULTIPLE: u64 = format::DEFAULT_BLOCK_SIZE as u64;
-/// Largest segment: the most whole blocks below 2 GiB, as the Java writer.
+/// Largest segment: the most whole blocks below 2 GiB.
 pub const MAX_SEGMENT_SIZE: u64 = (i32::MAX as u64) / SEGMENT_SIZE_MULTIPLE * SEGMENT_SIZE_MULTIPLE;
 
 pub fn now_millis() -> i64 {

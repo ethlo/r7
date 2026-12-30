@@ -260,12 +260,12 @@ impl<C: Clock + Clone> RateLimiter<C> {
     }
 }
 
-/// `RateLimiterFactory.clientKey`.
+/// What a client's requests are counted under: an IPv4 address, or an IPv6 one's prefix.
 pub fn client_key(address: Option<IpAddr>, ipv6_prefix_length: u32) -> String {
     match address {
         None => "unknown".to_owned(),
         Some(IpAddr::V4(v4)) => v4.to_string(),
-        // Java reads an IPv4-mapped address as the IPv4 address
+        // An IPv4-mapped address is the IPv4 address
         Some(IpAddr::V6(v6)) if v6.to_ipv4_mapped().is_some() => {
             v6.to_ipv4_mapped().map(|v4| v4.to_string()).unwrap_or_default()
         }
@@ -347,7 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn keys_as_java_writes_them() {
+    fn a_client_is_an_address_or_an_ipv6_prefix() {
         assert_eq!(client_key(None, 64), "unknown");
         assert_eq!(client_key(Some("192.0.2.7".parse().unwrap()), 64), "192.0.2.7");
         assert_eq!(client_key(Some("::ffff:192.0.2.7".parse().unwrap()), 64), "192.0.2.7");
