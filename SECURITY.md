@@ -23,8 +23,8 @@ fixed vulnerabilities as GitHub security advisories.
 
 ## Supported versions
 
-r7 has not had a release yet. Until it does, only the `main` branch is supported, and fixes
-land there. Once releases start, the latest minor release will receive security fixes.
+r7 is pre-release. Fixes land on `main` and go out in the next pre-release, and only the latest one
+is supported. From 1.0 on, the latest minor release will receive security fixes.
 
 ## Scope
 
@@ -37,7 +37,7 @@ These are deployment assumptions, not vulnerabilities:
 - The data-plane listener is plaintext HTTP by design. r7 is meant to run on a private
   network or behind a TLS-terminating load balancer.
 - The management port (`:18888`) is unauthenticated and must not be reachable from untrusted
-  networks. The JVM binds it to 127.0.0.1 by default; the container images bind it to all
+  networks. r7 binds it to 127.0.0.1 by default; the container images bind it to all
   interfaces so that a published port works. It is read-only and masks configured secrets,
   but it shows the route configuration, upstream targets and live metrics to anyone who can
   reach it.
