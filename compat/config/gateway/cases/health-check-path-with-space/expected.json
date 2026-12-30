@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml:10:9: routes.api.upstream.health_check.path: health check path must be written as it goes in a request, with a space, '#' or any other character no URL holds percent-encoded, got '/health check'\n<case>/routes.yaml: 1 error\n"
+  "stderr" : "<case>/routes.yaml:10:9: routes.api.upstream.health_check.path: health check path must be written as it goes in a request: percent-encode every character a URL can't hold, such as a space as '%20' and '#' as '%23', got '/health check'\n<case>/routes.yaml: 1 error\n"
 }

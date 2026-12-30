@@ -742,7 +742,7 @@ impl HealthCheckConfig {
             v.invalid_text(
                 "path",
                 Some(path),
-                "Health check path must be written as it goes in a request, with a space, '#' or any other character no URL holds percent-encoded",
+                "Health check path must be written as it goes in a request: percent-encode every character a URL can't hold, such as a space as '%20' and '#' as '%23'",
             );
         }
         if let Some(interval) = self.interval
