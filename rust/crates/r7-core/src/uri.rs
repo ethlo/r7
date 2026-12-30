@@ -21,15 +21,12 @@ pub fn parse(text: &str) -> Result<Uri, String> {
     if let Some(at) = text.find(refused) {
         return Err(format!("Illegal character at index {at}"));
     }
-    let is_escape = |after: &str| {
-        let digits = after.as_bytes().iter().take(2);
-        digits.filter(|b| b.is_ascii_hexdigit()).count() == 2
-    };
-    if !without_zone(text).split('%').skip(1).all(is_escape) {
-        return Err("Malformed escape".to_owned());
-    }
     let (before, fragment) = split(text, '#');
     let (before, query) = split(before, '?');
+    let malformed = || Err("Malformed escape".to_owned());
+    if !is_escaped(query.unwrap_or_default()) || !is_escaped(fragment.unwrap_or_default()) {
+        return malformed();
+    }
     let mut uri = Uri {
         query: query.map(str::to_owned),
         fragment: fragment.map(str::to_owned),
@@ -37,10 +34,14 @@ pub fn parse(text: &str) -> Result<Uri, String> {
     };
     let Some((scheme, rest)) = before.split_once("://") else {
         before.clone_into(&mut uri.path);
-        return Ok(uri);
+        return if is_escaped(before) { Ok(uri) } else { malformed() };
     };
     uri.scheme = Some(scheme.to_owned());
     let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    // The `%` of an IPv6 zone begins no escape
+    if !is_escaped(path) || !(is_escaped(authority) || authority.starts_with('[')) {
+        return malformed();
+    }
     path.clone_into(&mut uri.path);
     if let Some((host, port)) = host_and_port(authority) {
         uri.host = Some(host.to_owned());
@@ -54,17 +55,11 @@ fn split(text: &str, at: char) -> (&str, Option<&str>) {
         .map_or((text, None), |(before, after)| (before, Some(after)))
 }
 
-/// `text` without the zone of an IPv6 host, whose `%` is no escape.
-fn without_zone(text: &str) -> std::borrow::Cow<'_, str> {
-    let zone = text.split_once("://[").and_then(|(before, rest)| {
-        let address = &rest[..rest.find([']', '/'])?];
-        let from = before.len() + "://[".len();
-        Some(from + address.find('%')?..from + address.len())
-    });
-    match zone {
-        Some(zone) => format!("{}{}", &text[..zone.start], &text[zone.end..]).into(),
-        None => text.into(),
-    }
+/// Whether each `%` begins an escape.
+fn is_escaped(text: &str) -> bool {
+    text.split('%')
+        .skip(1)
+        .all(|after| matches!(after.as_bytes(), [a, b, ..] if a.is_ascii_hexdigit() && b.is_ascii_hexdigit()))
 }
 
 /// The host, and the port if any, of an authority without a user; `None` if it is not one.
@@ -210,6 +205,12 @@ mod tests {
             "http://a b",
             "http://å",
             "http://a/%zz",
+            "http://a?%zz",
+            "http://a#%zz",
+            "http://a%zz",
+            "a%zz",
+            "http://a/p://[::1%zz]",
+            "http://a?u=http://[::1%zz]",
             "http://a/{id}",
             "http://a/\u{1}",
         ] {
