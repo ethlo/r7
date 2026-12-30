@@ -1,5 +1,4 @@
-//! Each filter's settings, as its Java factory's `Config` record binds them, with its
-//! `validate` and the checks its factory makes when it creates the filter.
+//! Each filter's settings and their validation.
 
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
@@ -7,7 +6,7 @@ use std::time::Duration;
 
 use r7_config::bind::{ConfigDuration, DataSize, HttpStatus};
 use r7_config::human_units::format_duration;
-use r7_config::validation::{MAX_STORABLE, REDACTED, Validation, is_blank};
+use r7_config::validation::{REDACTED, Validation, is_blank};
 use serde::Deserialize;
 use serde::de::{MapAccess, Visitor};
 
@@ -16,11 +15,11 @@ use super::template::{self, Groups, Part};
 use crate::regex;
 use crate::uri;
 
-/// What a summary shows in place of a value that can be a secret: Java's `SensitiveConfig.MASK`.
+/// What a summary shows in place of a value that can be a secret.
 const MASK: &str = "******";
-/// Java's `MediaTypes.TEXT_PLAIN_UTF8`, ReturnResponse's default content type.
+/// ReturnResponse's default content type.
 const TEXT_PLAIN_UTF8: &str = "text/plain; charset=utf-8";
-/// Where Keycloak publishes a realm's keys: Java's `JwtAuthFactory.DEFAULT_JWKS_PATH`.
+/// Where Keycloak publishes a realm's keys.
 const DEFAULT_JWKS_PATH: &str = "/protocol/openid-connect/certs";
 
 /// A validated setting's text; empty only where validation let none through.
@@ -36,7 +35,7 @@ fn duration(value: Option<ConfigDuration>) -> String {
     format_duration(value.map_or(Duration::ZERO, |d| d.0))
 }
 
-/// Java's `TrustedIssuer.jwksUrl`: as set, or the issuer with Keycloak's path after it.
+/// As set, or the issuer with Keycloak's path after it.
 pub fn jwks_url_of(jwks_url: Option<&str>, issuer: Option<&str>) -> String {
     match (jwks_url, issuer) {
         (Some(url), _) => url.to_owned(),
@@ -45,12 +44,11 @@ pub fn jwks_url_of(jwks_url: Option<&str>, issuer: Option<&str>) -> String {
     }
 }
 
-/// The longest duration Java's `Duration.toNanos` holds: `Long.MAX_VALUE` nanoseconds.
+/// The longest duration held as nanoseconds in an `i64`, about 292 years.
 const MAX_NANOS: Duration = Duration::from_nanos(i64::MAX as u64);
 const MAX_MILLIS: Duration = Duration::from_millis(i64::MAX as u64);
 
-/// Java's two-argument `requirePositive(property, Duration)`: present and above zero, with no
-/// upper bound.
+/// Present and above zero, with no upper bound.
 fn require_positive_duration(v: &mut Validation, field: &str, value: Option<Duration>) {
     v.require_positive_duration(field, value, Duration::MAX);
 }
@@ -399,7 +397,7 @@ pub struct Cors {
 
 impl FilterConfig for Cors {
     fn summary(&self, name: &str) -> String {
-        // Sorted, as Java sorts its set
+        // Sorted, so the summary does not depend on the order in the file
         let origins: std::collections::BTreeSet<&str> = self
             .allowed_origins
             .iter()
@@ -456,7 +454,7 @@ impl FilterConfig for CircuitBreaker {
     fn validate(&self, v: &mut Validation) {
         v.required("failure_threshold", self.failure_threshold.as_ref())
             .required("cooldown_period", self.cooldown_period.as_ref())
-            // The filter holds it as an i64 of milliseconds, as Java's does.
+            // The filter holds it as an i64 of milliseconds.
             .at_most_duration("cooldown_period", self.cooldown_period.map(|d| d.0), MAX_MILLIS);
         if let Some(slow_call) = self.slow_call {
             v.require_positive_duration("slow_call", Some(slow_call.0), MAX_NANOS);
@@ -464,7 +462,7 @@ impl FilterConfig for CircuitBreaker {
     }
 }
 
-/// The largest `RateLimiter` capacity: a burst counted in 32 bits (Java's `MAX_CAPACITY`)
+/// The largest `RateLimiter` capacity: a burst is counted in 32 bits
 pub const RATE_LIMITER_MAX_CAPACITY: i64 = u32::MAX as i64;
 
 #[derive(Debug, Deserialize)]
@@ -577,7 +575,7 @@ pub struct TemplateRedirect {
 
 const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
 
-/// `originEnd`: a target with no safe origin.
+/// A target with no safe origin.
 const NO_AUTHORITY: isize = -2;
 
 impl FilterConfig for TemplateRedirect {
@@ -653,8 +651,8 @@ fn is_ascii_whitespace(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\u{c}' | '\r')
 }
 
-/// Java's `TemplateRedirectFactory.staysOnTemplateOrigin`: whether a computed `location` keeps
-/// the scheme and host the `template` wrote, or stays a path when the template is one.
+/// Whether a computed `location` keeps the scheme and host the `template` wrote, or stays a path
+/// when the template is one.
 pub fn stays_on_template_origin(template: &str, location: &str) -> bool {
     if location.starts_with(is_ascii_whitespace) || location.ends_with(is_ascii_whitespace) {
         return false;
@@ -681,8 +679,7 @@ fn has_placeholder(text: &str) -> bool {
     text.contains(['$', '{'])
 }
 
-/// Java's `originEnd`: where the scheme and host of a target end (a byte index), -1 for a path,
-/// or [`NO_AUTHORITY`].
+/// Where the scheme and host of a target end (a byte index), -1 for a path, or [`NO_AUTHORITY`].
 fn origin_end(target: &str) -> isize {
     let start = if target.starts_with("//") {
         2
@@ -802,7 +799,7 @@ impl StaticContent {
     }
 }
 
-/// Java's `Path.toAbsolutePath`: against the working directory, not normalized.
+/// Against the working directory, not normalized.
 fn absolute(directory: &str) -> PathBuf {
     let path = Path::new(directory);
     if path.is_absolute() {
@@ -863,7 +860,7 @@ const MAX_COST: u32 = 31;
 
 impl FilterConfig for BasicAuth {
     fn summary(&self, name: &str) -> String {
-        // One entry per user name, as Java's map holds them
+        // One entry per user name
         let users: HashSet<&str> = self
             .users
             .iter()
@@ -906,27 +903,26 @@ impl FilterConfig for BasicAuth {
 }
 
 /// A Basic challenge's realm, as `BasicAuth` and `ClientCredentials` send it: blank is the
-/// default, and every character must fit a header value.
+/// default, and it has no control character but a tab.
 fn validate_realm(v: &mut Validation, realm: Option<&str>) {
     let realm = realm.filter(|r| !is_blank(r)).unwrap_or(DEFAULT_REALM);
     if let Some((index, c)) = realm
         .chars()
         .enumerate()
-        .find(|(_, c)| *c > MAX_STORABLE || *c == '\u{7F}' || (*c < ' ' && *c != '\t'))
+        .find(|(_, c)| c.is_ascii_control() && *c != '\t')
     {
         v.invalid_text(
             "realm",
             Some(realm),
             &format!(
-                "character U+{:04X} at index {index} cannot appear in an HTTP challenge; use printable ISO-8859-1 text",
+                "character U+{:04X} at index {index} cannot appear in an HTTP challenge",
                 u32::from(c)
             ),
         );
     }
 }
 
-/// Java's `BCrypt.requireValidHash`: `$2[abxy]$NN$` and 53 characters of its alphabet, with a
-/// cost from 4 to 31.
+/// `$2[abxy]$NN$` and 53 characters of bcrypt's alphabet, with a cost from 4 to 31.
 fn require_valid_hash(hash: &str) -> Result<(), String> {
     let bytes = hash.as_bytes();
     let shaped = bytes.len() == 60
@@ -1273,8 +1269,7 @@ fn validate_http_url(v: &mut Validation, property: &str, value: &str) {
     }
 }
 
-/// A mapping of text to text as written, in its order (Java's `LinkedHashMap`); a value may be
-/// null.
+/// A mapping of text to text as written, in its order; a value may be null.
 #[derive(Debug)]
 pub struct Pairs(pub Vec<(String, Option<String>)>);
 

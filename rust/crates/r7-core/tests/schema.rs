@@ -1,9 +1,8 @@
-//! `docs/schemas/latest.yaml` against the Rust model: the same filters and predicates, the same
-//! options at every mapping, and `compat/config/gateway/schema` holding exactly the cases the
-//! schema calls for (each case's outcome is compared with Java's in `routes_corpus`).
+//! `docs/schemas/latest.yaml` against the model: the same filters and predicates, the same options at
+//! every mapping, and `compat/config/gateway/schema` holding exactly the cases the schema calls for
+//! (each case's outcome is checked in `routes_corpus`).
 //!
-//! Java generates the schema until the cutover; then it becomes a source file, and this test is
-//! what keeps it and the Rust model in step.
+//! The schema is a source file, and this test is what keeps it and the model in step.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -25,7 +24,7 @@ const READ_TO_BE_REFUSED: [(&str, &str); 6] = [
     ("journal.on_response.request", "truncate_body_at"),
 ];
 /// A response predicate's `leg`, which the schema lists and r7 reads before binding the rest, so
-/// the unknown-option message leaves it out: in Java too, tracked on #350.
+/// the unknown-option message leaves it out: tracked on #350.
 const READ_BEFORE_BINDING: &str = "leg";
 /// The predicates only a journal rule's `match` under `on_response` takes.
 const RESPONSE_ONLY: [&str; 4] = ["Status", "ResponseHeader", "HasResponseHeader", "MatchResponseHeader"];
@@ -71,7 +70,6 @@ fn items(node: Option<&Node>) -> &[Node] {
     }
 }
 
-/// Java's `DocSnippets.PLACEHOLDER_ROUTE`.
 fn placeholder_route() -> Node {
     map(vec![
         ("id", text("docs-example")),
@@ -106,7 +104,7 @@ fn components(definition: &Node) -> BTreeMap<String, Node> {
     result
 }
 
-/// Java's `wrongShape`: a mapping where the property takes a list, else a list.
+/// A mapping where the property takes a list, else a list.
 fn wrong_shape(property: &Node) -> Node {
     let takes_list = str_at(property, "type") == Some("array")
         || items(property.get("anyOf"))
@@ -119,7 +117,6 @@ fn wrong_shape(property: &Node) -> Node {
     }
 }
 
-/// Java's `mutations`.
 fn mutations(name: &str, schema: &Node) -> Vec<(String, Node)> {
     let component = |config: Node| map(vec![(name, config)]);
     if str_at(schema, "type") == Some("array") {
@@ -162,7 +159,7 @@ fn with(mut node: Node, key: &str, value: Node) -> Node {
     node
 }
 
-/// Java's `GatewayConfigCompatTest.schemaCases`: each case's routes.yaml, as a tree.
+/// Each case's routes.yaml, as a tree.
 fn schema_cases(schema: &Node) -> BTreeMap<String, Node> {
     let defs = schema.get("$defs").unwrap();
     let mut cases = BTreeMap::new();

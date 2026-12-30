@@ -1,5 +1,4 @@
-//! What a sweep deletes and what it leaves: the cases of Java's `JournalReaperTest` and
-//! `ReaperTailerProgressTest`.
+//! What a sweep deletes and what it leaves.
 
 use std::fs::{self, File, FileTimes};
 use std::path::{Path, PathBuf};
@@ -7,7 +6,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use r7_config::server;
+use r7_journal::progress::Checkpoints;
 use r7_server::retention::Retention;
+use serde_json::json;
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -36,7 +37,10 @@ impl Journals {
         self.file(format!("shard-0-{at}-{sequence}-{at}-{at}.r7f"))
     }
 
-    fn tailer(&self, name: &str, checkpoints: &str) {
+    /// The checkpoints of a tailer of shard 0.
+    fn tailer(&self, name: &str, shard: serde_json::Value) {
+        let checkpoints = json!({"version": 1, "shards": {"0": shard}}).to_string();
+        Checkpoints::parse(checkpoints.as_bytes()).expect("valid");
         fs::create_dir_all(self.0.join(name)).expect("a directory");
         fs::write(self.0.join(name).join(".r7_checkpoints"), checkpoints).expect("written");
     }
@@ -156,9 +160,9 @@ fn a_segment_every_tailer_finished_goes_early() {
     let journals = Journals::new("early");
     journals.tailer(
         "json",
-        "journal-0-1=-1:5\njournal-0-2=-1:9\njournal-0-3=4096:12\njournal-0-4=-1:15\n",
+        json!({"segments": {"1": {"state": "finished"}, "2": {"state": "finished"}, "3": {"state": "reading", "offset": 4096, "next_sequence": 12}, "4": {"state": "finished"}}}),
     );
-    journals.tailer("warc", "journal-0-1=-1:5\njournal-0-2=8192:7\njournal-0-4=-1:15\n");
+    journals.tailer("warc", json!({"segments": {"1": {"state": "finished"}, "2": {"state": "reading", "offset": 8192, "next_sequence": 7}, "4": {"state": "finished"}}}));
     let done = journals.sealed(1, HOUR);
     let kept = [
         journals.sealed(2, HOUR),
@@ -177,7 +181,7 @@ fn a_segment_holding_the_start_of_an_open_exchange_is_kept() {
     let journals = Journals::new("open");
     journals.tailer(
         "json",
-        "journal-0-1=-1:5\njournal-0-2=-1:9\nopen.0=2\\:2048\\:7\nopen.0.0=req-x\n",
+        json!({"segments": {"1": {"state": "finished"}, "2": {"state": "finished"}}, "open": {"segment": 2, "offset": 2048, "sequence": 7, "request_ids": ["req-x"]}}),
     );
     let (before, holding) = (journals.sealed(1, HOUR), journals.sealed(2, HOUR));
     assert_eq!(journals.sweep(&["json"]), 1);
@@ -187,7 +191,7 @@ fn a_segment_holding_the_start_of_an_open_exchange_is_kept() {
 #[test]
 fn a_tailer_without_checkpoints_leaves_the_ttl_alone_to_count() {
     let journals = Journals::new("absent");
-    journals.tailer("json", "journal-0-1=-1:5\n");
+    journals.tailer("json", json!({"segments": {"1": {"state": "finished"}}}));
     let (finished_by_one, expired) = (journals.sealed(1, HOUR), journals.sealed(0, 8 * DAY));
     let retention = journals.retention(&["json", "warc"]);
     assert_eq!(retention.sweep(NOW), 1);
@@ -199,7 +203,7 @@ fn a_tailer_without_checkpoints_leaves_the_ttl_alone_to_count() {
         "{problem}"
     );
 
-    journals.tailer("warc", "journal-0-1=-1:5\n");
+    journals.tailer("warc", json!({"segments": {"1": {"state": "finished"}}}));
     assert_eq!(retention.sweep(NOW), 1, "the tailer is back");
     let swept = retention.swept();
     assert!(swept.problem.is_none() && swept.deleted == 2);
@@ -223,7 +227,7 @@ fn without_a_ttl_only_what_every_tailer_finished_is_deleted() {
     let problem = retention.swept().problem.expect("a problem");
     assert!(problem.ends_with("; deleting nothing until there is one"), "{problem}");
 
-    journals.tailer("json", "journal-0-1=-1:5\njournal-0-2=4096:9\n");
+    journals.tailer("json", json!({"segments": {"1": {"state": "finished"}, "2": {"state": "reading", "offset": 4096, "next_sequence": 9}}}));
     assert_eq!(retention.sweep(NOW), 1);
     assert_eq!(retention.swept().problem, None);
     assert!(!read.exists() && kept.iter().all(|p| p.exists()));
@@ -269,7 +273,7 @@ fn a_checkpoint_file_that_turns_up_is_told_once() {
         "{missing}"
     );
 
-    journals.tailer("json", "journal-0-1=-1:5\n");
+    journals.tailer("json", json!({"segments": {"1": {"state": "finished"}}}));
     let found = logged(|| {
         retention.sweep(NOW);
         retention.sweep(NOW);

@@ -1,16 +1,12 @@
 # Compatibility corpus
 
-The files here pin what r7 does with its inputs. They were first written by the earlier Java
-implementation (archived on the `java` branch), which the Rust gateway was held to; the Rust
-tests read every expected result in this directory and fail on any difference, naming the file
-and showing both versions. A change of behaviour shows up as a diff here and is reviewed as one.
-
-Nothing under `expected.json` is written by hand. Inputs are hand-written under `cases/`; the
-rest is generated.
+The files here pin what r7 does with its inputs. The tests read the expected results in this
+directory and fail on a difference, naming the file and showing both versions. A change of
+behaviour shows up as a diff here and is reviewed as one.
 
 ## Regenerating
 
-The Rust gateway's `--validate-only` outcome (`exit`, `stdout` and `stderr` of the
+The `--validate-only` outcome (`exit`, `stdout` and `stderr` of the
 `config/gateway/` cases) is rewritten, leaving `effective` as it is, with:
 
 ```bash
@@ -18,10 +14,17 @@ cd rust && R7_COMPAT_WRITE=1 cargo test -p r7-core --test validate_only
 ```
 
 Regenerate when the change is intended, and review the diff as part of the change: it is the
-user-visible part of it. The rest of the corpus (vectors, journals, outputs, checkpoints, HTTP
-and management cases) has no writer on `main`: change an expectation by hand, in the same change
-as the behaviour, and say why in the commit. The journals stay as the Java gateway wrote them:
-they are fixtures r7 must keep reading.
+user-visible part of it. The journal and the counters of the HTTP scripts are rewritten with:
+
+```bash
+cd rust && R7_COMPAT_WRITE=1 cargo test -p r7-server --test http_compat
+```
+
+`R7_COMPAT_ONLY=a,b` narrows it to the scripts named. What the client and the upstream saw is never
+rewritten. Neither is the rest of the corpus (vectors, journals, outputs, checkpoints and
+management cases): change an expectation by hand, in the same change as the behaviour, and say why
+in the commit. The journals stay as they are: they were written by an
+earlier version, and r7 must keep reading them.
 
 ## Configuration (`config/`)
 
@@ -44,7 +47,7 @@ Run each case as a fresh process would, with:
 - for the gateway, `R7_ROUTES_CONFIG` set to the case's `routes.yaml` and `R7_SERVER_CONFIG` to
   its `server.yaml` when it has one. Without one, the working directory must not hold a
   `server.yaml`, and the output names the default `server.yaml`;
-- for a sidecar, its file read from the case directory, or the defaults when the case has none.
+- for the tailer, its file read from the case directory, or the defaults when the case has none.
 
 Then replace the case's absolute directory with `<case>` in everything the run produced.
 
@@ -58,11 +61,11 @@ Gateway, from `--validate-only`:
 | `stdout`, `stderr` | Exactly what the check prints, line ends included |
 | `effective` | Only when valid: the configuration as the management port's JSON shows it. `configuration` is `server.yaml` with every default filled in (the status JSON's `system.configuration`); `route_version`, `route_source_digest`, `unrouted_journal` and `route_configs` are the status JSON's fields of those names, built before any traffic, so no upstream health and no filter status is in them |
 
-Sidecars:
+Tailer:
 
 | Field | Holds |
 | --- | --- |
-| `valid` | Whether the sidecar starts with the file |
+| `valid` | Whether the tailer starts with the file |
 | `error` | Only when not: the message it stops with |
 | `effective` | Only when valid: the configuration with every default filled in |
 
@@ -79,20 +82,19 @@ a value that fails holds `error`, the message, instead of a result.
 | File | Function |
 | --- | --- |
 | `fingerprints.json` | The journal's `fp:` fingerprint of a value under a key |
-| `yaml-trees.json` | YAML text as the config loader reads it before binding: each node with its type (`int`, `long`, `bigint`, `bool`, `null`, `str`, `map`, `seq`), where each value and key was written (`line:column` by JSON Pointer), or the error and its position. Scalars resolve by YAML 1.2's JSON schema (`True`, `yes`, `~` and `0x1F` are text), except that a float stays the text it was written as (`1.10`, `1e3`); aliases, second documents and tags other than `!!str` and `!` are refused. Where a syntax error is reported and how it is worded after `invalid YAML: ` are the Java parser's own: another implementation must refuse the same texts, and place an alias or a second document where Java does |
+| `yaml-trees.json` | YAML text as the config loader reads it before binding: each node with its type (`int`, `long`, `bigint`, `bool`, `null`, `str`, `map`, `seq`), where each value and key was written (`line:column` by JSON Pointer), or the error and its position. Scalars resolve by YAML 1.2's JSON schema (`True`, `yes`, `~` and `0x1F` are text), except that a float stays the text it was written as (`1.10`, `1e3`); aliases, second documents and tags other than `!!str` and `!` are refused. Where a syntax error is reported and how it is worded after `invalid YAML: ` are the parser's own |
 | `yaml-binding.json` | Each of a set of YAML values (`v: <value>`) bound to each kind of setting r7 has: `Boolean`, `boolean`, `Integer`, `int`, `Long`, `Double`, `String`, `Duration`, `DataSize`, enums, `HttpStatus`, lists, maps and a record. Holds the bound value (durations and sizes as config files write them, enums by name) or the error. A whole number is a number or text holding one, in range; a boolean is `true` or `false`, or text saying one of them in any ASCII case; an enum is its name as written (spaces around it are dropped), never a number; an empty value is refused where it is not text |
 | `human-units.json` | Durations (to milliseconds) and data sizes (to bytes) as config files write them |
 | `cidr-ranges.json` | Parsing a `trusted_proxies` or `RemoteAddr` range, and whether it contains an address |
 | `request-paths.json` | Percent-decoding a request path, the path guard's verdict (`DOT_SEGMENT`, `BACKSLASH`, ...), and re-encoding the path for the upstream; encoding a query value |
 | `safe-headers.json` | The built-in safe lists: headers whose values the journal keeps in plain text |
-| `regexes.json` | What `java.util.regex` means by the syntax that other engines read differently (`\h`, `\p{Alnum}`, `.`, hyphens in a class): the characters each pattern matches, and whether it is found in a text. Left out are a case-insensitive match and `\b` beside letters outside ASCII, which the Rust gateway reads by Unicode, and what a newer Unicode version adds |
 | `redacted-queries.json` | A query string as the journal records it, with `page` and `q` safe, case-insensitive (ASCII letters only) and case-sensitive |
 | `remote-addresses.json` | The client address r7 resolves from the peer and the lines of `X-Forwarded-For` and `X-Real-IP`, with `10.0.0.0/8` and `::1/128` trusted; no address and `UNKNOWN` when a trusted proxy names one that cannot be read |
 | `signed-tokens.json` | Whether a token's signature may be accepted with a set of keys, from Project Wycheproof. Tokens are split at their dots, so that scanners for leaked secrets do not take them for real ones |
 
 ## Journals (`journal/`)
 
-Each case is a journal directory in `segments/`, as the Java writer left it (`.r7f` segments only;
+Each case is a journal directory in `segments/`, as an earlier version left it (`.r7f` segments only;
 the writer's own `.seq` and `.ctl` files are not part of the format), and what a tailer that has
 never seen the directory makes of it in one pass.
 
@@ -112,7 +114,7 @@ never seen the directory makes of it in one pass.
 | `expected-report.json` | What the tailer reported besides the lines, in order: under `incomplete`, exchanges it ended incomplete or abandoned (with the reason), ends and bodies with no start (orphaned), and body checksum mismatches; under `integrity`, the damage it found (kind, segment, offset, sizes, reason) |
 
 The JSON lines compare byte for byte. The segments carry the time they were written, so they are
-inputs. The Rust tailer reads them in `rust/crates/r7-tailer/tests/corpus.rs`.
+inputs. They are read in `rust/crates/r7-tailer/tests/corpus.rs`.
 
 ## Tailer outputs (`outputs/`)
 
@@ -132,28 +134,29 @@ malformed. Two configurations:
 
 What differs from run to run is replaced by the tests that compare: record ids, the names of the
 files, the time a file was opened, and the offsets and lengths of compressed frames. That those
-point at the right frames is checked before they are replaced. The Rust tailer does the same in
+point at the right frames is checked before they are replaced. The test is
 `rust/crates/r7-tailer/tests/outputs.rs`.
 
 ## Checkpoints (`checkpoints/`)
 
-A tailer carries on where the last one stopped, and reads checkpoint files the Java tailer left. The cases are one journal uncompressed (`codec0`) and as zstd batches (`codec2`), of
-two sealed segments. A first run sees only the first segment, and its consumer refuses the
+A tailer carries on where the last one stopped, also from a checkpoint file that beta.5 or an earlier
+version left, which was a properties file. The cases are one journal uncompressed (`codec0`) and as
+zstd batches (`codec2`), of two sealed segments. A first run sees only the first segment, and its consumer refuses the
 exchange `refused`; a second run starts from the file and sees both.
 
 | File | Holds |
 | --- | --- |
-| `checkpoints.properties` | What the first run leaves in `.r7_checkpoints`, in order and without the time. Where two exchanges began in one batch, the last number of `open.0` may be the sequence of either |
+| `checkpoints.properties` | What the first run left in `.r7_checkpoints` before the file became JSON. Today's file says the same. Where two exchanges began in one batch, the last number of `open.0` may be the sequence of either |
 | `expected-before.txt`, `expected-after.txt` | The exchanges each run delivers, with their request bodies |
 
-The segments are inputs. The Rust tailer runs the cases in
+The segments are inputs. The cases run in
 `rust/crates/r7-tailer/tests/checkpoints.rs`.
 
 ## HTTP scripts (`http/`)
 
 Raw requests sent to the gateway in front of a recording upstream, and the bytes each side saw.
 Every script runs against one gateway started from `http/routes.yaml` and `http/server.yaml`,
-one script after another. The Rust gateway runs the same scripts the same way in
+one script after another, in
 `rust/crates/r7-server/tests/http_compat.rs`.
 
 | File | Holds |
@@ -194,8 +197,7 @@ Before comparing, both sides are normalised: in each message's head, the value o
 `<date>`, and of `X-Request-Id`, and of an `X-Correlation-Id` that is a request id r7 made up
 (16 base58 characters), becomes `<request-id>` (bodies are framed as HTTP frames them, so
 their bytes are never touched), and the gateway's and upstream's port numbers become
-`<gateway-port>` and `<upstream-port>`. The files hold what the Java gateway sent, byte for byte
-after that.
+`<gateway-port>` and `<upstream-port>`.
 
 What is compared is what a client or an upstream can rely on, not how the bytes were laid out:
 
@@ -211,23 +213,8 @@ What is compared is what a client or an upstream can rely on, not how the bytes 
 - A request the upstream received only part of, because the gateway gave up on it, does not
   count: the upstream never had a whole request.
 
-`expected-journal.json` of each script is what the Java gateway's journal held, as its tailer
-read it, and the Rust gateway's journal of the same script was held to it before the cutover,
-down to:
-
-- Header names in any case, with the values of a repeated name together, as hyper gives them.
-- A request Helidon refuses before the Java gateway sees it is in no Java journal. Where hyper lets
-  it through, r7 refuses it itself and has it on record as unrouted.
-- The scripts in `hyper-divergences.txt`.
-
-The counters are compared for every script not in `hyper-divergences.txt`, apart from two of the
-listener's: a request Helidon refuses before the Java gateway sees it, and hyper lets through, is
-counted by the Rust one; and a body read from the upstream but not sent (a filter made the answer a
-`204` or `205`) is in Java's `bytes_sent` and not in Rust's.
-
-`hyper-divergences.txt` lists the scripts the Rust gateway answers differently because hyper
-reads HTTP/1.1 differently from Helidon, each with the reason. The Rust runner checks they still
-differ, so the list stays true.
+The journal is read by the tailer once the script is done, and compares as JSON, with header names
+in any case. The counters compare exactly.
 
 ## RFC cases (`rfc/`)
 
@@ -258,8 +245,8 @@ The management port of a gateway started from `management/routes.yaml` and
 `management/server.yaml`, with the variables of the HTTP scripts and an upstream that answers every
 request with `200 OK` and `ok`. The runner waits until the health checks have found the dead
 targets, then sends each line of `requests.txt` on a connection of its own, with
-`Host: api.example.com`, `Content-Length: 0` and `Connection: close`. The Rust gateway runs the
-same in `rust/crates/r7-server/tests/management.rs`.
+`Host: api.example.com`, `Content-Length: 0` and `Connection: close`. The test is
+`rust/crates/r7-server/tests/management.rs`.
 
 | File | Holds |
 | --- | --- |
@@ -267,80 +254,27 @@ same in `rust/crates/r7-server/tests/management.rs`.
 | `expected-metrics.txt` | `/metrics` after the requests, with the same values as tokens |
 | `asks.json`, `expected-answers.json` | Requests to the management port, and what it answers: the status, the headers with the hash of the page's script as a token, and whether there is a body |
 
-Everything compares as it is, the order of fields and series included, but for what only one of the
-two has: the `r7_jvm_` series and the fields of `system.memory` are the JVM's, and the Rust gateway
-has `r7_process_resident_bytes` and `resident` instead.
+Everything compares as it is, the order of fields and series included. The test takes out
+`r7_process_resident_bytes` and what retention did first, since they hold sizes and times.
 
-## Java-isms fixed before the port
+## Rules behind the expectations
 
-Java behaviour a second implementation should not have to imitate is fixed in Java first, so that
-the fixed form becomes the contract, and the files here are regenerated with the fix:
+What these files hold on purpose, so that a change does not undo it by accident:
 
-- Configuration errors are one line each, `file:line:column: path: message`, then a line
-  counting them; the messages name YAML shapes and r7's own terms, never a Java type.
-- The effective configuration, like the management view it copies, writes durations and sizes as
-  a config file does, in the largest unit that holds the value exactly: `d`, `h`, `m`, `s`, `ms`,
-  else `ns` for a duration (`60s` is written `1m`); `gb`, `mb`, `kb`, else `b` for a size,
-  journal body caps included (`65536` is written `64kb`). Zero is `0ms` and `0b`, and a negative
-  duration is written in `ns`. Node summaries name values the same way (`RequestSizeLimit (10mb)`,
-  the upstream's target URLs). A filter's `args` are the exception: they are shown as the file
-  wrote them, sensitive values masked, so `refill_period: 60s` stays `60s` there.
-- Addresses must be written in full (`10.0.0.0/8`, never `10.0.0/8` or an IPv4-mapped IPv6
-  form), plainly (no `[::1]` brackets or `%eth0` zone), with ASCII digits, and a path whose
-  escapes are not UTF-8 is refused with `400`.
-- Numbers r7 reads from text, such as an HTTP status, are ASCII digits: `Integer.parseInt` also
-  read `２００` as 200.
-- A list that holds an empty entry is refused (`holds an empty entry: give an origin, or remove
-  the entry`) rather than handing the filter a null: a null Cors origin crashed startup, and a null
-  Cors method was sent as `GET,null`.
-- A `routes.yaml` entry is read as written or refused, never half-read: a `filters` entry naming
-  two filters is refused rather than keeping the first, an empty entry (`-` alone) in `routes`,
-  `filters` or `upstream.targets` is refused at its line, and the predicates of one `match` entry
-  are built, shown and reported in the order they are written.
-- Messages name values as a config file writes them: `received 2`, `Sample: 0.0000001` (not Java's
-  `2.0` and `1.0E-7`), and a `leg` written as a list is `received a list`, not its `toString()`. A
-  character outside ISO-8859-1 is named by its code point and counted in characters as written
-  (`U+1F600 at index 4`), not as UTF-16 halves.
-- YAML limits are refused in r7's words at their place: mappings and lists nested more than 100
-  levels deep (Jackson's own limit was 500, named its constraint class and had no position), and a
-  `%YAML` directive other than `1.x` (`invalid YAML: %YAML 2.0 is a version r7 does not read`).
-- Filter messages name settings and durations as the file writes them: `same_site` (not
-  `sameSite`), `must be at least 1m` (not `PT1M`), a RateLimiter refill problem under
-  `refill_period` (not a path `refill_tokens/refill_period` no line can be found for), and a
-  BasicAuth realm's characters by code point. A JwtAuth URL that is not a URL says so without
-  `java.net.URI`'s own text (`Illegal character in authority at index 12: ...`, `unknown protocol`).
-- A config file over 3,145,728 characters (the YAML parser's per-document limit, counted here
-  over the whole file, so a few characters stricter than the parser past a leading `---`) is
-  refused before it is parsed: `a config file holds at most 3145728 characters; this one has N`,
-  not the parser's `The incoming YAML document exceeds the limit` at wherever it had read to. Not a vector: the
-  input would be 3 MiB; `YamlSizeLimitTest` and the Rust loader's test assert the same line.
-
-## Where the port does not follow Java's libraries
-
-The contract is the configuration, the journal and r7's own answers. How a Java library behaves
-inside is not part of it: where a standard or a maintained crate covers the job, the Rust gateway
-follows that, and the difference is listed here.
-
-- `RateLimiter` runs on `governor`'s GCRA (one token every `refill_period / refill_tokens`, up to
-  `capacity`), not a Bucket4j port. A bucket that has refilled is dropped, and past `max_buckets`
-  a new client's bucket replaces the one used longest ago. `max_bucket_ttl` was removed from the
-  configuration in both: the right TTL follows from the refill, so the setting only ever made
-  the limit weaker.
-- `JwtAuth` keys follow RFC 7517: a key that is not understood, is missing a member or is out of
-  range is left out and the rest of the set used (nimbus refused the whole set over one bad key).
-  A key fetch gets 2 s to connect and 5 s in all, reads at most 512 KiB, follows at most 5
-  redirects within one scheme and is not retried; keys are refreshed in the background in the
-  last tenth of `jwks_cache_duration`. The documented rules hold: `503` with `Retry-After: 5` when
-  keys cannot be had, and an unknown key id fetches again at most twice per 30 seconds, else `401`.
-- Reason phrases are RFC 9110's on every answer of r7, so `413 Content Too Large`,
-  `414 URI Too Long` and `416 Range Not Satisfiable`: the client is sent what the journal records
-  (Helidon's older phrases went out, and r7's were journaled).
-- A filter that fails with an exception nobody expects, and a route that neither answers nor has
-  an upstream, are answered with r7's own `500 Internal Server Error`, journaled and completed
-  like any other exchange. They were the server's `500`, and left no journal record.
-- `RewritePath` refuses a query value with a control character in it with `400`; it failed with
-  the `500` above.
+- A configuration error is one line, `file:line:column: path: message`, and a last line counts them.
+  Messages name YAML shapes and r7's own settings, and values as a config file writes them.
+- The effective configuration writes a duration or a size in the largest unit that holds it exactly
+  (`60s` is written `1m`, `65536` is `64kb`), and node summaries do the same. A filter's `args` are
+  shown as the file wrote them, with sensitive values masked.
+- An address is written in full and plainly: `10.0.0.0/8`, never `10.0.0/8`, `[::1]` or `fe80::1%eth0`.
+- Numbers that r7 reads from text are ASCII digits.
+- A `routes.yaml` entry is read as written or refused, never half-read. That covers an entry naming
+  two filters, an empty entry in a list, and a list with a null in it.
+- YAML is limited to 100 levels of nesting and 3,145,728 characters a file.
+- Text is UTF-8, in the config, on the wire and in the journal. A header value goes out as the bytes
+  that arrived, and one that is not UTF-8 is read as ISO-8859-1 (`header-text`).
+- One bad key in a JWKS is left out and the rest are used (RFC 7517).
+- Reason phrases are RFC 9110's, and the client is sent the one the journal records.
+- A filter that fails is answered with r7's own `500`, journaled like any other exchange.
 - The index key of an address (`url-keys.json`) follows the Python `surt` module, which pywb looks
-  pages up with. Where jwarc differs from it the corpus has no value: an escape in a host is
-  decoded before the host is lowercased and split at its dots (`http://%45xample.com/` is
-  `com,example)/`; jwarc gives `com,Example)/`).
+  pages up with.

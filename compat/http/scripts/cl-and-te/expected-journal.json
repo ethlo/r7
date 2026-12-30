@@ -1,1 +1,66 @@
-[ ]
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "echo",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "POST",
+    "path" : "/echo/items",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "host" : [ "api.example.com" ],
+      "transfer-encoding" : [ "chunked" ],
+      "connection" : [ "close" ]
+    },
+    "header_bytes" : 99,
+    "body_bytes" : 0
+  },
+  "upstream_request" : {
+    "level" : "FULL",
+    "method" : "POST",
+    "path" : "/echo/items",
+    "protocol" : "HTTP/1.1",
+    "targets" : [ "http://127.0.0.1:<upstream-port>" ],
+    "headers" : {
+      "host" : [ "127.0.0.1:<upstream-port>" ],
+      "x-forwarded-for" : [ "127.0.0.1" ],
+      "x-forwarded-host" : [ "api.example.com" ],
+      "x-forwarded-proto" : [ "http" ],
+      "x-forwarded-server" : [ "fp:gcwQl_GuOEA" ],
+      "x-forwarded-port" : [ "80" ],
+      "transfer-encoding" : [ "chunked" ]
+    }
+  },
+  "upstream_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 200,
+    "reason" : "OK",
+    "headers" : {
+      "content-type" : [ "text/plain" ],
+      "content-length" : [ "2" ]
+    },
+    "start" : "<time>",
+    "first_byte" : "<time>",
+    "end" : "<time>",
+    "duration" : "<duration>"
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 200,
+    "reason" : "OK",
+    "headers" : {
+      "content-type" : [ "text/plain" ],
+      "content-length" : [ "2" ]
+    },
+    "header_bytes" : 61,
+    "body_bytes" : 2,
+    "body" : "b2s=",
+    "checksum" : "crc32c:6ecb6070"
+  }
+} ]

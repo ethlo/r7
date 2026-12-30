@@ -1,5 +1,5 @@
-//! `routes.yaml` as written: the root, groups and routes, their upstreams and journal blocks, with
-//! Java's checks before binding (`RoutesTreeCheck`) and its validation of each part.
+//! `routes.yaml` as written: the root, groups and routes, their upstreams and journal blocks, with the
+//! checks before binding ([`check_tree`]) and the validation of each part.
 
 use std::fmt;
 use std::sync::Arc;
@@ -197,7 +197,7 @@ impl<'de> Deserialize<'de> for FilterDefinition {
     }
 }
 
-/// What a value is, in the words of Java's `ConfigMessages.describe`.
+/// What a value is, in the words of a message.
 pub fn describe(node: &Node) -> String {
     match node {
         Node::Null => "null".to_owned(),
@@ -422,7 +422,6 @@ impl GroupDefinition {
 
     fn validate(&self, v: &mut Validation) {
         v.required("group", self.group.as_ref());
-        v.journal_text("group", self.group.as_deref());
         if self.group.as_deref() == Some(UNROUTED_ROUTE_ID) {
             v.field_error(
                 "group",
@@ -453,7 +452,6 @@ impl RouteDefinition {
 
     fn validate(&self, v: &mut Validation) {
         v.required("id", self.id.as_ref());
-        v.journal_text("id", self.id.as_deref());
         if self.id.as_deref() == Some(UNROUTED_ROUTE_ID) {
             v.field_error(
                 "id",
@@ -540,7 +538,7 @@ impl UpstreamConfig {
     }
 }
 
-/// Where a target URL sends requests, as Java's `TargetAddress` reads it from a valid target.
+/// Where a target URL sends requests, read from a valid target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetAddress {
     /// The URL's host, an IPv6 address in brackets.
@@ -591,7 +589,6 @@ impl TargetAddress {
 }
 
 impl TargetConfig {
-    /// Java's `TargetConfig.validate`.
     pub fn validate(&self, v: &mut Validation) {
         v.not_blank("url", self.url.as_deref());
         // Never sent upstream, and journaled as gateway.target: refused, and not repeated
@@ -605,7 +602,6 @@ impl TargetConfig {
             );
             return;
         }
-        v.journal_text("url", self.url.as_deref());
         let Some(url) = self.url.as_deref().filter(|u| !is_blank(u)) else {
             return;
         };
@@ -682,8 +678,8 @@ impl TimeoutConfig {
                 ),
             );
         }
-        v.fits_int_millis("read", self.read.map(|d| d.0));
-        v.fits_int_millis("connect", self.connect.map(|d| d.0));
+        v.at_most_max_timeout("read", self.read.map(|d| d.0));
+        v.at_most_max_timeout("connect", self.connect.map(|d| d.0));
     }
 }
 
@@ -811,7 +807,7 @@ impl JournalDirectionDefinition {
 impl JournalRuleDefinition {
     fn validate(&self, v: &mut Validation, on_response: bool) {
         if let Some(id) = &self.id {
-            v.not_blank("id", Some(id)).journal_text("id", Some(id));
+            v.not_blank("id", Some(id));
         }
         match &self.r#match {
             None => v.error(None, "match is required"),
@@ -882,8 +878,8 @@ fn unrouted_direction(v: &mut Validation, direction: Option<&JournalDirectionDef
     }
 }
 
-/// Java's `RoutesTreeCheck`: what binding cannot report well, found in the tree before it is
-/// bound. Entries are named by their id, as validation names them.
+/// What binding cannot report well, found in the tree before it is bound. Entries are named by their
+/// id, as validation names them.
 pub fn check_tree(root: &Node, v: &mut Validation) {
     let Node::Map(_) = root else { return };
     check_inherited_keys(root, v);

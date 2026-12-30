@@ -1,5 +1,5 @@
-//! `compat/vectors/target-urls.json`: each target URL refused with Java's messages, or sent to
-//! the host, port and base path Java's upstream client uses.
+//! `compat/vectors/target-urls.json`: each target URL refused with the expected messages, or sent to
+//! the expected host, port and base path.
 
 use std::path::PathBuf;
 

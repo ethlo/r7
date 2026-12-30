@@ -1,4 +1,4 @@
-//! `compat/config/gateway`: every case's routes.yaml refused with Java's lines, or built.
+//! `compat/config/gateway`: every case's routes.yaml refused with the expected lines, or built.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -44,7 +44,7 @@ fn cases() -> Vec<PathBuf> {
 const INVALID_YAML: &str = "invalid YAML: ";
 
 /// The refusals of invalid YAML that r7 words itself, rather than the parser.
-const R7_WORDED: [&str; 3] = ["levels deep", "a number longer than", "is a version r7 does not read"];
+const R7_WORDED: &str = "levels deep";
 
 /// A line as compared: a regular expression's refusal, or a YAML syntax error, up to where the
 /// engines differ.
@@ -53,7 +53,7 @@ fn comparable(line: &str) -> String {
         return line[..at + INVALID_REGEX.len()].to_owned();
     }
     match line.find(INVALID_YAML) {
-        Some(at) if !R7_WORDED.iter().any(|w| line.contains(w)) => line[..at + INVALID_YAML.len()].to_owned(),
+        Some(at) if !line.contains(R7_WORDED) => line[..at + INVALID_YAML.len()].to_owned(),
         _ => line.to_owned(),
     }
 }
@@ -67,7 +67,7 @@ fn lines(error: &ConfigError, case_dir: &str) -> Vec<String> {
 }
 
 #[test]
-fn routes_yaml_as_java_builds_it() {
+fn routes_yaml_is_built_or_refused_as_expected() {
     let base = environment();
     let mut failures = Vec::new();
     let mut checked = 0;

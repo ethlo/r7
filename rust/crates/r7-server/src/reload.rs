@@ -28,8 +28,7 @@ pub struct Gateway {
     stopping: tokio::sync::watch::Sender<bool>,
 }
 
-/// How long the requests in flight get to finish once the gateway is stopping, as Helidon gives
-/// them (its default `shutdown-grace-period`).
+/// How long the requests in flight get to finish once the gateway is stopping.
 pub const SHUTDOWN_GRACE: Duration = Duration::from_millis(500);
 
 /// When the running routes were loaded, and when an edit was last refused.
