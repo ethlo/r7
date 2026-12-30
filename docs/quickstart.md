@@ -82,19 +82,9 @@ Then create the fingerprint key, once:
 (umask 077; set -C; echo "R7_FINGERPRINT_KEY=$(openssl rand -base64 32)" > .env)
 ```
 
-r7 does not start without this key. It puts
-[fingerprints](journaling.md#redacted-header-and-query-parameter-values) in the record instead of
-values that may be secrets, and the key is what stops anyone from guessing the values behind them.
-Compose reads `.env` on its own. Keep the file, and keep it out of version control. The command
-does not overwrite a key you already have.
-
-Two choices in the Compose file are worth keeping in your own setup:
-
-- **The dashboard is published on `127.0.0.1` only.** It has no authentication, and a bare
-  `19999:18888` would open it on every network interface, past firewalls such as ufw. Read
-  [Management Configuration](config.md#management-configuration-management) before you expose it.
-- **The journals are in a named volume.** r7 does not run as root in the image, and Docker makes a
-  new named volume writable for it. A host directory you create yourself would not be.
+r7 puts [fingerprints](journaling.md#redacted-header-and-query-parameter-values) in the record in place of
+values that may be secret, and it needs this key to make them. Keep the file, and keep it out of version
+control.
 
 ## Send a request
 
@@ -127,8 +117,7 @@ The body shows what the upstream received. This is the `headers` part of it:
 }
 ```
 
-The correlation id is the same in both places, and it is also the `request_id` in the record.
-Open [http://localhost:19999](http://localhost:19999) to see the route, its traffic and its response
+The correlation id is also the `request_id` in the record, so a client can quote it to you. Open [http://localhost:19999](http://localhost:19999) to see the route, its traffic and its response
 times.
 
 ## See what r7 recorded
@@ -159,21 +148,20 @@ Shortened and formatted, it looks like this:
 }
 ```
 
-The cookie is a [fingerprint](journaling.md#redacted-header-and-query-parameter-values), because
-`cookie` is not on the safe list. The same value always gives the same fingerprint, so you can see
-which requests carried it. The `warc` field points to the full record, response body included, in the
-`r7-warc` volume.
+The cookie is stored as a fingerprint. The same value always gives the same one, so you can see which
+requests carried it. `warc` says where the full record is, response body included. How to open it is in
+[Find an exchange](journaling.md#find-an-exchange).
 
-**Bodies are recorded as sent.** Fingerprints cover header and query values, nothing else. The echo
-server copies your headers into its response, so the session value is in that WARC record in plain
-text. On your own routes, use `FULL` only where you are allowed to keep the payloads.
+**Bodies are recorded as sent.** The echo server copies your headers into its response, so the session
+value is in that body in plain text. On your own routes, use `FULL` only where you are allowed to keep the
+payloads.
 
 ## Next steps
 
-- **Delete old journals.** Nothing in this setup does, so they grow until the disk is full. Set up
-  [retention](journaling.md#4-retention) before you use it for real.
-- **Add routes and filters.** They are all in the [config reference](config.md).
-- **Choose what each route records**, and send the JSON lines to ClickHouse, Loki or an OpenTelemetry
-  backend: [Journaling](journaling.md) and [Where r7 fits](where-r7-fits.md).
-- **Change ports, limits or timeouts** in a `server.yaml`, mounted at `/app/config/server.yaml`:
-  [Server Configuration](config.md#9-server-configuration).
+- **Set up journaling for real**, with old journals deleted: [Journaling](journaling.md).
+- **Add your own routes and filters:** [Configuration](config.md).
+- **Send the record to ClickHouse, Loki or OpenTelemetry:** [Where r7 fits](where-r7-fits.md).
+
+Nothing in this setup deletes the journals, and the dashboard has no login. That is why the Compose file
+publishes the dashboard on `127.0.0.1` only. Read
+[Management Configuration](config.md#management-configuration-management) before you open it to others.
