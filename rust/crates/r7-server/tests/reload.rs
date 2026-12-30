@@ -137,16 +137,34 @@ async fn a_request_keeps_the_routes_it_came_under() {
 async fn a_reload_changes_the_window_of_a_route_that_has_counters() {
     let shared = Shared::default();
     let build = reload::builder(ServerConfig::default(), Arc::new(|_: &str| None), shared.clone());
-    let text = |settings: &str| format!("{}    filters:\n      - SimpleMetrics: {settings}\n", routes(&["a"]));
-    let first = build(Path::new("routes.yaml"), &text("{period: 10s, interval: 1s}")).unwrap();
-    let gateway = Gateway::new(first);
-    let bucket = shared.metrics.bucket("a", 10, Duration::from_secs(1));
-    let changed = build(Path::new("routes.yaml"), &text("{period: 1h, interval: 1m}")).unwrap();
-    assert_eq!(
-        bucket.view("a").sparkline_data.metadata.capacity,
-        10,
-        "not before it is in service"
-    );
+    // `a` has no SimpleMetrics and falls back to `b`, whose first one counts for both
+    let text = |settings: &str| {
+        format!(
+            "{}{}    filters:\n      - SimpleMetrics: {settings}\n      - SimpleMetrics: {{period: 5s, interval: 1s}}\n",
+            routes(&["a"]) + "      fallback: {route_id: b}\n",
+            routes(&["b"]).replace("routes:\n", ""),
+        )
+    };
+    let load = |settings| build(Path::new("routes.yaml"), &text(settings)).unwrap();
+    let gateway = Gateway::new(load("{period: 10s, interval: 1s}"));
+    let buckets = ["a", "b"].map(|id| shared.metrics.bucket(id, 10, Duration::from_secs(1)));
+    let capacities = || buckets.each_ref().map(|b| b.view("").sparkline_data.metadata.capacity);
+    let changed = load("{period: 1h, interval: 1m}");
+    assert_eq!(capacities(), [10, 10], "not before it is in service");
     gateway.replace(changed);
-    assert_eq!(bucket.view("a").sparkline_data.metadata.capacity, 60);
+    assert_eq!(capacities(), [60, 60]);
+
+    // The same windows again: they go on
+    for bucket in &buckets {
+        bucket.tick();
+        bucket.ended(&r7_server::metrics::Ended {
+            client: 200,
+            ..Default::default()
+        });
+        bucket.tick();
+    }
+    gateway.replace(load("{period: 1h, interval: 1m}"));
+    for bucket in &buckets {
+        assert_eq!(bucket.view("").sparkline_data.success.last(), Some(&1));
+    }
 }

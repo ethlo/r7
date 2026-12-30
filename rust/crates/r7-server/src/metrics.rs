@@ -181,9 +181,25 @@ impl Bucket {
 
     /// Closes the current interval of the window.
     pub fn tick(&self) {
+        self.window().tick(self.answers(), &self.latencies());
+    }
+
+    /// The answers so far, by status class.
+    fn answers(&self) -> [u64; CLASSES] {
         let class = |class| self.shards().map(|s| s.client.sum_class(class)).sum();
-        self.window()
-            .tick(std::array::from_fn(|i| class(i + 1)), &self.latencies());
+        std::array::from_fn(|i| class(i + 1))
+    }
+
+    /// Starts an empty window from now, unless the one it has is this.
+    fn configure(&self, capacity: usize, interval: Duration) {
+        let mut window = self.window();
+        if window.answers.len() != capacity || window.interval != interval {
+            *window = Window {
+                last_answers: Some(self.answers()),
+                last_latencies: self.latencies(),
+                ..Window::new(capacity, interval)
+            };
+        }
     }
 
     /// Continues from what an earlier process counted. What was under way in it is not.
@@ -607,6 +623,8 @@ fn iso_duration(duration: Duration) -> String {
 #[derive(Default)]
 pub struct Registry {
     buckets: RwLock<BTreeMap<String, Arc<Bucket>>>,
+    /// The windows the latest reload asks for, by route; none before the first
+    windows: Mutex<HashMap<String, (usize, Duration)>>,
     /// What an earlier process counted, by route, until a request to that route claims it
     earlier: Mutex<HashMap<String, RouteMetrics>>,
     file: Option<PathBuf>,
@@ -652,7 +670,8 @@ impl Registry {
         self.unrouted.load(Relaxed)
     }
 
-    /// The counters of `route`, made with this window if it has none yet.
+    /// The counters of `route`, made if it has none yet: with this window, unless a reload has put
+    /// another in force ([`Registry::configure`]).
     pub fn bucket(&self, route: &str, capacity: usize, interval: Duration) -> Arc<Bucket> {
         if let Some(bucket) = self.buckets().get(route) {
             return bucket.clone();
@@ -661,6 +680,7 @@ impl Registry {
         if let Some(bucket) = buckets.get(route) {
             return bucket.clone();
         }
+        let (capacity, interval) = self.windows().get(route).copied().unwrap_or((capacity, interval));
         let bucket = Arc::new(Bucket::new(capacity, interval));
         if let Some(earlier) = self.earlier().remove(route) {
             bucket.restore(&earlier);
@@ -670,24 +690,24 @@ impl Registry {
         bucket
     }
 
-    /// Gives the counters of `route`, if it has any yet, this window. Another one than it had
-    /// starts empty, since its intervals are not the earlier one's; the totals stay.
-    pub fn configure(&self, route: &str, capacity: usize, interval: Duration) {
-        let Some(bucket) = self.buckets().get(route).cloned() else {
-            return;
-        };
-        let mut window = bucket.window();
-        if window.answers.len() == capacity && window.interval == interval {
-            return;
+    /// Puts these windows in force, by route: for the counters there are, and for those a request
+    /// has yet to make, even one still running on the routes these replace. Another window than
+    /// a route had starts empty, since its intervals are not the earlier one's; the totals stay.
+    pub fn configure(&self, windows: HashMap<String, (usize, Duration)>) {
+        // Held throughout, as while a bucket is made, so that none is made with an earlier window
+        let buckets = self.buckets.write().unwrap_or_else(PoisonError::into_inner);
+        for (route, (capacity, interval)) in &windows {
+            if let Some(bucket) = buckets.get(route) {
+                bucket.configure(*capacity, *interval);
+            }
         }
-        *window = Window {
-            // Not counted anew: what the earlier window has seen
-            last_answers: window.last_answers,
-            last_latencies: window.last_latencies,
-            ..Window::new(capacity, interval)
-        };
-        drop(window);
+        *self.windows() = windows;
+        drop(buckets);
         self.made.notify_one();
+    }
+
+    fn windows(&self) -> MutexGuard<'_, HashMap<String, (usize, Duration)>> {
+        self.windows.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Every route's counters, by route id.
@@ -942,33 +962,37 @@ mod tests {
             });
         };
         // No counters yet: nothing to change, and none are made
-        registry.configure("a", 2, Duration::from_secs(1));
+        let configure = |capacity, interval| registry.configure([("a".to_owned(), (capacity, interval))].into());
+        configure(2, Duration::from_secs(3600));
         assert!(registry.all().is_empty());
-        let bucket = registry.bucket("a", 2, Duration::from_secs(3600));
+        // Made by a request that still runs on the earlier routes
+        let bucket = registry.bucket("a", 7, Duration::from_secs(1));
         bucket.tick();
         answer(&bucket);
         bucket.tick();
         let running = tokio::spawn(registry.clone().run());
         tokio::time::sleep(Duration::from_millis(20)).await;
 
-        registry.configure("a", 2, Duration::from_secs(3600));
+        configure(2, Duration::from_secs(3600));
         assert_eq!(
             bucket.view("a").sparkline_data.success,
             [0, 1],
             "the same window goes on"
         );
         answer(&bucket);
-        registry.configure("a", 1000, Duration::from_millis(10));
+        configure(1000, Duration::from_millis(10));
         let view = bucket.view("a");
         assert_eq!(view.request_statistics.total, 2);
         assert_eq!(view.sparkline_data.metadata.capacity, 1000);
         assert_eq!(view.sparkline_data.success.iter().sum::<u64>(), 0);
+        answer(&bucket);
+        answer(&bucket);
         tokio::time::sleep(Duration::from_millis(200)).await;
         running.abort();
         let view = bucket.view("a");
-        // Ticked long before the hour was over, and only what came since the last tick
-        assert_eq!(view.sparkline_data.success.iter().sum::<u64>(), 1);
-        assert_eq!(view.latency.window_samples, 1);
+        // Ticked long before the hour was over, and without what came before the window
+        assert_eq!(view.sparkline_data.success.iter().sum::<u64>(), 2);
+        assert_eq!(view.latency.window_samples, 2);
         assert!(Arc::ptr_eq(&bucket, &registry.bucket("a", 5, Duration::from_secs(1))));
     }
 }
