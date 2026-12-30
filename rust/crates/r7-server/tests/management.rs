@@ -110,10 +110,11 @@ fn start_with(name: &str, change: impl FnOnce(&mut Fixed)) -> Running {
             "<directory>",
         ),
         (dir.display().to_string(), "<work-dir>"),
-        (upstream.to_string(), "<upstream-port>"),
-        (dead.to_string(), "<dead-port>"),
-        (port.to_string(), "<gateway-port>"),
-        (management_port.to_string(), "<management-port>"),
+        // After a colon, as the same digits can stand in a digest
+        (format!(":{upstream}"), ":<upstream-port>"),
+        (format!(":{dead}"), ":<dead-port>"),
+        (format!(": {port},"), ": \"<gateway-port>\","),
+        (format!(": {management_port},"), ": \"<management-port>\","),
     ];
     Running {
         gateway,
@@ -175,11 +176,9 @@ impl Running {
     }
 
     fn tokens(&self, text: &str) -> String {
-        self.tokens.iter().fold(text.to_owned(), |text, (value, token)| {
-            // The numbers of the listeners' ports are texts in the expected files
-            let bare = format!(": {value},");
-            text.replace(&bare, &format!(": \"{token}\",")).replace(value, token)
-        })
+        self.tokens
+            .iter()
+            .fold(text.to_owned(), |text, (value, token)| text.replace(value, token))
     }
 }
 
