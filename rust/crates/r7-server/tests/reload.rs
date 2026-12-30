@@ -132,3 +132,21 @@ async fn a_request_keeps_the_routes_it_came_under() {
     assert_eq!(ids(&gateway), ["b"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn a_reload_changes_the_window_of_a_route_that_has_counters() {
+    let shared = Shared::default();
+    let build = reload::builder(ServerConfig::default(), Arc::new(|_: &str| None), shared.clone());
+    let text = |settings: &str| format!("{}    filters:\n      - SimpleMetrics: {settings}\n", routes(&["a"]));
+    let first = build(Path::new("routes.yaml"), &text("{period: 10s, interval: 1s}")).unwrap();
+    let gateway = Gateway::new(first);
+    let bucket = shared.metrics.bucket("a", 10, Duration::from_secs(1));
+    let changed = build(Path::new("routes.yaml"), &text("{period: 1h, interval: 1m}")).unwrap();
+    assert_eq!(
+        bucket.view("a").sparkline_data.metadata.capacity,
+        10,
+        "not before it is in service"
+    );
+    gateway.replace(changed);
+    assert_eq!(bucket.view("a").sparkline_data.metadata.capacity, 60);
+}

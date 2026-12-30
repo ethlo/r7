@@ -1381,7 +1381,7 @@ Where the gateway listens, and how many connections it holds.
 | `port` | Integer | The primary port the gateway listens on for incoming traffic. |
 | `max_connections` | Integer | When this many client connections are open, the gateway stops accepting new ones; they wait in the accept backlog. Defaults to `20000`. Keep it below the process's open-file limit, less what upstream connections and journals need. |
 | `idle_timeout` | Duration | Closes a connection that sits between requests for this long, and a WebSocket that carries nothing either way for this long - a client that keeps a quiet WebSocket open must ping more often. A client that takes nothing of what r7 is sending it for this long (at most `15m`) is disconnected too: its side of the connection acknowledges no data and makes no room for more. A slow download that keeps moving is not. Defaults to `30s`; at most `24d`. |
-| `backlog` | Integer | Length of the kernel's accept backlog. Defaults to `1000`. |
+| `backlog` | Integer | How many connections the kernel holds until r7 accepts them, for each core r7 runs on. Linux caps it at `net.core.somaxconn`. Defaults to `1000`. |
 
 `max_connections`, `idle_timeout` and `backlog` can't be turned off. Without them, a client could hold connections until r7 has no file descriptors left and stops accepting traffic.
 
@@ -1419,7 +1419,7 @@ The timeouts can't be turned off (each must be positive and at most `24d`), and 
 Besides the configuration, the dashboard shows:
 
 * **Traffic** per route over the `SimpleMetrics` window: the answers of each `interval`, by status class from `1xx` to `5xx`, so redirects and the `101` that opens a WebSocket count as traffic too.
-* **Response time** per route as p50/p95/p99 over the `SimpleMetrics` window (`period`, default 2 minutes), alongside the lifetime average. Percentiles come from a fixed histogram with four buckets per power of two and are reported as the bucket's upper bound, so they read at most 25% high; the window starts empty after a restart.
+* **Response time** per route as p50/p95/p99 over the `SimpleMetrics` window (`period`, default 2 minutes), alongside the lifetime average. Percentiles come from a fixed histogram with four buckets per power of two and are reported as the bucket's upper bound, so they read at most 25% high; the window starts empty after a restart, and when a reload changes `period` or `interval`.
 * **Reload status** of `routes.yaml`: when the running routes were loaded, and when the most recent edit was rejected. A rejected edit leaves the previous routes running; the dashboard says so but not why, since validation messages can quote configured values - the reason is in the gateway log.
 * **Upstream target health** for routes with a `health_check`, from the moment routes are loaded (see [Health Check](#health-check-health_check)); a hot reload resets it.
 * **Requests no route matched**, which are answered `404` and are not part of any route's figures.

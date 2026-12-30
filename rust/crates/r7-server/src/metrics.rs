@@ -95,7 +95,6 @@ pub struct Bucket {
     /// One per worker, made when it first serves the route
     shards: Box<[OnceLock<Box<Shard>>]>,
     last_active_millis: AtomicU64,
-    interval: Duration,
     window: Mutex<Window>,
 }
 
@@ -105,8 +104,7 @@ impl Bucket {
         Self {
             shards: (0..workers::count()).map(|_| OnceLock::new()).collect(),
             last_active_millis: AtomicU64::new(0),
-            interval,
-            window: Mutex::new(Window::new(capacity)),
+            window: Mutex::new(Window::new(capacity, interval)),
         }
     }
 
@@ -175,6 +173,10 @@ impl Bucket {
             }
         }
         counts
+    }
+
+    fn interval(&self) -> Duration {
+        self.window().interval
     }
 
     /// Closes the current interval of the window.
@@ -271,7 +273,7 @@ impl Bucket {
             performance_telemetry: Performance {
                 average_latency: duration(Duration::from_nanos(average)),
             },
-            sparkline_data: window.sparkline(self.interval, duration),
+            sparkline_data: window.sparkline(duration),
             latency: window.latency(),
         }
     }
@@ -394,6 +396,7 @@ fn percentile_micros(counts: &Counts, percent: u64) -> u64 {
 
 /// What happened in each of the last intervals, oldest at `head`.
 struct Window {
+    interval: Duration,
     head: usize,
     /// Answers by status class, 1xx to 5xx. Every class counts: a redirect-only route, or the
     /// 101 that opens a WebSocket, would otherwise read as no traffic at all.
@@ -405,8 +408,9 @@ struct Window {
 }
 
 impl Window {
-    fn new(capacity: usize) -> Self {
+    fn new(capacity: usize, interval: Duration) -> Self {
         Self {
+            interval,
             head: 0,
             answers: vec![[0; CLASSES]; capacity],
             last_answers: None,
@@ -446,8 +450,8 @@ impl Window {
         older.iter().chain(newer)
     }
 
-    fn sparkline(&self, interval: Duration, duration: fn(Duration) -> String) -> Sparkline {
-        let seconds = (interval.as_millis() as f64 / 1000.0).max(0.001);
+    fn sparkline(&self, duration: fn(Duration) -> String) -> Sparkline {
+        let seconds = (self.interval.as_millis() as f64 / 1000.0).max(0.001);
         let kind = |i: usize| -> (u64, Vec<u64>) {
             let counts: Vec<u64> = self.oldest_first(&self.answers).map(|a| a[i]).collect();
             let latest = counts.last().copied().unwrap_or(0);
@@ -461,7 +465,7 @@ impl Window {
         Sparkline {
             metadata: SparklineMetadata {
                 capacity: self.answers.len(),
-                interval: duration(interval),
+                interval: duration(self.interval),
             },
             informational_rate,
             informational,
@@ -598,8 +602,8 @@ fn iso_duration(duration: Duration) -> String {
 
 // --- The registry ------------------------------------------------------------------------------
 
-/// Every route's counters. It outlives a reload of the routes: a route keeps its counters, and
-/// the window it was first given, for as long as the process runs.
+/// Every route's counters. It outlives a reload of the routes: a route keeps its counters for
+/// as long as the process runs.
 #[derive(Default)]
 pub struct Registry {
     buckets: RwLock<BTreeMap<String, Arc<Bucket>>>,
@@ -610,7 +614,7 @@ pub struct Registry {
     saving: Mutex<()>,
     /// Requests no route matched, which no `SimpleMetrics` sees
     unrouted: AtomicU64,
-    /// A bucket was made, which has ticks of its own
+    /// A bucket was made or given another interval: its next tick may come before any other
     made: tokio::sync::Notify,
 }
 
@@ -666,6 +670,26 @@ impl Registry {
         bucket
     }
 
+    /// Gives the counters of `route`, if it has any yet, this window. Another one than it had
+    /// starts empty, since its intervals are not the earlier one's; the totals stay.
+    pub fn configure(&self, route: &str, capacity: usize, interval: Duration) {
+        let Some(bucket) = self.buckets().get(route).cloned() else {
+            return;
+        };
+        let mut window = bucket.window();
+        if window.answers.len() == capacity && window.interval == interval {
+            return;
+        }
+        *window = Window {
+            // Not counted anew: what the earlier window has seen
+            last_answers: window.last_answers,
+            last_latencies: window.last_latencies,
+            ..Window::new(capacity, interval)
+        };
+        drop(window);
+        self.made.notify_one();
+    }
+
     /// Every route's counters, by route id.
     pub fn all(&self) -> Vec<(String, Arc<Bucket>)> {
         self.buckets().iter().map(|(id, b)| (id.clone(), b.clone())).collect()
@@ -694,19 +718,23 @@ impl Registry {
     /// Ticks every route's window at its own interval and saves every [`FLUSH_INTERVAL`], until
     /// dropped. Save once more after that, when the last request is over.
     pub async fn run(self: Arc<Self>) {
-        let mut ticks: HashMap<String, Instant> = HashMap::new();
+        let mut ticks: HashMap<String, (Duration, Instant)> = HashMap::new();
         let mut save_at = Instant::now() + FLUSH_INTERVAL;
         let mut failing = false;
         loop {
             let now = Instant::now();
             let mut next = save_at;
             for (id, bucket) in self.all() {
-                let due = ticks.entry(id).or_insert(now + bucket.interval);
+                let interval = bucket.interval();
+                let (every, due) = ticks.entry(id).or_insert((interval, now + interval));
+                if *every != interval {
+                    (*every, *due) = (interval, now + interval);
+                }
                 if *due <= now {
                     bucket.tick();
                     // An interval that was missed altogether is not made up for
                     while *due <= now {
-                        *due += bucket.interval;
+                        *due += interval;
                     }
                 }
                 next = next.min(*due);
@@ -901,5 +929,46 @@ mod tests {
         running.abort();
         let sparkline = bucket.entry("a", iso_duration).sparkline_data;
         assert!(sparkline.success.iter().all(|n| (1..=60).contains(n)), "{sparkline:?}");
+    }
+
+    #[tokio::test]
+    async fn another_window_starts_empty_keeps_the_totals_and_ticks_at_its_own_interval() {
+        let registry = Arc::new(Registry::default());
+        let answer = |bucket: &Bucket| {
+            bucket.request_started();
+            bucket.ended(&Ended {
+                client: 200,
+                ..Ended::default()
+            });
+        };
+        // No counters yet: nothing to change, and none are made
+        registry.configure("a", 2, Duration::from_secs(1));
+        assert!(registry.all().is_empty());
+        let bucket = registry.bucket("a", 2, Duration::from_secs(3600));
+        bucket.tick();
+        answer(&bucket);
+        bucket.tick();
+        let running = tokio::spawn(registry.clone().run());
+        tokio::time::sleep(Duration::from_millis(20)).await;
+
+        registry.configure("a", 2, Duration::from_secs(3600));
+        assert_eq!(
+            bucket.view("a").sparkline_data.success,
+            [0, 1],
+            "the same window goes on"
+        );
+        answer(&bucket);
+        registry.configure("a", 1000, Duration::from_millis(10));
+        let view = bucket.view("a");
+        assert_eq!(view.request_statistics.total, 2);
+        assert_eq!(view.sparkline_data.metadata.capacity, 1000);
+        assert_eq!(view.sparkline_data.success.iter().sum::<u64>(), 0);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        running.abort();
+        let view = bucket.view("a");
+        // Ticked long before the hour was over, and only what came since the last tick
+        assert_eq!(view.sparkline_data.success.iter().sum::<u64>(), 1);
+        assert_eq!(view.latency.window_samples, 1);
+        assert!(Arc::ptr_eq(&bucket, &registry.bucket("a", 5, Duration::from_secs(1))));
     }
 }

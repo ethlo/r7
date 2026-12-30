@@ -451,6 +451,18 @@ impl Runtime {
         })
     }
 
+    /// Gives the counters that these routes share with the ones they replace the window that
+    /// `SimpleMetrics` now asks for.
+    pub(crate) fn configure_metrics(&self) {
+        for route in &self.routes.list {
+            for filter in &route.filters {
+                if let RtFilter::SimpleMetrics(f) = &**filter {
+                    f.registry.configure(&route.id, f.capacity, f.interval);
+                }
+            }
+        }
+    }
+
     /// Starts the health monitor of every upstream that has one, once per shared upstream.
     /// Called when the routes start being served; needs a Tokio runtime.
     /// Starts each upstream's health monitor once; a second call (another listener on the same
