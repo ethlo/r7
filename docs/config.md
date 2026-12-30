@@ -1,12 +1,16 @@
-# r7 Config Reference
+# Configuration reference
+
+Routes, filters and journal levels are in `routes.yaml`. Ports, limits and storage are in an optional
+[`server.yaml`](#9-server-configuration).
 
 ## 1. Core Architecture & Semantics
 
-The r7 gateway is configured using a declarative YAML file called `routes.yaml`. This configuration defines how incoming requests are matched, mutated, routed to upstream targets, and logged.
+`routes.yaml` says how a request is matched, what is changed on it, where it is sent, and what is
+recorded.
 
 ### Configuration Validation
 
-The r7 configuration engine is strictly validated at startup. The gateway will **fail-fast and refuse to start** if it detects:
+r7 checks the whole configuration at startup and **refuses to start** if it finds:
 
 * Unknown filters, predicates, or configuration keys.
 * Invalid regular expressions or malformed CIDR blocks.
@@ -19,7 +23,9 @@ The r7 configuration engine is strictly validated at startup. The gateway will *
 
 ### Root, Groups and Routes
 
-Routes that share filters, an upstream or a match say so once. `routes.yaml` has three levels: the root, groups and routes. `filters` and `upstream` are declared at any of them, and a group's `match` is ANDed in front of each of its routes' own:
+When several routes share filters, an upstream or a match, write it once. `routes.yaml` has three levels:
+the root, groups and routes. You can put `filters` and `upstream` on any of them. A route in a group must
+match both the group's `match` and its own:
 
 ```yaml
 version: "2026-10-13"
@@ -71,7 +77,7 @@ routes:
 * **Shared upstreams.** An upstream is one connection pool and one health state for every route that takes all of its keys from the same declaration: in the example, `users` shares the group's upstream with any other route of `api` that names no `upstream` key, so a target the health check marks down is down for all of them, and `site` shares the root's with every route where neither the route nor its group names a key. A route that names any key, as `orders` does, has an upstream of its own. A reload builds new upstreams; requests in flight finish on the old ones.
 * **Journal.** A route in a group is journaled with `gateway.route.group` next to `gateway.route.id`.
 
-Every load logs the file's `version` and the SHA-256 of the file as read, before interpolation: `Configuration routes.yaml successfully loaded 3 routes from version 2026-10-13, source digest sha256:…`. The management API shows them as `route_version` and `route_source_digest`, so a running gateway names the exact file it loaded.
+Every load logs the file's `version` and the SHA-256 of the file as it was read, before interpolation: `Configuration routes.yaml successfully loaded 3 routes from version 2026-10-13, source digest sha256:…`. The management API has them as `route_version` and `route_source_digest`, so you can always see which file a running gateway has loaded.
 
 ### YAML
 
@@ -95,86 +101,89 @@ Configuration values support environment variable injection using the `${VAR_NAM
 
 ### Header Case Sensitivity
 
-In strict accordance with RFC 7230, **all HTTP header evaluations in r7 are case-insensitive**. This applies to predicate matching (`RequestHeader`), filter mutations (`SetRequestHeader`), and CORS validations. Folding is ASCII-only and does not depend on the locale.
+**Header names are never case sensitive in r7**, as RFC 9110 requires. That goes for predicates (`RequestHeader`), filters (`SetRequestHeader`) and CORS. Only ASCII letters are folded, whatever the locale.
 
 ---
 
 ## 2. Operational Guarantees
 
-As a deterministic request execution engine, r7 provides strict operational guarantees for infrastructure reliability.
-
 ### Deterministic Behavior
 
-* **Evaluation:** Route evaluation order is strictly stable.
-* **Execution:** Filter execution order is strictly stable. No implicit parallel filter execution occurs.
-* **Routing:** Upstream target selection is strictly deterministic within the chosen load-balancing strategy.
+The order never changes from one request to the next:
+
+* Routes are tried in the order you wrote them.
+* Request filters run in the order you wrote them, one at a time. Response filters run in the reverse order.
+* The upstream target is chosen by the load-balancing strategy and nothing else.
 
 ### Failure Boundaries (Fail-Closed)
 
-r7 strictly separates intentional request termination from runtime failures. If a filter encounters a runtime exception (e.g., malformed template substitution or regex execution failure), r7 **fails closed**. The pipeline immediately halts, bypasses all remaining filters (including response filters), and returns a `500 Internal Server Error` to prevent unsafe, partially mutated requests from routing upstream.
+A filter that refuses a request is normal. A filter that fails unexpectedly is not, and then r7 **fails closed**: it stops there, runs no more filters, response filters included, and answers `500 Internal Server Error`. A request that is only half changed is never sent upstream.
 
 ### Hot Reloads & State
 
-r7 supports zero-downtime configuration reloads.
+Save `routes.yaml`, and r7 loads it without dropping a request.
 
-* Swapping the `routes.yaml` configuration is an **atomic operation**.
-* r7 checks `routes.yaml` every second and loads a change once two checks at least half a second apart see the same content, so an ordinary in-place save is not loaded halfway. A change goes live within about two seconds; one that fails validation leaves the running routes in place. Only replacing the file by rename (write a temporary file, then `mv` it over `routes.yaml`) guarantees a half-written file is never seen, whatever pauses the writer makes.
-* In-flight requests are gracefully drained using the pipeline configuration that was active when the request was accepted.
-* Stateful filter data (like `CircuitBreaker` tripping states and `RateLimiter` token buckets) is intentionally reset upon reload. This is **by design and not configurable**, guaranteeing immediate, strict adherence to the new configuration parameters.
-* A filter is instantiated **once per declaration**, and that instance is shared by every route beneath the level it is declared on. A `RateLimiter` in the root `filters` enforces one limit across the whole gateway, drawing from one set of buckets no matter which route a request matched; one in a group's `filters` enforces one limit across that group's routes. The same filter declared under several routes' own `filters:` blocks gives each route its own independent instance and state.
+* A change is live within about two seconds. If it has an error, it is rejected and the running routes stay in place.
+* The routes are swapped in one step. No request sees half of each.
+* r7 checks the file every second, and loads a change when two checks at least half a second apart see the same content. That covers an ordinary save. To be certain that a half-written file is never loaded, write a temporary file and `mv` it over `routes.yaml`.
+* Requests in flight finish on the configuration they started with.
+* State in filters is reset on a reload, such as a tripped `CircuitBreaker` or the buckets of a `RateLimiter`. This is by design and can't be configured: the new settings apply at once.
+* There is **one instance per declaration**, shared by every route beneath it. A `RateLimiter` at the root is one limit for the whole gateway, and one on a group is one limit for the group. If you declare it on several routes, each route has a limit of its own.
 
 ---
 
 ## 3. Execution Semantics
 
-Understanding the exact pipeline order is critical for operating r7. For a given HTTP request, processing occurs strictly in this order:
+A request always goes through these steps, in this order:
 
-0. **Request Validation:** Before anything else runs, a request with a bad [Transfer-Encoding](#transfer-encoding) or an [ambiguous path](#ambiguous-paths) is rejected with `400 Bad Request`.
-1. **Route Predicate Evaluation:** Routes are evaluated in declaration order; a group's `match` is tested once, before its routes' own (see [Root, Groups and Routes](#root-groups-and-routes)).
-2. **Route Match & Halt:** The *first* route whose predicates evaluate to `true` is selected. **Once a route is matched, no further routes are evaluated.** If no route matches, a `404 Not Found` is returned.
-3. **Root Request Filters:** The root `filters`, in declaration order.
-4. **Group and Route Request Filters:** The matched route's group's `filters`, then the route's own, in declaration order.
-5. **Upstream Proxy Execution:** The request is dispatched to the load-balanced target.
-6. **Route and Group Response Filters:** The route's own response phases, then its group's.
-7. **Root Response Filters:** The root's response phases, last.
-8. **Async Journaling:** The request/response pair is dispatched to disk.
+0. **Request validation.** A request with a bad [Transfer-Encoding](#transfer-encoding) or an [ambiguous path](#ambiguous-paths) is answered with `400 Bad Request` before anything else runs.
+1. **Matching.** Routes are tried in the order they are declared. A group's `match` is tested once, before its routes' own (see [Root, Groups and Routes](#root-groups-and-routes)).
+2. **The first match wins**, and no other routes are tried. If nothing matches, the answer is `404 Not Found`.
+3. **Root request filters**, in the order they are declared.
+4. **Group and route request filters:** the group's, then the route's own.
+5. **Upstream.** The request is sent to the target.
+6. **Route and group response filters:** the route's own, then its group's.
+7. **Root response filters**, last.
+8. **Journal.** The exchange is recorded.
 
-A request a filter answers itself (`ReturnResponse`, a refusal, a redirect, `StaticContent`) skips step 5 and goes through steps 6 to 8 like a proxied one: the response filters run once, just before the response head is written, on the status and headers of the answer as it was made, and a header they set is the one the client receives.
+When a filter answers the request itself (`ReturnResponse`, a refusal, a redirect, `StaticContent`), step 5 is skipped and the rest is the same. The response filters run once, just before the response head is written, and the client gets the headers they set.
 
 ### Ambiguous Paths
 
-Route predicates match the decoded request path, while the upstream receives the raw URI and applies its own normalisation. If the two disagree, a request can match a permissive route yet reach a resource that another route protects — `/public/../admin` matches `PathPrefix: /public`, and most upstreams serve it as `/admin`. r7 therefore refuses, with `400 Bad Request`, any request whose decoded path contains:
+r7 matches routes on the decoded path, but the upstream gets the raw one and normalises it in its own way. If the two disagree, a request can match an open route and reach something that another route protects. `/public/../admin` matches `PathPrefix: /public`, and most upstreams serve it as `/admin`.
+
+So r7 answers `400 Bad Request` when the decoded path has:
 
 * a `.` or `..` segment, including with path parameters (`..;x`, which Tomcat and Spring treat as `..`);
 * an empty segment (`/a//b`), including one with only path parameters (`/a/;x/b`), which many servers read as `/a/b`. A trailing `/` is not an empty segment;
 * a backslash (`\`), which some servers treat as `/`;
 * a control character (for example from `%00` or `%0a`);
-* percent-encoding of `.`, `/`, `\` or `%` that is still present after decoding — an encoded slash (`%2F`) or double-encoding such as `%252e`;
+* percent-encoding of `.`, `/`, `\` or `%` that is still present after decoding, such as an encoded slash (`%2F`) or a double-encoded `%252e`;
 * percent-encoded bytes that are not UTF-8 (`%FF`), or a double-encoded byte from `%80` to `%FF`.
 
-The check always runs and is not configurable: no route is consulted and no filter runs for a rejected request. It is journaled only when [Unrouted Requests](#unrouted-requests-routesyaml-unrouted) is configured. This deliberately refuses some request targets that are valid URIs: a path such as `/a/../b` is legal on the wire, but it is also exactly the shape that lets a gateway and an upstream disagree. Browsers and most HTTP client libraries already resolve dot-segments before sending (RFC 3986 §5.2.4), so their requests are unaffected; a client that sends them literally must normalise its paths first. Empty segments are not resolved by clients, so an API that carries a URL in its path (`/proxy/https://example.com/x`) must take it as an encoded query value instead (`/proxy?url=https%3A%2F%2Fexample.com%2Fx`).
+The check always runs and can't be configured. No route is tried and no filter runs for such a request, and it is journaled only if you set up [Unrouted Requests](#unrouted-requests-routesyaml-unrouted).
+
+Some of these are valid URIs. `/a/../b` is legal on the wire, but it is also exactly what makes a gateway and an upstream disagree. Browsers and most HTTP libraries resolve dot segments before they send (RFC 3986 §5.2.4), so they are not affected. A client that sends them literally must normalise its paths first.
+
+Clients don't resolve empty segments. If your API takes a URL in its path (`/proxy/https://example.com/x`), take it as an encoded query value instead (`/proxy?url=https%3A%2F%2Fexample.com%2Fx`).
 
 ### Transfer-Encoding
 
-A request `Transfer-Encoding` other than exactly `chunked` (for example `chunked, identity`, `gzip, chunked`, or the header repeated) is refused with `400 Bad Request` before routing, and the connection is closed. RFC 9112 §6.3 requires rejecting a request whose final coding is not `chunked`, and a list that r7 and an upstream read differently would make them disagree on where the body ends.
+r7 only accepts `Transfer-Encoding: chunked`. Anything else, such as `chunked, identity`, `gzip, chunked` or the header twice, is answered with `400 Bad Request` before routing, and the connection is closed. If r7 and the upstream read the list differently, they would disagree on where the body ends, and that is how requests are smuggled. RFC 9112 §6.3 requires the refusal when the last coding is not `chunked`.
 
 ### Phase-Aware Filters
 
-Filters are inherently phase-aware. Although they are declared in a single, unified list (the root's, a group's or a route's `filters` block), they automatically participate only in the lifecycle phases relevant to their behavior.
-
-* *Example:* `AddRequestHeader` executes immediately during phase 3 or 4. However, response-mutating filters like `SetResponseHeader` are registered then but their execution is **deferred** until phase 6 or 7 (after the upstream response is received or generated).
+You write all filters in one `filters` list, and each one runs in the phase where it has something to do. `AddRequestHeader` runs in step 3 or 4. `SetResponseHeader` waits for step 6 or 7, when there is a response.
 
 ### Short-Circuiting Flow
 
-Intentional short-circuits (such as a failed `Require*` validation or a `ReturnResponse` execution) are standard pipeline control flows, not runtime exceptions.
-
-If a filter short-circuits execution, the remaining request filters and phase 5 (Upstream Proxy Execution) are **skipped**. The pipeline immediately transitions to the response phases of the filters whose request phase ran, innermost first, against the generated response context.
+A filter that answers the request itself, such as a failed `Require*` or a `ReturnResponse`, ends the request phase. The remaining request filters and the upstream are **skipped**. Then the response phases run on that answer, innermost first, for the filters whose request phase ran.
 
 ---
 
 ## 4. Upstream Configuration
 
-The `upstream` block defines where r7 forwards requests, managing load balancing, active health monitoring, and resiliency. It is written on a route, a group or the root, and each key is inherited separately: see [Root, Groups and Routes](#root-groups-and-routes).
+`upstream` says where r7 sends the request, how it spreads the load, and what happens when a target is down. You can write it on a route, a group or the root, and each key is inherited separately: see [Root, Groups and Routes](#root-groups-and-routes).
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -187,15 +196,15 @@ The `upstream` block defines where r7 forwards requests, managing load balancing
 
 ### Targets
 
-Defines the physical endpoints requests will be routed to. The upstream must contain at least one target.
+The upstream needs at least one target.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `url` | String | Yes | The fully qualified URL (must begin with `http://` or `https://`). The host is a name starting with a letter, an IPv4 address written as four numbers from 0 to 255 without leading zeros, or a bracketed IPv6 address without a zone: a bare number such as `123` or `0x7f`, and `010.0.0.1`, are refused, since resolvers read them as IPv4 addresses in different ways. A port is 1 to 65535. The URL holds no query or fragment (each request carries the client's query) and is ASCII: percent-encode other characters in the path. Its path is prepended to every forwarded request path. User info (`user:password@`) is refused, and not repeated in the message: r7 never sends it, so set credentials with `InjectBasicAuth`. For `https`, the certificate chain is checked against the JVM trust store and the certificate must name the target's host. |
+| `url` | String | Yes | The fully qualified URL (must begin with `http://` or `https://`). The host is a name starting with a letter, an IPv4 address written as four numbers from 0 to 255 without leading zeros, or a bracketed IPv6 address without a zone: a bare number such as `123` or `0x7f`, and `010.0.0.1`, are refused, since resolvers read them as IPv4 addresses in different ways. A port is 1 to 65535. The URL holds no query or fragment (each request carries the client's query) and is ASCII: percent-encode other characters in the path. Its path is prepended to every forwarded request path. User info (`user:password@`) is refused, and not repeated in the message: r7 never sends it, so set credentials with `InjectBasicAuth`. For `https`, the certificate chain is checked against the root certificates r7 trusts (see [Proxy Client](#proxy-client-proxy)), and the certificate must name the target's host. |
 
 ### Health Check (`health_check`)
 
-Configures background probes to automatically evict and restore nodes.
+r7 probes each target in the background, takes it out when it fails and puts it back when it recovers.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -205,7 +214,9 @@ Configures background probes to automatically evict and restore nodes.
 | `fall` | Integer | `2` | Consecutive failures required to evict a healthy node. |
 | `override` | Enum | `NONE` | **Warning:** `FORCE_DOWN` evicts the target regardless of probe success. `FORCE_UP` routes to the target regardless of probe failure. |
 
-The monitor starts when the routes are loaded, not with a route's first request, so a dead target is found before traffic reaches it. Targets start out healthy; the first probe goes out at once and then every `interval`, a probe is a `GET` of `path` on the target's host and port (it replaces the target URL's own path) that must answer `200` within 2 seconds, and a target is evicted after `fall` failed probes in a row. A hot reload starts monitors for the new routes and stops the previous ones, so health state starts over.
+A probe is a `GET` of `path` on the target's host and port, in place of the target URL's own path. It must answer `200` within 2 seconds.
+
+Probing starts when the routes are loaded, so a dead target is found before the traffic reaches it. Targets start out healthy, the first probe goes out at once, and a target is taken out after `fall` failed probes in a row. A reload starts over, with new monitors and new health state.
 
 ### Timeouts (`timeouts`)
 
@@ -216,21 +227,27 @@ The monitor starts when the routes are loaded, not with a route's first request,
 
 ### Fallback (`fallback`)
 
-Configures behavior when none of the route's upstream targets is available (all marked down by `health_check`). **Cyclic references (`a -> b -> a`) are rejected at startup**; a chain `a -> b -> c` is allowed, and each route in it falls back only when its own targets are down.
+A fallback is another route that takes over when none of the targets is available, which means that `health_check` has marked them all as down. A chain `a -> b -> c` is allowed, and each route falls back only when its own targets are down. **A cycle (`a -> b -> a`) is refused at startup.**
 
-The request is handed to the fallback route **before** the first route's upstream-phase filters run, and is then processed as if it had matched the fallback route: its request filters, its upstream filters, its upstream (or its own fallback), and its response filters. Upstream-phase filters of the first route (`InjectBasicAuth`, `SetRequestHeader`, rewrites) therefore never reach the fallback's upstream. Filters whose request phase already ran for the first route - the root's, its group's and its own request filters such as `Cors` or `RateLimiter` - are not run again, but still receive their later phases (upstream, response and completion) on the same instances, so their state stays balanced and their clean-up applies to the fallback upstream too. The fallback's group's filters run if it is in another group; root filters run once per request. The exchange is journaled at the first route's journal levels and tagged with `gateway.fallback.id`.
+The request is then handled as if it had matched the fallback route: its filters, its upstream (or its own fallback) and its response filters. What happens to the first route's filters depends on their phase:
+
+* **Upstream-phase filters don't run.** The fallback's upstream never gets what `InjectBasicAuth`, `SetRequestHeader` or a rewrite on the first route would have set.
+* **Request filters that already ran are not run again**, such as `Cors` or `RateLimiter` on the root, the group or the route. They still get their later phases (upstream, response and completion) on the same instances, so their state stays right.
+* **The fallback's group filters run** if it is in another group. Root filters run once per request.
+
+The exchange is journaled at the first route's levels and tagged with `gateway.fallback.id`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `route_id` | String | Yes | The `id` of another route to execute (e.g., a stubbed mock route). A group's id is refused: a fallback names a route. |
 
-A `fallback` on a group or at the root is inherited by every route beneath it, the fallback route included if it is there, and a route whose inherited fallback names itself is refused: `Route 'spare' inherits fallback.route_id 'spare' from group 'api', which names the route itself.` Declare the fallback route outside the group, or the `fallback` on the routes that use it. A `fallback` at the root therefore always names a route beneath it, and is always refused.
+A `fallback` on a group is inherited by every route in it, also by the fallback route if it is there. A route that would fall back to itself is refused: `Route 'spare' inherits fallback.route_id 'spare' from group 'api', which names the route itself.` Put the fallback route outside the group, or set `fallback` on the routes that use it. At the root, `fallback` is always refused, because it always names a route beneath it.
 
 ---
 
 ## 5. Predicates
 
-Predicates decide whether a request matches a route, and whether a [journal rule](#journal-rules-on_request-on_response) fires.
+A predicate is a condition. Routes use them to match requests, and so do [journal rules](#journal-rules-on_request-on_response).
 
 * **Regex Semantics:** All regex predicates and `RequireMatch*` filters use Java regular expression syntax (`java.util.regex`, with the corners listed in [Known limitations](https://github.com/ethlo/r7/blob/main/design/limitations.md)) and must match the **whole value**, as if anchored with `^` and `$`: `user` does not match `superuser`. Use `.*user.*` to match anywhere in the value. Matching is **case-sensitive** unless the inline flag `(?i)` is used.
 * **Repeated Values:** When a query parameter, header or cookie occurs more than once, a value check (`QueryParameter`, `MatchQueryParameter`, `RequestHeader`, `MatchRequestHeader`, `Cookie`, `MatchCookie`, and the `RequireMatch*` filters) passes only if **every** occurrence passes. Upstream frameworks disagree about which occurrence wins (the first, the last, or all of them combined), so `?role=user&role=admin` must not satisfy a check on `role` that the upstream then reads as `admin`. A header value that is a comma-separated list on one line is matched as one value. Presence checks (`Has*`, `Require*` without a pattern) are unaffected.
@@ -247,7 +264,7 @@ Predicates decide whether a request matches a route, and whether a [journal rule
 
 ### Sample
 
-Sending a share of traffic to a new version means choosing requests at random. `Sample` matches a share of exchanges, drawn from a random source; in a route's `match` it sends that share to a canary:
+`Sample` picks requests at random. Use it in a route's `match` to send a share of the traffic to a new version:
 
 ```yaml
 routes:
@@ -273,7 +290,9 @@ routes:
 | --- | --- | --- | --- |
 | `rate` | Number | Yes | The share of exchanges to match: greater than `0`, at most `1`. |
 
-Routing makes one draw per exchange, so every `Sample` in the routes' matches tests the same number: the exchanges `Sample: { rate: 0.05 }` matches are among those `Sample: { rate: 0.1 }` matches, never a separate 5%. That draw is routing's alone: nothing else r7 samples follows the canary. Journal rules make one draw of their own per exchange, shared by every `Sample` in them. `Sample` tests the exchange, not a request, so it has no `leg`, and one written is refused: `[routes.x.match[0].Sample.leg] Sample draws once per exchange and has no leg.`
+Routing makes one draw per request, so every `Sample` in the routes tests the same number. The requests that `Sample: { rate: 0.05 }` matches are also among those that `Sample: { rate: 0.1 }` matches, never a separate 5%. Journal rules make a draw of their own, shared by every `Sample` in them, so what is journaled does not follow the canary.
+
+`Sample` tests the exchange and not a request, so it has no `leg`, and one is refused: `[routes.x.match[0].Sample.leg] Sample draws once per exchange and has no leg.`
 
 ---
 
@@ -423,7 +442,9 @@ Matches the client's IP address against a specific IP or a CIDR subnet block. It
 
 ### Response Matching
 
-Response predicates test the response, so they are accepted only where one exists: in a journal rule's [`on_response`](#journal-rules-on_request-on_response). In a route's `match` or in `on_request` they are refused: `[routes.x.match[0].Status] Status tests a response, which does not exist yet when a route is chosen; use it in on_response.` Each takes a `leg` beside its own parameters: `client`, the default, tests the response the client receives, and `upstream` the response the upstream sent. The two differ when r7 answers itself, as with its own `502` or `504`, and when a filter changes the status or headers. On an exchange no upstream answered, the upstream leg has no response and the predicate does not match, so `Status: { include: [5xx], leg: upstream }` catches the upstream's errors and not r7's.
+Response predicates only work where there is a response: in a journal rule's [`on_response`](#journal-rules-on_request-on_response). In a route's `match` or in `on_request` they are refused: `[routes.x.match[0].Status] Status tests a response, which does not exist yet when a route is chosen; use it in on_response.`
+
+Each one takes a `leg`: `client`, the default, is the response the client gets, and `upstream` is the one the upstream sent. They differ when r7 answers itself, as with its own `502` or `504`, and when a filter changes the status or headers. If no upstream answered, the upstream leg has no response and the predicate does not match. So `Status: { include: [5xx], leg: upstream }` finds the upstream's errors and not r7's.
 
 #### Status
 
@@ -463,12 +484,12 @@ Matches if every occurrence of a response header matches a regular expression, w
 
 ## 6. Filters
 
-Filters mutate requests, shape traffic, or enforce security rules after a route is matched.
+Filters change the request or the response, limit traffic, or refuse a request, once a route has matched. The name says what they do:
 
-* **`Add*` Semantics:** Safely appends a non-destructive key/value pair.
-* **`Set*` Semantics:** Destructively replaces existing keys with the new value.
-* **`Remove*` Semantics:** Deletes the specified key entirely.
-* **`Require*` Semantics:** Validates presence or format, transitioning the request to the response phase if validation fails.
+* **`Add*`** adds a value and keeps the ones that are there.
+* **`Set*`** replaces the ones that are there.
+* **`Remove*`** removes them.
+* **`Require*`** refuses the request when something is missing or doesn't match.
 
 ### Mutation: Headers, Cookies, and Parameters
 
@@ -586,7 +607,7 @@ Deletes a specific query parameter from the URL before forwarding.
 
 #### AddCorrelationId
 
-Automatically injects the gateway's internal request ID into both the upstream request and the client response using the `X-Correlation-Id` header. By default, an `X-Correlation-Id` the client already sent is **replaced**, never appended to: it is client-controlled, and trusting it would let a client plant an arbitrary value in upstream logs and tracing under this gateway's name.
+Sends r7's own request id as `X-Correlation-Id`, both to the upstream and to the client. It is the same id as `request_id` in the journal. If the client sent an `X-Correlation-Id`, it is **replaced**. Otherwise a client could put any value it liked in your upstream's logs. With `trust_incoming: true` the client's id is kept, and it is then not the `request_id` in the journal.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -606,14 +627,14 @@ Removes a specified number of structural path segments from the beginning of the
 
 #### RewritePath
 
-Transforms the upstream request path using regular expressions. Every match of `regexp` is replaced, unless `replacement` sets the query: then only the first is (see below). A numbered group is `$1`, `$2`, a named group is `{name}`, and `\{` is a literal brace (see [Templates](#templates)). A literal `?` in `replacement` starts the query.
+Rewrites the path that is sent upstream, with a regular expression. Every match of `regexp` is replaced, unless `replacement` sets the query. Then only the first is (see below). See [Templates](#templates) for the syntax. A literal `?` in `replacement` starts the query.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `regexp` | String | Yes | The regular expression pattern to match against the request path. |
 | `replacement` | String | Yes | The replacement applied to each match: `$1` for a numbered group, `{name}` for a named one. |
 
-Both filters work on the **decoded** path and the gateway percent-encodes the result before it is sent upstream, so characters the client encoded as data never turn into URI syntax (`/api/a%3Fb` stripped by one part reaches the upstream as `/a%3Fb`, never as `/a?b`). Needless encoding of ordinary characters is normalised (`%41` is sent as `A`). Write a `replacement` in decoded form too: a literal `%20` in it is sent as `%2520`.
+`StripPathPrefix` and `RewritePath` both work on the **decoded** path, and r7 percent-encodes the result before it is sent. So a character the client encoded as data never turns into URI syntax: `/api/a%3Fb` with one part stripped reaches the upstream as `/a%3Fb`, never as `/a?b`. Encoding that wasn't needed is normalised (`%41` is sent as `A`). Write the `replacement` decoded too: a literal `%20` in it is sent as `%2520`.
 
 A rewritten path gets the same check as the client's path: one with a `.` or `..` segment, an empty segment, a backslash or leftover percent-encoding is answered with `400` and never forwarded. Write `^/api/(.*)$` with `/$1`, not `^/api(.*)$`, whose result for `/api/users` is `//users`. With `replacement: /files/{query.name}`, `?name=../admin` is refused rather than sent as `/files/../admin`.
 
@@ -649,13 +670,25 @@ routes:
         - url: "http://127.0.0.1:8081"
 ```
 
-Captures and `{query.NAME}` values after the `?` are each one parameter value, so a request cannot add a parameter by what it sends (`/legacy/1%26admin%3Dtrue` sets `uid=1&admin=true`, one value). Nor can it name one: a capture or `{query.NAME}` where a name goes is refused at startup with `A capture or {query.NAME} after the ? must be in a parameter value (name=$1), so a request can not name a parameter.`, and so is a query that ends in a name, where the rest of the path would go: `The query of the replacement must end in a parameter value (name=...), where the rest of the path goes.` A parameter with an empty name (`?=x`, `?&a=1`, `?a=1&&b=2`) is refused at startup too, since upstreams disagree about whether one exists: `Every parameter after the ? needs a name: ?=x, ?&a=1 and ?a=1&&b=2 each have an empty one.` The client's existing parameters are kept by decoded name, value, occurrence and order (the query is then form-encoded as UTF-8), and merged with the rewrite's: a name the rewrite sets replaces every occurrence the client sent (`?uid=123&uid=456` rewritten to `?uid={query.refid}` reaches the upstream as one `uid`), and every other parameter keeps its occurrences and order. A `{query.NAME}` the client left out, or repeated with differing values, is answered with `400`. A replacement with a `?` rewrites the first match only, and what follows the match in the path goes on the end of the last value. Write the replacement decoded, as for the path.
+**A client can't add a parameter or name one.** Each capture and each `{query.NAME}` after the `?` is one parameter value, so `/legacy/1%26admin%3Dtrue` sets `uid=1&admin=true` as one value. These are refused at startup:
 
-A `?` in `replacement` starts the query. Write `\?` to keep a question mark in the path (`"/a\\?b"` in a double-quoted YAML string). Rewrites do not cascade: each tests the path the client sent, never another rewrite's output, and when several match, the last one declared wins, so a route's rewrite wins over its group's. A rewrite that sets the query must be the only `RewritePath` the route runs, counting the root's and the group's; a second one is refused at startup: `[routes.r.filters] A RewritePath that sets the query (a ? in its replacement) must be the only RewritePath on the route, counting the root's and the group's: give each rewrite a route of its own.`
+* a capture or `{query.NAME}` where a name goes: `A capture or {query.NAME} after the ? must be in a parameter value (name=$1), so a request can not name a parameter.`
+* a query that ends in a name, where the rest of the path would go: `The query of the replacement must end in a parameter value (name=...), where the rest of the path goes.`
+* a parameter with an empty name, since upstreams disagree about whether it exists: `Every parameter after the ? needs a name: ?=x, ?&a=1 and ?a=1&&b=2 each have an empty one.`
+
+**The client's own parameters are kept.** A name that the rewrite sets replaces every occurrence the client sent: `?uid=123&uid=456` rewritten to `?uid={query.refid}` reaches the upstream as one `uid`. All other parameters keep their value, their occurrences and their order, and the query is form-encoded as UTF-8.
+
+**A `{query.NAME}` must have one value.** If the client left it out, or repeated it with different values, the answer is `400`.
+
+A replacement with a `?` rewrites the first match only. What follows the match in the path goes on the end of the last value. Write it decoded, as for the path.
+
+Write `\?` to keep a question mark in the path (`"/a\\?b"` in a double-quoted YAML string).
+
+**Rewrites don't build on each other.** Each one tests the path the client sent. When several match, the last one declared wins, so a route's rewrite wins over its group's. A rewrite that sets the query must be the only `RewritePath` that runs for the route, counting the root's and the group's: `[routes.r.filters] A RewritePath that sets the query (a ? in its replacement) must be the only RewritePath on the route, counting the root's and the group's: give each rewrite a route of its own.`
 
 #### TemplateRedirect
 
-Intercepts the request and immediately issues an HTTP redirect (3xx) based on a regex match of the path and a substitution template.
+Answers with a redirect. The location is a template, filled in from a regex match of the path.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -663,11 +696,16 @@ Intercepts the request and immediately issues an HTTP redirect (3xx) based on a 
 | `target` | String | Yes | The destination URL template. A numbered group is `$1`, `$2`, ...; a named group is `{name}`; a query parameter's value is `{query.NAME}`; `\$` is a literal `$` and `\{` a literal brace (see [Templates](#templates)). |
 | `status` | Integer | No | The HTTP redirect status code: `301`, `302`, `303`, `307` or `308`. Defaults to `302` (Found). Any other code is refused at startup: a client follows a `Location` only on a redirect. |
 
-A route that only redirects needs no `source`: `target: "/?uid=urn:example:{query.refid}"` sends every request it sees to `/` with the client's `refid` as `uid`. The parameter must be present, and a repeated one must repeat the same value each time; otherwise the request is answered `400`, since there is no single value to redirect with. The value is encoded for the part of the URL it lands in, like a capture group, and like one it may not appear in the scheme or host of an absolute `target`.
+**Redirect everything on a route.** Leave out `source`: `target: "/?uid=urn:example:{query.refid}"` sends every request to `/` with the client's `refid` as `uid`. The parameter must be there, and if it is repeated, the values must be the same. Otherwise the answer is `400`, because there is no single value to redirect with.
 
-The capture groups are filled in from the client's request path, so the computed location is checked before it is sent. A path `target` (`/new/$1`) must produce a path: a location starting with `//`, `/\`, `\`, a scheme or whitespace is refused with `400`, because a browser would leave the site for it (`/go//evil.example` would otherwise redirect to `//evil.example`). An absolute `target` must have the form `http://host...`, `https://host...` or `//host...` with a non-empty host; any other scheme (`javascript:`, `data:`, even written with `//`), a scheme without `//`, and leading or trailing whitespace are rejected at startup. It must spell out its scheme and host literally, with any capture group only after the host's `/`, `?` or `#`; a capture group in the scheme or host is rejected at startup, since it would let any request choose where it is sent.
+**A client can't choose where it is sent.** The template is checked at startup, and the finished location before it is sent:
 
-Captured text is decoded request data, so it is percent-encoded before it is placed in the location, for the part of the URL it lands in: before the target's first literal `?` or `#` it is encoded as a path (like `RewritePath`), after it as a single query or fragment value, which also encodes `&`, `=`, `+` and `;`. A client can therefore not add a query, fragment or parameter to the location: with `target: /new/$1`, a request for `/old/a%3Fadmin=true` redirects to `/new/a%3Fadmin=true`, not `/new/a?admin=true`. The part of the path that `source` does not match is carried over (as `replaceFirst` does) and encoded the same way. Write `target` itself in encoded form; it is sent as written.
+* An absolute `target` must be `http://host...`, `https://host...` or `//host...`, with the scheme and host written out. A capture group or a query value is only allowed after the host's `/`, `?` or `#`. Any other scheme is refused at startup (`javascript:`, `data:`, even with `//`), and so is a scheme without `//`, and whitespace at either end.
+* A path `target` (`/new/$1`) must end up as a path. A location that starts with `//`, `/\`, `\`, a scheme or whitespace is answered with `400`, because a browser would leave the site for it. Otherwise `/go//evil.example` would redirect to `//evil.example`.
+
+**A client can't add to the location either.** Captured text and query values are percent-encoded for the part of the URL they land in. Before the target's first literal `?` or `#` that is as a path, as in `RewritePath`. After it, it is as a single query or fragment value, which also encodes `&`, `=`, `+` and `;`. With `target: /new/$1`, a request for `/old/a%3Fadmin=true` redirects to `/new/a%3Fadmin=true`, not to `/new/a?admin=true`.
+
+The part of the path that `source` doesn't match is carried over, encoded the same way. Write `target` itself in encoded form. It is sent as you wrote it.
 
 ---
 
@@ -734,7 +772,7 @@ Validates a cookie is present and its value matches a specified regular expressi
 
 #### BasicAuth
 
-Verifies HTTP Basic Authentication credentials against a list of bcrypt hashes, and short-circuits with `401 Unauthorized` and a `WWW-Authenticate` challenge when they are missing or wrong. On success the caller's [identity](journaling.md#the-callers-identity) is journaled in plain text, with scheme `basic` and the username as subject.
+Checks HTTP Basic credentials against a list of bcrypt hashes. If they are missing or wrong, the answer is `401 Unauthorized` with a `WWW-Authenticate` challenge. If they are right, the caller's [identity](journaling.md#the-callers-identity) is journaled in plain text, with scheme `basic` and the username as subject.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -742,11 +780,9 @@ Verifies HTTP Basic Authentication credentials against a list of bcrypt hashes, 
 | `realm` | String | No | The authentication realm presented to the client. Defaults to `Secure Area`. |
 | `forward_credentials` | Boolean | No | Whether the client's verified `Authorization` header is passed on to the upstream. Defaults to `false`. A header another filter set in its place (such as `InjectBasicAuth`) is always kept. |
 
-Only bcrypt hashes are accepted (`$2a$`, `$2b$`, `$2x$` or `$2y$`, cost 4-31); htpasswd's MD5, SHA-1 and crypt formats are rejected at startup, as are duplicate usernames and malformed entries.
+r7's listener is plaintext HTTP, so anyone on the network path between the client and r7 can read the credentials. Only use this filter on a network you trust.
 
-A request carrying more than one `Authorization` value is refused with `401`: the field is a singleton, and only one value could be verified.
-
-bcrypt is deliberately expensive, so the number of verifications running at once is capped at half the number of CPU cores (at least one), shared by every `BasicAuth` filter, which leaves the other half to the rest of the gateway. A request that cannot get a slot within 250 ms is answered with `503 Service Unavailable` and `Retry-After: 1`. Credentials that already verified are cached and skip bcrypt, so a flood of wrong passwords sheds its own requests rather than starving the gateway. The listener is plaintext HTTP, so Basic credentials are visible to anyone on the network path between client and gateway: use this filter only on a trusted network segment.
+Only bcrypt hashes are accepted (`$2a$`, `$2b$`, `$2x$` or `$2y$`, cost 4-31). htpasswd's MD5, SHA-1 and crypt formats are refused at startup, and so are duplicate usernames and malformed entries. A request with more than one `Authorization` value is answered with `401`, because only one of them could be checked.
 
 ```yaml
 filters:
@@ -757,7 +793,9 @@ filters:
         - "bob:${BOB_HTPASSWD_ENTRY}"
 ```
 
-**Password guessing.** `BasicAuth` has no lockout, per user or per client: the bcrypt cost slows each guess down, and the concurrency cap keeps guessing from starving the gateway, but neither limits how many guesses a client gets over time. On any route reachable by untrusted clients, put a `RateLimiter` before `BasicAuth`, so a client is refused before its guess costs a bcrypt:
+**Wrong passwords can't starve the gateway.** bcrypt is slow on purpose, so all the `BasicAuth` filters together use at most half the CPU cores (at least one). A request that has to wait more than 250 ms for its turn is answered with `503 Service Unavailable` and `Retry-After: 1`. Credentials that have been verified are cached and skip bcrypt.
+
+**Password guessing.** `BasicAuth` has no lockout. bcrypt slows each guess down, but nothing limits how many guesses a client gets over time. On any route that untrusted clients can reach, put a `RateLimiter` in front, so that a client is refused before its guess costs a bcrypt:
 
 ```yaml
 filters:
@@ -777,17 +815,17 @@ journal:
       request: { level: METADATA }
 ```
 
-The limiter keys on the client address (an IPv6 /64 by default), so it slows a single source; a guessing campaign spread over many addresses needs limits upstream of r7 as well.
+The limiter counts per client address (an IPv6 /64 by default), so it slows down a single source. Guessing spread over many addresses needs a limit in front of r7 as well.
 
-Use a bcrypt cost of at least 10; `htpasswd -B` defaults to 5, so generate entries with `htpasswd -nB -C 12 <user>`, which also prompts for the password rather than taking it as an argument, where it would land in shell history and the process list. The accepted range is 4-31, and each step doubles the cost of a verification — and of a guess.
+**Choosing a cost.** Use at least 10. `htpasswd -B` defaults to 5, so create entries with `htpasswd -nB -C 12 <user>`. It asks for the password, which keeps it out of the shell history and the process list. Each step doubles the cost of a check, and of a guess.
 
-**Failed logins are journaled, not logged.** A refused request is answered with `401` and recorded in the journal with its request ID, client address, and time; the `failed-logins` rule above records it even on a route that otherwise journals nothing, and names itself in `gateway.journal.rule`.
+**Failed logins are in the journal, not in the log.** The record has the request id, the client address and the time. The `failed-logins` rule above records them even on a route that otherwise journals nothing, and names itself in `gateway.journal.rule`.
 
-A failed verification is never cached and always costs a full bcrypt, whether the username exists or not, so response time does not reveal which usernames are configured. That holds as long as every user is hashed at the same cost — mixed cost factors are an enumeration oracle in their own right, since a faster reply then identifies a cheaper user.
+**Use the same cost for every user.** A failed check always costs a full bcrypt, whether the username exists or not, so the response time does not show which usernames exist. With mixed costs it does, because a faster answer points to a cheaper user.
 
 #### JwtAuth
 
-Verifies a `Bearer` JWT against the signing keys of its issuer, and short-circuits with `401 Unauthorized` and a `WWW-Authenticate: Bearer` challenge when the token is missing or invalid. On success the caller's [identity](journaling.md#the-callers-identity) is journaled in plain text: the issuer, the subject (`sub`) and the username.
+Checks a `Bearer` JWT against the signing keys of its issuer. If the token is missing or invalid, the answer is `401 Unauthorized` with a `WWW-Authenticate: Bearer` challenge. If it is valid, the caller's [identity](journaling.md#the-callers-identity) is journaled in plain text: the issuer, the subject (`sub`) and the username.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -812,13 +850,17 @@ filters:
         preferred_username: X-User-Name
 ```
 
-A token must be signed with an asymmetric algorithm (RS, PS or ES, 256 to 512 bits), carry a numeric `exp` and a `sub` (neither may be null), and have the type `JWT`, `at+jwt` or none. The issuer and `audience` are required because an identity provider signs the tokens of all its clients with the same keys: without an audience, a token issued to any client of the realm would pass. Keycloak adds the client to `aud` only through an audience mapper on the client scope.
+**What a token needs.** An asymmetric signature (RS, PS or ES, 256 to 512 bits), a numeric `exp`, a `sub`, and the type `JWT`, `at+jwt` or none.
 
-A `401` never says why the token was refused. A request carrying more than one `Authorization` value is refused with `401`. When the keys cannot be fetched, the request is answered with `503 Service Unavailable` and `Retry-After: 5`, so an identity provider outage is not mistaken for bad credentials. A token naming a key id the cached keys lack makes r7 fetch the keys again, at most twice per 30 seconds; if that fetch is not made or fails, the token is refused with `401`, so tokens with made-up key ids are never answered as an outage.
+**Why `audience` is required.** An identity provider signs the tokens of all its clients with the same keys. Without an audience, a token issued to any client of the realm would pass. Keycloak only adds the client to `aud` if you set up an audience mapper on the client scope.
+
+**What the client is told.** A `401` never says why the token was refused. A request with more than one `Authorization` value also gets `401`. If the keys can't be fetched, the answer is `503 Service Unavailable` with `Retry-After: 5`, so nobody mistakes an outage at the identity provider for bad credentials.
+
+**Unknown key ids.** If a token names a key that is not in the cache, r7 fetches the keys again, at most twice per 30 seconds. If it can't, the token is refused with `401`. So a token with a made-up key id never looks like an outage.
 
 ##### Several issuers
 
-One route can accept tokens from several issuers, such as one Keycloak with a realm per tenant, where each realm signs with its own keys and has its own `iss`. List every issuer to trust:
+One route can accept tokens from several issuers, for example a Keycloak with one realm per tenant. Each realm has its own keys and its own `iss`. List every issuer you trust:
 
 ```yaml
 filters:
@@ -834,16 +876,16 @@ filters:
         sub: X-User-Id
 ```
 
-* **Only listed issuers are trusted.** A token's `iss` must equal one of them exactly, and it is checked before any key is looked up: a token from any other issuer is refused with `401` and causes no network call. There is no prefix or wildcard form on purpose. Every realm of a Keycloak can mint tokens with any username and audience, so trusting the host would trust a test realm, or one an administrator created by mistake, as much as the tenants'.
-* **Each issuer has its own keys.** A token is verified only with the keys of the issuer it names, so one issuer's key can never vouch for another's token. An entry without `jwks_url` fetches its keys from the issuer followed by `/protocol/openid-connect/certs`, where Keycloak publishes a realm's keys; any other identity provider takes `jwks_url`.
-* **Each issuer's keys are cached on their own**, for `jwks_cache_duration` and refreshed in the background. When one issuer's keys cannot be fetched, only that issuer's tokens get `503`; the others are unaffected.
-* **Key upstream users on the issuer and the subject.** `sub` is unique only within its issuer, and a username even less so: two tenants can both have an `alice`. Forward `iss` beside `sub`, as above, so the upstream never mistakes one tenant's user for another's. The journal records the issuer with every identity.
+* **Only listed issuers are trusted.** The token's `iss` must be exactly one of them. It is checked before any key is looked up, so a token from someone else gets `401` and causes no network call. There is no prefix or wildcard, on purpose: every realm of a Keycloak can mint tokens with any username and audience, so if you trust the host, you also trust the test realm.
+* **Each issuer has its own keys.** A token is only checked with the keys of the issuer it names. Without `jwks_url`, r7 fetches them from the issuer followed by `/protocol/openid-connect/certs`, which is where Keycloak has them. For any other identity provider, set `jwks_url`.
+* **One issuer's outage is its own.** Keys are cached per issuer and refreshed in the background. If they can't be fetched, only that issuer's tokens get `503`.
+* **Identify users by issuer and subject.** `sub` is only unique within its issuer, and usernames are worse: two tenants can both have an `alice`. Forward `iss` together with `sub`, as above, so the upstream can tell them apart. The journal always has the issuer.
 
 `issuers` replaces `issuer` and `jwks_url`; setting both forms is refused. So are an empty list, an issuer listed twice, a malformed or plain-`http` `jwks_url`, and an entry without `jwks_url` whose issuer is not an `https` URL to derive it from (`http` only for a loopback host).
 
 #### ClientCredentials
 
-Legacy clients often speak only Basic authentication, while the services behind the gateway accept only the identity provider's JWTs. `ClientCredentials` bridges the two: it takes the client's Basic pair as an OAuth client id and secret, exchanges it for an access token at the identity provider's token endpoint (the client credentials grant, RFC 6749 §4.4), and sends the upstream `Authorization: Bearer <token>` in place of the client's credentials. The upstream trusts one issuer, whichever way a caller came in.
+Old clients often only speak Basic, while your services only accept JWTs from the identity provider. `ClientCredentials` takes the client's Basic pair as an OAuth client id and secret and exchanges it for an access token (the client credentials grant, RFC 6749 §4.4). The upstream gets `Authorization: Bearer <token>` in its place. So the upstream trusts one issuer, whichever way the caller came in.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -868,19 +910,25 @@ filters:
       scope: "billing.read"
 ```
 
-**Where the credentials are checked.** The token endpoint and the issuer are fixed per filter: a client never chooses where its credentials are checked. A gateway serving several tenants gives each tenant its own route, selected by host or path, with its own `ClientCredentials`. r7 sends the id and secret form-encoded, as RFC 6749 §2.3.1 requires (`client_secret_basic`), and follows no redirect from the token endpoint. The password grant is not supported: OAuth 2.1 removes it.
+**Where the credentials are checked.** The token endpoint and the issuer are fixed for the filter. A client never chooses where its credentials are checked. If you have several tenants, give each one its own route, by host or path, with its own `ClientCredentials`. r7 sends the id and secret form-encoded (`client_secret_basic`, RFC 6749 §2.3.1) and follows no redirect from the token endpoint. The password grant is not supported, because OAuth 2.1 removes it.
 
-**What the upstream receives.** The returned token is verified by the same rules as [`JwtAuth`](#jwtauth) (asymmetric signature, `exp`, `sub`, `issuer`, `audience`) before it is used, so a token issued for another audience never reaches an upstream. The client's own `Authorization` header is always removed. The caller's [identity](journaling.md#the-callers-identity) is journaled with scheme `client_credentials`, the token's issuer and subject, and as username its `client_id` claim (Keycloak's), else `azp`, else the Basic client id.
+**What the upstream receives.** The token is checked by the same rules as in [`JwtAuth`](#jwtauth) before it is used, so a token for another audience never reaches an upstream. The client's own `Authorization` header is always removed. The [identity](journaling.md#the-callers-identity) is journaled with scheme `client_credentials` and the token's issuer and subject. The username is the token's `client_id` claim (Keycloak's), else `azp`, else the Basic client id.
 
-**Answers.** Credentials the identity provider refuses (`401`, or `400` with `invalid_client`, `unauthorized_client` or `invalid_grant`) are answered with `401` and a Basic challenge. Anything else that is not a token (an unreachable endpoint, keys that cannot be fetched, a response not complete within 7 seconds or larger than 64 KB, any other status or error, a token that fails verification) is answered with `503` and `Retry-After: 1`: the client's credentials were not the problem. The first such failure after a load is logged as a warning with its reason, later ones at debug. A request carrying more than one `Authorization` value is refused with `401`.
+**What the client is told:**
 
-**Caching.** A token is reused for the same credentials until 30 seconds before it expires, so the identity provider sees one exchange per client per token lifetime. The cache is keyed by a SHA-256 digest of the credentials, so it never holds a secret in plain text; it does hold the tokens, so treat a memory dump of the gateway as a secret. Failed exchanges are never cached, and concurrent requests with the same credentials share one exchange, which carries on for the others when the client that started it goes away. A client disabled at the identity provider keeps its cached token until that token expires: keep access token lifetimes short (Keycloak's default is 5 minutes). A reload starts with an empty cache.
+* `401` with a Basic challenge when the identity provider refuses the credentials (`401`, or `400` with `invalid_client`, `unauthorized_client` or `invalid_grant`), and when the request has more than one `Authorization` value.
+* `503` with `Retry-After: 1` for everything else, because then the credentials were not the problem. That is an endpoint or keys that can't be reached, a response that takes more than 7 seconds or is larger than 64 KB, any other status or error, or a token that fails the check. The first one after a load is logged as a warning with the reason, and later ones at debug.
 
-**Legacy clients.** Give each installation a confidential client of its own at the identity provider, with only the scopes it needs, so one leaked secret is one client to disable. Put a `RateLimiter` before `ClientCredentials`, as in the example: every wrong secret is an exchange the identity provider must hash, and identity providers lock out clients that fail too often, so an attacker who can reach the route can otherwise lock out a working installation. Prefer a temporary lockout for these clients at the identity provider.
+**Caching.** A token is reused for the same credentials until 30 seconds before it expires, so the identity provider sees one exchange per client per token lifetime. Requests with the same credentials at the same time share one exchange, which carries on for the others if the client that started it goes away. Failed exchanges are never cached, and a reload starts with an empty cache.
+
+* **Keep access tokens short-lived.** A client you disable at the identity provider keeps its cached token until 30 seconds before it expires. Keycloak's default lifetime is 5 minutes.
+* **Treat a memory dump of the gateway as a secret.** The cache has the tokens. The credentials are only there as a SHA-256 digest.
+
+**Setting up the old clients.** Give each installation its own confidential client at the identity provider, with only the scopes it needs. Then one leaked secret is one client to disable. Put a `RateLimiter` in front, as in the example. Every wrong secret is an exchange that the identity provider has to hash, and it locks out clients that fail too often. So anyone who can reach the route could lock out a working installation. Prefer a temporary lockout for these clients.
 
 #### InjectBasicAuth
 
-Generates a Base64 encoded Basic Authentication string and injects it into the `Authorization` header of the upstream request.
+Logs in to the upstream with Basic credentials: r7 sets the `Authorization` header for you.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -892,7 +940,7 @@ Generates a Base64 encoded Basic Authentication string and injects it into the `
 Limits the size of request bodies.
 
 * **Declared length** (`Content-Length`): a request declaring more than `max_size` is refused with `413 Payload Too Large` before anything is sent upstream; a malformed or negative length is refused with `400`.
-* **Undeclared length** (chunked, or HTTP/2 without `Content-Length`): the body is counted as it streams. Once it crosses `max_size`, r7 closes both the client connection and the upstream connection mid-body, so the upstream never receives the request as complete. The response headers may already have been impossible to send, so the client sees the connection close rather than a `413`.
+* **Undeclared length** (chunked): the body is counted as it streams. Once it is larger than `max_size`, r7 closes both the client connection and the upstream connection, so the upstream never gets the request as complete. By then it may be too late to send a response, and the client sees the connection close instead of a `413`.
 
 The server-wide `limits.max_entity_size` applies on top of this and cannot be raised by it.
 
@@ -902,7 +950,7 @@ The server-wide `limits.max_entity_size` applies on top of this and cannot be ra
 
 #### Cors
 
-Handles Cross-Origin Resource Sharing (CORS). Answers CORS preflights (`OPTIONS` carrying both `Origin` and `Access-Control-Request-Method`) with `204 No Content`, and decorates other responses with the appropriate Access-Control headers. Any other `OPTIONS` request is passed to the upstream.
+Answers CORS preflights (`OPTIONS` with both `Origin` and `Access-Control-Request-Method`) with `204 No Content`, and adds the Access-Control headers to other responses. Any other `OPTIONS` request goes to the upstream.
 
 * A preflight from an origin that is not allowed gets `204` with no Access-Control headers at all, so it learns nothing about the policy.
 * When `allowed_origins` is a list rather than `*`, every response carries `Vary: Origin` (added to any existing `Vary`), so a shared cache never serves one origin's answer to another.
@@ -922,7 +970,9 @@ Handles Cross-Origin Resource Sharing (CORS). Answers CORS preflights (`OPTIONS`
 
 #### RateLimiter
 
-Provides token-bucket rate limiting. Requests exceeding the limit are rejected with `429 Too Many Requests`. Automatically injects `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `Retry-After` headers. **Buckets are keyed by the client's resolved address** (see [`trusted_proxies`](#limits-configuration-limits)): an IPv4 address as is, an IPv6 address by its leading `ipv6_prefix_length` bits (a `/64` by default). A filter that sets the `rate_limit_key` attachment overrides this.
+Limits how many requests a client may send, with a token bucket. Over the limit, the answer is `429 Too Many Requests`. The `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `Retry-After` headers are set for you.
+
+**Each client address has its own bucket** (see [`trusted_proxies`](#limits-configuration-limits)). An IPv4 address counts as it is, and an IPv6 address by its first `ipv6_prefix_length` bits. A filter can set the `rate_limit_key` attachment to use something else.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -934,7 +984,7 @@ Provides token-bucket rate limiting. Requests exceeding the limit are rejected w
 
 #### CircuitBreaker
 
-Judges what the **upstream** did for each exchange, once it is complete, and temporarily blocks routing **for the entire route** when `failure_threshold` failures in a row are reached. Fast-fails with `503 Service Unavailable` while open, and allows a single probe request through during half-open state. It is declared on a route, never at the root or on a group (see [Root, Groups and Routes](#root-groups-and-routes)).
+Stops sending requests to an upstream that keeps failing. After `failure_threshold` failures in a row it opens, and r7 answers `503 Service Unavailable` **for the whole route**. After `cooldown_period` it lets one request through to see if the upstream is back. It is declared on a route, never at the root or on a group (see [Root, Groups and Routes](#root-groups-and-routes)).
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -942,7 +992,11 @@ Judges what the **upstream** did for each exchange, once it is complete, and tem
 | `cooldown_period` | Duration | Yes | The time to wait (e.g., `12s`) before transitioning to a half-open state to probe upstream health. |
 | `slow_call` | Duration | No | An upstream that takes longer than this to start its response (measured from when r7 began proxying) counts as a failure, whatever its status. Must be greater than zero. |
 
-A **failure** is an upstream `5xx`, no response at all (refused, reset, timed out), a response body that broke off, an answer slower than `slow_call`, or a request that fell back to another route. A **success** is any other upstream answer. **Neither** counts for or against, and leaves the failure count as it is: a request r7 answered itself without asking the upstream (a `ReturnResponse` `5xx`, a request another filter refused), or a client that disconnected. A half-open probe that proves nothing returns the circuit to open. A probe still without a verdict after another `cooldown_period`, such as one stuck on a slow upstream, is given up on, and the next request probes.
+* **A failure:** an upstream `5xx`, no response (refused, reset, timed out), a response body that broke off, an answer slower than `slow_call`, or a request that fell back to another route.
+* **A success:** any other answer from the upstream.
+* **Neither**, and the count stays as it is: a request r7 answered without asking the upstream (a `ReturnResponse` with `5xx`, or another filter that refused it), and a client that disconnected.
+
+If the one request that is let through proves nothing, the circuit opens again. If it has no result after another `cooldown_period`, for example because the upstream hangs, r7 gives up on it and tries with the next request.
 
 ---
 
@@ -950,7 +1004,7 @@ A **failure** is an upstream `5xx`, no response at all (refused, reset, timed ou
 
 #### ReturnResponse
 
-Short-circuits the routing pipeline, halting execution and immediately returning a mock or static response to the client. The response defaults to `text/plain; charset=utf-8` unless a `SetResponseHeader` is used alongside it to define `Content-Type`. *(Note: Deferred response filters declared after `ReturnResponse` in the configuration still execute against this generated response).*
+Answers with a fixed response, without calling an upstream. The content type is `text/plain; charset=utf-8` unless a `SetResponseHeader` sets it. Response filters still run on the answer, also those declared after `ReturnResponse`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -959,7 +1013,13 @@ Short-circuits the routing pipeline, halting execution and immediately returning
 
 #### StaticContent
 
-Short-circuits the pipeline to serve static files directly from the disk. **Security:** Path traversal attempts (`../`) are automatically rejected. Only `GET` and `HEAD` are served (anything else is `405`), and static content sets `X-Content-Type-Options: nosniff` on every answer before response filters run. A directory is served by its welcome file (`index.html`, `index.htm`, `default.html` or `default.htm`) and is otherwise answered `403 Forbidden`; there are no directory listings. A file or folder the gateway's user may not read is also `403`, and r7 logs a warning naming the path once per directory; the images run as uid `65532`, so a bind-mounted folder must be readable by that user (`chmod -R a+rX`). A directory addressed without its trailing slash is redirected to the path the client sent plus `/`, whatever filters such as `StripPathPrefix` did to the path. Files carry `Last-Modified` and an `ETag`, answer conditional requests with `304` or `412`, and serve a single byte `Range` of a `GET`. Response filters on the route see that status (`304`, `404`, `206`) and have the last word on its headers, including the ability to replace or remove `X-Content-Type-Options`.
+Serves static files from disk.
+
+* **Only `GET` and `HEAD`.** Anything else gets `405`. Conditional requests get `304` or `412`, by `Last-Modified` and `ETag`, and a `GET` can ask for a single byte `Range`.
+* **No directory listings.** A directory is served by its welcome file (`index.html`, `index.htm`, `default.html` or `default.htm`), or answered with `403 Forbidden`. Without its trailing slash it is redirected to the path the client sent plus `/`, whatever `StripPathPrefix` did to the path.
+* **A path can't climb out of the directories.** One with a `..` segment is refused. Symbolic links are not followed unless you set `follow_symlinks`, and then they may lead anywhere.
+* **The gateway's user must be able to read the files.** Otherwise the answer is `403`, and r7 logs a warning with the path, once per directory. The images run as uid `65532`, so a bind-mounted folder needs `chmod -R a+rX`.
+* **`X-Content-Type-Options: nosniff`** is on every answer. Response filters run after that and have the last word, so they can remove it.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -968,7 +1028,7 @@ Short-circuits the pipeline to serve static files directly from the disk. **Secu
 | `serve_hidden_files` | Boolean | No (default `false`) | Serve files and directories whose name starts with `.` (e.g. `.env`, `.git/`, `.htpasswd`). When disabled, such a request is answered `404 Not Found`; `.well-known/` is always served. |
 | `fallback` | String | No | A file path relative to the directories, such as `index.html` (no leading `/`), served with `200` for a path none of them has, instead of `404`. It is looked up in the directories' order and must exist in one when the routes load. |
 
-With several directories, each request is answered by the first one that can: the first holding the file, or, for a directory asked for with its trailing slash, the first holding a welcome file in it. A higher directory overrides a lower one file by file, so a deployment can override a few files of a shared set without copying the rest:
+With several directories, the first one that can answer does. That is the first with the file, or for a directory with its trailing slash, the first with a welcome file in it. So you can override a few files of a shared set without copying the rest:
 
 ```yaml
 routes:
@@ -983,15 +1043,15 @@ routes:
           directories: [/srv/site/assets/, /srv/common/assets/]
 ```
 
-Nothing is merged: a file is served whole from one directory. A directory that is missing at runtime, mid swap or on an unmounted volume, is skipped; when all are, the answer is `404`. To serve several folders, give each its own route.
+Nothing is merged: a file always comes whole from one directory. A directory that is missing at run time is skipped, for example in the middle of a swap or on a volume that isn't mounted. If they are all missing, the answer is `404`. To serve several folders, give each its own route.
 
-A single-page app handles its routes in the browser, so a path such as `/orders/42` has no file behind it. With `fallback: index.html` such a path gets the app's `index.html` with `200`, as nginx's `try_files $uri /index.html` does. Every path no directory has gets it, a missing `app.js` included; hidden files are still `404`, and a directory without a welcome file is still `403`.
+**Single-page apps.** The app handles its routes in the browser, so there is no file for a path like `/orders/42`. With `fallback: index.html` it gets the app's `index.html` with `200`, like nginx's `try_files $uri /index.html`. That goes for every path that no directory has, a missing `app.js` too. Hidden files still get `404`, and a directory without a welcome file still gets `403`.
 
-In a container, bind-mount the parent of each directory, not the directory itself. A mount holds on to the directory it was given, so replacing that directory on the host leaves the container on the deleted one; r7 logs a warning and skips it until it restarts, and answers `503` when no other directory is left. With the parent mounted, a replaced directory, or a swapped `current` symlink, is picked up on the next request.
+**In a container, mount the parent of each directory, not the directory itself.** A mount holds on to the directory it was given. If you replace that directory on the host, the container keeps the deleted one. r7 then logs a warning and skips it until it restarts, and answers `503` when no other directory is left. With the parent mounted, a replaced directory or a swapped `current` symlink is picked up on the next request.
 
 #### SetStatus
 
-Overrides the HTTP response status code returned to the client, regardless of the upstream target's actual response.
+Sets the status code the client gets, whatever the upstream answered.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1001,7 +1061,7 @@ Overrides the HTTP response status code returned to the client, regardless of th
 
 ## 7. Journaling & Storage
 
-Request/response journaling is executed asynchronously to avoid blocking the hot path.
+This is where you set how much is recorded. What the record looks like, and how to read it, is in [Journaling](journaling.md).
 
 ### Storage Configuration (`server.yaml -> storage`)
 
@@ -1009,7 +1069,7 @@ Where and how journals are written on disk is set in `server.yaml`; see [Storage
 
 ### Logging Levels (`routes.yaml -> journal`)
 
-Each direction, `request` and `response`, has a level. `journal` is declared at the root, on a group and on a route; each direction's level is taken from the innermost of them that names it, and a direction nothing names is `NONE`.
+The request and the response each have a level. Set `journal` at the root, on a group or on a route. The innermost one that names a direction decides, and a direction that nothing names is `NONE`.
 
 | Level | Captured Data | Notes |
 | --- | --- | --- |
@@ -1018,15 +1078,15 @@ Each direction, `request` and `response`, has a level. `journal` is declared at 
 | `HEADERS` | Metadata + Headers | Captures both request and response headers. |
 | `FULL` | Headers + Bodies | Captures bodies as they stream: whole, or their first `truncate_body_at` bytes (below). |
 
-Header and query parameter values that may be secrets are journaled as fingerprints, not in plain text; see [Journaling: redacted values](journaling.md#redacted-header-and-query-parameter-values).
+Header and query values that may be secrets are stored as fingerprints: see [redacted values](journaling.md#redacted-header-and-query-parameter-values).
 
-A request at `NONE` is still recorded at `METADATA` (start line, client address, timing) when its response is journaled, to anchor the response.
+If the request is at `NONE` and the response is journaled, the request is still recorded at `METADATA` (start line, client address and timing). A response without its request would tell you nothing.
 
-A route whose base levels and every rule it can reach are `NONE` is *silent*, decided when the configuration loads: its exchanges skip the journal entirely, with no rules evaluated and nothing built for it.
+If the levels are `NONE` and no rule can change that, the route is *silent*. Its exchanges skip the journal entirely, and no rules are evaluated for it.
 
 #### Body cap (`truncate_body_at`)
 
-A direction also takes `truncate_body_at`, a size (`64KB`, `1MB`). At `FULL` the journal keeps the body's first `truncate_body_at` bytes and records that it stopped; the body itself still streams whole to the upstream or the client, and the exchange is journaled whatever its size. Below `FULL` it has no effect. Without it, whole bodies are journaled; [Journaling: capping bodies](journaling.md#capping-bodies) says when to set it.
+Set `truncate_body_at` (`64KB`, `1MB`) to keep only the first bytes of each body at `FULL`. The record says that the body was cut. The body itself still streams whole. Below `FULL` the setting does nothing. When to use it is in [Capping bodies](journaling.md#capping-bodies).
 
 ```yaml
 journal:
@@ -1044,7 +1104,7 @@ journal:
 
 ### Journal Rules (`on_request`, `on_response`)
 
-The levels an exchange deserves depend on what happens to it: a failed login or a `5xx` is worth more than the thousandth `200`. Rules raise or lower the levels for the exchanges their `match` selects:
+A failed login or a `5xx` is worth more than the thousandth `200`. Rules change the level for the exchanges they match:
 
 ```yaml
 journal:
@@ -1077,7 +1137,7 @@ journal:
 * **Recorded.** Each rule that fires is journaled in the `gateway.journal.rule` attribute, by its `id`, or its path (`routes.orders.journal.on_response[0]`) when it has none. Ids are unique across the file.
 * **Failures.** A rule whose predicate fails (a regex over its budget) does not fire, under `not` as well, and the exchange carries on: its label is journaled in `gateway.journal.rule_error`. A failing rule is often one meant to raise the level, so its failures are also counted when the exchange ends at `NONE` and leaves no record: the management view and the dashboard show a `rule_errors` count beside each rule, by its id or path. The first failure of each rule after a load is logged as a warning, with the rule's path and the exception; later ones are only counted.
 
-Bodies stream as they pass, which fixes two things at load:
+The request body has already streamed when `on_response` runs, so some rules can't work. They are refused at startup, together with those that are incomplete:
 
 | Rule | Refused with |
 | --- | --- |
@@ -1089,11 +1149,11 @@ Bodies stream as they pass, which fixes two things at load:
 | A rule naming neither direction | `[routes.orders.journal.on_request[0]] sets no level; name request, response or both` |
 | Two rules with one `id` | `[routes.orders.journal.on_request[1].id] 'debug-traffic' is already the id of journal.on_request[0]` |
 
-The response body is captured from its first byte whatever level and cap `on_response` gives it, since the rules run before it is written.
+The response body is captured from its first byte, whatever `on_response` decides, because the rules run before it is written.
 
 ### Unrouted Requests (`routes.yaml -> unrouted`)
 
-Some requests are refused before any route is chosen, so no route's journal settings apply to them:
+Some requests are refused before a route is chosen, so no route's journal settings apply to them:
 
 | Reason (`gateway.unrouted.reason`) | Status | Cause |
 | --- | --- | --- |
@@ -1103,7 +1163,7 @@ Some requests are refused before any route is chosen, so no route's journal sett
 | `trace` | `501` | TRACE is never forwarded. |
 | `regex_budget` | `500` | A route predicate's pattern exhausted its regex budget. |
 
-By default these leave no journal entry. They are mostly what scanners and probes send, so they are worth recording where an audit trail matters. The top-level `unrouted` section journals them under the route ID `<unrouted>`, with the reason in the `gateway.unrouted.reason` attribute. The ID is reserved: a configured route may not use it.
+By default they are not journaled. Most of them come from scanners, so record them if you need an audit trail. The top-level `unrouted` section journals them with the route id `<unrouted>`, and the reason in the `gateway.unrouted.reason` attribute. No route may use that id.
 
 ```yaml
 unrouted:
@@ -1114,11 +1174,16 @@ unrouted:
       level: METADATA
 ```
 
-Levels work as for a route, except that `FULL` is refused at startup, and so is `truncate_body_at`: a refused request's body is never read, and after a bad `Transfer-Encoding` its boundaries are not known. The root's `journal` does not apply here: refusals are mostly scanner traffic, and levels chosen for real routes would journal it by accident. The dashboard's system view shows the unrouted journal on its own. Either direction may be left out. Leaving out the response journals nothing for it. Leaving out the request does not quite mean nothing: when the response is journaled, the request is recorded at `METADATA` to anchor it, as for any route. A scanner can produce many of these requests, so pick levels with the journal's retention in mind.
+Levels work as for a route, with these differences:
+
+* **`FULL` and `truncate_body_at` are refused at startup.** r7 never reads the body of a request it refuses, and after a bad `Transfer-Encoding` it can't know where the body ends.
+* **The root's `journal` does not apply here.** Otherwise the levels you chose for real routes would also record the scanners.
+
+You can leave out either direction. As on a route, a journaled response always brings its request along at `METADATA`. The dashboard's system view shows the unrouted journal on its own. Scanners can send a lot of these, so think of the journal's retention when you choose the levels.
 
 #### Rules for refusals
 
-`on_request` rules work as for a route and are checked on every refusal. One predicate exists only here: `UnroutedReason` matches the refusal's reason, from the table above. Like `Sample`, it has no `leg`, and anywhere else it is refused at startup.
+`on_request` rules work as on a route. One predicate only exists here: `UnroutedReason` matches the reason in the table above. It has no `leg`, like `Sample`, and it is refused anywhere else.
 
 ```yaml
 unrouted:
@@ -1138,17 +1203,17 @@ unrouted:
         response: { level: NONE }
 ```
 
-A `404` on `api.example.com` journals its request headers, so a client calling a removed route can be found. Other misses, mostly scanners, are not journaled. `TRACE`, `/%2e%2e/` and smuggling attempts are journaled at `HEADERS`.
+With this, a `404` on `api.example.com` has its request headers in the journal, so you can find the client that still calls a route you removed. Other misses, mostly scanners, are not journaled. `TRACE`, `/%2e%2e/` and smuggling attempts are journaled at `HEADERS`.
 
-A rule that contains any other predicate, anywhere in its `match`, reads the request, and is **checked only on `no_route`**. On the other four refusals it is skipped, as if it did not match. A miss is the one refusal whose request passed every guard routing relies on: an unambiguous path, valid framing, an allowed method. The other four happen before r7 interprets the request. The whole rule is skipped, not each predicate: otherwise `not: { Host: ... }`, written for misses, would also match a smuggling attempt and could set it to `NONE`. A rule made only of `UnroutedReason` and `Sample` is checked on every refusal.
+**A rule with any other predicate in it is only checked on `no_route`.** On the other four refusals it is skipped. They happen before r7 has interpreted the request, while a miss has passed every check: an unambiguous path, valid framing and an allowed method. The whole rule is skipped, not each predicate. Otherwise `not: { Host: ... }`, written for misses, would also match a smuggling attempt and could set it to `NONE`. A rule with only `UnroutedReason` and `Sample` is checked on every refusal.
 
-`on_response` is refused: r7's answer to a refused request is fixed by its reason, so there is nothing left to decide.
+`on_response` is refused, because the reason already decides what r7 answers.
 
 ---
 
 ## 8. Complete Example Configuration
 
-The following example demonstrates a standard r7 configuration, showcasing path routing, method restrictions, filter application, static serving, conditional journaling, journaling of unrouted requests, resilient fallback routing, and active health checks.
+This example has most of it: path routing, method restrictions, filters, static files, conditional journaling, unrouted requests, fallback and health checks.
 
 ```yaml title="routes.yaml"
 version: '{{git.rev.abbr}}'
@@ -1258,15 +1323,21 @@ routes:
 
 ## 9. Server Configuration
 
-The `server.yaml` file controls the foundational infrastructure of the r7 gateway. This includes network binding, HTTP limits, upstream connection pooling, and disk-backed storage configurations for journaling.
+`server.yaml` has what belongs to the process and not to a route: ports, limits, upstream connections and journal storage. You only need it for the settings you want to change.
 
-`server.yaml` is optional, but a fingerprint key is not: without the file, set the `R7_FINGERPRINT_KEY` environment variable (see [`fingerprint_key`](#journal-redaction-storagejournal_security)). Without the file, r7 runs on the defaults in the tables below: the gateway listens on `0.0.0.0:8888`, the management endpoint on `127.0.0.1:18888`, journals go to `./journals` (or `R7_JOURNAL_DIR`), and `X-Forwarded-For` is never trusted. The startup log says when the defaults are in use. Add a `server.yaml` only for the settings you need to change; anything it leaves out keeps its default.
+Without the file, r7 uses the defaults in the tables below, and says so in the startup log:
 
-r7 reads `routes.yaml` and `server.yaml` from the directory you start it in; `R7_ROUTES_CONFIG` and `R7_SERVER_CONFIG` name other paths. The container images start in `/app/config`, so mount your files there. `routes.yaml` is required, and r7 refuses to start without it. A `server.yaml` named by `R7_SERVER_CONFIG` must exist too: r7 will not fall back to the defaults when the file you pointed it at is missing, since that would quietly drop your limits and trusted proxies.
+* the gateway listens on `0.0.0.0:8888`, and the management port on `127.0.0.1:18888`
+* journals go to `./journals`, or to `R7_JOURNAL_DIR`
+* `X-Forwarded-For` is never trusted
+
+**The fingerprint key is the one thing you must set.** Without the file, set the `R7_FINGERPRINT_KEY` environment variable (see [`fingerprint_key`](#journal-redaction-storagejournal_security)).
+
+**Where the files are.** r7 reads `routes.yaml` and `server.yaml` from the directory you start it in, which is `/app/config` in the images. `R7_ROUTES_CONFIG` and `R7_SERVER_CONFIG` name other paths. `routes.yaml` must exist. If you name a `server.yaml`, it must exist too, because falling back to the defaults would quietly drop your limits and trusted proxies.
 
 ### Checking a configuration before it ships
 
-A `routes.yaml` rendered in CI is proven only by the loader that will run it: a JSON Schema cannot see a duplicate route id, a fallback loop or a filter's cross-field rules. `--validate-only` loads `routes.yaml` and `server.yaml` as a start does, from the same paths, with the same `${VAR}` interpolation and checks, and builds every route, filter and predicate. Then it exits, without binding a port, creating the journal directory or contacting an upstream:
+Run `--validate-only` in CI. It loads `routes.yaml` and `server.yaml` exactly as a start does, builds every route, filter and predicate, and exits. It binds no port, creates no journal directory and contacts no upstream. A JSON Schema can't replace it, because it doesn't see a duplicate route id, a fallback loop, or two settings of a filter that contradict each other.
 
 ```bash
 r7 --validate-only
@@ -1294,11 +1365,15 @@ routes.yaml:11:7: routes.api.filters[0].AddRequestHeader.value: 'value' is requi
 routes.yaml: 2 errors
 ```
 
-Any other argument exits `2`. Extension jars in the plugins directory (`plugins/` in the working directory, `R7_PLUGINS_DIR` to change it, `/app/plugins` in the image) are loaded as at startup, so mount them for the check too, or their filters are reported as unknown. The check reads the environment as startup does: every `${VAR}` without a default must be set, and so must `R7_FINGERPRINT_KEY` when there is no `server.yaml`. A CI job without production secrets sets placeholders; the check verifies their form, not their value.
+Any other argument exits `2`.
+
+**If you have plug-ins, run the check with your own image.** The published one doesn't know their names, and reports them as unknown.
+
+**Set the environment variables too.** Every `${VAR}` without a default must have a value, and so must `R7_FINGERPRINT_KEY` when there is no `server.yaml`. Placeholders are fine in a CI job without the production secrets, because the check looks at the form and not at the value.
 
 ### Server Configuration (`server`)
 
-Defines the gateway's listening interface and port, and how many connections it holds.
+Where the gateway listens, and how many connections it holds.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
@@ -1308,13 +1383,13 @@ Defines the gateway's listening interface and port, and how many connections it 
 | `idle_timeout` | Duration | Closes a connection that sits between requests for this long, and a WebSocket that carries nothing either way for this long - a client that keeps a quiet WebSocket open must ping more often. A client that takes nothing of what r7 is sending it for this long (at most `15m`) is disconnected too: its side of the connection acknowledges no data and makes no room for more. A slow download that keeps moving is not. Defaults to `30s`; at most `24d`. |
 | `backlog` | Integer | Length of the kernel's accept backlog. Defaults to `1000`. |
 
-None of the three can be turned off: a listener without them lets a client hold file descriptors until the gateway stops accepting traffic.
+`max_connections`, `idle_timeout` and `backlog` can't be turned off. Without them, a client could hold connections until r7 has no file descriptors left and stops accepting traffic.
 
-Each connection stays on the worker thread that accepted it, one per core, and each worker serves many connections. r7's own slow work, such as `BasicAuth`'s bcrypt, runs off those threads, so it holds up nothing else.
+Each connection stays on the worker thread that accepted it. There is one worker per core, and each serves many connections. Slow work in r7 itself, such as `BasicAuth`'s bcrypt, runs on other threads, so it doesn't hold up anyone else.
 
 ### Management Configuration (`management`)
 
-Defines the interfaces for the internal status and metrics endpoints.
+The management port has the dashboard, the health checks and the metrics.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
@@ -1325,15 +1400,23 @@ Defines the interfaces for the internal status and metrics endpoints.
 | `max_connections` | Integer | Connections the management port accepts at once; more wait in the accept backlog until one closes. Defaults to `64`. |
 | `allowed_hosts` | List of Strings | Host names, besides `localhost` and `host`, that a request's `Host` header may name. Empty by default. |
 
-The management listener shares the process's file descriptors with the gateway itself, so none of its timeouts can be turned off (each must be positive and at most `24d`) and its connections are capped: without these, a client that opens connections and sends part of a request on each could use up descriptors until the gateway stops accepting traffic.
+The timeouts can't be turned off (each must be positive and at most `24d`), and the connections are capped. The management port uses the same file descriptors as the gateway, so a client that opens connections and never finishes a request could otherwise stop the gateway from accepting traffic.
 
-A request whose `Host` names anything other than `localhost`, the configured `host`, an entry in `allowed_hosts` or an IP address gets `421`. This stops DNS rebinding, where a web page re-resolves its own name to `127.0.0.1` and so reads a loopback-only dashboard from the browser of someone on the gateway host. IP addresses are always accepted because rebinding needs a name. If you reach the management port through a DNS name, add that name to `allowed_hosts`.
+**Reaching it by a DNS name.** A request whose `Host` is not `localhost`, the configured `host`, an IP address or an entry in `allowed_hosts` gets `421`. So add the name you use to `allowed_hosts`. This stops DNS rebinding, where a web page makes its own name point to `127.0.0.1` and reads your dashboard through your browser.
 
-To reach the management port from another machine, put it behind something that authenticates. Do not route a path on the gateway port to it: that would publish it to every client of the gateway.
+**Reaching it from another machine.** Put something in front that authenticates. Don't route a path on the gateway port to it, because then every client of the gateway can read it.
 
-The management endpoint is read-only (`GET`/`HEAD`; anything else gets `405`) and sends `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and a `Content-Security-Policy` that allows only the dashboard's own script (by hash) and requests back to the same origin. Route configuration shown there has sensitive values replaced with `******`: `InjectBasicAuth` passwords, `BasicAuth` user hashes, request and response cookie values and query parameter values set by filters, credentials embedded in upstream target URLs (`http://user:pass@host`), request and response header values set by filters unless the header is one the journal records as safe in that direction (see `journal_security`), and the patterns of `RequireMatch*` filters. Summaries of filters and predicates mask the same values, and the values predicates compare against, the same way.
+**It is read-only.** Only `GET` and `HEAD` work, and anything else gets `405`. The answers have `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and a `Content-Security-Policy` that only allows the dashboard's own script (by hash) and requests back to the same origin.
 
-What the dashboard shows beyond the configuration itself:
+**Secrets are masked.** These are shown as `******`, also in the summaries of filters and predicates:
+
+* `InjectBasicAuth` passwords and `BasicAuth` user hashes
+* cookie values and query parameter values that filters set
+* header values that filters set, unless the journal records that header as safe in that direction (see `journal_security`)
+* credentials in upstream target URLs (`http://user:pass@host`)
+* the patterns of `RequireMatch*` filters, and the values that predicates compare with
+
+Besides the configuration, the dashboard shows:
 
 * **Traffic** per route over the `SimpleMetrics` window: the answers of each `interval`, by status class from `1xx` to `5xx`, so redirects and the `101` that opens a WebSocket count as traffic too.
 * **Response time** per route as p50/p95/p99 over the `SimpleMetrics` window (`period`, default 2 minutes), alongside the lifetime average. Percentiles come from a fixed histogram with four buckets per power of two and are reported as the bucket's upper bound, so they read at most 25% high; the window starts empty after a restart.
@@ -1353,9 +1436,11 @@ What the dashboard shows beyond the configuration itself:
 | `/ready` | The same, and also `503` while the gateway's health is `ERROR`. For load balancers that should stop sending traffic to a gateway with a broken component. |
 | any other | The dashboard, or with `Accept: application/json` the data behind it. |
 
-The JSON and the metrics are rendered together every 2 seconds and served as rendered, so any number of dashboards and scrapers cost the gateway the same, and the two always agree. `rendered_at` in the JSON says when its data was read. The snapshot is rendered on the scheduler that also runs health checks and reloads `routes.yaml`, which is why a stale one fails `/health`: the gateway's housekeeping has stopped. `/health` does not turn `DOWN` for an open circuit breaker or a down upstream; those are the gateway doing its job, and restarting it would not help.
+The JSON and the metrics are rendered together every 2 seconds, so they always agree, and it costs the gateway the same however many dashboards and scrapers you have. `rendered_at` in the JSON says when the data was read.
 
-While the snapshot is fresh, both paths answer with the gateway's health, so one request shows its state:
+`/health` fails when that snapshot is too old, because the same scheduler runs the health checks and reloads `routes.yaml`. If it has stopped, the gateway needs a restart. An open circuit breaker or an upstream that is down never makes `/health` fail, since a restart wouldn't help.
+
+Otherwise both paths answer with the gateway's health, so one request shows its state:
 
 ```json
 {"status":"UP","health":"ERROR","problems":[
@@ -1363,7 +1448,15 @@ While the snapshot is fresh, both paths answer with the gateway's health, so one
   {"route":null,"component":"routes.yaml","position":null,"health":"WARN","detail":"Rejected at 2026-10-08T10:41:03Z: the previous routes still run; the reason is in the gateway log"}]}
 ```
 
-`health` is the worst any filter or upstream reports (see Component status above). A rejected `routes.yaml` and a journal disk with less free space than two more segments per shard (2 × `shard_count` × `shard_size`; component `journal`) each count as `WARN`. A journal shard that stopped, because its disk filled or its mapping failed, counts as `ERROR` (component `journal`) until the gateway restarts: the shard refuses every later entry, and a request it would journal is answered `503` before its upstream is asked. That is decided on the level the request has by then: an `on_response` rule that might have lowered it to `NONE` comes too late, when the upstream would already have acted on a request nothing can record. A request journaled only because of an `on_response` rule is known too late for that: the upstream has answered, and the client gets `500` instead of the answer. `problems` lists each that is not `OK`; `route` is the group's id for a group's filter, and null for a root filter, for `routes.yaml` and for `journal`. Use `/ready` as a readiness probe only where its replicas do not share the failing component: when every replica's upstream is down, every replica turns `503` together and the load balancer has nowhere left to send traffic.
+`health` is the worst that any filter or upstream reports (see Component status above), and `problems` lists each one that is not `OK`. `route` is the group's id for a group's filter, and null for a root filter, for `routes.yaml` and for `journal`. These count too:
+
+* **`WARN`:** the last edit of `routes.yaml` was rejected.
+* **`WARN`:** the journal's disk has less free space than two more segments per shard (2 × `shard_count` × `shard_size`; component `journal`).
+* **`ERROR`:** a journal shard has stopped because it could not write, usually because the disk is full (component `journal`). It lasts until the gateway restarts.
+
+**When a shard has stopped**, r7 refuses what it can't record. A request that would be journaled is answered with `503` before the upstream is asked. The level it has at that point decides, so an `on_response` rule that would have lowered it to `NONE` comes too late. If a request is only journaled because of an `on_response` rule, the upstream has already answered, and the client gets `500` instead of that answer.
+
+**Use `/ready` as a readiness probe only when the replicas don't share what fails.** If they all have the same upstream and it goes down, they all turn `503` together, and the load balancer has nowhere to send the traffic.
 
 #### Metrics
 
@@ -1390,11 +1483,13 @@ While the snapshot is fresh, both paths answer with the gateway's health, so one
 | `r7_process_resident_bytes` | gauge | | The process's resident memory. |
 | `r7_process_open_fds`, `r7_process_max_fds` | gauge | | Open file descriptors, and the limit. |
 
-The `route_*` metrics cover routes with the `SimpleMetrics` filter. Their counts, other than the duration histogram, are saved in `work_dir` and carry on across restarts, like the dashboard's. `component` is the filter's name, or `upstream`; `position` is the filter's place in the route's pipeline, root filters first, and `0` for the upstream, so two filters of one kind on a route stay apart. A root filter is one instance in front of every route, so it is reported once, without a `route` label; a group's filter is reported once, with the group's id as `route`.
+**The `route_*` metrics need the `SimpleMetrics` filter** on the route. The counts are saved in `work_dir` and carry on after a restart, except for the duration histogram.
+
+**Labels.** `component` is the filter's name, or `upstream`. `position` is the filter's place in the route's pipeline, root filters first, and `0` for the upstream. That keeps two filters of the same kind apart. A root filter is one instance for all routes, so it is reported once, without a `route` label. A group's filter is reported once, with the group's id as `route`.
 
 ### HTTP Options (`http`)
 
-Configures the HTTP server layer, including protocol support and request parsing behaviors.
+The HTTP protocol towards the clients.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
@@ -1403,9 +1498,11 @@ Configures the HTTP server layer, including protocol support and request parsing
 
 ### Limits Configuration (`limits`)
 
-Configures boundaries and payload restrictions for incoming HTTP requests to prevent resource exhaustion.
+What r7 accepts from a client:
 
-A request over `max_header_size` or `max_header_count` is refused before any filter runs, with `400` or `431` depending on which layer caught it. A body over `max_entity_size` is refused with `413` when its `Content-Length` declares it. A chunked body is stopped once it streams past the limit. A chunked body cut short for any reason (this limit, a client disconnect, a malformed chunk) never reaches the upstream as a complete request: the upstream connection is closed mid-body. These limits hold on every server r7 runs on, including the experimental servlet host, whatever the server's own parser settings.
+* **Too many or too large headers** are refused before any filter runs, with `431` or `400`, depending on which layer caught it.
+* **A body over `max_entity_size`** is refused with `413` when its `Content-Length` says so. A chunked body is stopped when it passes the limit.
+* **A chunked body that is cut short** never reaches the upstream as a complete request, whether it was this limit, a client that disconnected or a malformed chunk. The upstream connection is closed instead.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
@@ -1420,18 +1517,18 @@ A request needs exactly one `Host`, and its value must be a host name or address
 
 #### Headers forwarded to the upstream
 
-Before a request is proxied, r7 removes the client headers an upstream must not receive as written. The journal and filters still see the client's original headers.
+Some headers must not reach the upstream the way the client wrote them, and r7 removes them. Filters and the journal still see what the client sent.
 
 * **Hop-by-hop headers** (RFC 9110 §7.6.1): `Connection`, `Keep-Alive`, `Proxy-Connection`, `Proxy-Authorization`, `Upgrade`, `TE` (`TE: trailers` too, since the relay does not pass response trailers on), and every header named in `Connection`. A WebSocket upgrade keeps `Upgrade: websocket` and is sent with `Connection: Upgrade`: one whose own `Connection` lists `Upgrade`, and without a body. `Host`, `Content-Length` and `Transfer-Encoding` are never removed because a client named them in `Connection`.
 * **Forwarding and identity claims**: `Forwarded`, `X-Real-IP`, `X-Client-IP`, `True-Client-IP`, `X-Cluster-Client-IP`, every `X-Forwarded-*`, and the path overrides `X-Original-URL` and `X-Rewrite-URL`, whoever the peer is. From a peer in `trusted_proxies`, `X-Forwarded-For` and `X-Forwarded-Proto` stay, in that exact spelling: a CDN or tunnel appends to the first and a TLS-terminating proxy sets the second, but either passes the end client's other forwarding headers through untouched. Names match on their letters, not their separators: `X_Original_URL`, `X_Forwarded_For` and other underscore or mixed spellings are stripped too, since CGI-derived backends (classic CGI, FastCGI, and frameworks that read headers out of a CGI-style environment) fold every `-` in a header name to `_` before their application code sees it.
 
-r7 then sets `X-Forwarded-For`, `-Proto`, `-Host`, `-Port` and `-Server` itself. For a trusted proxy it extends that proxy's `X-Forwarded-For` (its client's address stays, followed by the proxy's own) and keeps its `X-Forwarded-Proto`; the rest always describe the request as r7 received it. Upstreams can therefore trust the `X-Forwarded-*` headers they receive from r7.
+r7 then sets `X-Forwarded-For`, `-Proto`, `-Host`, `-Port` and `-Server` itself, so your upstreams can trust them. From a trusted proxy, it adds the proxy's address to the `X-Forwarded-For` it got and keeps the `X-Forwarded-Proto`. The rest always describe the request as r7 received it.
 
 r7 sends the target's own `Host` (its host, and its port when the target URL names one), or the client's with [`preserve_host`](#4-upstream-configuration).
 
 ### Proxy Client (`proxy`)
 
-Configures r7's upstream client, an HTTP/1.1 client with a keep-alive pool per target.
+The client that talks to your upstreams. It speaks HTTP/1.1 and keeps a pool of connections per target.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
@@ -1440,30 +1537,30 @@ Configures r7's upstream client, an HTTP/1.1 client with a keep-alive pool per t
 | `max_request_time` | Duration | The longest a proxied exchange may take to get the upstream's response head, waiting for a connection and sending the request body included, before it is answered `504`. The response body is not bounded by it: it is relayed for as long as it keeps arriving, each wait bounded by the upstream's `read` timeout. Defaults to `60s`; at most `24d` (2147483647 ms). |
 | `ttl` | Duration | How long an idle pooled connection is kept (e.g., `30s`): below the upstream's own keep-alive timeout, since a request that fails on a connection the upstream already closed is retried only when it is idempotent. At most `24d` (2147483647 ms). |
 
-Response framing is checked strictly: conflicting `Content-Length`s, folded headers, malformed chunks and transfer codings other than `chunked` are answered `502`, and the connection is not reused. A target that refuses the connection is skipped for the next. `https` targets are verified, host name included, against the Mozilla root certificates built into r7, or against those `SSL_CERT_FILE` and `SSL_CERT_DIR` name instead. A WebSocket handshake the upstream accepts (`101`) becomes a tunnel that carries bytes both ways until either side closes; see `idle_timeout` above.
+* **Bad framing from an upstream is answered with `502`**, and the connection is not reused. That is conflicting `Content-Length`s, folded headers, malformed chunks, and transfer codings other than `chunked`.
+* **A target that refuses the connection** is skipped, and the next one is tried.
+* **`https` targets are verified**, host name included, against the Mozilla root certificates that are built into r7. Set `SSL_CERT_FILE` or `SSL_CERT_DIR` to use your own instead.
+* **WebSocket.** When the upstream accepts the handshake (`101`), r7 carries bytes both ways until either side closes. See `idle_timeout` above.
 
 ### Storage & Journaling (`storage`)
 
-Configures the disk-backed storage mechanism used for high-speed request and response journaling.
+Where and how the journals are written.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `work_dir` | String | The directory path where the memory-mapped journal files are stored. Defaults to `journals` (relative to the working directory), or to the `R7_JOURNAL_DIR` environment variable when set; the container images set it to `/journals`. Created with mode `0750`, and journal segments with `0640` (owner read-write, group read): a sidecar tailer running as another user needs to share the gateway's group. The umask can only narrow these; an existing directory or file keeps its mode. One gateway to a directory: it holds a lock on `gateway.lock` in it, and a second one refuses to start. A file system without locks (some network ones) cannot tell: the gateway logs an error and starts, and keeping others out is up to you. |
+| `work_dir` | String | The directory path where the journal files are stored. Defaults to `journals` (relative to the working directory), or to the `R7_JOURNAL_DIR` environment variable when set; the container images set it to `/journals`. Created with mode `0750`, and journal segments with `0640` (owner read-write, group read): a sidecar tailer running as another user needs to share the gateway's group. The umask can only narrow these; an existing directory or file keeps its mode. One gateway to a directory: it holds a lock on `gateway.lock` in it, and a second one refuses to start. A file system without locks (some network ones) cannot tell: the gateway logs an error and starts, and keeping others out is up to you. |
 | `shard_size` | Size | The target size limit for a single journal shard (e.g., `200MB`). Must be a whole number of 32KB journal blocks, from 64KB to just under 2GB; any whole number of megabytes qualifies. |
-| `shard_count` | Integer | The number of shards (files) to split the journal across, to reduce lock contention. Defaults to one per CPU, rounded down to a power of two, from `2` to `16`; must be a power of two. See [Performance tuning](performance_tuning.md#journal-storage-shard_count-pre_fault-and-where-segments-live). |
-| `pre_fault` | Boolean | Touch every page of each segment before the writer gets it. Defaults to `false`, and best left so on Linux 5.14 and later. See [Performance tuning](performance_tuning.md#journal-storage-shard_count-pre_fault-and-where-segments-live). |
-| `compression` | String | `zstd` (the default) or `none`. Where zstd's native library cannot be loaded, the journal is written uncompressed and a warning is logged. See [Performance tuning](performance_tuning.md#journal-compression-compression-and-compression_level). |
+| `shard_count` | Integer | The number of shards (files) to split the journal across. Defaults to one per CPU, rounded down to a power of two, from `2` to `16`; must be a power of two. See [Performance tuning](performance_tuning.md#journal-storage-shard_count-pre_fault-and-where-segments-live). |
+| `pre_fault` | Boolean | Allocate the disk blocks of each segment when it is created, so a full disk shows then and not halfway through. Defaults to `false`. See [Performance tuning](performance_tuning.md#journal-storage-shard_count-pre_fault-and-where-segments-live). |
+| `compression` | String | `zstd` (the default) or `none`. See [Performance tuning](performance_tuning.md#journal-compression-compression-and-compression_level). |
 | `compression_level` | Integer | zstd level, `1` to `19`. Defaults to `1`. Ignored when `compression` is `none`. |
 | `retention` | Object | When the gateway deletes journal segments. Unless set, it deletes none. See [Retention](journaling.md#4-retention). |
 | `journal_security` | Object | Which header and query parameter values are journaled in plain text, and the fingerprint key. See below. |
 
 #### Journal Redaction (`storage.journal_security`)
 
-Shapes which header and query parameter values the journal keeps in plain text; every other
-value is written as a fingerprint. What is redacted, what a fingerprint is and how the key is
-used are described once, in
+Which header and query values the journal keeps in plain text. Everything else is stored as a fingerprint. What that is, and how the key is used, is in
 [Journaling: redacted header and query parameter values](journaling.md#redacted-header-and-query-parameter-values).
-Redaction affects only the journal, never what is sent to clients or upstreams.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
@@ -1475,11 +1572,9 @@ Redaction affects only the journal, never what is sent to clients or upstreams.
 | `safe_query_parameters_case_sensitive` | Boolean | Match `safe_query_parameters` exactly, case included. Defaults to `false`: `page` on the list also covers `Page` and `PAGE`. |
 | `fingerprint_key` | String | **Required**, at least 32 characters. The secret key behind every fingerprint. Defaults to the `R7_FINGERPRINT_KEY` environment variable; r7 does not start without one or the other. |
 
-Header names are matched case-insensitively. There is no way to remove a single header from the
-built-in safe list while keeping the rest: use `safe_*_headers` to replace the whole list if
-you need exact control. Setting both `additional_safe_*_headers` and `safe_*_headers` for the
-same direction is a validation error: a full replacement and an addition to the defaults it
-replaces is a contradiction, not something to guess at.
+Header names are not case sensitive. You can't take a single header off the built-in list. If you need
+exact control, replace the list with `safe_*_headers`. Setting both `additional_safe_*_headers` and
+`safe_*_headers` for the same direction is refused, because they contradict each other.
 
 ```yaml title="server.yaml"
 storage:
