@@ -255,6 +255,9 @@ The name says what a filter does: `Add` keeps what is there, `Set` replaces it, 
 
 Some backends read `X_Tenant` and `X-Tenant` as the same header. If yours does, set or remove both spellings.
 
+The query filters leave the other parameters exactly as the client wrote them, so a signature over them still
+holds.
+
 `SetResponseCookie` takes a `name` and a `value`, and optionally `domain`, `path` and `max_age`. It is `secure`,
 `http_only` and `same_site: Lax` unless you say otherwise.
 
@@ -622,9 +625,13 @@ The record has the route id `<unrouted>` and the reason in the `gateway.unrouted
 | --- | --- | --- |
 | `no_route` | `404` | No route matched |
 | `ambiguous_path` | `400` | [A path r7 refuses](#ambiguous-paths) |
-| `transfer_encoding` | `400` | A `Transfer-Encoding` other than `chunked` |
+| `transfer_encoding` | `400`, `501` | A `Transfer-Encoding` other than `chunked` |
+| `malformed_request` | `400` | The path, the `Host` or the `Content-Length` isn't valid |
+| `too_large` | `413`, `414`, `431` | The headers or the body are over a [limit](server.md#limits-configuration-limits) |
 | `trace` | `501` | The `TRACE` method |
 | `regex_budget` | `500` | A regex in a route took too long |
+
+What isn't HTTP at all gets `400`, `414` or `431`, and is never recorded.
 
 #### Record only some of them { #rules-for-refusals }
 

@@ -10,6 +10,7 @@ pub mod load;
 mod log_queue;
 pub mod logging;
 pub mod paced;
+pub mod percent;
 pub mod problem;
 pub mod safe_headers;
 pub mod server;
