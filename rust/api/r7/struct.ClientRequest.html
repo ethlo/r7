@@ -15,9 +15,6 @@ authenticated. Nothing of it is sent or journaled. It is an
 </span><span class="kw">if let </span><span class="prelude-val">Some</span>(Tenant(name)) = exchange.attachments().get::&lt;Tenant&gt;().cloned() {
     exchange.set_header(<span class="string">"X-Tenant"</span>, <span class="kw-2">&amp;</span>name);
 }</code></pre></div></div></details><details class="toggle method-toggle" open><summary><section id="method.set_attribute" class="method"><h4 class="code-header">pub fn <a href="#method.set_attribute" class="fn">set_attribute</a>(&amp;mut self, name: &amp;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a>, value: &amp;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a>)</h4></section></summary><div class="docblock"><p>Sets an attribute of the exchange’s journal entry.</p>
-<h5 id="panics"><a class="doc-anchor" href="#panics">§</a>Panics</h5>
-<p>With a character outside ISO-8859-1, which the journal has no room for. The
-request is then answered with 500.</p>
 </div></details></div></details><details class="toggle implementors-toggle" open><summary><section id="impl-ClientRequest%3C'_%3E-1" class="impl"><a href="#impl-ClientRequest%3C'_%3E-1" class="anchor">§</a><h3 class="code-header">impl <a class="struct" href="struct.ClientRequest.html" title="struct r7::ClientRequest">ClientRequest</a>&lt;'_&gt;</h3></section></summary><div class="impl-items"><details class="toggle method-toggle" open><summary><section id="method.limit_request_body" class="method"><h4 class="code-header">pub fn <a href="#method.limit_request_body" class="fn">limit_request_body</a>(&amp;mut self, bytes: <a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.u64.html">u64</a>)</h4></section></summary><div class="docblock"><p>Answers 413 to a request whose body is longer than this, on top of any lower limit there
 is: at once when it says how long it is, else when that much has come.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.set_identity" class="method"><h4 class="code-header">pub fn <a href="#method.set_identity" class="fn">set_identity</a>(
@@ -29,7 +26,7 @@ is: at once when it says how long it is, else when that much has come.</p>
 words (<code>api_key</code>); <code>subject</code> is who (<code>tenant-a</code>); <code>username</code>, if any, the name they gave.
 The tailer’s JSON line then has
 <code>"identity":{"scheme":"api_key","subject":"tenant-a"}</code>, with <code>"username"</code> when given.</p>
-<h5 id="panics-1"><a class="doc-anchor" href="#panics-1">§</a>Panics</h5>
+<h5 id="panics"><a class="doc-anchor" href="#panics">§</a>Panics</h5>
 <p>With a scheme that is not in ASCII. The request is then answered with 500.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.set_rate_limit_key" class="method"><h4 class="code-header">pub fn <a href="#method.set_rate_limit_key" class="fn">set_rate_limit_key</a>(&amp;mut self, key: &amp;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a>)</h4></section></summary><div class="docblock"><p>What a <code>RateLimiter</code> after this filter counts the request under, in place of the client’s
 address: one bucket for each key.</p>
