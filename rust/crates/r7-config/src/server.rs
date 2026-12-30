@@ -11,7 +11,7 @@ use crate::bind::{ConfigDuration, DataSize};
 use crate::cidr::CidrRange;
 use crate::human_units::{format_duration, format_size};
 use crate::problem::{ConfigError, ConfigProblem};
-use crate::validation::{MAX_INT_MILLIS, Validation, is_blank, java_strip};
+use crate::validation::{MAX_TIMEOUT, Validation, is_blank};
 
 pub use crate::load::Environment;
 
@@ -64,7 +64,6 @@ pub struct Management {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Http {
-    pub enable_http2: Option<bool>,
     pub request_parse_timeout: Option<ConfigDuration>,
 }
 
@@ -216,7 +215,6 @@ impl ServerConfig {
                 "allowed_hosts": list(&management.allowed_hosts),
             },
             "http": {
-                "enable_http2": http.enable_http2(),
                 "request_parse_timeout": format_duration(http.request_parse_timeout()),
             },
             "proxy": {
@@ -282,7 +280,7 @@ impl ServerCore {
             v.field_error("port", "must be between 1 and 65535");
         }
         v.require_positive_int("max_connections", Some(i64::from(self.max_connections())));
-        v.require_positive_duration("idle_timeout", Some(self.idle_timeout()), MAX_INT_MILLIS);
+        v.require_positive_duration("idle_timeout", Some(self.idle_timeout()), MAX_TIMEOUT);
         v.require_positive_int("backlog", Some(i64::from(self.backlog())));
     }
 }
@@ -292,7 +290,7 @@ impl Management {
     pub fn host(&self, env: Environment) -> String {
         self.host.clone().unwrap_or_else(|| {
             from_environment(env, MANAGEMENT_HOST_VARIABLE)
-                .map_or_else(|| "127.0.0.1".to_owned(), |h| java_strip(&h).to_owned())
+                .map_or_else(|| "127.0.0.1".to_owned(), |h| h.trim().to_owned())
         })
     }
 
@@ -316,12 +314,8 @@ impl Management {
         if !(1..=65535).contains(&self.port()) {
             v.field_error("port", "must be between 1 and 65535");
         }
-        v.require_positive_duration(
-            "request_parse_timeout",
-            Some(self.request_parse_timeout()),
-            MAX_INT_MILLIS,
-        );
-        v.require_positive_duration("idle_timeout", Some(self.idle_timeout()), MAX_INT_MILLIS);
+        v.require_positive_duration("request_parse_timeout", Some(self.request_parse_timeout()), MAX_TIMEOUT);
+        v.require_positive_duration("idle_timeout", Some(self.idle_timeout()), MAX_TIMEOUT);
         v.require_positive_int("max_connections", Some(i64::from(self.max_connections())));
         for host in list(&self.allowed_hosts) {
             v.not_blank("allowed_hosts", host.as_deref());
@@ -330,16 +324,12 @@ impl Management {
 }
 
 impl Http {
-    pub fn enable_http2(&self) -> bool {
-        self.enable_http2.unwrap_or(false)
-    }
-
     pub fn request_parse_timeout(&self) -> Duration {
         duration(self.request_parse_timeout, Duration::from_secs(2))
     }
 
     fn validate(&self, v: &mut Validation<'_>) {
-        v.fits_int_millis("request_parse_timeout", Some(self.request_parse_timeout()));
+        v.at_most_max_timeout("request_parse_timeout", Some(self.request_parse_timeout()));
     }
 }
 
@@ -364,8 +354,8 @@ impl Proxy {
         if self.max_connections_per_target() < 1 {
             v.field_error("max_connections_per_target", "must be >= 1");
         }
-        v.fits_int_millis("max_request_time", Some(self.max_request_time()));
-        v.fits_int_millis("ttl", Some(self.ttl()));
+        v.at_most_max_timeout("max_request_time", Some(self.max_request_time()));
+        v.at_most_max_timeout("ttl", Some(self.ttl()));
     }
 }
 
@@ -412,8 +402,7 @@ impl Storage {
     /// `R7_JOURNAL_DIR`, when set, is the default; an explicit `work_dir` takes precedence.
     pub fn work_dir(&self, env: Environment) -> String {
         self.work_dir.clone().unwrap_or_else(|| {
-            from_environment(env, WORK_DIR_VARIABLE)
-                .map_or_else(|| "journals".to_owned(), |d| java_strip(&d).to_owned())
+            from_environment(env, WORK_DIR_VARIABLE).map_or_else(|| "journals".to_owned(), |d| d.trim().to_owned())
         })
     }
 
@@ -445,7 +434,7 @@ impl Storage {
     pub fn compression(&self) -> String {
         self.compression
             .as_deref()
-            .map_or_else(|| COMPRESSION_ZSTD.to_owned(), |c| java_trim(c).to_lowercase())
+            .map_or_else(|| COMPRESSION_ZSTD.to_owned(), |c| c.trim().to_lowercase())
     }
 
     pub fn compression_level(&self) -> i32 {
@@ -653,11 +642,6 @@ fn highest_one_bit(value: i32) -> i32 {
     } else {
         1 << (31 - value.leading_zeros())
     }
-}
-
-/// Java's `String.trim`.
-fn java_trim(text: &str) -> &str {
-    text.trim_matches(|c| c <= ' ')
 }
 
 /// `%[0-9A-Fa-f]{2}` anywhere in `name`.

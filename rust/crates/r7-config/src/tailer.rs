@@ -361,7 +361,7 @@ pub fn load(file: &Path, text: Option<&str>, env: Environment) -> Result<TailerC
     load::load(file, text, env, TailerConfig::validate)
 }
 
-/// The settings in the file `TAILER_CONFIG` names, or `tailer.yaml` in the working directory, or the
+/// The settings in the file `R7_TAILER_CONFIG` names, or `tailer.yaml` in the working directory, or the
 /// defaults without that file.
 pub fn find(env: Environment) -> Result<TailerConfig, ConfigError> {
     read(env).map(|(config, ..)| config)
@@ -378,5 +378,11 @@ pub fn check(env: Environment) -> Result<String, ConfigError> {
 }
 
 fn read(env: Environment) -> Result<(TailerConfig, PathBuf, bool), ConfigError> {
-    load::load_optional(env, "TAILER_CONFIG", "tailer.yaml", TailerConfig::validate)
+    if env("TAILER_CONFIG").is_some_and(|c| !c.trim().is_empty()) && env("R7_TAILER_CONFIG").is_none() {
+        // Left out unseen, the tailer would run on the defaults
+        return Err(ConfigError::message(
+            "TAILER_CONFIG is now R7_TAILER_CONFIG. Rename the variable.",
+        ));
+    }
+    load::load_optional(env, "R7_TAILER_CONFIG", "tailer.yaml", TailerConfig::validate)
 }

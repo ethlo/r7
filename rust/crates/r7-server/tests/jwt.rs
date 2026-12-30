@@ -148,25 +148,23 @@ async fn es512_and_ps256_verify() {
 }
 
 #[tokio::test]
-async fn a_numeric_subject_reads_as_text() {
-    // A whole number as written, any other as Java's Double.toString writes it
-    for (sub, text) in [
-        ("42", "42"),
-        ("1.5", "1.5"),
-        ("100.0", "100.0"),
-        ("1e7", "1.0E7"),
-        ("1.5e20", "1.5E20"),
-        ("0.0001", "1.0E-4"),
-    ] {
+async fn a_subject_that_is_a_number_is_a_whole_one() {
+    let with_subject = async |sub: &str| {
         let payload = claims()
             .to_string()
             .replacen("\"sub\":\"6f1c2d3e\"", &format!("\"sub\":{sub}"), 1);
         assert!(payload.contains(&format!("\"sub\":{sub}")), "{payload}");
-        let t = sign(json!({"alg": "RS256", "kid": "k1"}), &payload);
-        match verdict(&fixture().auth, &t).await {
-            Verdict::Accepted { subject, .. } => assert_eq!(subject, text, "{sub}"),
+        verdict(&fixture().auth, &sign(json!({"alg": "RS256", "kid": "k1"}), &payload)).await
+    };
+    for sub in ["42", "-1", "18446744073709551615"] {
+        match with_subject(sub).await {
+            Verdict::Accepted { subject, .. } => assert_eq!(subject, sub),
             _ => panic!("refused {sub}"),
         }
+    }
+    // A fraction or an exponent could be written in more than one way
+    for sub in ["1.5", "100.0", "1e7", "18446744073709551616"] {
+        assert!(matches!(with_subject(sub).await, Verdict::Unauthorized(_)), "{sub}");
     }
 }
 

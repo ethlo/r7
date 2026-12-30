@@ -210,7 +210,7 @@ fn settings_that_are_wrong_end_the_program_with_what_is_wrong() {
     let dir = TempDir::new("program-settings");
     std::fs::write(dir.join("mine.yaml"), "json:\n  output: kafka\n").expect("written");
     let mut command = command(&dir);
-    command.env("TAILER_CONFIG", "mine.yaml").stderr(Stdio::piped());
+    command.env("R7_TAILER_CONFIG", "mine.yaml").stderr(Stdio::piped());
     let out = command.output().expect("ended");
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(

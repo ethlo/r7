@@ -141,20 +141,13 @@ fn format_line(file: Option<&str>, problem: &ConfigProblem) -> String {
 /// "R7_SERVER_CONFIG").
 pub fn sentence(message: &str) -> String {
     let chars: Vec<char> = message.chars().collect();
-    let end = chars
-        .iter()
-        .take_while(|c| java_letter_or_digit(**c) || **c == '_')
-        .count();
+    let end = chars.iter().take_while(|c| c.is_alphanumeric() || **c == '_').count();
     if end == 0 || !chars[0].is_uppercase() || !chars[1..end].iter().all(|c| c.is_lowercase()) {
         return message.to_owned();
     }
     let mut out: String = chars[0].to_lowercase().collect();
     out.extend(&chars[1..]);
     out
-}
-
-fn java_letter_or_digit(c: char) -> bool {
-    c.is_alphanumeric()
 }
 
 #[cfg(test)]
