@@ -10,8 +10,8 @@ true:
   describes how r7 behaves.
 - **[`history/`](history/)** holds plans that were carried out or abandoned, with the
   investigations and measurements behind them. These documents are not maintained. They are
-  kept because they record why, and the code cites them for that. Each one opens with a note
-  saying what has changed since.
+  kept because they record why. Each one opens with a note saying what has changed since. Most were
+  written for the Java gateway that came before this one.
 
 User-facing contracts live in `docs/` (configuration, journaling, extensibility). The journal's
 normative file format is [`journal-format.md`](journal-format.md).
@@ -22,12 +22,12 @@ normative file format is [`journal-format.md`](journal-format.md).
 |---|---|
 | [`limitations.md`](limitations.md) | What r7 does not do, or does at a known cost |
 | [`config-model.md`](config-model.md) | The shape of `routes.yaml`: levels and inheritance, journal rules, predicate legs |
-| [`upstream.md`](upstream.md) | The upstream client every server uses, and the rules it keeps |
+| [`upstream.md`](upstream.md) | How r7 talks to upstreams, and the rules it keeps |
 | [`journal-invariants.md`](journal-invariants.md) | The journal's four invariants and the tests that enforce each |
-| [`warc.md`](warc.md) | The WARC sidecar: why WARC, the record shape, and what it must carry over |
-| [`tailers.md`](tailers.md) | The tailer's two outputs, and what every tailer and every file-writing tailer shares |
+| [`journal-storage.md`](journal-storage.md) | How the journal is written and read back, and what a crash costs |
+| [`warc.md`](warc.md) | Why WARC, and the shape of the records |
+| [`tailers.md`](tailers.md) | The tailer's two outputs, and the rules they share |
 | [`asvs-l2.md`](asvs-l2.md) | OWASP ASVS 5.0 Level 2 self-assessment |
-| [`asvs-l2-rust.md`](asvs-l2-rust.md) | The same for the Rust gateway: the rows with evidence of their own |
 
 ## Plans
 
@@ -42,6 +42,8 @@ See [`plans/README.md`](plans/README.md).
 | [`history/journal-format-v2.md`](history/journal-format-v2.md) | Why r7f moved to block framing, and what it gave up |
 | [`history/journal-write-contention.md`](history/journal-write-contention.md) | The journal lock investigation: fault-ahead, `shard_count`, `pre_fault` |
 | [`history/journal-batch-compression.md`](history/journal-batch-compression.md) | Moving zstd off the request thread: staged batches and a writer thread per shard |
+| [`history/journal-invariants.md`](history/journal-invariants.md) | How each of the journal's invariants was learned, review round by review round |
+| [`history/warc.md`](history/warc.md) | The longer argument for WARC, with the alternatives |
 | [`history/live-tailing.md`](history/live-tailing.md) | Microsecond tailing: the control file and the tailer's wait |
 | [`history/tailer-plugins.md`](history/tailer-plugins.md) | The one-reader, several-outputs proposal behind `r7-tailer` |
 | [`history/config-model.md`](history/config-model.md) | The 1.0 config model spec, its Spring Cloud Gateway translation and build order |

@@ -1,5 +1,5 @@
 {
   "exit" : 1,
   "stdout" : "",
-  "stderr" : "<case>/routes.yaml:11:15: routes.api.filters[0].BasicAuth.users[0]: not a bcrypt hash in modular crypt format ($2y$<cost>$<53 chars>), use 'htpasswd -B' to generate one, got 'alice'\n<case>/routes.yaml:12:11: routes.api.filters[0].BasicAuth.realm: character U+1F600 at index 5 cannot appear in an HTTP challenge; use printable ISO-8859-1 text, got 'Area 😀'\n<case>/routes.yaml: 2 errors\n"
+  "stderr" : "<case>/routes.yaml:11:15: routes.api.filters[0].BasicAuth.users[0]: not a bcrypt hash in modular crypt format ($2y$<cost>$<53 chars>), use 'htpasswd -B' to generate one, got 'alice'\n<case>/routes.yaml: 1 error\n"
 }

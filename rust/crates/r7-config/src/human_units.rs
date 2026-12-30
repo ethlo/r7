@@ -8,15 +8,14 @@ use crate::problem::ConfigError;
 const NOT_A_DURATION: &str = "is not a duration; write it as 10ms, 5s, 2m, 1h or 3d";
 const NOT_A_SIZE: &str = "is not a size; write it as 1024, 8kb, 200mb or 1gb";
 
-/// The longest duration a config value can hold: what Java's `Duration` holds, whole seconds in
-/// a signed 64-bit count. Longer is refused, as it is there.
+/// The longest duration a config value can hold, so that adding to one cannot overflow.
 const MAX_SECONDS: u64 = i64::MAX as u64;
 
-/// Reads a duration: whole digits and a unit (`ms`, `s`, `m`, `h` or `d`, any case), with spaces
-/// and control characters around it ignored.
+/// Reads a duration: whole digits and a unit (`ms`, `s`, `m`, `h` or `d`, any case), with
+/// whitespace around it ignored.
 pub fn parse_duration(text: &str) -> Result<Duration, ConfigError> {
     let invalid = || ConfigError::message(format!("'{text}' {NOT_A_DURATION}"));
-    let trimmed = java_trim(text).to_ascii_lowercase();
+    let trimmed = text.trim().to_ascii_lowercase();
     let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
     let (amount, unit) = trimmed.split_at(digits);
     if amount.is_empty() {
@@ -47,9 +46,9 @@ pub fn parse_duration(text: &str) -> Result<Duration, ConfigError> {
 }
 
 /// Reads a size in bytes: whole digits and an optional unit (`b`, `kb`, `mb` or `gb`, any case,
-/// powers of 1024), with spaces and control characters around it ignored.
+/// powers of 1024), with whitespace around it ignored.
 pub fn parse_size(text: &str) -> Result<u64, ConfigError> {
-    let trimmed = java_trim(text);
+    let trimmed = text.trim();
     let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
     let (amount, unit) = trimmed.split_at(digits);
     if amount.is_empty() {
@@ -102,12 +101,6 @@ pub fn format_size(bytes: u64) -> String {
     }
 }
 
-/// What Java's `String.trim()` removes: every character up to U+0020 at either end, spaces and
-/// control characters alike, and nothing else (not a no-break space, not U+2003).
-pub(crate) fn java_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c <= ' ')
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,7 +120,7 @@ mod tests {
     }
 
     #[test]
-    fn refuses_what_java_cannot_hold() {
+    fn refuses_what_is_too_large() {
         assert!(parse_duration("9223372036854775808ms").is_err());
         assert!(parse_duration("106751991167301d").is_err());
         assert_eq!(
@@ -135,11 +128,6 @@ mod tests {
             106_751_991_167_300 * 86_400
         );
         assert!(parse_size("9223372036854775807kb").is_err());
-    }
-
-    #[test]
-    fn trims_only_what_java_trims() {
-        assert_eq!(parse_duration("\t5s\u{1}").unwrap(), Duration::from_secs(5));
-        assert!(parse_duration("\u{a0}5s").is_err());
+        assert_eq!(parse_duration("\t5s ").unwrap(), Duration::from_secs(5));
     }
 }

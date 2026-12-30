@@ -1,1 +1,36 @@
-[ ]
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "<unrouted>",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "HEADERS",
+    "method" : "GET",
+    "path" : "/echo/a\\..\\b",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "host" : [ "api.example.com" ],
+      "connection" : [ "close" ]
+    },
+    "header_bytes" : 71,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "HEADERS",
+    "protocol" : "HTTP/1.1",
+    "status" : 400,
+    "reason" : "Bad Request",
+    "headers" : {
+      "content-type" : [ "text/plain; charset=utf-8" ],
+      "x-content-type-options" : [ "nosniff" ]
+    },
+    "header_bytes" : 90,
+    "body_bytes" : 35
+  },
+  "attributes" : {
+    "gateway.unrouted.reason" : [ "ambiguous_path" ]
+  }
+} ]

@@ -235,7 +235,7 @@ pub async fn serve_connection<F>(
         // watchdog below keeps both of r7's clocks
         .header_read_timeout(None)
         // A client that sends its request and then shuts its side (`nc -N`, some HTTP/1.0
-        // clients) still gets the answer, as from Java: a FIN only says nothing more is coming
+        // clients) still gets the answer: a FIN only says nothing more is coming
         .half_close(true);
     let activity = Activity::new();
     let watched = activity.clone();
@@ -262,7 +262,7 @@ pub async fn serve_connection<F>(
             biased;
             _ = connection.as_mut() => return,
             expired = std::future::poll_fn(|cx| activity.poll_expired(limits, clock.as_mut(), cx)) => match expired {
-                // Idle: nothing is lost by closing. A stalled head: dropped, as Java closes it.
+                // Idle: nothing is lost by closing. A stalled head: dropped.
                 Expired::Idle => {
                     connection.as_mut().graceful_shutdown();
                     let _ = connection.as_mut().await;

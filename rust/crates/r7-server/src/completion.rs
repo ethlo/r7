@@ -1,6 +1,5 @@
-//! The completed stage (`CompletedGatewayFilter`): once an exchange is over (its response body
-//! delivered, broken, or abandoned by the client), the route's completed filters judge how its
-//! upstream fared.
+//! The completed stage: once an exchange is over (its response body delivered, broken, or abandoned by
+//! the client), the route's completed filters judge how its upstream fared.
 
 use std::pin::Pin;
 use std::sync::Arc;
@@ -26,7 +25,7 @@ pub struct Completion {
     pub marks: Vec<(usize, Mark)>,
     /// Whether the upstream relay started
     pub proxied: bool,
-    /// Whether the upstream caused r7's own 5xx answer (`upstreamFailedToAnswer`)
+    /// Whether the upstream caused r7's own 5xx answer
     pub upstream_failed: bool,
     /// The response head: how long after the relay started it came, and its status
     pub head: Option<(Duration, u16)>,
@@ -90,7 +89,6 @@ pub enum Ending {
 }
 
 impl Completion {
-    /// `ServerExchange.upstreamOutcome`.
     pub fn outcome(&self, ending: Ending) -> Outcome {
         let kind = if !self.proxied {
             OutcomeKind::NotAsked
@@ -207,7 +205,7 @@ impl Drop for Completing {
             self.end(Ending::Delivered);
         } else if self.bodiless {
             // The client gets no body, but the upstream may still be sending one (a response
-            // filter set 204 or 304): read it to its end, as Java does, so the verdict is the
+            // filter set 204 or 304): read it to its end, so the verdict is the
             // upstream's and its connection can be used again
             let Some(mut record) = self.record.take() else { return };
             record.sent = true;

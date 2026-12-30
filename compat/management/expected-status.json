@@ -21,7 +21,6 @@
         "allowed_hosts" : [ "r7.example.com" ]
       },
       "http" : {
-        "enable_http2" : false,
         "request_parse_timeout" : "2s"
       },
       "proxy" : {
@@ -70,7 +69,6 @@
         "allowed_hosts" : [ ]
       },
       "http" : {
-        "enable_http2" : false,
         "request_parse_timeout" : "2s"
       },
       "proxy" : {

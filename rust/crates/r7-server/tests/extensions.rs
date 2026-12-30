@@ -80,7 +80,7 @@ impl Filter for Tenant {
         exchange.set_identity("api_key", tenant, None);
         exchange.set_attribute("tenant", tenant);
         if exchange.request().path() == "/attribute" {
-            exchange.set_attribute("place", "caf\u{e9}");
+            exchange.set_attribute("place", "caf\u{e9} \u{4e00}");
         }
         exchange.limit_request_body(5);
         let path = exchange.request().path().to_owned();
@@ -103,7 +103,6 @@ impl Filter for Tenant {
             Some("length") => exchange.set_header("content-length", "3"),
             Some("remove") => exchange.remove_header("Transfer-Encoding"),
             Some("cookies") => exchange.set_cookie("a", "1; b=2"),
-            Some("wide") => exchange.set_attribute("a", "\u{4e00}"),
             Some("relative") => {
                 exchange.set_path("items");
                 return Ok(());
@@ -402,13 +401,12 @@ impl Running {
         self.gateway.stop();
         self.serving.join().expect("no panic");
         self.journaling.journal.close().expect("closed");
-        let mut text = String::new();
+        let mut journaled = Vec::new();
         for segment in r7_journal::sealed_segments(&self.dir).expect("listed") {
-            let bytes = std::fs::read(segment).expect("read");
-            text.extend(bytes.iter().map(|&b| char::from(b)));
+            journaled.extend(std::fs::read(segment).expect("read"));
         }
         let _ = std::fs::remove_dir_all(&self.dir);
-        text
+        String::from_utf8_lossy(&journaled).into_owned()
     }
 }
 
@@ -474,7 +472,7 @@ fn a_filter_can_leave_the_client_without_a_body() {
 #[test]
 fn what_would_break_the_message_or_the_journal_is_a_500() {
     let gateway = start("refused");
-    for mode in ["length", "remove", "cookies", "wide", "relative"] {
+    for mode in ["length", "remove", "cookies", "relative"] {
         let answer = gateway.send(&format!("/{mode}?mode={mode}"), "X-Key: key-of-acme\r\n");
         assert!(answer.starts_with("http/1.1 500 "), "{mode}: {answer}");
     }
@@ -482,7 +480,7 @@ fn what_would_break_the_message_or_the_journal_is_a_500() {
     assert!(answer.starts_with("http/1.1 500 "), "{answer}");
     let answer = gateway.send("/attribute", "X-Key: key-of-acme\r\n");
     assert!(answer.starts_with("http/1.1 200 "), "{answer}");
-    assert!(gateway.stop().contains("caf\u{e9}"));
+    assert!(gateway.stop().contains("caf\u{e9} \u{4e00}"));
 }
 
 /// Neither its settings, which can be secrets, nor fewer stages than it runs in.

@@ -301,6 +301,110 @@ fn an_exchange_leaves_the_records_its_route_asks_for() {
 }
 
 #[test]
+fn a_request_refused_before_routing_is_on_record() {
+    let gateway = start(
+        "refused",
+        "unrouted:\n  journal:\n    request: {level: METADATA}\n    response: {level: METADATA}\nroutes:\n  - id: any\n    match:\n      - PathPrefix: {prefix: /}\n    filters:\n      - ReturnResponse: {status: 200, body: routed}\n",
+    );
+    let host = "Host: api.example.com\r\n";
+    let long = "x".repeat(20_000);
+    let large = 3 << 20;
+    let cases = [
+        (
+            format!("GET /a%zz HTTP/1.1\r\n{host}\r\n"),
+            400,
+            "GET /a%zz HTTP/1.1",
+            "malformed_request",
+        ),
+        (
+            "GET /no-host HTTP/1.0\r\n\r\n".into(),
+            400,
+            "GET /no-host HTTP/1.0",
+            "malformed_request",
+        ),
+        (
+            format!("GET /two HTTP/1.1\r\n{host}{host}\r\n"),
+            400,
+            "GET /two HTTP/1.1",
+            "malformed_request",
+        ),
+        (
+            format!("GET user:secret@h:80 HTTP/1.1\r\n{host}\r\n"),
+            400,
+            "GET ******@h:80 HTTP/1.1",
+            "malformed_request",
+        ),
+        (
+            format!("POST /te HTTP/1.1\r\n{host}Transfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n"),
+            501,
+            "POST /te HTTP/1.1",
+            "transfer_encoding",
+        ),
+        (
+            format!("GET /head HTTP/1.1\r\n{host}X-Long: {long}\r\n\r\n"),
+            431,
+            "GET /head HTTP/1.1",
+            "too_large",
+        ),
+        (
+            format!("CONNECT {long}@h:80 HTTP/1.1\r\n{host}\r\n"),
+            414,
+            "CONNECT ******@h:80 HTTP/1.1",
+            "too_large",
+        ),
+        (
+            format!("POST /body HTTP/1.1\r\n{host}Content-Length: {large}\r\n\r\n"),
+            413,
+            "POST /body HTTP/1.1",
+            "too_large",
+        ),
+    ];
+    let mut expected = Vec::new();
+    for (request, status, line, reason) in cases {
+        // The gateway closes the connection, though no request asks for that
+        let (answered, body) = gateway.send(&request);
+        assert_eq!(answered, status, "{line}");
+        assert!(!body.is_empty(), "{line}");
+        let (protocol, text) = (&line[line.len() - 8..], r7_server::status::reason(status));
+        expected.push(format!("client< {protocol} {status} {text}"));
+        expected.push(format!("client> {line}"));
+        expected.push(format!(
+            "end {status} in=0 out={} asked=false answered=false ended=false \
+             [gateway.route.id=<unrouted> gateway.unrouted.reason={reason}]",
+            body.len()
+        ));
+    }
+    assert_eq!(gateway.stop(), expected);
+}
+
+#[test]
+fn a_user_in_a_refused_host_is_not_on_record() {
+    let gateway = start(
+        "refused-host",
+        "unrouted:\n  journal:\n    request: {level: HEADERS}\nroutes:\n  - id: any\n    match:\n      - PathPrefix: {prefix: /}\n    filters:\n      - ReturnResponse: {status: 200, body: routed}\n",
+    );
+    for hosts in [
+        "Host: user:secret@h\r\n",
+        "Host: h\r\nHost: user:secret@h:80\r\n",
+        "Host: user:sec@ret@h\r\n",
+    ] {
+        assert_eq!(gateway.send(&format!("GET /a HTTP/1.1\r\n{hosts}\r\n")).0, 400);
+    }
+    gateway.gateway.stop();
+    gateway.serving.join().expect("no panic");
+    gateway.journal.close().expect("closed");
+    let segments = r7_journal::sealed_segments(&gateway.dir).expect("listed");
+    let journaled: Vec<u8> = segments
+        .iter()
+        .flat_map(|segment| std::fs::read(segment).expect("readable"))
+        .collect();
+    let _ = std::fs::remove_dir_all(&gateway.dir);
+    let journaled = String::from_utf8_lossy(&journaled);
+    assert_eq!(journaled.matches("******@h").count(), 3);
+    assert!(!journaled.contains("user") && !journaled.contains("ret@"));
+}
+
+#[test]
 fn a_request_header_is_set_and_removed_by_its_exact_name() {
     let (port, _) = upstream(|request, stream| respond(stream, "200 OK", request));
     let filters = "    filters:\n      - SetRequestHeader: {name: X-Tenant, value: a}\n      - RemoveRequestHeader: {name: X-Debug}\n";
@@ -619,7 +723,6 @@ fn a_request_cut_off_while_the_journal_holds_it_back_is_on_record() {
     assert_eq!(asked.load(Ordering::SeqCst), 0);
 }
 
-/// As Java's `JournalStoppedTest`.
 #[test]
 fn a_stopped_journal_refuses_what_it_cannot_record() {
     let (port, asked) = upstream(|request, stream| match request.split(' ').nth(1).unwrap_or_default() {
@@ -734,49 +837,6 @@ fn a_directory_another_gateway_journals_to_is_refused() {
     r7_journal::segment::create_directories(&dir).expect("created");
     assert!(Journaling::open(&config(&dir), &env).is_ok(), "free again");
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// The Java gateway holds `gateway.lock` with a POSIX lock, which only another process can see.
-#[test]
-fn a_directory_a_java_gateway_journals_to_is_refused() {
-    let dir = std::env::temp_dir().join(format!("r7-gateway-journal-java-{}", std::process::id()));
-    r7_journal::segment::create_directories(&dir).expect("created");
-    let mut java = std::process::Command::new(std::env::current_exe().expect("this test"))
-        .args(["--exact", "a_java_gateway_for_another_test", "--ignored", "--nocapture"])
-        .env("R7_TEST_LOCKED_DIRECTORY", &dir)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .expect("started");
-    let mut lines = BufReader::new(java.stdout.take().expect("its output")).lines();
-    assert!(
-        lines.any(|line| line.is_ok_and(|line| line.ends_with("held"))),
-        "it holds the lock"
-    );
-
-    let refused = Journaling::open(&config(&dir), &env).err().expect("refused");
-    assert!(
-        refused.starts_with("another gateway is using the journal in "),
-        "{refused}"
-    );
-
-    java.kill().expect("killed");
-    java.wait().expect("ended");
-    assert!(Journaling::open(&config(&dir), &env).is_ok(), "free again");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// Locks the file as Java's `FileChannel.tryLock` does, until it is killed.
-#[test]
-#[ignore = "started by a_directory_a_java_gateway_journals_to_is_refused"]
-fn a_java_gateway_for_another_test() {
-    let Some(dir) = std::env::var_os("R7_TEST_LOCKED_DIRECTORY") else {
-        return;
-    };
-    let file = std::fs::File::create(PathBuf::from(dir).join("gateway.lock")).expect("the lock file");
-    rustix::fs::fcntl_lock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive).expect("locked");
-    println!("held");
-    let _ = std::io::stdin().read(&mut [0]);
 }
 
 /// One piece of a body can be larger than a whole segment.

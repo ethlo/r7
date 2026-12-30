@@ -1,1 +1,5 @@
-{ }
+{
+  "listener.bytes_received" : 117,
+  "listener.bytes_sent" : 137,
+  "listener.request_count" : 1
+}

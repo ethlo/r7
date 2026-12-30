@@ -1,5 +1,5 @@
 //! `compat/config/gateway`: every case's server.yaml (or the built-in defaults where it has
-//! none) refused with Java's lines, or read to the effective configuration Java shows.
+//! none) refused with the expected lines, or read to the expected effective configuration.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -38,7 +38,7 @@ fn cases() -> Vec<PathBuf> {
 }
 
 #[test]
-fn server_yaml_as_java_reads_it() {
+fn server_yaml_is_read_or_refused_as_expected() {
     let base = environment();
     let mut failures = Vec::new();
     let mut checked = 0;
@@ -82,7 +82,7 @@ fn server_yaml_as_java_reads_it() {
                     continue;
                 }
                 let mut got = config.effective(&lookup, 4);
-                // Only the Rust gateway deletes segments: beside Java's the reaper does
+                // The expectations are older than the setting
                 let storage = got["storage"].as_object_mut().unwrap();
                 assert!(storage.remove("retention").is_some());
                 let in_file = text.as_deref().is_some_and(|t| t.contains("shard_count"));

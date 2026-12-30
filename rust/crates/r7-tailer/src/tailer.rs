@@ -5,7 +5,7 @@
 //! it, and retention is the gateway's. What it has read is in `.r7_checkpoints` in a directory of
 //! its own, which is how more than one tailer can follow the same journal.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Write};
 use std::os::unix::fs::FileExt;
@@ -14,7 +14,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use r7_journal::format::{self, PREAMBLE_SIZE, Preamble, SegmentName};
-use r7_journal::progress::{self, FINISHED, OPEN_PREFIX};
+use r7_journal::progress::{self, Checkpoints, Open, Progress};
 use r7_journal::reader::{Fragments, ReadAhead};
 use r7_journal::segment::SIGNAL_MAGIC;
 
@@ -24,12 +24,6 @@ use crate::integrity::{Integrity, Silent};
 use crate::pass::{self, EventSink, Pass, Passed};
 use crate::reassembly::{Origin, Reassembler, ReassemblyOptions, Resume, Start};
 
-/// Read to the end, but something readable in it was not delivered: it must not be deleted.
-const UNDELIVERED: i64 = -2;
-/// Not readable by this tailer. Looked at again on every listing: a newer tailer, or the file
-/// replaced, may change that.
-const QUARANTINED: i64 = -3;
-const UNKNOWN_SEQUENCE: i64 = -1;
 const FIRST_SEQUENCE: i64 = format::FIRST_SEQUENCE as i64;
 
 /// How long the directory is not listed while every shard is just being followed. Rotation is
@@ -64,56 +58,20 @@ impl Stop {
     }
 }
 
-/// How far into a segment reading got, and the sequence expected next.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Checkpoint {
-    /// Or one of [`FINISHED`], [`UNDELIVERED`] and [`QUARANTINED`].
-    offset: i64,
-    next_sequence: i64,
-}
+/// Nothing read: the first entry must be the first, or something before it is lost.
+const START: Progress = Progress::Reading {
+    offset: 0,
+    next_sequence: FIRST_SEQUENCE,
+};
 
-impl Checkpoint {
-    /// Nothing read: the first entry must be the first, or something before it is lost.
-    const START: Checkpoint = Checkpoint {
-        offset: 0,
-        next_sequence: FIRST_SEQUENCE,
-    };
-
-    fn parse(value: &str) -> Option<Checkpoint> {
-        match value.split_once(':') {
-            Some((offset, sequence)) => Some(Checkpoint {
-                offset: offset.trim().parse().ok()?,
-                next_sequence: sequence.trim().parse().ok()?,
-            }),
-            // Written before sequences were
-            None => {
-                let offset = value.trim().parse().ok()?;
-                Some(Checkpoint {
-                    offset,
-                    next_sequence: if offset == 0 { FIRST_SEQUENCE } else { UNKNOWN_SEQUENCE },
-                })
-            }
-        }
-    }
-
-    fn expected(self) -> Option<i64> {
-        (self.next_sequence != UNKNOWN_SEQUENCE).then_some(self.next_sequence)
-    }
-}
-
-impl std::fmt::Display for Checkpoint {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}:{}", self.offset, self.next_sequence)
-    }
-}
+/// A segment's shard and sequence: the same before and after sealing.
+type Key = (i32, i64);
 
 /// A segment as its file name says.
 #[derive(Clone, Debug)]
 struct Segment {
     path: PathBuf,
     name: String,
-    /// The same before and after sealing.
-    key: String,
     shard: i32,
     sequence: i64,
     named_active: bool,
@@ -128,13 +86,16 @@ impl Segment {
             .or_else(|| name.strip_suffix(format::SEALED_EXTENSION))?;
         let SegmentName { shard, sequence, .. } = SegmentName::parse(stem)?;
         Some(Segment {
-            key: progress::segment_key(shard, sequence),
             path,
             name,
             shard,
             sequence,
             named_active,
         })
+    }
+
+    fn key(&self) -> Key {
+        (self.shard, self.sequence)
     }
 
     /// Sealed is what the seal magic says, not the name: the writer renames only after an fsync, and
@@ -159,8 +120,8 @@ pub struct Tailer<L, I> {
     reassembler: Reassembler<L>,
     integrity: I,
     stop: Stop,
-    checkpoints: HashMap<String, Checkpoint>,
-    saved: HashMap<String, Checkpoint>,
+    checkpoints: BTreeMap<Key, Progress>,
+    saved: BTreeMap<Key, Progress>,
     saved_open: BTreeMap<i32, Resume>,
     saved_at: Option<Instant>,
     /// Exchanges open when the checkpoints were last written by an earlier run. Until their entries
@@ -168,7 +129,7 @@ pub struct Tailer<L, I> {
     owed: BTreeMap<i32, Resume>,
     /// Active segments, kept open: the writer allocates one at its full size and a rename does not
     /// matter to an open file.
-    open: HashMap<String, (PathBuf, File)>,
+    open: HashMap<Key, (PathBuf, File)>,
     /// The active segment of every shard, when the last listing found nothing else to read. The
     /// ticks after it read these without listing.
     followed: Option<Vec<Segment>>,
@@ -177,7 +138,10 @@ pub struct Tailer<L, I> {
     /// Their counts when the last tick began, `None` for one found during it.
     signals_seen: Vec<Option<u64>>,
     /// Where damage in an active segment was last told about, once rather than on every tick.
-    damage_told: HashMap<String, u64>,
+    damage_told: HashMap<Key, u64>,
+    /// Sealed files whose names give them no place in the stream.
+    unplaced: BTreeSet<String>,
+    saved_unplaced: BTreeSet<String>,
 }
 
 impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
@@ -197,8 +161,8 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             reassembler: Reassembler::new(listener, options),
             integrity,
             stop,
-            checkpoints: HashMap::new(),
-            saved: HashMap::new(),
+            checkpoints: BTreeMap::new(),
+            saved: BTreeMap::new(),
             saved_open: BTreeMap::new(),
             saved_at: None,
             owed: BTreeMap::new(),
@@ -208,6 +172,8 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             signals: BTreeMap::new(),
             signals_seen: Vec::new(),
             damage_told: HashMap::new(),
+            unplaced: BTreeSet::new(),
+            saved_unplaced: BTreeSet::new(),
         };
         tailer.load()?;
         Ok(tailer)
@@ -259,7 +225,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             && self.listed_at.elapsed() < RELIST_INTERVAL
             && let Some(followed) = self.followed.take()
         {
-            let sealed = |s: &Segment| self.open.get(&s.key).is_none_or(|(_, file)| has_seal_magic(file));
+            let sealed = |s: &Segment| self.open.get(&s.key()).is_none_or(|(_, file)| has_seal_magic(file));
             if !followed.iter().any(sealed) {
                 let mut result = Ok(());
                 for segment in &followed {
@@ -277,8 +243,8 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
 
     fn read_listed(&mut self, tick: &mut Tick) -> io::Result<()> {
         // Before reading: what a segment's rotation adds after the listing is the next one's
-        let mut segments: HashMap<String, Segment> = HashMap::new();
-        let mut on_disk: HashSet<String> = HashSet::new();
+        let mut segments: BTreeMap<Key, Segment> = BTreeMap::new();
+        let mut unplaced = BTreeSet::new();
         let mut signals = Vec::new();
         for entry in std::fs::read_dir(&self.dir)? {
             let entry = entry?;
@@ -296,25 +262,25 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
                 // one could put together exchanges that never happened. An active one may be a
                 // writer's.
                 if name.ends_with(format::SEALED_EXTENSION) {
-                    let key = format!("unparsed-{name}");
                     let reason = "the file name carries no shard and sequence, so the segment has no position in \
                                   the stream and cannot be replayed in order";
-                    self.quarantine(&key, &name, reason);
-                    on_disk.insert(key);
+                    if !self.unplaced.contains(&name) {
+                        self.integrity.segment_quarantined(&name, reason);
+                    }
+                    unplaced.insert(name);
                 }
                 continue;
             };
-            on_disk.insert(segment.key.clone());
-            match segments.get(&segment.key) {
+            match segments.get(&segment.key()) {
                 // Seen on either side of its rename: the sealed one
                 Some(known) if known.named_active <= segment.named_active => {}
                 _ => {
-                    segments.insert(segment.key.clone(), segment);
+                    segments.insert(segment.key(), segment);
                 }
             }
         }
-        let mut segments: Vec<Segment> = segments.into_values().collect();
-        segments.sort_by_key(|s| (s.shard, s.sequence));
+        self.unplaced = unplaced;
+        let segments: Vec<Segment> = segments.into_values().collect();
 
         let mut result = self.reopen_exchanges(&segments);
 
@@ -331,8 +297,8 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             });
             let given_up = self
                 .checkpoints
-                .get(&segment.key)
-                .is_some_and(|c| c.offset == UNDELIVERED || c.offset == QUARANTINED);
+                .get(&segment.key())
+                .is_some_and(|read| matches!(read, Progress::Undelivered {} | Progress::Unreadable {}));
             if !finished && !given_up {
                 unfinished.insert(segment.shard, segment);
             }
@@ -341,14 +307,11 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
 
         // Only now is it known which segments are gone. A checkpoint that outlives its segment
         // would be applied to another one of the same number.
+        let on_disk: HashSet<Key> = segments.iter().map(Segment::key).collect();
         self.checkpoints.retain(|key, _| on_disk.contains(key));
-        let active: HashSet<&str> = segments
-            .iter()
-            .filter(|s| s.named_active)
-            .map(|s| s.key.as_str())
-            .collect();
-        self.open.retain(|key, _| active.contains(key.as_str()));
-        self.damage_told.retain(|key, _| active.contains(key.as_str()));
+        let active: HashSet<Key> = segments.iter().filter(|s| s.named_active).map(Segment::key).collect();
+        self.open.retain(|key, _| active.contains(key));
+        self.damage_told.retain(|key, _| active.contains(key));
         let shards: HashSet<i32> = segments.iter().map(|s| s.shard).collect();
         let following = !shards.is_empty() && unfinished.len() == shards.len();
         self.followed = (following && unfinished.values().all(|s| s.named_active))
@@ -360,15 +323,16 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
 
     /// Reads on in one segment. Returns whether it is done with: read to its end and delivered.
     fn read_segment(&mut self, segment: &Segment, tick: &mut Tick) -> io::Result<bool> {
-        let recorded = self.checkpoints.get(&segment.key).copied().unwrap_or(Checkpoint::START);
-        let was_quarantined = recorded.offset == QUARANTINED;
-        let checkpoint = if was_quarantined { Checkpoint::START } else { recorded };
-        match checkpoint.offset {
-            FINISHED => return Ok(true),
-            UNDELIVERED => return Ok(false),
-            _ => {}
-        }
-        let kept = self.open.remove(&segment.key).filter(|(path, _)| *path == segment.path);
+        let (from, expected) = match self.checkpoints.get(&segment.key()) {
+            Some(Progress::Finished {}) => return Ok(true),
+            Some(Progress::Undelivered {}) => return Ok(false),
+            Some(&Progress::Reading { offset, next_sequence }) => (offset, next_sequence),
+            None | Some(Progress::Unreadable {}) => (0, FIRST_SEQUENCE),
+        };
+        let kept = self
+            .open
+            .remove(&segment.key())
+            .filter(|(path, _)| *path == segment.path);
         let file = match kept
             .map(|(_, file)| Ok(file))
             .unwrap_or_else(|| File::open(&segment.path))
@@ -378,9 +342,9 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(e) => return Err(named(&segment.path, e)),
         };
-        let read = self.read_file(segment, &file, checkpoint, was_quarantined, tick);
+        let read = self.read_file(segment, &file, from, expected, tick);
         if segment.named_active {
-            self.open.insert(segment.key.clone(), (segment.path.clone(), file));
+            self.open.insert(segment.key(), (segment.path.clone(), file));
         }
         read.map_err(|e| named(&segment.path, e))
     }
@@ -389,12 +353,12 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         &mut self,
         segment: &Segment,
         file: &File,
-        checkpoint: Checkpoint,
-        was_quarantined: bool,
+        from: u64,
+        expected: i64,
         tick: &mut Tick,
     ) -> io::Result<bool> {
         let size = file.metadata()?.len();
-        let from = (checkpoint.offset.max(0) as u64).max(PREAMBLE_SIZE);
+        let from = from.max(PREAMBLE_SIZE);
         let mut head = vec![0; size.min(PREAMBLE_SIZE) as usize];
         file.read_exact_at(&mut head, 0)?;
         let preamble = match Preamble::parse(&head) {
@@ -402,13 +366,13 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             // The writer allocates the next segment before it needs it, and then stamps it
             Err(_) if segment.named_active => return Ok(false),
             Err(problem) => {
-                self.quarantine(&segment.key, &segment.name, &problem.to_string());
+                self.quarantine(segment, &problem.to_string());
                 return Ok(false);
             }
         };
-        if was_quarantined {
+        if self.checkpoints.get(&segment.key()) == Some(&Progress::Unreadable {}) {
             tracing::info!("Segment {} can be read now; reading it", segment.name);
-            self.checkpoints.insert(segment.key.clone(), Checkpoint::START);
+            self.checkpoints.insert(segment.key(), START);
         }
         let active = segment.is_active(&preamble);
         let mut limit = size;
@@ -429,19 +393,10 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         }
         let from = from.min(limit);
 
-        let mut passed = self.pass(
-            segment,
-            file,
-            size,
-            limit,
-            &preamble,
-            from,
-            checkpoint.expected(),
-            active,
-        );
+        let mut passed = self.pass(segment, file, size, limit, &preamble, from, Some(expected), active);
         if passed.damaged.is_some() {
             // The bytes may have been caught between two of the writer's: look at them again
-            let expected = passed.next_sequence.or(checkpoint.expected());
+            let expected = passed.next_sequence.or(Some(expected));
             let again = self.pass(segment, file, size, limit, &preamble, passed.position, expected, active);
             passed = Passed {
                 next_sequence: again.next_sequence.or(passed.next_sequence),
@@ -450,15 +405,15 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             };
         }
         if let Some((offset, problem)) = &passed.damaged
-            && self.damage_told.insert(segment.key.clone(), *offset) != Some(*offset)
+            && self.damage_told.insert(segment.key(), *offset) != Some(*offset)
         {
             self.integrity.damaged_while_written(&segment.name, *offset, problem);
         }
         tick.stalled |= passed.stalled;
 
-        let next_sequence = passed.next_sequence.unwrap_or(checkpoint.next_sequence);
+        let next_sequence = passed.next_sequence.unwrap_or(expected);
         let finished = !active && passed.failure.is_none() && passed.position == limit;
-        let offset = if finished {
+        let progress = if finished {
             self.check_against_seal(segment, &preamble, next_sequence);
             let kept_back = preamble.seal.is_some_and(|s| s.flags & format::SEAL_FLAG_RETAIN != 0);
             if passed.undelivered > 0 || kept_back {
@@ -469,18 +424,20 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
                      Inspect it, and remove it by hand once they are accounted for",
                     segment.name
                 );
-                UNDELIVERED
+                Progress::Undelivered {}
             } else {
-                FINISHED
+                Progress::Finished {}
             }
         } else {
-            passed.position as i64
+            Progress::Reading {
+                offset: passed.position,
+                next_sequence,
+            }
         };
-        let checkpoint = Checkpoint { offset, next_sequence };
-        self.checkpoints.insert(segment.key.clone(), checkpoint);
+        self.checkpoints.insert(segment.key(), progress);
         match passed.failure {
             Some(e) => Err(e),
-            None => Ok(offset == FINISHED),
+            None => Ok(progress == Progress::Finished {}),
         }
     }
 
@@ -533,15 +490,10 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         }
     }
 
-    fn quarantine(&mut self, key: &str, name: &str, reason: &str) {
-        let quarantined = Checkpoint {
-            offset: QUARANTINED,
-            next_sequence: UNKNOWN_SEQUENCE,
-        };
-        let previous = self.checkpoints.insert(key.to_string(), quarantined);
-        // Once, however often it is looked at
-        if previous.is_none_or(|p| p.offset != QUARANTINED) {
-            self.integrity.segment_quarantined(name, reason);
+    fn quarantine(&mut self, segment: &Segment, reason: &str) {
+        // Told once, however often it is looked at
+        if self.checkpoints.insert(segment.key(), Progress::Unreadable {}) != Some(Progress::Unreadable {}) {
+            self.integrity.segment_quarantined(&segment.name, reason);
         }
     }
 
@@ -585,10 +537,10 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             return Ok(());
         }
         for segment in of_shard {
-            let Some(read) = self.checkpoints.get(&segment.key).copied() else {
+            let Some(read) = self.checkpoints.get(&segment.key()).copied() else {
                 break;
             };
-            if read.offset == QUARANTINED {
+            if read == (Progress::Unreadable {}) {
                 continue;
             }
             let from = if segment.sequence == from.segment {
@@ -601,14 +553,14 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 replayed => replayed.map_err(|e| named(&segment.path, e))?,
             }
-            if read.offset >= 0 {
+            if matches!(read, Progress::Reading { .. }) {
                 break;
             }
         }
         Ok(())
     }
 
-    fn replay(&mut self, segment: &Segment, from: u64, read: Checkpoint) -> io::Result<()> {
+    fn replay(&mut self, segment: &Segment, from: u64, read: Progress) -> io::Result<()> {
         let file = File::open(&segment.path)?;
         let size = file.metadata()?.len();
         let mut head = vec![0; size.min(PREAMBLE_SIZE) as usize];
@@ -619,9 +571,11 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         };
         // A checkpoint in a batch is the batch's offset: the entries of it that were read are told by
         // their sequence
-        let until = read.expected().filter(|_| read.offset >= 0);
+        let until = match read {
+            Progress::Reading { next_sequence, .. } => Some(next_sequence),
+            _ => None,
+        };
         let limit = match preamble.seal {
-            _ if read.offset >= 0 && until.is_none() => size.min(read.offset as u64),
             Some(seal) if (PREAMBLE_SIZE..=size).contains(&seal.data_end) => seal.data_end,
             _ => size,
         };
@@ -631,8 +585,8 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
         let pass = Pass {
             segment: &segment.name,
             from,
-            // The whole of the first batch: the Java tailer's checkpoint may name an exchange in it
-            // that is not the first
+            // The whole of the first batch: a checkpoint from before version 1 may name an
+            // exchange in it that is not the first
             expected: None,
             until,
             // As when it was first read: in a sealed segment, past any damage
@@ -716,46 +670,26 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             // Not taken for none: everything would be delivered again
             Err(e) => return Err(named(&self.checkpoint_file, e)),
         };
-        let entries = progress::parse_properties(&bytes)
+        let read = Checkpoints::parse(&bytes)
             .map_err(|e| named(&self.checkpoint_file, io::Error::new(io::ErrorKind::InvalidData, e)))?;
-        let mut starts: BTreeMap<i32, Start> = BTreeMap::new();
-        let mut ids: BTreeMap<i32, HashSet<String>> = BTreeMap::new();
-        for (key, value) in entries {
-            let understood = match key.strip_prefix(OPEN_PREFIX) {
-                None => match Checkpoint::parse(&value) {
-                    Some(checkpoint) => {
-                        self.checkpoints.insert(key.clone(), checkpoint);
-                        true
-                    }
-                    None => false,
-                },
-                Some(rest) => match rest.split_once('.') {
-                    None => match (rest.parse(), parse_start(&value)) {
-                        (Ok(shard), Some(start)) => starts.insert(shard, start).is_none(),
-                        _ => false,
-                    },
-                    Some((shard, _)) => shard
-                        .parse()
-                        .map(|shard| ids.entry(shard).or_default().insert(value.clone()))
-                        .is_ok(),
-                },
-            };
-            if !understood {
-                tracing::warn!("Ignoring the checkpoint {key}={value}, which cannot be read");
-            }
-        }
-        for (shard, request_ids) in ids {
-            match starts.remove(&shard) {
-                Some(from) => {
-                    self.owed.insert(shard, Resume { from, request_ids });
-                }
-                None => tracing::warn!(
-                    "Ignoring the open exchanges of shard {shard}: the checkpoint file does not say where they began"
-                ),
+        self.unplaced = read.unplaced;
+        for (shard, of_shard) in read.shards {
+            let segments = of_shard.segments.into_iter();
+            self.checkpoints
+                .extend(segments.map(|(sequence, read)| ((shard, sequence), read)));
+            if let Some(open) = of_shard.open {
+                let from = Start {
+                    segment: open.segment,
+                    offset: open.offset,
+                    sequence: open.sequence,
+                };
+                let request_ids = open.request_ids.into_iter().collect();
+                self.owed.insert(shard, Resume { from, request_ids });
             }
         }
         self.saved = self.checkpoints.clone();
         self.saved_open = self.owed.clone();
+        self.saved_unplaced = self.unplaced.clone();
         self.saved_at = Some(Instant::now());
         let open: usize = self.owed.values().map(|r| r.request_ids.len()).sum();
         tracing::info!(
@@ -769,10 +703,10 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
     /// A segment appeared or went, or was finished or set aside: what retention and a restart act on.
     fn segment_state_changed(&self) -> bool {
         self.checkpoints.len() != self.saved.len()
+            || self.unplaced != self.saved_unplaced
             || self.checkpoints.iter().any(|(key, now)| {
-                self.saved
-                    .get(key)
-                    .is_none_or(|saved| now.offset != saved.offset && (now.offset < 0 || saved.offset < 0))
+                let saved = self.saved.get(key);
+                saved.is_none_or(|saved| std::mem::discriminant(saved) != std::mem::discriminant(now))
             })
     }
 
@@ -780,7 +714,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
     fn save(&mut self) -> bool {
         let mut open = self.owed.clone();
         open.extend(self.reassembler.resume_points());
-        if self.checkpoints == self.saved && open == self.saved_open {
+        if self.checkpoints == self.saved && open == self.saved_open && self.unplaced == self.saved_unplaced {
             return true;
         }
         // The outputs first: what a checkpoint covers is never read again, so it must not be on disk
@@ -794,6 +728,7 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
             Ok(()) => {
                 self.saved = self.checkpoints.clone();
                 self.saved_open = open;
+                self.saved_unplaced = self.unplaced.clone();
                 self.saved_at = Some(Instant::now());
                 true
             }
@@ -805,35 +740,30 @@ impl<L: ExchangeListener, I: Integrity> Tailer<L, I> {
     }
 
     fn write_checkpoints(&self, open: &BTreeMap<i32, Resume>) -> io::Result<()> {
-        if self.checkpoints.is_empty() && open.is_empty() {
+        if self.checkpoints.is_empty() && open.is_empty() && self.unplaced.is_empty() {
             // Left behind, it would be applied to a new segment that gets an old one's number
             return match std::fs::remove_file(&self.checkpoint_file) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
                 _ => Ok(()),
             };
         }
-        let mut entries: BTreeMap<String, String> = self
-            .checkpoints
-            .iter()
-            .map(|(key, c)| (key.clone(), c.to_string()))
-            .collect();
-        for (shard, resume) in open {
-            let Start {
-                segment,
-                offset,
-                sequence,
-            } = resume.from;
-            entries.insert(
-                format!("{OPEN_PREFIX}{shard}"),
-                format!("{segment}:{offset}:{sequence}"),
-            );
-            for (n, id) in resume.request_ids.iter().enumerate() {
-                entries.insert(format!("{OPEN_PREFIX}{shard}.{n}"), id.clone());
-            }
+        let mut written = Checkpoints::default();
+        written.unplaced = self.unplaced.clone();
+        for (&(shard, sequence), &read) in &self.checkpoints {
+            let shard = written.shards.entry(shard).or_default();
+            shard.segments.insert(sequence, read);
+        }
+        for (&shard, Resume { from, request_ids }) in open {
+            written.shards.entry(shard).or_default().open = Some(Open {
+                segment: from.segment,
+                offset: from.offset,
+                sequence: from.sequence,
+                request_ids: request_ids.iter().cloned().collect(),
+            });
         }
         let temporary = self.checkpoint_file.with_extension("tmp");
         let mut file = File::create(&temporary)?;
-        file.write_all(&progress::write_properties("R7 Tailer Progress", &entries))?;
+        file.write_all(&written.to_json())?;
         // On disk before the rename and the rename after it: the gateway deletes by what this says
         file.sync_all()?;
         std::fs::rename(&temporary, &self.checkpoint_file)?;
@@ -877,16 +807,6 @@ impl<L: ExchangeListener> EventSink for InSegment<'_, L> {
         let shard = self.shard;
         self.reassembler.event(integrity, Origin { shard, start }, event)
     }
-}
-
-fn parse_start(value: &str) -> Option<Start> {
-    let mut parts = value.split(':').map(str::trim);
-    let start = Start {
-        segment: parts.next()?.parse().ok()?,
-        offset: parts.next()?.parse().ok()?,
-        sequence: parts.next()?.parse().ok()?,
-    };
-    parts.next().is_none().then_some(start)
 }
 
 fn has_seal_magic(file: &File) -> bool {

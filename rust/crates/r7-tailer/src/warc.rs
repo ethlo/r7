@@ -11,9 +11,9 @@ use std::path::Path;
 
 use data_encoding::BASE32_NOPAD;
 use lru::LruCache;
+use r7_config::text;
 
 use crate::cdxj;
-use crate::event::latin1;
 use crate::exchange::{Body, BodyKind, Exchange, Head, Headers};
 use crate::frames::{Compressor, Frames, record};
 use crate::json::{Location, utc};
@@ -414,13 +414,13 @@ fn legs<'a>(exchange: &'a Exchange) -> Vec<Leg<'a>> {
 fn target_uri(start_line: Option<&[u8]>, headers: Option<&Headers>, request_id: &str) -> String {
     let host = headers.and_then(|headers| {
         let host = headers.iter().find(|(name, _)| name.eq_ignore_ascii_case(b"host"))?.1;
-        (!host.trim_ascii().is_empty()).then(|| latin1(host))
+        (!host.trim_ascii().is_empty()).then(|| text::read(host))
     });
     let Some(host) = host else {
         return format!("urn:r7:request:{request_id}");
     };
     let path = start_line.and_then(|line| line.split(|&b| b == b' ').nth(1));
-    format!("http://{host}{}", path.map_or("/".to_owned(), latin1))
+    format!("http://{host}{}", path.map_or("/".into(), text::read))
 }
 
 /// The HTTP message a record holds, with the body or without.

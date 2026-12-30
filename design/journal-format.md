@@ -25,7 +25,7 @@ The r7f format is a **binary append-only file format** for storing serialized jo
 
 Event encoding is delegated to an external specification:
 
-> FlatBuffer schema: `com.ethlo.r7.r7f.fbs` (see r7fbs specification)
+> FlatBuffer schema: `rust/crates/r7-journal-fbs/journal.fbs`
 
 This document MUST NOT be used to interpret event payload structure.
 
@@ -253,7 +253,7 @@ data*. See §6.
 * MUST conform to external specification:
 
   ```
-  com.ethlo.r7.r7f.fbs
+  rust/crates/r7-journal-fbs/journal.fbs
   ```
 * This RFC does NOT define or interpret its contents.
 
@@ -510,7 +510,7 @@ Implementations:
 
 | Condition               | Behavior                                                       |
 | ----------------------- | -------------------------------------------------------------- |
-| Process crash / SIGKILL | Page cache survives; at most the final entry is uncommitted. With Codec `2`, entries the writer had not yet placed in a batch were never in the file and are gone (r7-journal-mmap README §8.1) |
+| Process crash / SIGKILL | Page cache survives; at most the final entry is uncommitted. With Codec `2`, entries the writer had not yet placed in a batch were never in the file and are gone (`journal-storage.md` §8.1) |
 | Power loss / host reset | Unflushed pages are lost, anywhere in the file, not only at the tail |
 | Disk full               | Writes fail; ingestion must halt upstream                      |
 | Corruption              | The damaged block's remainder is dropped; the reader resumes at the next block boundary |
@@ -520,7 +520,8 @@ power loss**. The kernel may write dirty pages in any order, so a segment can co
 entries after a region that never reached the device, and a split entry can lose its FIRST
 fragment while its continuations survive. This is why Sequence (§4.2) is mandatory: the
 format does not promise that data survives a power cut, but it does promise that a reader
-can tell when data did not.
+can tell when an entry before one that survived did not. Entries lost at the end of an unsealed
+segment leave no trace in it.
 
 ---
 

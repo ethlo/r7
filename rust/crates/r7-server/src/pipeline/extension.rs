@@ -1,6 +1,6 @@
 //! Filters and predicates of a user's own: the traits a crate implements, what each stage of an
-//! exchange lets it read and change, and how r7 runs them. The stages are those of the Java API;
-//! what a stage may not change, it has no method for.
+//! exchange lets it read and change, and how r7 runs them. What a stage may not change, it has no
+//! method for.
 //!
 //! This is the plug-in API: its documentation is published as the `r7` crate's, so every public
 //! item here carries a comment.
@@ -43,7 +43,7 @@ use crate::upstream;
 /// `docs/extensibility.md`. A call that holds the thread 10 ms or longer is logged with the
 /// filter's name. A panic in any of the first three answers the request with r7's own 500.
 pub trait Filter: Send + Sync + Sized + 'static {
-    /// Letters and digits, `BlockToken`.
+    /// Letters and digits.
     const NAME: &'static str;
     /// Where it may be declared: anywhere, unless its state belongs to one route.
     const LEVELS: &'static [DeclarationLevel] = ALL_LEVELS;
@@ -312,7 +312,7 @@ fn assert_no_spelling_frames(name: &str) {
 fn assert_field(name: &str, value: &str) {
     assert_not_framing(name);
     let ok = http::HeaderName::from_bytes(name.as_bytes()).is_ok()
-        && upstream::latin1_bytes(value).is_some_and(|v| http::HeaderValue::from_bytes(&v).is_ok());
+        && http::HeaderValue::from_bytes(value.as_bytes()).is_ok();
     // The value can be a secret
     assert!(
         ok,
@@ -366,16 +366,7 @@ macro_rules! common {
             }
 
             /// Sets an attribute of the exchange's journal entry.
-            ///
-            /// # Panics
-            /// With a character outside ISO-8859-1, which the journal has no room for. The
-            /// request is then answered with 500.
             pub fn set_attribute(&mut self, name: &str, value: &str) {
-                assert!(
-                    upstream::latin1_bytes(name).is_some() && upstream::latin1_bytes(value).is_some(),
-                    "the attribute '{}' has a character outside ISO-8859-1",
-                    name.escape_debug()
-                );
                 if let Some(recording) = &mut self.0.recording {
                     recording.attributes.set(name, value);
                 }

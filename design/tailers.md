@@ -1,69 +1,51 @@
-# Tailers: what they share
+# The tailer
 
-**Status:** current.
+**Status:** current. The code is `rust/crates/r7-tailer`; `r7 tail` runs it. How it reads the journal,
+and what a restart costs, is in [`journal-storage.md`](journal-storage.md) §11.
 
-A tailer is a sidecar that reads the gateway's journals and writes them somewhere else. r7 ships
-one, `r7-tailer`, with two outputs: WARC files and JSON lines (see "One tailer, two outputs"
-below). The shared code is split into two modules so a new tailer starts from what it actually
-needs.
+The tailer reads the gateway's journal and writes it as something others can read. There is one, with
+two outputs: WARC files and JSON lines.
 
-## Two layers
+## How it is put together
 
-| Module | Who uses it | What it holds |
-|---|---|---|
-| `r7-tailer-api` | every tailer | `TailerRunner` and `TailerConfig` |
-| `r7-tailer-files` | tailers that write local files | `SealedFileWriter` and `RollingFilesConfig` |
-| `r7-tailer-warc`, `r7-tailer-json` | `r7-tailer` | the two output formats, as libraries |
-| `r7-tailer` | the image | `TailerMain`, its config, and the fan-out to the outputs |
+| Module | What it does |
+|---|---|
+| `tailer.rs` | Follows the segments, keeps the checkpoints |
+| `reassembly.rs` | Puts exchanges together from their records |
+| `outputs.rs` | Hands each exchange to the outputs, as one unit |
+| `warc.rs`, `cdxj.rs` | WARC files and their index |
+| `json.rs`, `stdout.rs` | JSON lines, to files or standard output |
+| `bodies.rs` | Bodies in files of their own |
+| `rolling.rs` | Files that are rolled, finished and recovered: under all of the above but standard output |
 
-**`r7-tailer-api`** is the reading side. `TailerRunner` loads and validates the YAML config,
-runs the `R7Tailer` loop, logs journal damage, and saves the checkpoint on SIGTERM before the
-output is closed. `TailerConfig` is the reader's settings and nothing else: `journal_dir`,
-`checkpoint_dir`, `poll_interval`. A tailer supplies an `ExchangeCompletionListener` (what it
-writes) and a `TailerOutput` (what runs after each read, and on shutdown).
+Reading knows nothing of the outputs. It offers an exchange to a listener (`ExchangeListener`), which
+takes it or refuses it.
 
-**`r7-tailer-files`** is local file output. `SealedFileWriter` writes records under an `.open`
-name, rolls on size or age, fsyncs and renames on seal, and recovers files a crash left open.
-`RollingFilesConfig` is its settings: `output_dir`, `file_prefix`, `max_file_size`,
-`max_file_age`. A format plugs in what a complete record is, an optional file header, and an
-optional companion file written before the seal (the CDXJ index).
+The settings for reading are at the top of `tailer.yaml`, and each output has a block of its own
+(`warc:`, `json:`), as both have file settings with the same names.
 
-Output settings are not common, by decision. A tailer that ships straight to a network endpoint
-(an HTTP collector, a queue) has no files to roll, and must not inherit settings it ignores.
-It depends on `r7-tailer-api` only.
+## Rules for every output
 
-The reader's YAML keys stay at the top level; each output has a block of its own (`warc:`,
-`json:`), since both have file settings with the same names.
-
-## Rules the shared code keeps
-
-- **One failure policy.** A listener that throws, checked or not, is retried on the next tick
-  from the same journal position (the reassembler rewinds, `journal-format.md` §6). The loop logs the
-  failure and carries on; it never ends the process over a failed write.
-- **A failed append is cut back, never discarded.** Records before it were delivered and
-  checkpointed past, so they stay. The file is truncated to where the failed append began, and
-  the retry lands there. If even the truncation fails, the file is left `.open` for the next
-  start to cut back to its last complete record.
+- **A failed write is tried again.** The exchange is offered again at the next pass, from the same place
+  in the journal. The tailer logs it and never ends over it.
+- **A failed write is cut off, and nothing else is.** What came before it in the file was delivered and
+  is not coming back, so it stays. If the file cannot be cut, that is done before anything else is
+  written to it.
 - **Outputs are synced before the checkpoint.** The checkpoint is synced, so without this a power
   loss leaves it saying "delivered" about records the disk never got. If the sync fails, no
   checkpoint is written. Standard output has nothing to sync.
-- **Roll between appends, never inside one.** An append is one record or one exchange group, so
-  nothing is split across files, and the size limit is a ceiling a file crosses.
-- **A file opens on its first record.** A file holding only its header (a WARC `warcinfo`) is
-  not sealed, so a quiet tailer leaves no empty files.
-- **Age rolls between appends and from the loop.** Each append first seals a file past its
-  age, since one read of a backlog can run longer than `max_file_age`; `TailerOutput.afterTick`
-  runs after every read, including an empty one, so a quiet journal still seals on time. The
-  loop wakes at least every `poll_interval`. No timer thread.
-- **Output files get journal permissions** (`JournalFiles`): they hold the same request and
-  response data.
+- **Files are rolled between exchanges**, never inside one. The size limit is one a file crosses.
+- **A file that holds only its header is not kept**, so a quiet tailer leaves no empty files.
+- **Age counts when nothing happens too.** Files are looked at after every pass, also an empty one, and
+  before every write. Reading a large backlog can take longer than `max_file_age`.
+- **A finished file is on disk before it gets its name**, and has the journal's permissions, since it
+  holds the same data.
 
 ## One tailer, two outputs
 
 **Decided 2026-10-03.** One process reads the journals once and writes each exchange to the
-enabled outputs: WARC files (the archive) and JSON lines (the log). Earlier there were two
-tailers, each with its own reader and checkpoint; the reaper had to wait for both, and
-everything the reader does was done twice.
+enabled outputs: WARC files (the archive) and JSON lines (the log). With a tailer for each, retention
+would have to wait for both, and all reading would be done twice.
 
 - **A body is stored once.** With WARC on, a JSON line carries a `warc` pointer (sealed file
   name, offset of the exchange's first Zstandard frame, compressed length of its records)
@@ -82,15 +64,13 @@ everything the reader does was done twice.
   lines are for jq, ClickHouse and log shippers, and a delta would make each of them rebuild
   state.
 - **One exchange is one unit across both outputs.** WARC first, since the line needs its
-  location; then the line. If the line fails, the WARC records are cut back
-  (`WarcFileWriter.discard`) before the exception reaches the reader, which offers the exchange
-  again; otherwise every retry would archive it once more. The dedup index learns an exchange's
+  location; then the line. If the line fails, the WARC records are cut back before the reader hears
+  of it and offers the exchange again; otherwise every retry would archive it once more. The dedup index learns an exchange's
   payloads only once both are written, so a `revisit` never points at records taken back.
 - **Unless the line may have got out.** Standard output can deliver a whole line and then fail;
   cutting back would let later records overwrite what that line's `warc` pointer names. Only an
-  output that writes a line whole or not at all (`JsonLinesWriter.AtomicLines`, the rolling
-  JSON files) gets the cut-back. Otherwise the writer throws `LineMayHaveGotOutException`, the
-  records are committed and kept, and the retry of the same exchange reuses them instead of
+  output that writes a line whole or not at all (`LineOutput::is_atomic`, the rolling JSON files)
+  gets the cut-back. Otherwise the records are committed and kept, and the retry of the same exchange reuses them instead of
   archiving it again, so a stdout that stays broken does not grow the archive. Body files
   follow the same rule.
 - **A crash between the two** leaves the WARC records without their line. The exchange was not
@@ -117,7 +97,7 @@ header and timing, so the WARC headers were paid for twice.
   the line, so body files cannot exist without it. It sits beside WARC; the store-once rule
   holds, so `files` with a WARC output that stores bodies is refused at startup, and
   headers-only WARC plus body files is valid.
-- **One zstd frame per body, level 3** (`BodyFiles` in `r7-tailer-json`). Measured on 20,000
+- **One zstd frame per body, level 3** (`BodyFiles`). Measured on 20,000
   synthetic JSON bodies of about 1 KB: about 520 B per body, against about 2,000 B per exchange
   in WARC. Level 9 saved 1% at three times the CPU. A trained dictionary was rejected: it
   matches multi-body frames only while traffic looks like its training set (an unseen shape
@@ -134,19 +114,18 @@ header and timing, so the WARC headers were paid for twice.
   after its line is written, so a pointer never targets bytes that were taken back. Truncated
   bodies take part: identical bytes are identical, and the line's `body_truncated` says what
   they are.
-- **Sealing is `SealedFileWriter`, unchanged.** `.bodies.zst.open`, fsync, rename on roll;
+- **Files are finished like the others** (`RollingFiles`). `.bodies.zst.open`, fsync, rename on roll;
   recovery cuts to the last frame that decodes. Per exchange, the bodies are appended first and
   then the line. A failed line cuts the bodies back only when the JSON output is atomic per line
-  (`output: file`, `JsonLinesWriter.AtomicLines`); standard output can deliver a line and then
+  (`output: file`); standard output can deliver a line and then
   fail, and cutting back would let later bodies overwrite what that line points at, so there the
   bodies stay, are remembered, and the retry points at them. A reader may read `.open` at a delivered
   pointer, since a frame a line points at is never rewritten.
 - **No retention in the tailer yet.** Deleting old body files is left to the deployment for
   now.
 
-r7 takes an opinionated view of tailing: one tailer, these two outputs. A deployment that
-wants something else writes its own tailer on `r7-tailer-api`, and on `r7-tailer-files` if it
-writes local files; that is what the two modules are for.
+There is one tailer with these outputs, by choice. Whoever wants something else can read the JSON lines
+or the WARC files, whose formats are documented, or build on the `r7-tailer` crate.
 
 The earlier proposal is in [`history/tailer-plugins.md`](history/tailer-plugins.md); its
 pattern and projection languages were ruled out by the 2026-10-02 product focus (no scripting).

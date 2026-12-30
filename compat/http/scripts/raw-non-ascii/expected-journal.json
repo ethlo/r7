@@ -1,49 +1,36 @@
 [ {
   "request_id" : "<request-id>",
-  "route_id" : "echo",
+  "route_id" : "<unrouted>",
   "start" : "<time>",
   "end" : "<time>",
   "duration" : "<duration>",
   "remote_address" : "127.0.0.1",
   "remote_address_source" : "SOCKET",
   "client_request" : {
-    "level" : "FULL",
+    "level" : "HEADERS",
     "method" : "GET",
-    "path" : "/echo/cafýý",
+    "path" : "/echo/café",
     "protocol" : "HTTP/1.1",
     "headers" : {
-      "Host" : [ "api.example.com" ],
-      "Connection" : [ "close" ]
+      "host" : [ "api.example.com" ],
+      "connection" : [ "close" ]
     },
     "header_bytes" : 70,
     "body_bytes" : 0
   },
-  "upstream_request" : {
-    "level" : "FULL",
-    "method" : "GET",
-    "path" : "/echo/cafýý",
-    "protocol" : "HTTP/1.1",
-    "targets" : [ "http://127.0.0.1:<upstream-port>" ],
-    "headers" : {
-      "Host" : [ "api.example.com" ]
-    }
-  },
-  "upstream_response" : {
-    "level" : "NONE",
-    "start" : "<time>"
-  },
   "client_response" : {
-    "level" : "FULL",
+    "level" : "HEADERS",
     "protocol" : "HTTP/1.1",
     "status" : 400,
     "reason" : "Bad Request",
     "headers" : {
-      "Content-Type" : [ "text/plain; charset=utf-8" ],
-      "X-Content-Type-Options" : [ "nosniff" ]
+      "content-type" : [ "text/plain; charset=utf-8" ],
+      "x-content-type-options" : [ "nosniff" ]
     },
     "header_bytes" : 90,
-    "body_bytes" : 11,
-    "body" : "QmFkIHJlcXVlc3Q=",
-    "checksum" : "crc32c:a7787579"
+    "body_bytes" : 37
+  },
+  "attributes" : {
+    "gateway.unrouted.reason" : [ "malformed_request" ]
   }
 } ]

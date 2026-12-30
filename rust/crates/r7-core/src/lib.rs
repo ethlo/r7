@@ -1,5 +1,5 @@
 //! r7's engine: `routes.yaml` as written, the predicates and filters it names, and the routes
-//! built from it, held to the Java gateway's behaviour by the files in `compat/`.
+//! built from it.
 
 pub mod build;
 pub mod check;

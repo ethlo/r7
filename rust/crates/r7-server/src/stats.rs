@@ -1,5 +1,4 @@
-//! What went over the gateway's port since it opened, as the management port shows it (Java's
-//! `ListenerStatistics`).
+//! What went over the gateway's port since it opened, as the management port shows it.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering::Relaxed};

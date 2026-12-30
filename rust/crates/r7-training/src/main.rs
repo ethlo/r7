@@ -305,7 +305,7 @@ fn tail(r7: &str, dir: &Path, name: &str, outputs: &str, journaled: usize) -> Re
     let file = format!("{name}.yaml");
     std::fs::write(dir.join(&file), settings)?;
     let mut command = Command::new(r7);
-    command.arg("tail").current_dir(dir).env("TAILER_CONFIG", &file);
+    command.arg("tail").current_dir(dir).env("R7_TAILER_CONFIG", &file);
     let mut running = Running(command.stdout(Stdio::piped()).spawn()?);
     let lines = BufReader::new(running.0.stdout.take().ok_or("no output")?).lines();
     let (found, all_found) = std::sync::mpsc::channel();

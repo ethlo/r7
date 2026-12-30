@@ -2533,7 +2533,9 @@ $defs:
                 - ambiguous_path
                 - transfer_encoding
                 - regex_budget
-              description: "The reasons to match: no_route (404), trace (501), ambiguous_path (400), transfer_encoding (400), regex_budget (500)."
+                - malformed_request
+                - too_large
+              description: "The reasons to match: no_route (404), trace (501), ambiguous_path (400), transfer_encoding (400 or 501), regex_budget (500), malformed_request (400), too_large (413, 414 or 431)."
               minItems: 1
           required:
           - include
@@ -2822,7 +2824,7 @@ properties:
     required:
     - journal
     additionalProperties: false
-    description: "Journaling for requests refused before routing (no route, ambiguous path, bad Transfer-Encoding, TRACE, regex budget), recorded under route ID <unrouted>."
+    description: "Journaling for requests refused before routing (no route, ambiguous path, bad Transfer-Encoding, TRACE, regex budget, malformed, too large), recorded under route ID <unrouted>."
   upstream:
     type: object
     properties:

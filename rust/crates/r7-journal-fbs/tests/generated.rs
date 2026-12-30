@@ -1,4 +1,4 @@
-//! The checked-in code is what flatc makes of the schema the Java journal is built from.
+//! The checked-in code is what flatc makes of the journal's schema.
 
 use std::path::Path;
 use std::process::Command;

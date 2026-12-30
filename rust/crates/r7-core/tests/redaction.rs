@@ -1,5 +1,5 @@
 //! `compat/vectors/fingerprints.json` and `redacted-queries.json`: values fingerprinted and
-//! queries redacted as the Java journal writes them.
+//! queries redacted as the journal writes them.
 
 use std::path::PathBuf;
 
@@ -14,7 +14,7 @@ fn vectors(name: &str) -> Value {
 }
 
 #[test]
-fn values_fingerprint_as_in_java() {
+fn values_fingerprint_as_expected() {
     let v = vectors("fingerprints.json");
     let fingerprint = Fingerprint::new(v["key"].as_str().unwrap());
     let cases = v["cases"].as_array().unwrap();
@@ -26,20 +26,15 @@ fn values_fingerprint_as_in_java() {
             case["fingerprint"].as_str().unwrap(),
             "{value:?}"
         );
-        // A header value carries the same characters as ISO-8859-1 bytes, where it can
-        if value.chars().all(|c| (c as u32) < 256) {
-            let bytes: Vec<u8> = value.chars().map(|c| c as u8).collect();
-            assert_eq!(
-                fingerprint.of_latin1(&bytes),
-                case["fingerprint"].as_str().unwrap(),
-                "{value:?}"
-            );
-        }
     }
 }
 
+fn text(bytes: &[u8]) -> &str {
+    std::str::from_utf8(bytes).expect("UTF-8")
+}
+
 #[test]
-fn queries_redact_as_in_java() {
+fn queries_redact_as_expected() {
     let v = vectors("redacted-queries.json");
     let fingerprint = Fingerprint::new(v["key"].as_str().unwrap());
     let cases = v["cases"].as_array().unwrap();
@@ -54,20 +49,18 @@ fn queries_redact_as_in_java() {
             !case["case_sensitive"].as_bool().unwrap(),
         );
         let query = case["query"].as_str().unwrap();
-        // The query as the request line carries it: one byte per character
-        let bytes: Vec<u8> = query.chars().map(|c| c as u8).collect();
-        let redacted = redaction::latin1(&redaction::redact_query(&bytes, &safe, &fingerprint));
+        let redacted = redaction::redact_query(query.as_bytes(), &safe, &fingerprint);
         assert_eq!(
-            redacted,
+            text(&redacted),
             case["redacted"].as_str().unwrap(),
             "{query:?} case_sensitive {}",
             case["case_sensitive"]
         );
 
-        let line = [b"GET /p?".as_slice(), &bytes, b" HTTP/1.1"].concat();
+        let line = [b"GET /p?".as_slice(), query.as_bytes(), b" HTTP/1.1"].concat();
         let expected = format!("GET /p?{} HTTP/1.1", case["redacted"].as_str().unwrap());
         assert_eq!(
-            redaction::latin1(&redaction::redact_request_line(&line, &safe, &fingerprint)),
+            text(&redaction::redact_request_line(&line, &safe, &fingerprint)),
             expected
         );
     }

@@ -1,5 +1,5 @@
-//! Request ids as Java's `SortableRequestIdGenerator` makes them: 16 base58 characters, the
-//! first 8 the time in milliseconds so ids sort by when they were made, the last 8 random.
+//! Request ids: 16 base58 characters, the first 8 the time in milliseconds so ids sort by when they
+//! were made, the last 8 random.
 
 use std::cell::Cell;
 use std::hash::{BuildHasher, Hasher};
@@ -64,7 +64,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ids_are_java_shaped() {
+    fn ids_are_16_base58_characters() {
         // As SortableRequestIdGenerator writes 2026-12-27T00:00:00Z with random 0
         let id = of(1_798_329_600_000, 0);
         assert_eq!(id.len(), 16);

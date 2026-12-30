@@ -1,7 +1,6 @@
-//! `PeriodicUpstreamHealthMonitor`: active health checks of an upstream's targets. Every
-//! `interval`, from the moment the routes are served, each target gets `GET <path>`; a `200`
-//! within two seconds is a success. `rise` successes in a row bring a target back, `fall`
-//! failures in a row take it out. Targets start out up.
+//! Active health checks of an upstream's targets. Every `interval`, from the moment the routes are
+//! served, each target gets `GET <path>`; a `200` within two seconds is a success. `rise` successes in
+//! a row bring a target back, `fall` failures in a row take it out. Targets start out up.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -14,7 +13,7 @@ use tokio::time::{MissedTickBehavior, timeout};
 use crate::body;
 use crate::upstream::{Options, Target, Upstream};
 
-/// Java's probe client: two seconds to connect, two for the whole exchange.
+/// For connecting, and again for the whole exchange.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// How an upstream's targets are probed (`health_check` without an `override`).
@@ -125,7 +124,7 @@ fn record(
 }
 
 /// One probe: whether `GET <path>` answers `200` within the timeout. The path starts with `/`
-/// and replaces the target's own path, as `URI.resolve` does in Java.
+/// and replaces the target's own path.
 async fn probe(target: &Target, path: &str) -> bool {
     let options = Options {
         read_timeout: PROBE_TIMEOUT,
@@ -149,8 +148,7 @@ async fn probe(target: &Target, path: &str) -> bool {
             .ok()?;
         let response = conn.sender.send_request(request).await.ok()?;
         let ok = response.status() == http::StatusCode::OK;
-        // Read to the end and thrown away, as Java's discarding body handler does: a body cut
-        // short or badly framed fails the probe
+        // Read to the end and thrown away: a body cut short or badly framed fails the probe
         let mut body = response.into_body();
         while let Some(frame) = body.frame().await {
             frame.ok()?;

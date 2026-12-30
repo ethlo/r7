@@ -1,6 +1,6 @@
 //! What the `SimpleMetrics` filter counts per route: totals since the counters were first made,
 //! kept across restarts in `telemetry.json`, and a sparkline and latency window over the last
-//! `period`. The file and the management port's view of it are Java's (`com.ethlo.r7.status`).
+//! `period`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -620,7 +620,12 @@ impl Registry {
     pub fn open(work_dir: &Path) -> Result<Self, String> {
         let file = work_dir.join("telemetry.json");
         let entries: Vec<RouteMetrics> = match std::fs::read(&file) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", file.display()))?,
+            // Never synced, so a power loss can leave it empty. These are the dashboard's counts:
+            // they start over rather than keep the gateway from starting
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+                tracing::warn!("{} is damaged, and the route metrics start over: {e}", file.display());
+                Vec::new()
+            }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(format!("{}: {e}", file.display())),
         };
@@ -684,7 +689,7 @@ impl Registry {
         };
         entries.sort_by(|a, b| a.id.cmp(&b.id));
         entries.extend(self.all().iter().map(|(id, b)| b.entry(id, iso_duration)));
-        // Moved into place whole: a half-written file would stop the next start
+        // Moved into place whole: a stop halfway leaves the one before it, not a damaged one
         let written = file.with_file_name(format!("telemetry.json.{}.tmp", std::process::id()));
         std::fs::write(&written, serde_json::to_vec(&entries)?)
             .and_then(|()| std::fs::rename(&written, file))
@@ -782,7 +787,7 @@ mod tests {
     }
 
     #[test]
-    fn counts_what_java_counts() {
+    fn counts_requests_traffic_and_latency() {
         let vectors: Value =
             serde_json::from_str(include_str!("../../../../compat/vectors/metrics.json")).expect("vectors");
         let cases = vectors["cases"].as_array().expect("cases");
@@ -837,9 +842,14 @@ mod tests {
         second.save().expect("saves");
         let third = Registry::open(&dir).expect("opens");
         assert_eq!((count(&third, "a"), count(&third, "b")), (2, 3));
-        std::fs::write(dir.join("telemetry.json"), "[{").expect("writes");
-        let refused = Registry::open(&dir).err().expect("refused");
-        assert!(refused.contains("telemetry.json: "), "{refused}");
+        // As a power loss leaves it, and as nothing r7 does would
+        for damaged in ["", "[{"] {
+            std::fs::write(dir.join("telemetry.json"), damaged).expect("writes");
+            let over = Registry::open(&dir).expect("opens");
+            assert_eq!(count(&over, "a"), 1, "{damaged:?}");
+            over.save().expect("saves");
+            assert_eq!(count(&Registry::open(&dir).expect("opens"), "a"), 2);
+        }
         std::fs::remove_dir_all(&dir).expect("removes");
     }
 

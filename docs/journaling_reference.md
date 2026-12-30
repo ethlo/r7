@@ -5,7 +5,7 @@ record and find an exchange is in [Journaling](journaling.md).
 
 ## `tailer.yaml` { #tailer }
 
-The tailer reads `tailer.yaml` from the directory it starts in, `/app/config` in the image, or the file named in the `TAILER_CONFIG` environment
+The tailer reads `tailer.yaml` from the directory it starts in, `/app/config` in the image, or the file named in the `R7_TAILER_CONFIG` environment
 variable. Without one it uses the defaults below. Sizes take `kb`, `mb` and `gb`, and times take `ms`,
 `s`, `m`, `h` and `d`. `${VAR:default}` works as in `routes.yaml`.
 
@@ -125,7 +125,9 @@ reading:
 
 - A field without a value is left out. It is never `null`.
 - Times are UTC, and durations are in seconds.
-- Header values are always lists, also when the header was sent once.
+- Header values are always lists, also when the header was sent once. `Vary` and `vary` are one
+  header.
+- A header value that isn't valid UTF-8 is read as ISO-8859-1.
 - Values that may be secrets are [fingerprints](journaling.md#redacted-header-and-query-parameter-values).
 - New fields will come, so ignore the ones you don't know.
 
