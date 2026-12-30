@@ -84,15 +84,19 @@ fn exchanges() -> Vec<Vec<u8>> {
         b"HTTP/1.1 500 \xe9\r\nX-Bytes: \xff\xfe\r\nContent-Length: 0\r\n\r\n",
         b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n",
     ];
-    const ASKED: [&[u8]; 8] = [
+    const ASKED: [&[u8]; 12] = [
         b"GET http://any.example.com?a=/b HTTP/1.1\r\nHost: any.example.com\r\n\r\n",
         b"OPTIONS * HTTP/1.1\r\nHost: any.example.com\r\n\r\n",
         b"CONNECT any.example.com:443 HTTP/1.1\r\nHost: any.example.com\r\n\r\n",
+        b"CONNECT user:secret@h:80 HTTP/1.1\r\nHost: h\r\n\r\n",
+        b"CONNECT /user@h HTTP/1.1\r\nHost: h\r\n\r\n",
         b"GET http://any.example.com HTTP/1.1\r\nHost: any.example.com\r\n\r\n",
         b"GET /echo/a?b=c HTTP/1.1\r\nHost: a\r\n\r\nGET /echo/b HTTP/1.1\r\nHost: a\r\n\r\n",
         b"HEAD /f/response HTTP/1.1\r\nHost: a\r\n\r\nGET /echo HTTP/1.1\r\nHost: a\r\n\r\n",
         b"POST /strip/x HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nsent\r\n0\r\n\r\n",
         b"GET /echo HTTP/1.1\r\nHost: a\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\nframes",
+        b"GET /echo HTTP/1.0\r\nHost: a\r\nConnection: Upgrade, keep-alive\r\nUpgrade: websocket\r\n\r\nGET /echo HTTP/1.0\r\nHost: a\r\n\r\n",
+        b"GET /echo?a[]={b}|^`\\ HTTP/1.1\r\nHost: a\r\n\r\nGET /echo HTTP/1.1\r\nHost: a b\r\n\r\n",
     ];
     let input = |answer: &[u8], asked: &[u8]| {
         let length = u16::try_from(answer.len()).unwrap_or(u16::MAX);
@@ -113,7 +117,7 @@ fn exchanges() -> Vec<Vec<u8>> {
 
 /// What compat/management asks and more of it, alone and after some of the scripts to the gateway.
 fn managed() -> Vec<Vec<u8>> {
-    const ASKED: [&[u8]; 7] = [
+    const ASKED: [&[u8]; 8] = [
         b"GET / HTTP/1.1\r\nHost: localhost\r\nAccept: application/json\r\n\r\nGET /health HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n",
         b"GET /metrics HTTP/1.1\r\nHost: [::1]\r\n\r\nHEAD /ready HTTP/1.1\r\nHost: localhost\r\n\r\n",
         b"GET / HTTP/1.1\r\nHost: evil.example.com\r\n\r\n",
@@ -121,6 +125,7 @@ fn managed() -> Vec<Vec<u8>> {
         b"GET http://evil/ HTTP/1.1\r\nHost: localhost\r\n\r\n",
         b"OPTIONS * HTTP/1.0\r\n\r\n",
         b"GET /health HTTP/1.1\r\nHost: localhost :80\r\n\r\n",
+        b"GET / HTTP/1.0\r\nHost: localhost\r\n\r\nGET /health HTTP/1.1\r\nHost: localhost\r\n\r\n",
     ];
     let input = |traffic: &[u8], asked: &[u8]| {
         let length = u16::try_from(traffic.len()).unwrap_or(u16::MAX);
@@ -135,46 +140,26 @@ fn managed() -> Vec<Vec<u8>> {
     out
 }
 
-/// The strings under `key`, however deep, in a file of compat/vectors.
-fn vectors(file: &str, key: &str) -> Vec<String> {
-    fn collect(value: &serde_json::Value, key: &str, out: &mut Vec<String>) {
-        match value {
-            serde_json::Value::Object(fields) => {
-                for (name, value) in fields {
-                    match value.as_str() {
-                        Some(text) if name == key => out.push(text.to_owned()),
-                        _ => collect(value, key, out),
-                    }
-                }
-            }
-            serde_json::Value::Array(all) => all.iter().for_each(|value| collect(value, key, out)),
-            _ => {}
-        }
-    }
-    let text = std::fs::read(compat().join("vectors").join(file)).expect("vectors");
-    let mut out = Vec::new();
-    collect(&serde_json::from_slice(&text).expect("JSON"), key, &mut out);
-    out
-}
-
 fn regexes() -> Vec<Vec<u8>> {
     let written = [
         "^/f/old/(?<id>\\d+)/(.*)\n/f/old/12/x",
         "(a+)+$\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!",
         "(?=(a+))\\1b\naaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "[^\\W\\d_-]+|[[:alpha:]&&[^\\s]]*\nab 12-_\u{e9}",
+        "(?ix) \\p{L}{2,3}+ [a#\\D] # c\nab 12-_\u{e9}",
+        "(?<!a)(?>b|\\S)\\b\\k<x>?(?P<x>\\K\\G)\nab 12-_\u{e9}",
+        "(?<x>a\\g<x>?b)(?(1)c|[]\\w])$\naabbc",
     ];
-    let vectors = vectors("regexes.json", "pattern")
-        .into_iter()
-        .map(|p| p + "\nab 12-_\u{e9}");
-    vectors
-        .chain(written.map(str::to_owned))
-        .map(String::into_bytes)
-        .collect()
+    written.map(|seed| seed.as_bytes().to_vec()).into()
 }
 
 fn values() -> Vec<Vec<u8>> {
     let written: [&[&str]; crate::values::KINDS as usize] = [
-        &["#c\n0-1=-1\\:5\nopen.0 = 12:4\n", "a\\u00e9:b\\\n  c\r\n!d"],
+        &[
+            r#"{"version": 1, "shards": {"0": {"segments": {"1": {"state": "reading", "offset": 1024, "next_sequence": 4}},
+                "open": {"segment": 1, "offset": 1024, "sequence": 3, "request_ids": ["a"]}}}}"#,
+            "#c\njournal-0-1=-1\\:5\nopen.0=1\\:1024\\:4\nopen.0.0=a\\u00e9\n",
+        ],
         &["10ms", "5S", "3d", "8kb", "1024", "9223372036854775807"],
         &[
             "10.0.0.0/8",

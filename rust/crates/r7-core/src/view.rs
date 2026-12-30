@@ -1,6 +1,5 @@
-//! The routes as the management view shows them: Java's `ModelMapper.mapRouteConfig` and
-//! `mapJournal`, and `PipelineVisualizer`'s chain of filters around the upstream. Every value a
-//! setting could hold a secret in is masked, as Java masks it.
+//! The routes as the management view shows them, with the chain of filters around the upstream. Every
+//! value a setting could hold a secret in is masked.
 
 use r7_config::human_units::{format_duration, format_size};
 use r7_config::safe_headers::HeaderNameSet;
@@ -13,7 +12,7 @@ use crate::filters::Filter;
 use crate::predicates::Condition;
 use crate::routes::{JournalLevel, TargetStateOverride, UpstreamConfig};
 
-/// What a masked value shows: Java's `SensitiveConfig.MASK`.
+/// What a masked value shows.
 const MASK: &str = "******";
 
 /// The headers whose values the view shows unmasked, as the journal does.
@@ -47,7 +46,7 @@ impl Routes {
     }
 }
 
-/// Java's `ModelMapper.mapRouteConfig`, with no upstream health known yet.
+/// With no upstream health known yet.
 pub fn route_config(route: &BuiltRoute, order: usize, safe: &SafeHeaders<'_>) -> Value {
     let own = &route.filters[route.root_filters + route.group_filters..];
     let effective_match = match &route.group_match {
@@ -66,8 +65,8 @@ pub fn route_config(route: &BuiltRoute, order: usize, safe: &SafeHeaders<'_>) ->
     })
 }
 
-/// Java's `ModelMapper.mapJournal`: base levels and caps, then the rules in the order they are
-/// checked, each with the earlier rules that may override what it sets.
+/// Base levels and caps, then the rules in the order they are checked, each with the earlier rules
+/// that may override what it sets.
 pub fn journal(policy: &JournalPolicy) -> Value {
     let mut rules = Vec::new();
     for (i, rule) in policy.on_request.iter().enumerate() {
@@ -139,7 +138,6 @@ fn cap(bytes: Option<u64>) -> Value {
     bytes.map_or(Value::Null, |b| json!(format_size(b)))
 }
 
-/// Java's `ModelMapper.toUpstream`.
 fn upstream(upstream: &UpstreamConfig) -> Value {
     let timeouts = upstream.timeouts();
     let health_check = upstream.health_check.as_ref().map_or(Value::Null, |h| {
@@ -174,8 +172,8 @@ fn targets(upstream: &UpstreamConfig) -> Vec<String> {
         .collect()
 }
 
-/// Java's `SensitiveConfig.redactUrlCredentials`: the user info of every URL in `text`, not only
-/// the outer one's (`http://a/x/http://user:pw@b`), shown as the mask.
+/// The user info of every URL in `text`, not only the outer one's (`http://a/x/http://user:pw@b`),
+/// shown as the mask.
 pub fn redact_url_credentials(text: &str) -> String {
     static USER_INFO: std::sync::LazyLock<fancy_regex::Regex> = std::sync::LazyLock::new(|| {
         fancy_regex::Regex::new(r"([A-Za-z][A-Za-z0-9+.-]*://)[^/@\s\]\[]+@").expect("a valid pattern")
@@ -185,7 +183,6 @@ pub fn redact_url_credentials(text: &str) -> String {
         .into_owned()
 }
 
-/// Java's `ModelMapper.toMatchNode`.
 fn node(condition: &Condition) -> Value {
     json!({
         "name": condition.name(),
@@ -194,8 +191,7 @@ fn node(condition: &Condition) -> Value {
     })
 }
 
-/// Java's `PipelineVisualizer.buildNestedVisualization`: each filter of the chain wrapping the
-/// rest, the upstream innermost.
+/// Each filter of the chain wrapping the rest, the upstream innermost.
 fn filter_nodes(route: &BuiltRoute) -> Value {
     let summary = match &route.upstream {
         Some(upstream) if upstream.targets.as_ref().is_some_and(|t| !t.is_empty()) => targets(upstream).join(", "),
@@ -240,8 +236,7 @@ fn filter_nodes(route: &BuiltRoute) -> Value {
     current
 }
 
-/// The stages a filter takes part in, as its Java class implements them: client request,
-/// upstream request, client response, completed.
+/// The stages a filter takes part in: client request, upstream request, client response, completed.
 fn stages(name: &str) -> [bool; 4] {
     match name {
         "SimpleMetrics" => [true, false, true, true],
@@ -307,7 +302,7 @@ fn secrets(name: &str) -> &'static [Secret] {
     }
 }
 
-/// Java's `SensitiveConfig.mask`: the settings as written, each secret one masked.
+/// The settings as written, each secret one masked.
 fn masked_args(filter: &Filter, safe: &SafeHeaders<'_>) -> Value {
     let Node::Map(entries) = &*filter.args else {
         return match filter.extension {
@@ -339,7 +334,6 @@ fn masked_args(filter: &Filter, safe: &SafeHeaders<'_>) -> Value {
     )
 }
 
-/// A node as Jackson writes it.
 fn json_of(node: &Node) -> Value {
     match node {
         Node::Null => Value::Null,

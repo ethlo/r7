@@ -1,7 +1,5 @@
 //! One request through the gateway: the limits, the guards, routing, the filters and the relay to
-//! the upstream, in the order and with the answers of Java's `BlockingGateway`,
-//! `GatewayPipeline`, `BlockingServerExchange` and `UpstreamRelay`. hyper reads and writes the
-//! HTTP/1.1 on both sides.
+//! the upstream. hyper reads and writes the HTTP/1.1 on both sides.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -32,7 +30,7 @@ use crate::runtime::{Route, Runtime};
 use crate::sanitize::sanitize;
 use crate::server::Answer;
 use crate::stats::Served;
-use crate::upstream::{self, ConnectError, Forward, Target, Upstream, latin1};
+use crate::upstream::{self, ConnectError, Forward, Target, Upstream};
 use r7_config::paced::Paced;
 use r7_core::filters::configs::stays_on_template_origin;
 use r7_core::filters::template::{Component, Part};
@@ -41,7 +39,6 @@ use r7_core::predicates::UnroutedReason;
 const NOSNIFF: &str = "nosniff";
 const X_CONTENT_TYPE_OPTIONS: &str = "X-Content-Type-Options";
 
-/// `ErrorMessages`.
 const RESPONSE_UNRECORDED: &str = "Internal Server Error: the response cannot be recorded";
 const JOURNAL_UNAVAILABLE: &str = "Service Unavailable: the request cannot be recorded";
 /// The body was refused by the journal: r7's failure, not the upstream's.
@@ -57,13 +54,13 @@ const INVALID_REDIRECT: &[u8] = b"Redirect target could not be computed for this
 const REGEX_BUDGET_EXCEEDED: &str =
     "Internal Server Error: a configured regular expression could not be evaluated for this request";
 const AMBIGUOUS_PATH: &str = "Bad Request: ambiguous request path";
-const UNSUPPORTED_TRANSFER_ENCODING: &str = "Bad Request: Transfer-Encoding must be exactly 'chunked'";
+const UNSUPPORTED_TRANSFER_ENCODING: &str = "Transfer-Encoding must be exactly 'chunked'";
 
 pub mod extension;
 
 use extension::{ClientRequest, ClientResponse, Kept, UpstreamRequest};
 
-/// A filter's answer in place of the upstream's (`ShortCircuitGatewayResponse`).
+/// A filter's answer in place of the upstream's.
 struct ShortCircuit {
     status: u16,
     /// Set on the client response, in order, before the response filters run.
@@ -89,6 +86,7 @@ impl ShortCircuit {
 /// One request and its response.
 pub struct Exchange {
     method: http::Method,
+    version: http::Version,
     raw_path: String,
     decoded_path: String,
     /// The live query: the client's, then what filters make of it.
@@ -105,8 +103,7 @@ pub struct Exchange {
     body: Option<Incoming>,
     /// Whether the request frames a body: chunked, or a length above zero.
     has_body: bool,
-    /// The client's side of a switch, when r7's WebSocket upgrader takes the request
-    /// (`Http1Connection.handle`).
+    /// The client's side of a switch, when r7's WebSocket upgrader takes the request.
     upgrade: Option<(OnUpgrade, Option<crate::server::ConnectionSlot>)>,
     peer: SocketAddr,
     /// The peer's address as `X-Forwarded-For` names it
@@ -179,56 +176,19 @@ pub struct Exchange {
     correlation_id: Option<String>,
 }
 
-/// Java's `String.length()` of text read as ISO-8859-1 or US-ASCII: one unit per character.
-fn units(s: &str) -> u64 {
-    if s.is_ascii() {
-        s.len() as u64
-    } else {
-        s.chars().count() as u64
-    }
+/// The digits of a header value such as `Content-Length`, without a sign.
+pub(crate) fn whole_number(value: &str) -> Option<u64> {
+    let digits = value.trim_ascii();
+    digits
+        .bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| digits.parse().ok())
+        .flatten()
 }
 
-/// Bytes as Java's US-ASCII decoder reads a request line: anything above 0x7f becomes U+FFFD.
-fn ascii(bytes: &[u8]) -> String {
-    if let Ok(text) = std::str::from_utf8(bytes)
-        && text.is_ascii()
-    {
-        return text.to_owned();
-    }
-    bytes
-        .iter()
-        .map(|&b| if b < 0x80 { b as char } else { '\u{FFFD}' })
-        .collect()
-}
-
-/// Text as the journal's start lines hold it: the low byte of each UTF-16 unit.
-fn text_bytes(text: &str) -> Vec<u8> {
-    if text.is_ascii() {
-        return text.as_bytes().to_vec();
-    }
-    text.encode_utf16().map(|unit| unit as u8).collect()
-}
-
-/// A journaled line, its pieces joined as `text_bytes` writes text: made in one allocation.
-fn line_bytes(parts: &[&str]) -> Vec<u8> {
-    if !parts.iter().all(|part| part.is_ascii()) {
-        return text_bytes(&parts.concat());
-    }
-    let mut line = Vec::with_capacity(parts.iter().map(|part| part.len()).sum());
-    for part in parts {
-        line.extend_from_slice(part.as_bytes());
-    }
-    line
-}
-
-/// `Long.parseLong(value.trim())`.
-fn java_parse_long(value: &str) -> Option<i64> {
-    let t = value.trim_matches(|c: char| c <= ' ');
-    let digits = t.strip_prefix(['+', '-']).unwrap_or(t);
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    t.parse().ok()
+/// An authority with what comes before its `@` masked, or `None` when there is none.
+fn without_user_info(authority: &str) -> Option<String> {
+    authority.rfind('@').map(|at| format!("******{}", &authority[at..]))
 }
 
 impl Exchange {
@@ -236,23 +196,27 @@ impl Exchange {
         mut request: Request<Incoming>,
         peer: remote::Peer,
         slot: Option<crate::server::ConnectionSlot>,
+        malformed: bool,
     ) -> Self {
         let method = request.method().clone();
+        let version = request.version();
         // Taken whole: its names and values move into the exchange's list, none copied
         let fields = std::mem::take(request.headers_mut());
         let uri = request.uri();
         // CONNECT names an authority and nothing else (RFC 9112 §3.2.3): that is its target
-        let connect = request.method() == http::Method::CONNECT;
-        let authority = uri.authority().map(|a| latin1(a.as_str().as_bytes()));
+        // A malformed one of another method is journaled as it was asked
+        let authority_form = uri.scheme().is_none();
+        let authority = uri.authority().map(|a| a.as_str().to_owned());
         let raw_path = match &authority {
-            Some(authority) if connect => authority.clone(),
-            _ => ascii(uri.path().as_bytes()),
+            // A user and a password in it are not for the journal
+            Some(authority) if authority_form => without_user_info(authority).unwrap_or_else(|| authority.clone()),
+            _ => uri.path().to_owned(),
         };
-        let raw_query = uri.query().map(|q| ascii(q.as_bytes())).unwrap_or_default();
+        let raw_query = uri.query().unwrap_or_default().to_owned();
         let decoded_path = paths::decode(&raw_path);
-        let mut size = units(method.as_str()) + 1 + absolute_form_prefix(uri) + units(&raw_path) + 1 + 8 + 2;
+        let mut size = method.as_str().len() as u64 + 1 + before_path(uri) + uri.path().len() as u64 + 1 + 8 + 2;
         if !raw_query.is_empty() {
-            size += 1 + units(&raw_query);
+            size += 1 + raw_query.len() as u64;
         }
         // Room for a Host an absolute-form target adds
         let mut headers = Headers::with_capacity(fields.len() + 1);
@@ -267,23 +231,38 @@ impl Exchange {
             let Some(name) = (if more { current.clone() } else { current.take() }) else {
                 continue;
             };
-            // One character per byte, as Java reads it
             size += name.as_str().len() as u64 + 2 + value.len() as u64 + 2;
             headers.add_wire(name, value);
         }
         let header_count = headers.len();
-        // The authority of an absolute-form target is the request's host
+        // Such a Host is refused, and its value is one the journal keeps
+        if malformed && headers.all("Host").any(|host| host.contains('@')) {
+            let hosts: Vec<String> = headers
+                .all("Host")
+                .map(|host| without_user_info(host).unwrap_or_else(|| host.to_owned()))
+                .collect();
+            headers.remove("Host");
+            for host in hosts {
+                headers.add("Host", host);
+            }
+        }
+        // The authority of an absolute-form target is the request's host. Of a malformed request it
+        // may be no host at all, or name a user and a password
         if let Some(authority) = authority
-            && !connect
+            && !authority_form
+            && !malformed
         {
             headers.set("Host", authority);
         }
         let chunked = headers.contains("Transfer-Encoding");
-        let length = headers.first("Content-Length").and_then(java_parse_long).unwrap_or(0);
-        let takes_upgrade = crate::sanitize::asks_for_web_socket(&headers);
+        let length = headers.first("Content-Length").and_then(whole_number).unwrap_or(0);
+        // An HTTP/1.0 request's Upgrade is ignored (RFC 9110 §7.8)
+        let old = version == http::Version::HTTP_10;
+        let takes_upgrade = !old && crate::sanitize::asks_for_web_socket(&headers);
         let upgrade = takes_upgrade.then(|| (hyper::upgrade::on(&mut request), slot));
         Self {
             method,
+            version,
             raw_path,
             decoded_path,
             client_query: Query::parse(&raw_query),
@@ -305,7 +284,7 @@ impl Exchange {
             status: 200,
             response: Headers::new(),
             head_sent: None,
-            close_after: false,
+            close_after: old || malformed,
             body_limit: u64::MAX,
             identity: None,
             jwt_claims: None,
@@ -339,9 +318,8 @@ impl Exchange {
         }
     }
 
-    /// `BlockingServerExchange.commit`: the response filters run once, in reverse, then the
-    /// journal's response rules. False when the exchange is to be journaled and cannot be: the
-    /// client must not get this response.
+    /// The response filters run once, in reverse, then the journal's response rules. False when the
+    /// exchange is to be journaled and cannot be: the client must not get this response.
     fn commit(&mut self) -> bool {
         let Some(route) = self.response_route.clone() else {
             return true;
@@ -411,12 +389,15 @@ impl Exchange {
     fn finished(&mut self) -> Option<Arc<Finished>> {
         let recording = self.recording.take()?;
         let unsent = (self.proxy_started.is_some() && recording.sent.is_none()).then(|| {
-            let line = line_bytes(&[self.method.as_str(), " ", &self.forward_target(""), " HTTP/1.1"]);
+            let line = [self.method.as_str(), " ", &self.forward_target(""), " HTTP/1.1"]
+                .concat()
+                .into_bytes();
             (line, self.headers.clone())
         });
         let facts = Facts {
             identity: self.identity.take(),
             unsent,
+            protocol: self.protocol(),
             status: self.status,
             response: self.response.clone(),
             started: self.started,
@@ -499,6 +480,8 @@ impl Exchange {
         {
             response.extensions_mut().insert(reason);
         }
+        // Left at HTTP/1.1, hyper would tell an HTTP/1.0 client that asks for it that it keeps the connection
+        *response.version_mut() = self.version;
         let headers = response.headers_mut();
         if self.close_after {
             headers.append(http::header::CONNECTION, http::HeaderValue::from_static("close"));
@@ -510,9 +493,9 @@ impl Exchange {
         response
     }
 
-    /// `GatewayPipeline.replaceUnrecordedResponse`: r7's own 500 where a response stood that cannot
-    /// be journaled. Nothing of that response goes out, but an upstream's is still read to its end,
-    /// so that a circuit breaker judges the upstream by what the upstream did.
+    /// r7's own 500 where a response stood that cannot be journaled. Nothing of that response goes out,
+    /// but an upstream's is still read to its end, so that a circuit breaker judges the upstream by what
+    /// the upstream did.
     fn replace_unrecorded(&mut self, body: RtBody) -> RtBody {
         self.recording = None;
         let head = self.method.as_str().eq_ignore_ascii_case("HEAD");
@@ -602,15 +585,15 @@ impl Exchange {
         self.response.set(X_CONTENT_TYPE_OPTIONS, NOSNIFF);
     }
 
-    /// `sendOwnResponse`.
+    /// r7's own answer, past the filters.
     fn send_own(&mut self, status: u16, body: &str) -> Response<RtBody> {
         self.status = status;
         self.set_text_plain();
         self.finish(body::full(body.as_bytes().to_vec()))
     }
 
-    /// `GatewayPipeline.answerFault`: r7's own 500 after an unexpected failure, completed like any
-    /// other answer. No response filter runs, which could make it look like a success.
+    /// r7's own 500 after an unexpected failure, completed like any other answer. No response filter runs,
+    /// which could make it look like a success.
     fn fault(&mut self, route: &Arc<Route>) -> Response<RtBody> {
         self.faulted = true;
         self.response_route = Some(route.clone());
@@ -646,10 +629,13 @@ impl Exchange {
         }
     }
 
-    /// `refuse`: the connection closes after the answer.
-    fn refuse(&mut self, status: u16, message: &str) -> Response<RtBody> {
-        self.close_after = true;
-        self.send_own(status, message)
+    /// The version the client speaks, and is answered in.
+    fn protocol(&self) -> &'static str {
+        if self.version == http::Version::HTTP_10 {
+            "HTTP/1.0"
+        } else {
+            "HTTP/1.1"
+        }
     }
 
     fn view(&self) -> RequestView<'_> {
@@ -673,9 +659,9 @@ impl Exchange {
         }
     }
 
-    /// `GatewayPipeline.open`: what a request needs before its filters run: its id, the
-    /// client's headers as filters and the journal see them, the live ones sanitised, and its
-    /// journal opened. The answer when it must be journaled and cannot be.
+    /// What a request needs before its filters run: its id, the client's headers as filters and the
+    /// journal see them, the live ones sanitised, and its journal opened. The answer when it must be
+    /// journaled and cannot be.
     async fn open(
         &mut self,
         rt: &Runtime,
@@ -685,18 +671,24 @@ impl Exchange {
         self.request_id = crate::ids::generate();
         self.client_headers = self.headers.clone();
         let trusted = self.remote.as_ref().is_some_and(|r| r.trusted_peer);
+        if self.version == http::Version::HTTP_10 {
+            self.headers.remove("Upgrade");
+        }
         sanitize(&mut self.headers, trusted);
         let (policy, journaling) = (route.journal.as_ref()?, rt.shared.journaling.as_ref()?);
         let query = self.client_query.to_query_string();
         let separator = if query.is_empty() { "" } else { "?" };
-        let line = line_bytes(&[
+        let line = [
             self.method.as_str(),
             " ",
             &self.raw_path,
             separator,
             &query,
-            " HTTP/1.1",
-        ]);
+            " ",
+            self.protocol(),
+        ]
+        .concat()
+        .into_bytes();
         let mut recording = Recording::new(
             journaling,
             policy,
@@ -748,60 +740,51 @@ impl Exchange {
     }
 }
 
-/// The `scheme://authority` an absolute-form request target carries before its path, in bytes:
-/// part of the request line the limits count.
-fn absolute_form_prefix(uri: &http::Uri) -> u64 {
+/// The bytes a request target has before its path, which the limits count: `scheme://authority`, or
+/// an authority that is all there is.
+fn before_path(uri: &http::Uri) -> u64 {
     match (uri.scheme_str(), uri.authority()) {
         (Some(scheme), Some(authority)) => (scheme.len() + 3 + authority.as_str().len()) as u64,
+        (None, Some(authority)) => authority.as_str().len() as u64,
         _ => 0,
     }
 }
 
-/// What the Java gateway's HTTP layer (Helidon's `Http1Connection`) refuses before r7 sees the
-/// request, where hyper reads it: the status, or `None` to go on.
-fn refused_by_http_layer(request: &Request<Incoming>, max_head_bytes: u64) -> Option<u16> {
-    if request.version() != http::Version::HTTP_11 {
-        return Some(505);
-    }
+/// Why a request is answered without being routed, and with what.
+struct Refused {
+    status: u16,
+    body: &'static str,
+    reason: UnroutedReason,
+}
+
+/// What hyper reads as a request and r7 does not take for one, or `None` to go on. The connection
+/// closes after it: where the next request starts is not to be trusted.
+fn malformed(request: &Request<Incoming>, max_head_bytes: u64) -> Option<Refused> {
+    let refused = |status, body, reason| Some(Refused { status, body, reason });
+    let bad = |body| refused(400, body, UnroutedReason::MalformedRequest);
     let uri = request.uri();
     let target = uri.path_and_query().map_or(uri.path(), |p| p.as_str());
-    let line = request.method().as_str().len() as u64 + 1 + absolute_form_prefix(uri) + target.len() as u64 + 9;
+    let line = request.method().as_str().len() as u64 + 1 + before_path(uri) + target.len() as u64 + 9;
     if line > max_head_bytes {
-        return Some(414);
+        return refused(414, "URI Too Long", UnroutedReason::TooLarge);
     }
     if !target_form_ok(request.method(), uri) {
-        return Some(400);
+        return bad("Bad Request: Malformed request target");
     }
     let headers = request.headers();
-    let count = |name: http::header::HeaderName| headers.get_all(name).iter().count();
-    // Also beside an absolute-form target, which names the host itself (RFC 9112 §3.2)
+    // Also beside an absolute-form target, which names the host itself (RFC 9112 §3.2), and of
+    // HTTP/1.0, which does not ask for one: routes are found by it
     let mut hosts = headers.get_all(http::header::HOST).iter();
     if !hosts.next().is_some_and(|host| host_ok(host.as_bytes())) || hosts.next().is_some() {
-        return Some(400);
+        return bad("Bad Request: Exactly one valid Host is required");
     }
-    let lengths = count(http::header::CONTENT_LENGTH);
+    let lengths = headers.get_all(http::header::CONTENT_LENGTH).iter().count();
     let chunked = headers.contains_key(http::header::TRANSFER_ENCODING);
     if lengths > 1 || (lengths == 1 && chunked) {
-        return Some(400);
+        return bad("Bad Request: Ambiguous body length");
     }
-    if chunked {
-        let codings: Vec<String> = headers
-            .get_all(http::header::TRANSFER_ENCODING)
-            .iter()
-            .flat_map(|v| {
-                latin1(v.as_bytes())
-                    .split(',')
-                    .map(|c| c.trim().to_ascii_lowercase())
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        let last_chunked = codings.last().is_some_and(|c| c == "chunked");
-        if codings.len() > 1 && last_chunked && codings.iter().filter(|c| *c == "chunked").count() == 1 {
-            return Some(501);
-        }
-    }
-    if !escapes_ok(uri.path()) || !uri.query().is_none_or(valid_query) {
-        return Some(400);
+    if !target_ok(uri.path()) || !uri.query().is_none_or(target_ok) {
+        return bad("Bad Request: Malformed request target");
     }
     None
 }
@@ -866,28 +849,12 @@ fn escapes_ok(text: &str) -> bool {
     true
 }
 
-/// A query as Helidon's `UriValidator.validateQuery` accepts it (RFC 3986 `query`).
-fn valid_query(query: &str) -> bool {
-    escapes_ok(query)
-        && query
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-._~!$&'()*+,;=:@/?%".contains(c))
+/// A path or a query of ASCII whose escapes are whole. What it may hold unescaped is left to hyper, which
+/// takes `[ ] { } | ^ \` and the backtick: browsers send them.
+fn target_ok(part: &str) -> bool {
+    part.is_ascii() && escapes_ok(part)
 }
 
-/// The HTTP layer's refusal: the status, and the connection closes.
-fn refusal(status: u16) -> Response<RtBody> {
-    let mut response = Response::new(body::empty());
-    *response.status_mut() = http::StatusCode::from_u16(status).unwrap_or(http::StatusCode::BAD_REQUEST);
-    if let Ok(reason) = hyper::ext::ReasonPhrase::try_from(crate::status::reason(status).into_owned()) {
-        response.extensions_mut().insert(reason);
-    }
-    response
-        .headers_mut()
-        .insert(http::header::CONNECTION, http::HeaderValue::from_static("close"));
-    response
-}
-
-/// `BlockingGateway.handle`.
 /// `slot` is the connection's place, for a request that may switch to a WebSocket tunnel: the
 /// tunnel keeps it once hyper lets go of the connection.
 pub async fn handle(
@@ -896,20 +863,26 @@ pub async fn handle(
     peer: remote::Peer,
     slot: Option<crate::server::ConnectionSlot>,
 ) -> Answer {
-    if let Some(status) = refused_by_http_layer(&request, rt.settings.max_head_bytes) {
-        return (refusal(status), None);
-    }
-    let mut ex = Exchange::new(request, peer, slot);
+    let malformed = malformed(&request, rt.settings.max_head_bytes);
+    let mut ex = Exchange::new(request, peer, slot, malformed.is_some());
     ex.served = Some(Served::new(&rt.shared.listener, ex.started, ex.header_bytes));
     ex.idle_timeout = rt.settings.idle_timeout;
-    let response = match within_limits(rt, &mut ex) {
-        Some(refused) => refused,
-        None => match unless_it_panics(pipeline(rt, &mut ex)).await {
-            Some(response) => response,
-            None => ex.failed(),
-        },
+    let refused = malformed.or_else(|| over_limits(rt, &mut ex));
+    let response = match unless_it_panics(answer(rt, &mut ex, refused)).await {
+        Some(response) => response,
+        None => ex.failed(),
     };
     (response, ex.served())
+}
+
+async fn answer(rt: &Runtime, ex: &mut Exchange, refused: Option<Refused>) -> Response<RtBody> {
+    match refused {
+        Some(Refused { status, body, reason }) => {
+            ex.close_after = true;
+            refuse_unrouted(rt, ex, status, body, reason).await
+        }
+        None => pipeline(rt, ex).await,
+    }
 }
 
 /// What `future` ends with; `None` once it panics, which the panic's own message reports.
@@ -926,32 +899,43 @@ async fn unless_it_panics<F: Future>(future: F) -> Option<F::Output> {
     .await
 }
 
-fn within_limits(rt: &Runtime, ex: &mut Exchange) -> Option<Response<RtBody>> {
+fn over_limits(rt: &Runtime, ex: &mut Exchange) -> Option<Refused> {
     let settings = &rt.settings;
+    let refused = |status, body| {
+        let reason = UnroutedReason::TooLarge;
+        Some(Refused { status, body, reason })
+    };
     if ex.header_bytes > settings.max_head_bytes || ex.header_count > settings.max_header_count {
-        return Some(ex.refuse(431, "Request Header Fields Too Large"));
+        return refused(431, "Request Header Fields Too Large");
     }
-    if let Some(length) = ex.headers.first("Content-Length").and_then(java_parse_long)
-        && length > 0
-        && length as u64 > settings.max_entity
+    if let Some(length) = ex.headers.first("Content-Length").and_then(whole_number)
+        && length > settings.max_entity
     {
-        return Some(ex.refuse(413, "Request Entity Too Large"));
+        return refused(413, "Content Too Large");
     }
     ex.body_limit = ex.body_limit.min(settings.max_entity);
     None
 }
 
-fn transfer_encoding_acceptable(headers: &Headers) -> bool {
-    let mut values = headers.all("Transfer-Encoding");
-    match values.next() {
-        None => true,
-        Some(first) => values.next().is_none() && first.trim().eq_ignore_ascii_case("chunked"),
+/// The status that refuses a Transfer-Encoding other than one `chunked`: 501 for further codings
+/// under it, which r7 does not know (RFC 9112 §6.1), 400 for what frames no body.
+fn refused_transfer_encoding(headers: &Headers) -> Option<u16> {
+    let codings: Vec<&str> = headers
+        .all("Transfer-Encoding")
+        .flat_map(|value| value.split(',').map(str::trim))
+        .collect();
+    let chunked = |coding: &&str| coding.eq_ignore_ascii_case("chunked");
+    match codings.split_last() {
+        None => None,
+        Some((last, [])) if chunked(last) => None,
+        Some((last, rest)) if chunked(last) && !rest.iter().any(chunked) => Some(501),
+        Some(_) => Some(400),
     }
 }
 
 /// An exchange that is cut off without an answer, its client gone or the gateway stopping: what
-/// was asked is on record all the same, with the status Java's interrupted relay would have
-/// answered, and the filters that wait for its end are told.
+/// was asked is on record all the same, with the status it would have been answered, and the filters
+/// that wait for its end are told.
 impl Drop for Exchange {
     fn drop(&mut self) {
         self.record_request();
@@ -1000,14 +984,13 @@ fn client_address(rt: &Runtime, ex: &Exchange) -> RemoteInfo {
     remote
 }
 
-/// `GatewayPipeline.handle`.
 async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
-    if !transfer_encoding_acceptable(&ex.headers) {
+    if let Some(status) = refused_transfer_encoding(&ex.headers) {
         ex.close_after = true;
         return refuse_unrouted(
             rt,
             ex,
-            400,
+            status,
             UNSUPPORTED_TRANSFER_ENCODING,
             UnroutedReason::TransferEncoding,
         )
@@ -1059,7 +1042,7 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
                 if let Some(recording) = &mut ex.recording {
                     recording.attributes.set(FALLBACK_KEY, fallback.id.as_str());
                 }
-                // Told to the started filters that judge upstream health (`onFallback`)
+                // Told to the started filters that judge upstream health
                 for filter in fallback.client_request.iter().take(fallback.started_client_request) {
                     if matches!(filter.as_ref(), RtFilter::CircuitBreaker(_)) {
                         ex.mark(filter).fell_back = true;
@@ -1072,8 +1055,8 @@ async fn pipeline(rt: &Runtime, ex: &mut Exchange) -> Response<RtBody> {
     }
 }
 
-/// `GatewayPipeline.refuseBeforeRouting`: with an `unrouted` section, answered and journaled
-/// as a route's refusal is; otherwise answered directly, leaving no entry.
+/// With an `unrouted` section, answered and journaled as a route's refusal is; otherwise answered
+/// directly, leaving no entry.
 async fn refuse_unrouted(
     rt: &Runtime,
     ex: &mut Exchange,
@@ -1104,10 +1087,10 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> Opti
             RtFilter::RequestSizeLimit { max } => {
                 ex.body_limit = ex.body_limit.min(*max);
                 if let Some(value) = ex.client_headers.first("Content-Length") {
-                    match java_parse_long(value) {
-                        Some(length) if length >= 0 => {
-                            if length as u64 > *max {
-                                ex.short = Some(ShortCircuit::text(413, b"Payload Too Large"));
+                    match whole_number(value) {
+                        Some(length) => {
+                            if length > *max {
+                                ex.short = Some(ShortCircuit::text(413, b"Content Too Large"));
                             }
                         }
                         _ => {
@@ -1254,12 +1237,12 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> Opti
                 let limit = ex.body_limit;
                 let answer = extension.on_client_request(&mut ClientRequest(ex)).await.err();
                 if ex.body_limit < limit
-                    && let Some(length) = ex.client_headers.first("Content-Length").and_then(java_parse_long)
-                    && u64::try_from(length).is_ok_and(|length| length > ex.body_limit)
+                    && let Some(length) = ex.client_headers.first("Content-Length").and_then(whole_number)
+                    && length > ex.body_limit
                 {
                     // Known to be too long: refused before anything answers without reading it, this
                     // filter included
-                    ex.short = Some(ShortCircuit::text(413, b"Payload Too Large"));
+                    ex.short = Some(ShortCircuit::text(413, b"Content Too Large"));
                 } else if let Some(answer) = answer {
                     answer.give(ex);
                 }
@@ -1318,7 +1301,7 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> Opti
     None
 }
 
-/// `GatewayPipeline.shortCircuit`: `filter` is the one that answered, none when r7 did.
+/// `filter` is the one that answered, none when r7 did.
 fn short_circuit(ex: &mut Exchange, route: &Arc<Route>, filter: Option<&'static str>) -> Response<RtBody> {
     if let Some(recording) = &mut ex.recording {
         recording.short_circuit = filter;
@@ -1335,7 +1318,7 @@ fn short_circuit(ex: &mut Exchange, route: &Arc<Route>, filter: Option<&'static 
     ex.finish(body::full(content))
 }
 
-/// `refuseRegexBudget`: a deliberate refusal, answered as a short-circuit.
+/// A deliberate refusal, answered as a short-circuit.
 fn refuse_regex_budget(ex: &mut Exchange) {
     say_over_budget(format_args!("Request {} refused", ex.request_id));
     ex.short = Some(ShortCircuit::text(500, REGEX_BUDGET_EXCEEDED.as_bytes()));
@@ -1361,7 +1344,7 @@ fn required(ex: &Exchange, name: &str, check: &Required) -> Result<bool, OverBud
     })
 }
 
-/// `CorsFactory.GF.onClientRequest`: a preflight is answered here.
+/// A preflight is answered here.
 fn cors_preflight(ex: &mut Exchange, cors: &filters::Cors) {
     if ex.method.as_str() != "OPTIONS" {
         return;
@@ -1394,7 +1377,6 @@ fn cors_preflight(ex: &mut Exchange, cors: &filters::Cors) {
     });
 }
 
-/// `CorsFactory.GF.onClientResponse`.
 fn cors_response(client: &Headers, response: &mut Headers, cors: &filters::Cors) {
     if !cors.any_origin && !response.all("Vary").any(names_origin_or_any) {
         response.add("Vary", "Origin");
@@ -1416,7 +1398,7 @@ fn cors_response(client: &Headers, response: &mut Headers, cors: &filters::Cors)
     }
 }
 
-/// `CorsFactory.namesOriginOrAny`: a `Vary` line that lists `*` or `Origin`.
+/// A `Vary` line that lists `*` or `Origin`.
 fn names_origin_or_any(line: &str) -> bool {
     line.split(',')
         .map(|token| token.trim_matches([' ', '\t']))
@@ -1429,7 +1411,7 @@ enum Rewrite {
     MissingValue,
 }
 
-/// `RewritePathFactory.GF.onUpstreamRequest`: the decoded path to send, after the query it sets.
+/// The decoded path to send, after the query it sets.
 fn rewrite_path(
     ex: &mut Exchange,
     regexp: &filters::Search,
@@ -1469,8 +1451,8 @@ fn rewrite_path(
     Ok(Rewrite::Path(out))
 }
 
-/// `RewritePathFactory.GF.rewriteWithQuery`: the template's query replaces the parameters it
-/// names; what follows the match goes into its last value.
+/// The template's query replaces the parameters it names; what follows the match goes into its last
+/// value.
 fn rewrite_with_query(ex: &mut Exchange, found: &filters::Found<'_>, parts: &[Part], path: &str) -> Rewrite {
     let whole = found.get(0).map_or(0..0, |m| m.range());
     let mut new_path = path[..whole.start].to_owned();
@@ -1564,7 +1546,6 @@ impl QueryBuilder {
     }
 }
 
-/// `TemplateRedirectFactory.GF.onClientRequest`.
 fn template_redirect(
     ex: &mut Exchange,
     source: Option<&filters::Search>,
@@ -1623,7 +1604,7 @@ fn template_redirect(
         encoded.push_str(&encode(last, &path[whole.end..]));
     }
     let decoded = raw.trim_matches([' ', '\t', '\n', '\u{c}', '\r']);
-    let safe = encoded.chars().all(|c| c as u32 <= 0xFF && c >= ' ' && c != '\u{7f}');
+    let safe = !encoded.contains(|c: char| c.is_ascii_control());
     if !stays_on_template_origin(target, decoded) || !safe || !stays_on_template_origin(target, &encoded) {
         ex.short = Some(ShortCircuit::text(400, INVALID_REDIRECT));
         return Ok(());
@@ -1772,8 +1753,8 @@ fn refuse_rewritten_path(ex: &mut Exchange, route: &Arc<Route>) -> Response<RtBo
     short_circuit(ex, route, None)
 }
 
-/// `StaticContent` short-circuits with 200, and the server answers from the files
-/// (`serveStatic`): its own status and headers are what the response filters then see.
+/// `StaticContent` short-circuits with 200, and the server answers from the files: its own status and
+/// headers are what the response filters then see.
 async fn serve_static(
     ex: &mut Exchange,
     route: &Arc<Route>,
@@ -1829,7 +1810,6 @@ async fn serve_static(
 
 type Failed = (u16, &'static str);
 
-/// `UpstreamRelay.relay`.
 async fn relay(ex: &mut Exchange, upstream: &Upstream) -> Result<Response<RtBody>, Failed> {
     ex.proxy_started = Some(Instant::now());
     let Some(mut target) = upstream.pick() else {
@@ -1882,7 +1862,7 @@ enum Attempt {
 /// What the client hears when the exchange failed: the client's own body first.
 fn failure(outcome: &ClientOutcome, deadline: Instant) -> Failed {
     match outcome.get() {
-        ClientFailure::TooLarge => (413, "Request body too large"),
+        ClientFailure::TooLarge => (413, "Content Too Large"),
         ClientFailure::Bad => (400, "Bad request"),
         ClientFailure::Unrecorded => (500, NOT_RECORDED),
         ClientFailure::None if Instant::now() >= deadline => (504, "Upstream timed out"),
@@ -1937,13 +1917,15 @@ async fn exchange_with(
         return Attempt::Failed((400, "Bad request"));
     };
     if let Some(recording) = &mut ex.recording {
-        let line = line_bytes(&[
+        let line = [
             ex.method.as_str(),
             " ",
             &target.address.base_path,
             &forward_target,
             " HTTP/1.1",
-        ]);
+        ]
+        .concat()
+        .into_bytes();
         recording.sent = Some((line, headers.clone()));
     }
     let permit = match target.acquire_slot(deadline).await {
@@ -2096,7 +2078,7 @@ async fn exchange_with(
     let mut response = ex.finish(upstream_body.boxed());
     if ex.method.as_str().eq_ignore_ascii_case("HEAD") || matches!(ex.status, 100..=199 | 204 | 304) {
         // A response filter made it bodiless: the client gets no body, but the upstream's is read
-        // to its end before the answer goes, as Java does, so the exchange is judged on it (and
+        // to its end before the answer goes, so the exchange is judged on it (and
         // the connection can be used again) before the client's next request
         let suppressed = std::mem::replace(response.body_mut(), body::empty());
         crate::completion::drain(suppressed).await;
@@ -2105,8 +2087,8 @@ async fn exchange_with(
 }
 
 /// The wait for the response head: until `deadline` (`max_request_time`), and no longer than
-/// `read_timeout` once the request has gone out whole, as Java's read of the head is bounded.
-/// While the client's body is still being sent upstream, the read timeout does not run.
+/// `read_timeout` once the request has gone out whole. While the client's body is still being sent
+/// upstream, the read timeout does not run.
 async fn await_head<F: std::future::Future>(
     exchange: F,
     outcome: &ClientOutcome,
@@ -2134,8 +2116,7 @@ async fn await_head<F: std::future::Future>(
     }
 }
 
-/// `UpstreamRelay.switchProtocols`: the 101 relayed, then bytes copied both ways until either
-/// side ends.
+/// The 101 relayed, then bytes copied both ways until either side ends.
 fn switch_protocols(
     ex: &mut Exchange,
     mut response: Response<Incoming>,
@@ -2196,21 +2177,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_line_is_its_pieces_as_journal_text() {
-        assert_eq!(
-            line_bytes(&["GET", " ", "/a", "?", "q=1", " HTTP/1.1"]),
-            b"GET /a?q=1 HTTP/1.1"
-        );
-        assert_eq!(line_bytes(&[]), b"");
-        // Not ASCII: one byte per UTF-16 unit, as text_bytes writes it
-        assert_eq!(
-            line_bytes(&["GET /caf\u{e9}", " HTTP/1.1"]),
-            text_bytes("GET /caf\u{e9} HTTP/1.1")
-        );
-    }
-
-    #[test]
-    fn paths_encode_as_java_encodes_them() {
+    fn paths_are_encoded_for_the_upstream() {
         assert_eq!(encode_path("/users?admin=true#frag"), "/users%3Fadmin=true%23frag");
         assert_eq!(encode_path("/100%.txt"), "/100%25.txt");
         assert_eq!(encode_path("/a\"<>\\^`{|}"), "/a%22%3C%3E%5C%5E%60%7B%7C%7D");
@@ -2270,10 +2237,11 @@ mod tests {
     }
 
     #[test]
-    fn longs_parse_as_java_parses_them() {
-        assert_eq!(java_parse_long(" +5 "), Some(5));
-        assert_eq!(java_parse_long("-1"), Some(-1));
-        assert_eq!(java_parse_long("5, 5"), None);
-        assert_eq!(java_parse_long("99999999999999999999"), None);
+    fn whole_numbers_are_digits_alone() {
+        assert_eq!(whole_number(" 5 "), Some(5));
+        assert_eq!(whole_number("18446744073709551615"), Some(u64::MAX));
+        for no in ["", "+5", "-1", "5, 5", "18446744073709551616"] {
+            assert_eq!(whole_number(no), None, "{no}");
+        }
     }
 }

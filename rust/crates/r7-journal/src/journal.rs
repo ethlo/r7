@@ -62,7 +62,7 @@ impl Journal {
         Ok(Journal { shards })
     }
 
-    /// The shard every entry of this exchange goes to, as the Java gateway picks it.
+    /// The shard every entry of this exchange goes to.
     pub fn shard(&self, request_id: &str) -> &Shard {
         &self.shards[events::shard_of(request_id, self.shards.len())]
     }

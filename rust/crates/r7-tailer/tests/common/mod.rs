@@ -116,6 +116,9 @@ pub struct Told {
     /// Ids whose exchange is refused, and which callbacks refuse everything.
     pub refuse: Vec<String>,
     pub refuse_mismatches: bool,
+    /// How many exchanges were taken when they were last put on disk, and whether that fails.
+    pub synced: usize,
+    pub refuse_sync: bool,
 }
 
 impl Told {
@@ -169,6 +172,15 @@ impl ExchangeListener for Collector {
     fn orphaned_body(&mut self, request_id: &str, kind: BodyKind) -> Result<(), Refusal> {
         let event = json!({"event": "orphaned_body", "request_id": request_id, "kind": kind.name()});
         self.0.borrow_mut().incomplete.push(event);
+        Ok(())
+    }
+
+    fn sync(&mut self) -> std::io::Result<()> {
+        let mut told = self.0.borrow_mut();
+        if told.refuse_sync {
+            return Err(std::io::ErrorKind::StorageFull.into());
+        }
+        told.synced = told.exchanges.len();
         Ok(())
     }
 

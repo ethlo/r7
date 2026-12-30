@@ -23,7 +23,7 @@ pub struct ConfigProblem {
 }
 
 impl ConfigProblem {
-    /// A blank path is the file as a whole, as in Java's `ConfigProblem.of`.
+    /// A blank path is the file as a whole.
     pub fn new(path: Option<String>, message: impl Into<String>) -> Self {
         ConfigProblem {
             path: path.filter(|p| !p.trim().is_empty()),
@@ -93,7 +93,7 @@ impl ConfigError {
     /// a line counting them when the file is known.
     pub fn lines(&self) -> Vec<String> {
         let mut located: Vec<&ConfigProblem> = self.problems.iter().collect();
-        // Stable, as Java's sort is: problems at the same place keep the order they were found in
+        // Stable: problems at the same place keep the order they were found in
         located.sort_by_key(|p| p.position.map_or((0, 0), |pos| (pos.line, pos.column)));
         let file = self.file.as_ref().map(|f| f.display().to_string());
         let mut lines: Vec<String> = located.into_iter().map(|p| format_line(file.as_deref(), p)).collect();
@@ -141,20 +141,13 @@ fn format_line(file: Option<&str>, problem: &ConfigProblem) -> String {
 /// "R7_SERVER_CONFIG").
 pub fn sentence(message: &str) -> String {
     let chars: Vec<char> = message.chars().collect();
-    let end = chars
-        .iter()
-        .take_while(|c| java_letter_or_digit(**c) || **c == '_')
-        .count();
+    let end = chars.iter().take_while(|c| c.is_alphanumeric() || **c == '_').count();
     if end == 0 || !chars[0].is_uppercase() || !chars[1..end].iter().all(|c| c.is_lowercase()) {
         return message.to_owned();
     }
     let mut out: String = chars[0].to_lowercase().collect();
     out.extend(&chars[1..]);
     out
-}
-
-fn java_letter_or_digit(c: char) -> bool {
-    c.is_alphanumeric()
 }
 
 #[cfg(test)]

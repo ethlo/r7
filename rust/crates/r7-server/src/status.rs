@@ -1,5 +1,4 @@
-//! Reason phrases: RFC 9110's and the IANA registry's, as in r7's Java `HttpStatuses`, else the
-//! code itself.
+//! Reason phrases: RFC 9110's and the IANA registry's, else the code itself.
 
 /// The reason phrase after `code` on a status line, and in the journal.
 pub fn reason(code: u16) -> std::borrow::Cow<'static, str> {

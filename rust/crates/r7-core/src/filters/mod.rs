@@ -1,16 +1,15 @@
 //! The filters `routes.yaml` can name: where each may be declared, and its settings read and
-//! validated as Java's filter factories read them.
+//! validated.
 
 pub mod configs;
 pub mod template;
 
-use r7_config::bind::bind_value;
+use r7_config::bind::{bind_value, closest};
 use r7_config::validation::Validation;
 use r7_config::yaml::Node;
 use serde::de::DeserializeOwned;
 
 use crate::extensions::{self, Instance};
-use crate::predicates::closest_within_five;
 
 /// Where a filter is declared: one instance for everything beneath it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -82,7 +81,7 @@ pub fn known(name: &str) -> Result<(), String> {
         return Ok(());
     }
     names.sort_unstable();
-    let suggestion = closest_within_five(name, &names).map_or_else(String::new, |c| format!(" Did you mean '{c}'?"));
+    let suggestion = closest(name, &names).map_or_else(String::new, |c| format!(" Did you mean '{c}'?"));
     Err(format!(
         "Unknown filter: '{name}'.{suggestion} Available filters are: {}",
         names.join(", ")
@@ -99,8 +98,8 @@ pub fn levels(name: &str) -> &'static [DeclarationLevel] {
 }
 
 /// A filter, its settings validated. A clone shares the settings, so a root or group filter
-/// copied into each route's chain is held once, as Java shares the filter instance. Its `Debug`
-/// shows the name only: settings can be secrets.
+/// copied into each route's chain is held once. Its `Debug` shows the name only: settings can be
+/// secrets.
 #[derive(Clone)]
 pub struct Filter {
     pub name: String,
@@ -108,7 +107,7 @@ pub struct Filter {
     pub args: std::sync::Arc<Node>,
     /// For RewritePath: whether its replacement sets the query.
     pub sets_query: bool,
-    /// The one line the management view shows for it, any secret masked: Java's `summary()`.
+    /// The one line the management view shows for it, any secret masked.
     pub summary: String,
     /// The filter itself, when it is not one of r7's own.
     pub extension: Option<Instance>,
@@ -122,9 +121,14 @@ impl std::fmt::Debug for Filter {
     }
 }
 
-/// A filter's settings as its Java factory's `Config` reads and validates them.
+/// A filter's settings.
 trait FilterConfig: DeserializeOwned {
     fn validate(&self, v: &mut Validation);
+
+    /// The name of the header or cookie it is about.
+    fn target(&self) -> Option<&str> {
+        None
+    }
 
     /// For RewritePath: whether its replacement sets the query, once validated.
     fn sets_query(&self) -> bool {
@@ -138,7 +142,7 @@ trait FilterConfig: DeserializeOwned {
 }
 
 /// The filter `name` with settings `args`, or `None` with its problems on `v`, the filter's own
-/// result (`...filters[i].Name`), as Java's `instantiateFilters` reports them.
+/// result (`...filters[i].Name`).
 pub fn create(name: &str, args: &Node, v: &mut Validation) -> Option<Filter> {
     if let Err(message) = known(name) {
         v.error(None, message);
@@ -206,5 +210,6 @@ fn check<C: FilterConfig>(name: &str, args: &Node, v: &mut Validation) -> Option
         }
     };
     config.validate(v);
+    crate::names::check(name, config.target(), v);
     (!v.has_errors()).then(|| (config.sets_query(), config.summary(name)))
 }

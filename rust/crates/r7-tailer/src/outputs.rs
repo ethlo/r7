@@ -291,6 +291,10 @@ impl ExchangeListener for Outputs {
         Ok(())
     }
 
+    fn sync(&mut self) -> io::Result<()> {
+        self.each(WarcWriter::sync, |to| to.sync(), BodyFiles::sync)
+    }
+
     fn checksum_mismatch(
         &mut self,
         exchange: &Exchange,
@@ -329,6 +333,10 @@ impl LineOutput for LineFiles {
 
     fn roll_if_due(&mut self) -> io::Result<()> {
         self.0.roll_if_due()
+    }
+
+    fn sync(&mut self) -> io::Result<()> {
+        self.0.sync()
     }
 
     fn close(&mut self) -> io::Result<()> {

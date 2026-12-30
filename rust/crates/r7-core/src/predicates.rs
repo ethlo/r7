@@ -1,8 +1,7 @@
 //! The predicates a condition names, request and response predicates in one namespace with
-//! `Sample` and `UnroutedReason`, and the condition tree built from them, as Java's
-//! `PredicateRegistry` builds it: the same refusals, at the same paths, and the same summaries.
+//! `Sample` and `UnroutedReason`, and the condition tree built from them.
 
-use r7_config::bind::bind_value;
+use r7_config::bind::{bind_value, closest};
 use r7_config::cidr::CidrRange;
 use r7_config::validation::{Validation, is_host_name, is_token_char};
 use r7_config::yaml::Node;
@@ -10,6 +9,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use crate::extensions::{self, Instance};
+use crate::names;
 use crate::regex;
 use crate::routes::ConditionDefinition;
 
@@ -63,6 +63,10 @@ impl Leg {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum UnroutedReason {
     NoRoute,
+    /// Not a request r7 can be sure to read as its sender meant it
+    MalformedRequest,
+    /// Its head, or the body it declares, is over a limit
+    TooLarge,
     Trace,
     AmbiguousPath,
     TransferEncoding,
@@ -74,12 +78,14 @@ pub enum UnroutedReason {
 
 impl UnroutedReason {
     /// Those a rule can name.
-    pub const ALL: [UnroutedReason; 5] = [
+    pub const ALL: [UnroutedReason; 7] = [
         UnroutedReason::NoRoute,
         UnroutedReason::Trace,
         UnroutedReason::AmbiguousPath,
         UnroutedReason::TransferEncoding,
         UnroutedReason::RegexBudget,
+        UnroutedReason::MalformedRequest,
+        UnroutedReason::TooLarge,
     ];
 
     pub fn config_name(self) -> &'static str {
@@ -89,6 +95,8 @@ impl UnroutedReason {
             UnroutedReason::AmbiguousPath => "ambiguous_path",
             UnroutedReason::TransferEncoding => "transfer_encoding",
             UnroutedReason::RegexBudget => "regex_budget",
+            UnroutedReason::MalformedRequest => "malformed_request",
+            UnroutedReason::TooLarge => "too_large",
             UnroutedReason::Failed => "failed",
         }
     }
@@ -162,11 +170,9 @@ pub fn plain_number(value: f64) -> String {
         return if value > 0.0 { "Infinity" } else { "-Infinity" }.to_owned();
     }
     if value == 0.0 {
-        // BigDecimal has no negative zero
         return "0".to_owned();
     }
-    // Rust writes the shortest digits that read back, never with an exponent, as
-    // BigDecimal.valueOf(value).stripTrailingZeros().toPlainString() does; NaN is "NaN" in both
+    // Rust writes the shortest digits that read back, never with an exponent
     format!("{value}")
 }
 
@@ -312,14 +318,15 @@ impl Predicate {
             | Predicate::MatchQueryParameter { name: n, .. }
             | Predicate::MatchRequestHeader { name: n, .. }
             | Predicate::MatchResponseHeader { name: n, .. } => format!("{name}: {n} ~ {MASK}"),
-            // As Java's filter holds them: split, stripped, without brackets or a trailing dot
+            // As the filter holds them: split, trimmed, without brackets or a trailing dot
             Predicate::Host { names, .. } => format!(
                 "{name}: {}",
                 names.iter().map(|n| normalise_host(n)).collect::<Vec<_>>().join(", ")
             ),
             Predicate::MatchPath { regexp } => format!("{name}: {regexp}"),
             Predicate::Method { include } | Predicate::Status { include, .. } => {
-                format!("{name}: [{}]", java_join(include, ", "))
+                let include: Vec<&str> = include.iter().flatten().map(String::as_str).collect();
+                format!("{name}: [{}]", include.join(", "))
             }
             Predicate::Path { path } => format!("{name}: {path}"),
             Predicate::PathPrefix { prefix } => format!("{name}: {prefix}"),
@@ -329,8 +336,7 @@ impl Predicate {
     }
 }
 
-/// Java's `HostFactory.GP.normalise`: an IPv6 literal without its brackets, a name without its
-/// trailing dot.
+/// An IPv6 literal without its brackets, a name without its trailing dot.
 fn normalise_host(host: &str) -> &str {
     let name = host
         .strip_prefix('[')
@@ -341,15 +347,6 @@ fn normalise_host(host: &str) -> &str {
         Some(stripped) if name.len() > 1 => stripped,
         _ => name,
     }
-}
-
-/// `values` joined as Java joins strings, a missing one as `null`.
-fn java_join(values: &[Option<String>], separator: &str) -> String {
-    values
-        .iter()
-        .map(|v| v.as_deref().unwrap_or("null"))
-        .collect::<Vec<_>>()
-        .join(separator)
 }
 
 const REQUEST_PREDICATES: [&str; 15] = [
@@ -453,7 +450,7 @@ fn build_at(definition: &ConditionDefinition, scope: Scope, v: &mut Validation, 
 /// the node holding it.
 pub fn condition(name: &str, value: &Node, scope: Scope, v: &mut Validation) -> Condition {
     let leg = match value {
-        // `leg: null` is no leg, as Java's `map.get` reads it
+        // `leg: null` is no leg
         Node::Map(entries) => entries
             .iter()
             .find(|(k, _)| k == LEG)
@@ -556,45 +553,14 @@ fn without_leg(value: &Node) -> Node {
 
 fn unknown(name: &str) -> String {
     let available = all_names();
-    let suggestion =
-        closest_within_five(name, &available).map_or_else(String::new, |c| format!(" Did you mean '{c}'?"));
+    let suggestion = closest(name, &available).map_or_else(String::new, |c| format!(" Did you mean '{c}'?"));
     format!(
         "Unknown predicate: '{name}'.{suggestion} Available predicates are: {}",
         available.join(", ")
     )
 }
 
-/// Java's `Levenshtein.findClosestMatch`: the first candidate at the smallest distance, case
-/// ignored, if that is at most 5.
-pub fn closest_within_five<'c>(target: &str, candidates: &[&'c str]) -> Option<&'c str> {
-    let mut best: Option<(&'c str, usize)> = None;
-    let target = target.to_lowercase();
-    for candidate in candidates {
-        let d = levenshtein(&target, &candidate.to_lowercase());
-        if d <= 5 && best.is_none_or(|(_, min)| d < min) {
-            best = Some((candidate, d));
-        }
-    }
-    best.map(|(c, _)| c)
-}
-
-fn levenshtein(a: &str, b: &str) -> usize {
-    let a: Vec<u16> = a.encode_utf16().collect();
-    let b: Vec<u16> = b.encode_utf16().collect();
-    let mut previous: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.iter().enumerate() {
-        let mut current = vec![i + 1; b.len() + 1];
-        for (j, cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != cb);
-            current[j + 1] = (previous[j + 1] + 1).min(current[j] + 1).min(previous[j] + cost);
-        }
-        previous = current;
-    }
-    previous[b.len()]
-}
-
-/// The settings of the entry named `name`, bound and validated, or `None` with the problems on
-/// `v`: Java's `PredicateRegistry.bind`.
+/// The settings of the entry named `name`, bound and validated, or `None` with the problems on `v`.
 fn bind_checked<C: DeserializeOwned + Validate>(name: &str, value: &Node, v: &mut Validation) -> Option<C> {
     if *value == Node::Null {
         v.field_error(name, "Missing parameters");
@@ -612,7 +578,9 @@ fn bind_checked<C: DeserializeOwned + Validate>(name: &str, value: &Node, v: &mu
         }
     };
     let mut problems = Vec::new();
-    config.validate(&mut Validation::at(&mut problems, prefix));
+    let mut own = Validation::at(&mut problems, prefix);
+    config.validate(&mut own);
+    names::check(name, config.target(), &mut own);
     if problems.is_empty() {
         Some(config)
     } else {
@@ -625,6 +593,11 @@ fn bind_checked<C: DeserializeOwned + Validate>(name: &str, value: &Node, v: &mu
 
 trait Validate {
     fn validate(&self, v: &mut Validation);
+
+    /// The name of the header, cookie or query parameter it is about.
+    fn target(&self) -> Option<&str> {
+        None
+    }
 }
 
 #[derive(Deserialize)]
@@ -682,18 +655,26 @@ struct NameRequired {
 }
 
 impl Validate for NameRequired {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.required("name", self.name.as_ref());
     }
 }
 
-/// `{name}` alone, the name `notBlank`.
+/// `{name}` alone, not blank.
 #[derive(Deserialize)]
 struct NameNotBlank {
     name: Option<String>,
 }
 
 impl Validate for NameNotBlank {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.not_blank("name", self.name.as_deref());
     }
@@ -707,13 +688,17 @@ struct NameValueRequired {
 }
 
 impl Validate for NameValueRequired {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.required("name", self.name.as_ref())
             .required("value", self.value.as_ref());
     }
 }
 
-/// `{name, value}`, both `notBlank`.
+/// `{name, value}`, neither blank.
 #[derive(Deserialize)]
 struct NameValueNotBlank {
     name: Option<String>,
@@ -721,13 +706,17 @@ struct NameValueNotBlank {
 }
 
 impl Validate for NameValueNotBlank {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.not_blank("name", self.name.as_deref())
             .not_blank("value", self.value.as_deref());
     }
 }
 
-/// `{name, regexp}`: Java's `GenericMatchConfig`.
+/// `{name, regexp}`.
 #[derive(Deserialize)]
 struct NameRegexp {
     name: Option<String>,
@@ -735,6 +724,10 @@ struct NameRegexp {
 }
 
 impl Validate for NameRegexp {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn validate(&self, v: &mut Validation) {
         // A pattern that matches a header, cookie or query value can be a secret
         v.sensitive(&["regexp"]);
@@ -767,7 +760,7 @@ impl HostConfig {
             .flatten()
             .flatten()
             .flat_map(|entry| entry.split(','))
-            .map(|part| java_strip(part).to_owned())
+            .map(|part| part.trim().to_owned())
             .filter(|name| !name.is_empty())
             .collect()
     }
@@ -836,14 +829,6 @@ fn path_problem(path: &str, prefix: bool) -> Option<&'static str> {
     refused.then_some(
         "no request gets this far with such a path: r7 answers 400 for an empty, '.' or '..' segment, a backslash or a control character",
     )
-}
-
-/// Java's `String.strip`.
-fn java_strip(text: &str) -> &str {
-    text.trim_matches(|c: char| {
-        matches!(c, '\u{1C}'..='\u{1F}')
-            || (c.is_whitespace() && !matches!(c, '\u{A0}' | '\u{2007}' | '\u{202F}' | '\u{85}'))
-    })
 }
 
 #[derive(Deserialize)]
@@ -934,7 +919,7 @@ const HIGHEST_STATUS: u16 = 599;
 
 /// A status code (`404`) or class (`5xx`, any case) as the range it covers.
 fn status_range(value: Option<&str>) -> Option<(u16, u16)> {
-    let trimmed = value?.trim_matches(|c| c <= ' ').to_lowercase();
+    let trimmed = value?.trim().to_lowercase();
     let chars: Vec<char> = trimmed.chars().collect();
     if chars.len() != 3 || !('1'..='5').contains(&chars[0]) {
         return None;
@@ -1086,9 +1071,9 @@ mod tests {
     }
 
     #[test]
-    fn closest_name_within_five_edits() {
-        assert_eq!(closest_within_five("PathPrefx", &all_names()), Some("PathPrefix"));
-        assert_eq!(closest_within_five("Zeta", &all_names()), Some("Path"));
+    fn closest_name_within_two_edits() {
+        assert_eq!(closest("PathPrefx", &all_names()), Some("PathPrefix"));
+        assert_eq!(closest("Zeta", &all_names()), None);
     }
 
     #[test]

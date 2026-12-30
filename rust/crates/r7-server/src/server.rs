@@ -38,12 +38,12 @@ const HYPER_MAX_HEADERS: usize = 1000;
 /// with `SO_REUSEPORT`, the kernel spreading new connections across them; elsewhere one socket
 /// that every worker accepts on. Blocking: call before the runtimes start. A port another
 /// process holds is refused, as a plain bind refuses it, even one that also set
-/// `SO_REUSEPORT`.
-pub fn bind(address: &str, count: usize) -> std::io::Result<Vec<std::net::TcpListener>> {
+/// `SO_REUSEPORT`. `backlog` is how many connections wait on each until they are accepted.
+pub fn bind(address: &str, count: usize, backlog: i32) -> std::io::Result<Vec<std::net::TcpListener>> {
     use std::net::ToSocketAddrs;
     let mut last = None;
     for addr in address.to_socket_addrs()? {
-        match bind_all(addr, count.max(1)) {
+        match bind_all(addr, count.max(1), backlog) {
             Ok(listeners) => return Ok(listeners),
             Err(e) => last = Some(e),
         }
@@ -51,7 +51,7 @@ pub fn bind(address: &str, count: usize) -> std::io::Result<Vec<std::net::TcpLis
     Err(last.unwrap_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "no address to listen on")))
 }
 
-fn listener(addr: SocketAddr, reuse_port: bool) -> std::io::Result<std::net::TcpListener> {
+fn listener(addr: SocketAddr, reuse_port: bool, backlog: i32) -> std::io::Result<std::net::TcpListener> {
     use socket2::{Domain, Protocol, Socket, Type};
     let socket = Socket::new(Domain::for_address(addr), Type::STREAM, Some(Protocol::TCP))?;
     // As tokio's bind: a restart does not wait out the old connections' TIME_WAIT
@@ -61,13 +61,13 @@ fn listener(addr: SocketAddr, reuse_port: bool) -> std::io::Result<std::net::Tcp
     #[cfg(not(target_os = "linux"))]
     let _ = reuse_port;
     socket.bind(&addr.into())?;
-    socket.listen(1024)?;
+    socket.listen(backlog)?;
     socket.set_nonblocking(true)?;
     Ok(socket.into())
 }
 
 #[cfg(target_os = "linux")]
-fn bind_all(addr: SocketAddr, count: usize) -> std::io::Result<Vec<std::net::TcpListener>> {
+fn bind_all(addr: SocketAddr, count: usize, backlog: i32) -> std::io::Result<Vec<std::net::TcpListener>> {
     let lock = if addr.port() != 0 {
         // Two gateways starting at once could both find the port free and then both join one
         // SO_REUSEPORT group, splitting traffic between them. The first takes a lock named
@@ -85,12 +85,12 @@ fn bind_all(addr: SocketAddr, count: usize) -> std::io::Result<Vec<std::net::Tcp
     } else {
         None
     };
-    let first = listener(addr, true)?;
+    let first = listener(addr, true, backlog)?;
     // Port 0: the others take the port the first was given
     let bound = first.local_addr()?;
     let mut all = vec![first];
     for _ in 1..count {
-        all.push(listener(bound, true)?);
+        all.push(listener(bound, true, backlog)?);
     }
     // Never closed from here on: the port is this process's until it exits
     std::mem::forget(lock);
@@ -117,8 +117,8 @@ fn port_lock(port: u16) -> std::io::Result<std::os::unix::net::UnixListener> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn bind_all(addr: SocketAddr, count: usize) -> std::io::Result<Vec<std::net::TcpListener>> {
-    let first = listener(addr, false)?;
+fn bind_all(addr: SocketAddr, count: usize, backlog: i32) -> std::io::Result<Vec<std::net::TcpListener>> {
+    let first = listener(addr, false, backlog)?;
     let mut all = Vec::with_capacity(count);
     for _ in 1..count {
         all.push(first.try_clone()?);
@@ -235,7 +235,7 @@ pub async fn serve_connection<F>(
         // watchdog below keeps both of r7's clocks
         .header_read_timeout(None)
         // A client that sends its request and then shuts its side (`nc -N`, some HTTP/1.0
-        // clients) still gets the answer, as from Java: a FIN only says nothing more is coming
+        // clients) still gets the answer: a FIN only says nothing more is coming
         .half_close(true);
     let activity = Activity::new();
     let watched = activity.clone();
@@ -262,7 +262,7 @@ pub async fn serve_connection<F>(
             biased;
             _ = connection.as_mut() => return,
             expired = std::future::poll_fn(|cx| activity.poll_expired(limits, clock.as_mut(), cx)) => match expired {
-                // Idle: nothing is lost by closing. A stalled head: dropped, as Java closes it.
+                // Idle: nothing is lost by closing. A stalled head: dropped.
                 Expired::Idle => {
                     connection.as_mut().graceful_shutdown();
                     let _ = connection.as_mut().await;
@@ -445,7 +445,7 @@ mod tests {
             .unwrap()
             .port();
         let _first = port_lock(port).expect("the first gateway takes the port");
-        let second = bind(&format!("127.0.0.1:{port}"), 2).expect_err("the second is refused");
+        let second = bind(&format!("127.0.0.1:{port}"), 2, 16).expect_err("the second is refused");
         assert_eq!(second.kind(), std::io::ErrorKind::AddrInUse);
         assert!(second.to_string().contains("another r7"), "{second}");
     }
@@ -456,26 +456,42 @@ mod tests {
         let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = taken.local_addr().unwrap();
         // As a name whose first address is taken and whose second is not
-        bind_all(addr, 2).expect_err("the address is taken");
+        bind_all(addr, 2, 16).expect_err("the address is taken");
         let next = SocketAddr::from(([127, 0, 0, 2], addr.port()));
-        assert_eq!(bind_all(next, 2).expect("the next address is free").len(), 2);
+        assert_eq!(bind_all(next, 2, 16).expect("the next address is free").len(), 2);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn as_many_connections_wait_as_the_backlog_says() {
+        let waiting = |backlog: i32| {
+            let listeners = bind("127.0.0.1:0", 1, backlog).unwrap();
+            let addr = listeners[0].local_addr().unwrap();
+            (0..20)
+                .map_while(|_| std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(200)).ok())
+                .collect::<Vec<_>>()
+                .len()
+        };
+        // Linux lets one more in than it is told
+        assert_eq!(waiting(3), 4);
+        assert_eq!(waiting(50), 20);
     }
 
     #[test]
     fn every_worker_listens_on_the_one_port_and_a_taken_port_is_refused() {
-        let listeners = bind("127.0.0.1:0", 3).unwrap();
+        let listeners = bind("127.0.0.1:0", 3, 16).unwrap();
         assert_eq!(listeners.len(), 3);
         let port = listeners[0].local_addr().unwrap().port();
         assert!(listeners.iter().all(|l| l.local_addr().unwrap().port() == port));
         let taken = format!("127.0.0.1:{port}");
         assert_eq!(
-            bind(&taken, 2).unwrap_err().kind(),
+            bind(&taken, 2, 16).unwrap_err().kind(),
             std::io::ErrorKind::AddrInUse,
             "another process's port, even one bound with SO_REUSEPORT"
         );
         drop(listeners);
         let plain = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let taken = plain.local_addr().unwrap().to_string();
-        assert_eq!(bind(&taken, 1).unwrap_err().kind(), std::io::ErrorKind::AddrInUse);
+        assert_eq!(bind(&taken, 1, 16).unwrap_err().kind(), std::io::ErrorKind::AddrInUse);
     }
 }

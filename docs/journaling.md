@@ -254,9 +254,9 @@ tailer never deletes what it writes, so set the lifetime where you store it.
 ## Clean up, and plan for a full disk { #4-retention }
 
 With `tailers` set, as [above](#turn-it-on), the gateway deletes a journal when it is an hour old and
-the tailer is done with it. If the tailer stops, the journals wait for it. If you raise the tailer's
-`max_file_age` above 15 minutes, keep `storage.retention.min_age` well above it, or a power loss can take both
-the journal and the copy.
+the tailer is done with it. If the tailer stops, the journals wait for it. The tailer syncs its files to
+disk before it is done with a journal, so a power loss can't take both. That does not hold for JSON lines on
+standard output: write them to files if they must survive a power loss.
 
 That means the disk can fill up, and then **r7 answers `500` or `503` on the routes it
 records, rather than let traffic through without a record**. Requests that finished just before the disk

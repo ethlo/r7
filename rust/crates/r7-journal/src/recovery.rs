@@ -6,6 +6,7 @@
 //! would fault it. A file that is not a readable segment is set aside as `.corrupt`, never
 //! deleted, unless every byte of it is zero.
 
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::FileExt;
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use crate::format::{
     self, ACTIVE_EXTENSION, CORRUPT_EXTENSION, PREAMBLE_SIZE, Preamble, PreambleError, SEALED_EXTENSION, Seal,
+    SegmentName,
 };
 use crate::reader::{self, Fragments, Integrity, Tail};
 use crate::segment::stamp_seal;
@@ -34,6 +36,11 @@ pub enum Event {
         segment: String,
         reason: String,
     },
+    /// A segment that was written to and came back empty, as after a power loss. It is deleted, and
+    /// how much it held is not known.
+    CameBackEmpty {
+        segment: String,
+    },
 }
 
 /// Seals every `.flux` segment in `dir` and returns what happened, in order.
@@ -41,6 +48,19 @@ pub fn recover(dir: &Path) -> io::Result<Vec<Event>> {
     let mut events = Vec::new();
     if !dir.exists() {
         return Ok(events);
+    }
+    // Each shard's newest file and newest one in use. The writer creates the next file only once the
+    // one before it has a preamble, and starts on it only once that one is full
+    let mut newest: HashMap<i32, (i64, Option<i64>)> = HashMap::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if let Some(name) = entry.file_name().to_str().and_then(segment_name) {
+            let (file, used) = newest.entry(name.shard).or_insert((name.sequence, None));
+            *file = name.sequence.max(*file);
+            if !is_blank(&entry.path()) {
+                *used = Some(name.sequence).max(*used);
+            }
+        }
     }
     let mut active = Vec::new();
     for path in crate::files_ending_in(dir, ACTIVE_EXTENSION)? {
@@ -57,7 +77,20 @@ pub fn recover(dir: &Path) -> io::Result<Vec<Event>> {
             .unwrap_or_default()
             .to_string();
         match recover_file(&file, &name, &mut events) {
-            Ok(()) => {}
+            Ok(Found::Data) => {}
+            Ok(Found::Empty { started }) => {
+                // One with a preamble and nothing else may be all an idle shard had, unless the
+                // next one is in use, which the one after that shows as well
+                let written = segment_name(&name).is_some_and(|n| {
+                    newest.get(&n.shard).is_some_and(|&(file, used)| {
+                        used.is_some_and(|used| used > n.sequence)
+                            || file > n.sequence.saturating_add(i64::from(started))
+                    })
+                });
+                if written {
+                    events.push(Event::CameBackEmpty { segment: name });
+                }
+            }
             Err(Unreadable(reason)) => quarantine(&file, &name, reason, &mut events),
         }
     }
@@ -65,6 +98,33 @@ pub fn recover(dir: &Path) -> io::Result<Vec<Event>> {
 }
 
 struct Unreadable(String);
+
+enum Found {
+    /// Entries, or what may have been some.
+    Data,
+    /// Nothing, and the file is gone; `started` when it had a preamble.
+    Empty { started: bool },
+}
+
+/// Whether a file is as one no writer took: only an active one, and nothing in it. Of one that
+/// cannot be read nothing else is known.
+fn is_blank(path: &Path) -> bool {
+    if path.extension().is_none_or(|e| e != &ACTIVE_EXTENSION[1..]) {
+        return false;
+    }
+    File::open(path)
+        .and_then(|file| {
+            let size = file.metadata()?.len();
+            // The preamble first: what is after the last entry is long, and read from its end
+            Ok(all_zero(&file, 0, size.min(PREAMBLE_SIZE))? && all_zero(&file, 0, size)?)
+        })
+        .unwrap_or(true)
+}
+
+/// Of an active, a sealed or a quarantined segment.
+fn segment_name(file_name: &str) -> Option<SegmentName> {
+    SegmentName::parse(file_name.split('.').next()?)
+}
 
 impl From<io::Error> for Unreadable {
     fn from(e: io::Error) -> Self {
@@ -94,13 +154,13 @@ fn last_content_end(file: &File, from: u64, to: u64) -> io::Result<u64> {
     Ok(from)
 }
 
-fn recover_file(path: &Path, name: &str, events: &mut Vec<Event>) -> Result<(), Unreadable> {
+fn recover_file(path: &Path, name: &str, events: &mut Vec<Event>) -> Result<Found, Unreadable> {
     let file = File::open(path)?;
     let size = file.metadata()?.len();
     if size == 0 {
         // Created and never sized: there are no bytes to have lost
         fs::remove_file(path)?;
-        return Ok(());
+        return Ok(Found::Empty { started: false });
     }
     let mut head = vec![0u8; size.min(PREAMBLE_SIZE) as usize];
     file.read_exact_at(&mut head, 0)?;
@@ -110,9 +170,8 @@ fn recover_file(path: &Path, name: &str, events: &mut Vec<Event>) -> Result<(), 
             return Err(Unreadable(format!("file is shorter than the preamble ({size} bytes)")));
         }
         Err(PreambleError::Unwritten) if all_zero(&file, 0, size)? => {
-            // A warmed segment no writer took
             fs::remove_file(path)?;
-            return Ok(());
+            return Ok(Found::Empty { started: false });
         }
         Err(PreambleError::Unwritten) => {
             return Err(Unreadable(
@@ -146,7 +205,7 @@ fn recover_file(path: &Path, name: &str, events: &mut Vec<Event>) -> Result<(), 
             discarded_bytes: 0,
             records: seal.entry_count,
         });
-        return Ok(());
+        return Ok(Found::Data);
     }
     let fragments = Fragments::new(&file, size, preamble.block_size, preamble.codec);
     let scan = reader::scan(&fragments, Tail::Uncommitted, |_| {});
@@ -169,7 +228,7 @@ fn recover_file(path: &Path, name: &str, events: &mut Vec<Event>) -> Result<(), 
             ));
         }
         fs::remove_file(path)?;
-        return Ok(());
+        return Ok(Found::Empty { started: true });
     }
     let seal = Seal {
         entry_count: records,
@@ -197,7 +256,7 @@ fn recover_file(path: &Path, name: &str, events: &mut Vec<Event>) -> Result<(), 
         discarded_bytes: discarded,
         records,
     });
-    Ok(())
+    Ok(Found::Data)
 }
 
 /// A `.corrupt` name not already taken: an earlier quarantined copy is never overwritten.
