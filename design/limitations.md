@@ -16,14 +16,6 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
   proxy in front of r7 can speak both to clients and HTTP/1.1 to r7.
 - **An HTTP/1.0 client gets one request per connection**, no upgrade, and `400` without a `Host`:
   routes are found by it.
-- **Regular expressions** are read as `java.util.regex` reads them, apart from
-  rare corners: `(?i)` and `\b` know letters outside ASCII without `(?u)` and `(?U)`, `$` is the
-  very end of the text and not also the place before a last line break, and `\X`, `\N{…}`,
-  `\p{java…}`, `\p{In…}`, an `&&` with nothing after it, a blank inside an escape under `(?x)` (`\x 41`), a reference to
-  a group the pattern does not have, and a count that repeats a repetition or nothing (`a+{2}`, `{2}a`) are refused at
-  startup (`compat/vectors/regexes.json`).
-- **HTTP/1.0 is refused** with `505 HTTP Version Not Supported`. A client that speaks nothing else,
-  such as ApacheBench (`ab`), gets that answer.
 - **Forwarding without `Via`, `Max-Forwards` or interim answers.** r7 adds no `Via`, passes
   `Max-Forwards` on unchanged, and does not relay a `1xx` such as `103 Early Hints`. RFC 9110 asks
   a gateway for all three. `Via` would tell clients and upstreams about the setup. Each is a case
