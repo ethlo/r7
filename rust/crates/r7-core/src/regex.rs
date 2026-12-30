@@ -64,53 +64,50 @@ pub fn whole_input(expression: &str) -> Result<fancy_regex::Regex, String> {
     build(&format!("\\A(?:{pattern})\\z")).or_else(|why| build(&format!("\\A(?:{pattern}\n)\\z")).map_err(|_| why))
 }
 
-/// `expression` with `\d`, `\w` and `\s`, and what they leave out, as classes of ASCII characters. A
-/// class may stand in another, so they are written the same inside one.
+/// `expression` with `\d`, `\w` and `\s`, and what they leave out, as classes of ASCII characters.
 fn with_ascii_classes(expression: &str) -> Result<String, String> {
-    let mut out = String::with_capacity(expression.len());
-    let mut chars = expression.chars().peekable();
-    // How many classes are open, one in another
-    let mut open = 0_usize;
-    let mut after_hyphen = false;
-    while let Some(c) = chars.next() {
-        let hyphen = std::mem::replace(&mut after_hyphen, c == '-');
-        match c {
-            '\\' => {
-                let letter = chars.next();
-                let class = match letter {
-                    Some('d') => "[0-9]",
-                    Some('D') => "[^0-9]",
-                    Some('w') => "[0-9A-Za-z_]",
-                    Some('W') => "[^0-9A-Za-z_]",
-                    Some('s') => r"[\t-\r\x20]",
-                    Some('S') => r"[^\t-\r\x20]",
-                    _ => {
-                        out.push(c);
-                        out.extend(letter);
-                        continue;
-                    }
-                };
-                // The engine refuses `[A-\d]`, but would read `[A-[0-9]]` as a range up to `[`
-                if open > 0 && hyphen {
-                    return Err("a range in a class cannot end in \\d, \\w or \\s: put the hyphen last".to_owned());
-                }
-                out.push_str(class);
-                continue;
-            }
-            '[' => {
-                open += 1;
-                out.push(c);
-                out.extend(chars.next_if_eq(&'^'));
-                // First in a class, it is a character
-                out.extend(chars.next_if_eq(&']'));
-                continue;
-            }
-            ']' => open = open.saturating_sub(1),
-            _ => {}
-        }
-        out.push(c);
+    let (ascii, after_hyphen) = rewritten(expression, None);
+    if after_hyphen {
+        // The engine refuses `[A-\d]`, but would read `[A-[0-9]]` as a range up to `[`. It is left to
+        // tell a range from a hyphen in its own right
+        build(&rewritten(expression, Some(r"\d")).0)?;
     }
-    Ok(out)
+    Ok(ascii)
+}
+
+/// `expression` with those classes in brackets, which mean the same inside another class, and
+/// whether there is one after a hyphen: such a one is written as `after_hyphen`, if given.
+fn rewritten(expression: &str, after_hyphen: Option<&str>) -> (String, bool) {
+    let mut out = String::with_capacity(expression.len());
+    let (mut hyphen, mut found) = (false, false);
+    let mut chars = expression.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            // `(?x)` skips blanks, in a class too
+            hyphen = c == '-' || (hyphen && c.is_whitespace());
+            out.push(c);
+            continue;
+        }
+        let letter = chars.next();
+        let class = match letter {
+            Some('d') => "[0-9]",
+            Some('D') => "[^0-9]",
+            Some('w') => "[0-9A-Za-z_]",
+            Some('W') => "[^0-9A-Za-z_]",
+            Some('s') => r"[\t-\r\x20]",
+            Some('S') => r"[^\t-\r\x20]",
+            _ => {
+                out.push(c);
+                out.extend(letter);
+                hyphen = false;
+                continue;
+            }
+        };
+        found |= hyphen;
+        out.push_str(after_hyphen.filter(|_| hyphen).unwrap_or(class));
+        hyphen = false;
+    }
+    (out, found)
 }
 
 #[cfg(test)]
@@ -162,6 +159,9 @@ mod tests {
         assert!(whole("\\\\d", "\\d"));
         assert!(whole("(?x) \\s \\d", " 1"));
         assert!(whole("\\d{4}-\\d{2}", "2026-12") && whole("[a-]\\d", "-1"));
+        assert!(whole("[-\\d]+", "1-") && whole("[^-\\w]", "å") && !whole("[^-\\w]", "-"));
+        assert!(whole("[\\w--\\d]", "a") && !whole("[\\w--\\d]", "1") && whole("[a-c-\\d]+", "b-1"));
+        assert!(whole("(?x)# [\n a-\\d", "a-1") && !whole("(?x)# [\n a-\\d", "a-\u{661}"));
         for range in ["[a-\\d]", "[A-\\d]", "[\\w-\\s]"] {
             assert!(compile(range).is_err(), "{range}");
         }
