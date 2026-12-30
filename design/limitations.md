@@ -51,6 +51,11 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
   tailer sees an entry about 10 ms after its write returns. A full disk stops the shard until
   restart, rather than failing the requests whose entries were staged
   (`docs/performance_tuning.md`, "Journal compression").
+- **A power loss costs what the kernel had not written to disk.** r7 does not sync journal writes.
+  Tests on ext4 and XFS lost the last 2 to 34 seconds, and nothing limits it
+  (`docs/performance_tuning.md`, "A power loss costs more than a crash"). A segment that comes back
+  empty is logged at the next start. Entries lost at the end of the newest segment with data are not:
+  nothing on disk says they were there (`design/journal-format.md` §8).
 - **Damage costs up to a block.** After a hole or a bad checksum, a reader resumes at the next
   block boundary, so up to 32 KB of intact entries per damaged region are lost
   (`design/journal-format.md` §6). Compressed, a damaged batch costs all of its entries, about
