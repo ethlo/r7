@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/server.yaml:2:3: management.allowed_hosts: must be a host name or an IP address, without a scheme, port or wildcard: the port is not compared, got 'r7.example.com:18888'\n<case>/server.yaml:2:3: management.allowed_hosts: must be a host name or an IP address, without a scheme, port or wildcard: the port is not compared, got 'https://r7.example.com'\n<case>/server.yaml:2:3: management.allowed_hosts: must be a host name or an IP address, without a scheme, port or wildcard: the port is not compared, got '*'\n<case>/server.yaml:4:3: proxy.max_queue_size: must be >= 0\n<case>/server.yaml:5:3: proxy.max_request_time: must be longer than 0: every request would be answered 504\n<case>/server.yaml:7:3: storage.shard_count: must be at most 1024, but was 2048\n<case>/server.yaml: 6 errors\n"
+}

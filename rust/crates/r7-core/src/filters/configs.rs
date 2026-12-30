@@ -1,5 +1,4 @@
-//! Each filter's settings, as its Java factory's `Config` record binds them, with its
-//! `validate` and the checks its factory makes when it creates the filter.
+//! Each filter's settings and their validation.
 
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
@@ -7,20 +6,21 @@ use std::time::Duration;
 
 use r7_config::bind::{ConfigDuration, DataSize, HttpStatus};
 use r7_config::human_units::format_duration;
-use r7_config::validation::{MAX_STORABLE, REDACTED, Validation, is_blank};
+use r7_config::validation::{REDACTED, Validation, is_blank};
 use serde::Deserialize;
 use serde::de::{MapAccess, Visitor};
 
 use super::FilterConfig;
 use super::template::{self, Groups, Part};
+use crate::names;
 use crate::regex;
 use crate::uri;
 
-/// What a summary shows in place of a value that can be a secret: Java's `SensitiveConfig.MASK`.
+/// What a summary shows in place of a value that can be a secret.
 const MASK: &str = "******";
-/// Java's `MediaTypes.TEXT_PLAIN_UTF8`, ReturnResponse's default content type.
+/// ReturnResponse's default content type.
 const TEXT_PLAIN_UTF8: &str = "text/plain; charset=utf-8";
-/// Where Keycloak publishes a realm's keys: Java's `JwtAuthFactory.DEFAULT_JWKS_PATH`.
+/// Where Keycloak publishes a realm's keys.
 const DEFAULT_JWKS_PATH: &str = "/protocol/openid-connect/certs";
 
 /// A validated setting's text; empty only where validation let none through.
@@ -32,11 +32,23 @@ fn code(status: Option<HttpStatus>) -> u16 {
     status.map_or(0, |s| s.0)
 }
 
+/// Refuses a status from 100 to 199 for an answer: it says that the answer is still to come. The
+/// binder refuses any outside 100 to 599.
+fn final_status(v: &mut Validation, field: &str, status: Option<HttpStatus>) {
+    if let Some(status) = status.filter(|s| s.0 < 200) {
+        v.invalid_value(
+            field,
+            Some(&status.0.to_string()),
+            "must be from 200 to 599: a 1xx status announces an answer and cannot be one",
+        );
+    }
+}
+
 fn duration(value: Option<ConfigDuration>) -> String {
     format_duration(value.map_or(Duration::ZERO, |d| d.0))
 }
 
-/// Java's `TrustedIssuer.jwksUrl`: as set, or the issuer with Keycloak's path after it.
+/// As set, or the issuer with Keycloak's path after it.
 pub fn jwks_url_of(jwks_url: Option<&str>, issuer: Option<&str>) -> String {
     match (jwks_url, issuer) {
         (Some(url), _) => url.to_owned(),
@@ -45,12 +57,11 @@ pub fn jwks_url_of(jwks_url: Option<&str>, issuer: Option<&str>) -> String {
     }
 }
 
-/// The longest duration Java's `Duration.toNanos` holds: `Long.MAX_VALUE` nanoseconds.
+/// The longest duration held as nanoseconds in an `i64`, about 292 years.
 const MAX_NANOS: Duration = Duration::from_nanos(i64::MAX as u64);
 const MAX_MILLIS: Duration = Duration::from_millis(i64::MAX as u64);
 
-/// Java's two-argument `requirePositive(property, Duration)`: present and above zero, with no
-/// upper bound.
+/// Present and above zero, with no upper bound.
 fn require_positive_duration(v: &mut Validation, field: &str, value: Option<Duration>) {
     v.require_positive_duration(field, value, Duration::MAX);
 }
@@ -61,6 +72,10 @@ pub struct NameOnly {
 }
 
 impl FilterConfig for NameOnly {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn summary(&self, name: &str) -> String {
         format!("{name}: {}", text(&self.name))
     }
@@ -78,6 +93,10 @@ pub struct HeaderValue {
 }
 
 impl FilterConfig for HeaderValue {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn summary(&self, name: &str) -> String {
         format!("{name}: {}: {MASK}", text(&self.name))
     }
@@ -99,14 +118,25 @@ pub struct CookieValue {
 }
 
 impl FilterConfig for CookieValue {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn summary(&self, name: &str) -> String {
         format!("{name}: {}={MASK}", text(&self.name))
     }
 
     fn validate(&self, v: &mut Validation) {
         v.sensitive(&["value"])
-            .not_blank("name", self.name.as_deref())
-            .required("value", self.value.as_ref());
+            .required("name", self.name.as_ref())
+            .required("value", self.value.as_ref())
+            .safe_header_text("value", self.value.as_deref())
+            .excludes_char(
+                "value",
+                self.value.as_deref(),
+                ';',
+                "cookie value cannot contain ';', which starts another cookie",
+            );
     }
 }
 
@@ -154,8 +184,8 @@ impl FilterConfig for SetStatus {
     }
 
     fn validate(&self, v: &mut Validation) {
-        // A bound status is from 100 to 599 already: the binder refuses any other
         v.required("status", self.status.as_ref());
+        final_status(v, "status", self.status);
     }
 }
 
@@ -244,12 +274,17 @@ pub struct RequireNamed {
 }
 
 impl FilterConfig for RequireNamed {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn summary(&self, name: &str) -> String {
         format!("{name}: {}", text(&self.name))
     }
 
     fn validate(&self, v: &mut Validation) {
         v.required("name", self.name.as_ref());
+        final_status(v, "reject_status_code", self.reject_status_code);
     }
 }
 
@@ -261,6 +296,10 @@ pub struct RequireMatchCookie {
 }
 
 impl FilterConfig for RequireMatchCookie {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn summary(&self, name: &str) -> String {
         format!("{name}: {} ~= {MASK}", text(&self.name))
     }
@@ -268,6 +307,7 @@ impl FilterConfig for RequireMatchCookie {
     fn validate(&self, v: &mut Validation) {
         v.sensitive(&["regexp"]).required("name", self.name.as_ref());
         regex::required_regexp(v, "regexp", self.regexp.as_deref());
+        final_status(v, "reject_status_code", self.reject_status_code);
     }
 }
 
@@ -280,6 +320,10 @@ pub struct RequireMatch {
 }
 
 impl FilterConfig for RequireMatch {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn summary(&self, name: &str) -> String {
         format!("{name}: {} ~= {MASK}", text(&self.name))
     }
@@ -287,6 +331,7 @@ impl FilterConfig for RequireMatch {
     fn validate(&self, v: &mut Validation) {
         v.sensitive(&["regexp"]).not_blank("name", self.name.as_deref());
         regex::required_regexp(v, "regexp", self.regexp.as_deref());
+        final_status(v, "reject_status_code", self.reject_status_code);
     }
 }
 
@@ -324,6 +369,11 @@ impl FilterConfig for ReturnResponse {
     fn validate(&self, v: &mut Validation) {
         v.required("status", self.status.as_ref())
             .required("body", self.body.as_ref());
+        final_status(v, "status", self.status);
+        if let Some(content_type) = self.content_type.as_deref() {
+            v.not_blank("content_type", Some(content_type))
+                .safe_header_text("content_type", Some(content_type));
+        }
     }
 }
 
@@ -397,9 +447,32 @@ pub struct Cors {
     pub allow_credentials: Option<bool>,
 }
 
+/// Why no browser sends this `Origin`: it is compared as sent, `scheme://host` with a port that
+/// is not the scheme's own, or `null`.
+fn origin_problem(origin: &str) -> Option<&'static str> {
+    if origin == "null" {
+        return None;
+    }
+    if origin.contains(',') {
+        return Some("give each origin an entry of its own in the list");
+    }
+    let Some((scheme, host)) = origin.split_once("://").filter(|(s, h)| !s.is_empty() && !h.is_empty()) else {
+        return Some("must start with its scheme, such as https://app.example.com");
+    };
+    if host.contains('*') {
+        return Some("cannot hold a wildcard: list each origin, or '*' alone for every one");
+    }
+    if host.contains(['/', '?', '#', '@']) {
+        return Some("must end after the host and port, without a '/' or a path");
+    }
+    let sent = |c: char| c.is_ascii_graphic() && !c.is_ascii_uppercase();
+    (!scheme.chars().chain(host.chars()).all(sent))
+        .then_some("must be written as browsers send it: lower case, without spaces, a name outside ASCII as xn--...")
+}
+
 impl FilterConfig for Cors {
     fn summary(&self, name: &str) -> String {
-        // Sorted, as Java sorts its set
+        // Sorted, so the summary does not depend on the order in the file
         let origins: std::collections::BTreeSet<&str> = self
             .allowed_origins
             .iter()
@@ -421,6 +494,26 @@ impl FilterConfig for Cors {
         v.no_empty_entries("allowed_origins", self.allowed_origins.as_deref(), "an origin");
         v.no_empty_entries("allowed_methods", self.allowed_methods.as_deref(), "a method");
         v.no_empty_entries("allowed_headers", self.allowed_headers.as_deref(), "a header name");
+        for (field, values) in [
+            ("allowed_methods", &self.allowed_methods),
+            ("allowed_headers", &self.allowed_headers),
+        ] {
+            for value in values.iter().flatten().flatten() {
+                v.safe_header_text(field, Some(value));
+            }
+        }
+        let origins = || self.allowed_origins.iter().flatten().flatten();
+        for origin in origins().filter(|o| *o != "*") {
+            if let Some(problem) = origin_problem(origin) {
+                v.invalid_text("allowed_origins", Some(origin), problem);
+            }
+        }
+        if origins().any(|o| o == "*") && origins().any(|o| o != "*") {
+            v.field_error(
+                "allowed_origins",
+                "'*' allows every origin only when it is the one entry: leave out the others, or it",
+            );
+        }
         // A duration is never negative here: the binder reads none
         let wildcard = self
             .allowed_origins
@@ -454,9 +547,12 @@ impl FilterConfig for CircuitBreaker {
     }
 
     fn validate(&self, v: &mut Validation) {
+        if let Some(threshold) = self.failure_threshold {
+            v.require_positive_int("failure_threshold", Some(i64::from(threshold)));
+        }
         v.required("failure_threshold", self.failure_threshold.as_ref())
             .required("cooldown_period", self.cooldown_period.as_ref())
-            // The filter holds it as an i64 of milliseconds, as Java's does.
+            // The filter holds it as an i64 of milliseconds.
             .at_most_duration("cooldown_period", self.cooldown_period.map(|d| d.0), MAX_MILLIS);
         if let Some(slow_call) = self.slow_call {
             v.require_positive_duration("slow_call", Some(slow_call.0), MAX_NANOS);
@@ -464,7 +560,7 @@ impl FilterConfig for CircuitBreaker {
     }
 }
 
-/// The largest `RateLimiter` capacity: a burst counted in 32 bits (Java's `MAX_CAPACITY`)
+/// The largest `RateLimiter` capacity: a burst is counted in 32 bits
 pub const RATE_LIMITER_MAX_CAPACITY: i64 = u32::MAX as i64;
 
 #[derive(Debug, Deserialize)]
@@ -577,7 +673,7 @@ pub struct TemplateRedirect {
 
 const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
 
-/// `originEnd`: a target with no safe origin.
+/// A target with no safe origin.
 const NO_AUTHORITY: isize = -2;
 
 impl FilterConfig for TemplateRedirect {
@@ -653,8 +749,8 @@ fn is_ascii_whitespace(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\u{c}' | '\r')
 }
 
-/// Java's `TemplateRedirectFactory.staysOnTemplateOrigin`: whether a computed `location` keeps
-/// the scheme and host the `template` wrote, or stays a path when the template is one.
+/// Whether a computed `location` keeps the scheme and host the `template` wrote, or stays a path
+/// when the template is one.
 pub fn stays_on_template_origin(template: &str, location: &str) -> bool {
     if location.starts_with(is_ascii_whitespace) || location.ends_with(is_ascii_whitespace) {
         return false;
@@ -681,8 +777,7 @@ fn has_placeholder(text: &str) -> bool {
     text.contains(['$', '{'])
 }
 
-/// Java's `originEnd`: where the scheme and host of a target end (a byte index), -1 for a path,
-/// or [`NO_AUTHORITY`].
+/// Where the scheme and host of a target end (a byte index), -1 for a path, or [`NO_AUTHORITY`].
 fn origin_end(target: &str) -> isize {
     let start = if target.starts_with("//") {
         2
@@ -802,7 +897,7 @@ impl StaticContent {
     }
 }
 
-/// Java's `Path.toAbsolutePath`: against the working directory, not normalized.
+/// Against the working directory, not normalized.
 fn absolute(directory: &str) -> PathBuf {
     let path = Path::new(directory);
     if path.is_absolute() {
@@ -863,7 +958,7 @@ const MAX_COST: u32 = 31;
 
 impl FilterConfig for BasicAuth {
     fn summary(&self, name: &str) -> String {
-        // One entry per user name, as Java's map holds them
+        // One entry per user name
         let users: HashSet<&str> = self
             .users
             .iter()
@@ -906,27 +1001,26 @@ impl FilterConfig for BasicAuth {
 }
 
 /// A Basic challenge's realm, as `BasicAuth` and `ClientCredentials` send it: blank is the
-/// default, and every character must fit a header value.
+/// default, and it has no control character but a tab.
 fn validate_realm(v: &mut Validation, realm: Option<&str>) {
     let realm = realm.filter(|r| !is_blank(r)).unwrap_or(DEFAULT_REALM);
     if let Some((index, c)) = realm
         .chars()
         .enumerate()
-        .find(|(_, c)| *c > MAX_STORABLE || *c == '\u{7F}' || (*c < ' ' && *c != '\t'))
+        .find(|(_, c)| c.is_ascii_control() && *c != '\t')
     {
         v.invalid_text(
             "realm",
             Some(realm),
             &format!(
-                "character U+{:04X} at index {index} cannot appear in an HTTP challenge; use printable ISO-8859-1 text",
+                "character U+{:04X} at index {index} cannot appear in an HTTP challenge",
                 u32::from(c)
             ),
         );
     }
 }
 
-/// Java's `BCrypt.requireValidHash`: `$2[abxy]$NN$` and 53 characters of its alphabet, with a
-/// cost from 4 to 31.
+/// `$2[abxy]$NN$` and 53 characters of bcrypt's alphabet, with a cost from 4 to 31.
 fn require_valid_hash(hash: &str) -> Result<(), String> {
     let bytes = hash.as_bytes();
     let shaped = bytes.len() == 60
@@ -1035,6 +1129,9 @@ impl FilterConfig for JwtAuth {
             let property = format!("forward_claims_as_headers[{claim}]");
             let header = header.as_deref();
             v.not_blank(&property, header).http_token(&property, header);
+            if let Some(header) = header {
+                names::not_framing(&property, header, v);
+            }
             if header.is_some_and(|h| h.eq_ignore_ascii_case("authorization")) {
                 v.invalid_text(
                     &property,
@@ -1273,8 +1370,7 @@ fn validate_http_url(v: &mut Validation, property: &str, value: &str) {
     }
 }
 
-/// A mapping of text to text as written, in its order (Java's `LinkedHashMap`); a value may be
-/// null.
+/// A mapping of text to text as written, in its order; a value may be null.
 #[derive(Debug)]
 pub struct Pairs(pub Vec<(String, Option<String>)>);
 
@@ -1297,5 +1393,23 @@ impl<'de> Deserialize<'de> for Pairs {
             }
         }
         deserializer.deserialize_map(PairsVisitor)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn origins_that_browsers_send_are_taken() {
+        for origin in [
+            "https://app.example.com",
+            "http://localhost:3000",
+            "http://[::1]:8080",
+            "null",
+            "chrome-extension://abcdef",
+        ] {
+            assert_eq!(origin_problem(origin), None, "{origin}");
+        }
     }
 }

@@ -1,6 +1,5 @@
-//! Building routes from `routes.yaml`, as Java's `ConfigurationManager` does: the checks across
-//! routes, the upstream each inherits, the filters and conditions, and the journal policy, with
-//! the same refusals in the same order.
+//! Building routes from `routes.yaml`: the checks across routes, the upstream each inherits, the
+//! filters and conditions, and the journal policy.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -62,7 +61,7 @@ pub struct JournalPolicy {
     pub response: JournalLevel,
     pub request_truncate_at: Option<u64>,
     pub response_truncate_at: Option<u64>,
-    /// Shared with every route that inherits them, as Java shares the compiled rules.
+    /// Shared with every route that inherits them.
     pub on_request: Vec<Arc<JournalRule>>,
     pub on_response: Vec<Arc<JournalRule>>,
 }
@@ -124,7 +123,7 @@ impl fmt::Debug for BuiltRoute {
 }
 
 /// Reads `routes.yaml` (its `text`, from `file`) to its definitions and the document they
-/// were read from, as Java's `loadRoutes` does.
+/// were read from.
 pub fn load(file: &Path, text: &str, env: Environment) -> Result<(RoutesDefinition, Document), ConfigError> {
     let mut document = parse(text).map_err(|p| ConfigError::new(vec![p]).in_file(file, |_| None))?;
     interpolate_document(&mut document, env).map_err(|e| {
@@ -149,13 +148,12 @@ pub fn load(file: &Path, text: &str, env: Environment) -> Result<(RoutesDefiniti
     Ok((definition, document))
 }
 
-/// Reads, validates and builds `routes.yaml`, as Java's `buildFrom` does: the snapshot, or
-/// every problem at its line.
+/// Reads, validates and builds `routes.yaml`: the snapshot, or every problem at its line.
 pub fn build_from(file: &Path, text: &str, env: Environment) -> Result<Snapshot, ConfigError> {
     let (definition, document) = load(file, text, env)?;
     let source = Source::new(&document);
     let in_file = |e: ConfigError| e.in_file(file, |path| source.position(path));
-    // Java validates what was read before `build` looks for routes, so an empty `routes` with a
+    // What was read is validated before `build` looks for routes, so an empty `routes` with a
     // bad root setting reports the setting
     let mut problems = Vec::new();
     definition.validate(&mut Validation::new(&mut problems));
@@ -163,8 +161,8 @@ pub fn build_from(file: &Path, text: &str, env: Environment) -> Result<Snapshot,
     build(&definition, Some(sha256_hex(text.as_bytes()))).map_err(in_file)
 }
 
-/// The lowercase hex SHA-256 of the file's bytes as read, before `${...}` is filled in: Java's
-/// source digest, which identifies the loaded configuration.
+/// The lowercase hex SHA-256 of the file's bytes as read, before `${...}` is filled in: it
+/// identifies the loaded configuration.
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
     sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
@@ -801,6 +799,14 @@ fn build_route(
             instantiate_filter(&mut route_v, &mut filters, filter, i);
         }
         check_query_rewrites(&filters, &mut route_v);
+        check_rewrites_before_static_content(&filters, &mut route_v);
+    }
+    // Not told next to other problems: the filter that answers can be the one that has them
+    if placed.upstream.is_none() && !v.has_errors() && !filters.iter().any(can_answer) {
+        v.field_error(
+            &placed.path,
+            "has no upstream and no filter that answers, so every request would get 500: name upstream.targets, or add ReturnResponse, StaticContent or TemplateRedirect",
+        );
     }
     let route_journal = compile_journal(route.journal.as_ref(), &format!("{}.journal", placed.path), v);
     let journal = policy([route_journal.as_ref(), group_journal, root_journal], reported, v);
@@ -831,6 +837,27 @@ fn check_query_rewrites(filters: &[Filter], v: &mut Validation) {
         v.field_error(
             "filters",
             "A RewritePath that sets the query (a ? in its replacement) must be the only RewritePath on the route, counting the root's and the group's: give each rewrite a route of its own.",
+        );
+    }
+}
+
+/// Whether the filter can answer a request that it lets in. `Cors` answers preflights, which can
+/// have a route of their own.
+fn can_answer(filter: &Filter) -> bool {
+    filter.extension.is_some()
+        || ["ReturnResponse", "StaticContent", "TemplateRedirect", "Cors"].contains(&filter.name.as_str())
+}
+
+/// StaticContent answers every request that reaches it, so what follows it never sees one.
+fn check_rewrites_before_static_content(filters: &[Filter], v: &mut Validation) {
+    let after = filters.iter().skip_while(|f| f.name != "StaticContent").skip(1);
+    for filter in after.filter(|f| ["RewritePath", "StripPathPrefix"].contains(&f.name.as_str())) {
+        v.field_error(
+            "filters",
+            format!(
+                "{} never runs after StaticContent, which answers with the path as it is then: put it before, counting the root's and the group's filters",
+                filter.name
+            ),
         );
     }
 }
@@ -868,8 +895,7 @@ routes:
     }
 
     #[test]
-    fn the_source_digest_is_java_s() {
-        // HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest("abc".getBytes()))
+    fn the_source_digest_is_of_the_bytes_as_read() {
         assert_eq!(
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

@@ -193,8 +193,10 @@ match:
 
 `not` takes one condition. For "none of these", write `not: { or: [...] }`.
 
-- **A regex must match the whole value.** It is written as in Java. `user` does not match `superuser`, but `.*user.*` does. It is case
+- **A regex must match the whole value.** `user` does not match `superuser`, but `.*user.*` does. It is case
   sensitive unless it starts with `(?i)`.
+- **The regex syntax** is that of Rust's [`fancy-regex`](https://docs.rs/fancy-regex/latest/fancy_regex/#syntax),
+  without calls to a group. `\d`, `\w` and `\s` match ASCII only. Write `\p{L}` for any letter.
 - **If a header, parameter or cookie is repeated, every value must match.** Otherwise a client could send
   `?role=user&role=admin` and hope that your service reads the other one.
 - **Header names ignore case.** Values don't.
@@ -460,13 +462,13 @@ Lets web pages from other origins call your API:
 ```yaml
 filters:
   - Cors:
-      allowed_origins: "https://app.example.com, https://admin.example.com"
-      allowed_methods: "GET, POST"
-      allowed_headers: "Content-Type, Authorization"
+      allowed_origins: [https://app.example.com, https://admin.example.com]
+      allowed_methods: [GET, POST]
+      allowed_headers: [Content-Type, Authorization]
       allow_credentials: true
 ```
 
-`allowed_origins` can be `*`. Browsers remember the answer for `max_age`, `30m` unless you set it. r7 answers
+`allowed_origins` can be `["*"]`. Otherwise write each origin as the browser sends it, without a `/` at the end. Browsers remember the answer for `max_age`, `30m` unless you set it. r7 answers
 the browser's preflight requests itself, and its rules replace any CORS headers from your service that would
 allow more.
 
@@ -508,7 +510,7 @@ A `5xx`, a timeout and a broken connection are failures. It goes on a route, not
 ### ReturnResponse and SetStatus { #returnresponse }
 
 `ReturnResponse` answers without asking your service: `ReturnResponse: { status: 200, body: "ok" }`. The content
-type is plain text. Use `SetResponseHeader` to change it.
+type is plain text. Use `content_type` to change it.
 
 `SetStatus` replaces the status your service answered with: `SetStatus: { status: 202 }`.
 

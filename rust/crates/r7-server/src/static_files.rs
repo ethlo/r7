@@ -1,6 +1,5 @@
-//! `StaticContent` (Java `StaticContentFactory` and `StaticFiles`): files from local
-//! directories, the first that has one answering, with welcome files, a fallback file, conditional
-//! requests by ETag and Last-Modified, and one byte range.
+//! `StaticContent`: files from local directories, the first that has one answering, with welcome files,
+//! a fallback file, conditional requests by ETag and Last-Modified, and one byte range.
 
 use std::collections::HashSet;
 use std::io;
@@ -44,7 +43,7 @@ pub struct StaticContent {
     fallback: Option<String>,
 }
 
-/// What `StaticFiles.serve` answers with
+/// What a request for a file is answered with
 #[derive(Debug)]
 pub struct Answer {
     pub status: u16,
@@ -94,7 +93,7 @@ impl From<io::Error> for Failure {
     }
 }
 
-/// `StaticServeRequest.isHidden`: a segment starting with '.', other than `.well-known`
+/// A segment starting with '.', other than `.well-known`
 pub fn is_hidden(relative: &str) -> bool {
     relative
         .split('/')
@@ -116,7 +115,7 @@ impl StaticContent {
         }
     }
 
-    /// `StaticFiles.serve`: blocking file system work, so run off the async threads
+    /// Blocking file system work, so run off the async threads
     pub fn serve(&self, request: &Request<'_>) -> Answer {
         let mut headers = vec![("X-Content-Type-Options", NOSNIFF.to_owned())];
         if request.method != "GET" && request.method != "HEAD" {
@@ -278,7 +277,7 @@ fn absolute(path: &Path) -> PathBuf {
     absolute_of(path)
 }
 
-/// Java `Path.normalize`: `.` dropped, `..` taking the segment before it, lexically
+/// `.` dropped, `..` taking the segment before it, lexically
 fn normalize(path: &Path) -> PathBuf {
     let mut out: Vec<Component<'_>> = Vec::new();
     for component in path.components() {
@@ -297,14 +296,14 @@ fn normalize(path: &Path) -> PathBuf {
     out.iter().collect()
 }
 
-/// `StaticFiles.resolve`: the file `relative` names under `base`, or none when it would leave
-/// the base or pass through a link that may not be followed. The base itself may be a link.
+/// The file `relative` names under `base`, or none when it would leave the base or pass through a link
+/// that may not be followed. The base itself may be a link.
 pub fn resolve(base: &Path, relative: &str, follow_symlinks: bool) -> Option<PathBuf> {
     if relative.contains('\0') {
         return None;
     }
     let root = normalize(&absolute_of(base));
-    // Java's Path.resolve: an absolute path replaces the base, and then lies outside it
+    // An absolute path replaces the base, and then lies outside it
     let resolved = normalize(&root.join(relative));
     if !resolved.starts_with(&root) {
         return None;
@@ -371,8 +370,7 @@ fn is_unlinked(directory: &Path) -> bool {
     std::fs::metadata(directory).is_ok_and(|m| m.nlink() == 0)
 }
 
-/// Java `Files.isExecutable` on a directory: whether the gateway may look inside it, as a
-/// `stat` of an entry in it tells
+/// Whether the gateway may look inside it, as a `stat` of an entry in it tells
 fn searchable(directory: &Path) -> bool {
     match std::fs::metadata(directory.join(".")) {
         Err(e) => e.kind() != io::ErrorKind::PermissionDenied,
@@ -507,7 +505,7 @@ fn entity_tags<'a>(headers: &'a Headers, name: &'a str) -> impl Iterator<Item = 
                 c == ',' && !quoted
             })
         })
-        .map(crate::params::java_trim)
+        .map(str::trim_ascii)
 }
 
 /// RFC 9110 §13.1.2-3: If-None-Match wins when present; If-Modified-Since only without it
@@ -522,48 +520,32 @@ fn not_modified(headers: &Headers, etag: &str, modified: i64) -> bool {
     false
 }
 
-/// `parseRange`: one `bytes=` range as (offset, length); `Some(None)` when it cannot be
-/// satisfied; `None` when it is not a single byte range, which is served as a whole file
+/// One `bytes=` range as (offset, length); `Some(None)` when it cannot be satisfied; `None` when it
+/// is not a single byte range, which is served as a whole file
 pub fn parse_range(header: &str, size: u64) -> Option<Option<(u64, u64)>> {
     let spec = header.strip_prefix("bytes=")?;
     if header.contains(',') {
         return None;
     }
-    let spec = crate::params::java_trim(spec);
+    let spec = spec.trim_ascii();
     let dash = spec.find('-')?;
-    let first = crate::params::java_trim(&spec[..dash]);
-    let last = crate::params::java_trim(&spec[dash + 1..]);
-    let size = size as i64;
+    let first = spec[..dash].trim_ascii();
+    let last = spec[dash + 1..].trim_ascii();
     if first.is_empty() {
-        let suffix = java_long(last)?;
-        if suffix <= 0 || size == 0 {
-            return Some(None);
-        }
-        let length = suffix.min(size);
-        return Some(Some(((size - length) as u64, length as u64)));
+        let length = crate::pipeline::whole_number(last)?.min(size);
+        return Some((length > 0).then(|| (size - length, length)));
     }
-    let start = java_long(first)?;
-    if start < 0 || start >= size {
-        return Some(None);
-    }
+    let start = crate::pipeline::whole_number(first)?;
     let end = if last.is_empty() {
-        size - 1
+        u64::MAX
     } else {
-        java_long(last)?.min(size - 1)
+        crate::pipeline::whole_number(last)?
     };
+    // Not a range at all, whatever the file's size
     if end < start {
         return None;
     }
-    Some(Some((start as u64, (end - start + 1) as u64)))
-}
-
-/// `Long.parseLong`: an optional sign, ASCII digits only
-fn java_long(text: &str) -> Option<i64> {
-    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    text.parse().ok()
+    Some((start < size).then(|| (start, end.min(size - 1) - start + 1)))
 }
 
 pub fn content_type(file: &Path) -> &'static str {
@@ -910,12 +892,15 @@ mod tests {
     }
 
     #[test]
-    fn ranges_as_java_reads_them() {
+    fn one_range_of_bytes_is_read() {
         assert_eq!(parse_range("bytes=0-9", 100), Some(Some((0, 10))));
         assert_eq!(parse_range("bytes=-5", 100), Some(Some((95, 5))));
         assert_eq!(parse_range("bytes=90-", 100), Some(Some((90, 10))));
-        assert_eq!(parse_range("bytes=+5-6", 100), Some(Some((5, 2))));
+        assert_eq!(parse_range("bytes=+5-6", 100), None);
         assert_eq!(parse_range("bytes=100-", 100), Some(None));
+        assert_eq!(parse_range("bytes=100-+101", 100), None);
+        assert_eq!(parse_range("bytes=101-100", 100), None);
+        assert_eq!(parse_range("bytes=0-", 0), Some(None));
         assert_eq!(parse_range("bytes=-0", 100), Some(None));
         assert_eq!(parse_range("bytes=5-3", 100), None);
         assert_eq!(parse_range("bytes=0-1,3-4", 100), None);

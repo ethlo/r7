@@ -1,0 +1,10 @@
+routes:
+  - id: api
+    match:
+      - Host: {hosts: ['api.example.com:8080']}
+      - Host: {hosts: ['https://api.example.com']}
+      - Host: {hosts: ['api.example.com, *.example.com']}
+      - Host: {hosts: [bücher.example.com]}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9

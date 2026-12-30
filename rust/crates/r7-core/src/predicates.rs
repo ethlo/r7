@@ -1,15 +1,15 @@
 //! The predicates a condition names, request and response predicates in one namespace with
-//! `Sample` and `UnroutedReason`, and the condition tree built from them, as Java's
-//! `PredicateRegistry` builds it: the same refusals, at the same paths, and the same summaries.
+//! `Sample` and `UnroutedReason`, and the condition tree built from them.
 
-use r7_config::bind::bind_value;
+use r7_config::bind::{bind_value, closest};
 use r7_config::cidr::CidrRange;
-use r7_config::validation::Validation;
+use r7_config::validation::{Validation, is_host_name, is_token_char};
 use r7_config::yaml::Node;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use crate::extensions::{self, Instance};
+use crate::names;
 use crate::regex;
 use crate::routes::ConditionDefinition;
 
@@ -170,11 +170,9 @@ pub fn plain_number(value: f64) -> String {
         return if value > 0.0 { "Infinity" } else { "-Infinity" }.to_owned();
     }
     if value == 0.0 {
-        // BigDecimal has no negative zero
         return "0".to_owned();
     }
-    // Rust writes the shortest digits that read back, never with an exponent, as
-    // BigDecimal.valueOf(value).stripTrailingZeros().toPlainString() does; NaN is "NaN" in both
+    // Rust writes the shortest digits that read back, never with an exponent
     format!("{value}")
 }
 
@@ -320,14 +318,15 @@ impl Predicate {
             | Predicate::MatchQueryParameter { name: n, .. }
             | Predicate::MatchRequestHeader { name: n, .. }
             | Predicate::MatchResponseHeader { name: n, .. } => format!("{name}: {n} ~ {MASK}"),
-            // As Java's filter holds them: split, stripped, without brackets or a trailing dot
+            // As the filter holds them: split, trimmed, without brackets or a trailing dot
             Predicate::Host { names, .. } => format!(
                 "{name}: {}",
                 names.iter().map(|n| normalise_host(n)).collect::<Vec<_>>().join(", ")
             ),
             Predicate::MatchPath { regexp } => format!("{name}: {regexp}"),
             Predicate::Method { include } | Predicate::Status { include, .. } => {
-                format!("{name}: [{}]", java_join(include, ", "))
+                let include: Vec<&str> = include.iter().flatten().map(String::as_str).collect();
+                format!("{name}: [{}]", include.join(", "))
             }
             Predicate::Path { path } => format!("{name}: {path}"),
             Predicate::PathPrefix { prefix } => format!("{name}: {prefix}"),
@@ -337,8 +336,7 @@ impl Predicate {
     }
 }
 
-/// Java's `HostFactory.GP.normalise`: an IPv6 literal without its brackets, a name without its
-/// trailing dot.
+/// An IPv6 literal without its brackets, a name without its trailing dot.
 fn normalise_host(host: &str) -> &str {
     let name = host
         .strip_prefix('[')
@@ -349,15 +347,6 @@ fn normalise_host(host: &str) -> &str {
         Some(stripped) if name.len() > 1 => stripped,
         _ => name,
     }
-}
-
-/// `values` joined as Java joins strings, a missing one as `null`.
-fn java_join(values: &[Option<String>], separator: &str) -> String {
-    values
-        .iter()
-        .map(|v| v.as_deref().unwrap_or("null"))
-        .collect::<Vec<_>>()
-        .join(separator)
 }
 
 const REQUEST_PREDICATES: [&str; 15] = [
@@ -461,7 +450,7 @@ fn build_at(definition: &ConditionDefinition, scope: Scope, v: &mut Validation, 
 /// the node holding it.
 pub fn condition(name: &str, value: &Node, scope: Scope, v: &mut Validation) -> Condition {
     let leg = match value {
-        // `leg: null` is no leg, as Java's `map.get` reads it
+        // `leg: null` is no leg
         Node::Map(entries) => entries
             .iter()
             .find(|(k, _)| k == LEG)
@@ -564,45 +553,14 @@ fn without_leg(value: &Node) -> Node {
 
 fn unknown(name: &str) -> String {
     let available = all_names();
-    let suggestion =
-        closest_within_five(name, &available).map_or_else(String::new, |c| format!(" Did you mean '{c}'?"));
+    let suggestion = closest(name, &available).map_or_else(String::new, |c| format!(" Did you mean '{c}'?"));
     format!(
         "Unknown predicate: '{name}'.{suggestion} Available predicates are: {}",
         available.join(", ")
     )
 }
 
-/// Java's `Levenshtein.findClosestMatch`: the first candidate at the smallest distance, case
-/// ignored, if that is at most 5.
-pub fn closest_within_five<'c>(target: &str, candidates: &[&'c str]) -> Option<&'c str> {
-    let mut best: Option<(&'c str, usize)> = None;
-    let target = target.to_lowercase();
-    for candidate in candidates {
-        let d = levenshtein(&target, &candidate.to_lowercase());
-        if d <= 5 && best.is_none_or(|(_, min)| d < min) {
-            best = Some((candidate, d));
-        }
-    }
-    best.map(|(c, _)| c)
-}
-
-fn levenshtein(a: &str, b: &str) -> usize {
-    let a: Vec<u16> = a.encode_utf16().collect();
-    let b: Vec<u16> = b.encode_utf16().collect();
-    let mut previous: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.iter().enumerate() {
-        let mut current = vec![i + 1; b.len() + 1];
-        for (j, cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != cb);
-            current[j + 1] = (previous[j + 1] + 1).min(current[j] + 1).min(previous[j] + cost);
-        }
-        previous = current;
-    }
-    previous[b.len()]
-}
-
-/// The settings of the entry named `name`, bound and validated, or `None` with the problems on
-/// `v`: Java's `PredicateRegistry.bind`.
+/// The settings of the entry named `name`, bound and validated, or `None` with the problems on `v`.
 fn bind_checked<C: DeserializeOwned + Validate>(name: &str, value: &Node, v: &mut Validation) -> Option<C> {
     if *value == Node::Null {
         v.field_error(name, "Missing parameters");
@@ -620,7 +578,9 @@ fn bind_checked<C: DeserializeOwned + Validate>(name: &str, value: &Node, v: &mu
         }
     };
     let mut problems = Vec::new();
-    config.validate(&mut Validation::at(&mut problems, prefix));
+    let mut own = Validation::at(&mut problems, prefix);
+    config.validate(&mut own);
+    names::check(name, config.target(), &mut own);
     if problems.is_empty() {
         Some(config)
     } else {
@@ -633,6 +593,11 @@ fn bind_checked<C: DeserializeOwned + Validate>(name: &str, value: &Node, v: &mu
 
 trait Validate {
     fn validate(&self, v: &mut Validation);
+
+    /// The name of the header, cookie or query parameter it is about.
+    fn target(&self) -> Option<&str> {
+        None
+    }
 }
 
 #[derive(Deserialize)]
@@ -690,18 +655,26 @@ struct NameRequired {
 }
 
 impl Validate for NameRequired {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.required("name", self.name.as_ref());
     }
 }
 
-/// `{name}` alone, the name `notBlank`.
+/// `{name}` alone, not blank.
 #[derive(Deserialize)]
 struct NameNotBlank {
     name: Option<String>,
 }
 
 impl Validate for NameNotBlank {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.not_blank("name", self.name.as_deref());
     }
@@ -715,13 +688,17 @@ struct NameValueRequired {
 }
 
 impl Validate for NameValueRequired {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.required("name", self.name.as_ref())
             .required("value", self.value.as_ref());
     }
 }
 
-/// `{name, value}`, both `notBlank`.
+/// `{name, value}`, neither blank.
 #[derive(Deserialize)]
 struct NameValueNotBlank {
     name: Option<String>,
@@ -729,13 +706,17 @@ struct NameValueNotBlank {
 }
 
 impl Validate for NameValueNotBlank {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.not_blank("name", self.name.as_deref())
             .not_blank("value", self.value.as_deref());
     }
 }
 
-/// `{name, regexp}`: Java's `GenericMatchConfig`.
+/// `{name, regexp}`.
 #[derive(Deserialize)]
 struct NameRegexp {
     name: Option<String>,
@@ -743,6 +724,10 @@ struct NameRegexp {
 }
 
 impl Validate for NameRegexp {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn validate(&self, v: &mut Validation) {
         // A pattern that matches a header, cookie or query value can be a secret
         v.sensitive(&["regexp"]);
@@ -775,7 +760,7 @@ impl HostConfig {
             .flatten()
             .flatten()
             .flat_map(|entry| entry.split(','))
-            .map(|part| java_strip(part).to_owned())
+            .map(|part| part.trim().to_owned())
             .filter(|name| !name.is_empty())
             .collect()
     }
@@ -790,15 +775,60 @@ impl Validate for HostConfig {
                 "Holds no host name. An entry may hold several, separated by commas.",
             );
         }
+        for name in self.names() {
+            if !is_host_name(normalise_host(&name)) {
+                v.invalid_text(
+                    "hosts",
+                    Some(&name),
+                    "must be a host name or an IP address, without a scheme, port, path or wildcard: the port is not compared, and a name outside ASCII is written as xn--...",
+                );
+            }
+        }
     }
 }
 
-/// Java's `String.strip`.
-fn java_strip(text: &str) -> &str {
-    text.trim_matches(|c: char| {
-        matches!(c, '\u{1C}'..='\u{1F}')
-            || (c.is_whitespace() && !matches!(c, '\u{A0}' | '\u{2007}' | '\u{202F}' | '\u{85}'))
-    })
+/// The methods whose lower-case spelling is a mistake.
+const METHODS: [&str; 9] = [
+    "GET", "HEAD", "POST", "PUT", "DELETE", "CONNECT", "OPTIONS", "TRACE", "PATCH",
+];
+
+/// Why this path, or a path with this prefix, is a mistake. Paths are compared decoded and without
+/// their query, and r7 refuses the ambiguous ones before it chooses a route. A `?` or an escape could
+/// only match `/a%3Fb` or `/a%2520b`: refusing it catches the query and the encoded path that never match.
+fn path_problem(path: &str, prefix: bool) -> Option<&'static str> {
+    // `OPTIONS *`
+    if path == "*" {
+        return None;
+    }
+    if !path.starts_with('/') {
+        return Some("must start with '/', as every request path does");
+    }
+    if path.contains('?') {
+        return Some(
+            "must not hold a '?': a query is not part of the path, so use QueryParameter for it. MatchPath matches a path with an encoded '?' in it",
+        );
+    }
+    let escaped = |(i, _): (usize, &str)| {
+        path.as_bytes()
+            .get(i + 1..i + 3)
+            .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit))
+    };
+    if path.match_indices('%').any(escaped) {
+        return Some(
+            "must be written decoded, such as '/a b' for '/a%20b': that is how request paths are compared. MatchPath matches a path that is encoded twice",
+        );
+    }
+    let mut segments: Vec<&str> = path[1..].split('/').collect();
+    // A trailing '/' leaves no segment empty, and what ends a prefix is only the start of one
+    let last = segments.pop();
+    let dots = |s: &str| matches!(s.split(';').next(), Some("." | ".."));
+    let refused = path.contains('\\')
+        || path.contains(|c: char| c.is_ascii_control())
+        || segments.iter().any(|s| s.is_empty() || s.starts_with(';') || dots(s))
+        || (!prefix && last.is_some_and(dots));
+    refused.then_some(
+        "no request gets this far with such a path: r7 answers 400 for an empty, '.' or '..' segment, a backslash or a control character",
+    )
 }
 
 #[derive(Deserialize)]
@@ -811,6 +841,22 @@ impl Validate for MethodConfig {
         v.required("include", self.include.as_ref());
         v.no_empty_entries("include", self.include.as_deref(), "a method");
         v.not_empty("include", self.include.as_deref());
+        for method in self.include.iter().flatten().flatten() {
+            let upper = method.to_ascii_uppercase();
+            if method.is_empty() || !method.chars().all(is_token_char) {
+                v.invalid_text(
+                    "include",
+                    Some(method),
+                    "no request can have this method; give one method per entry",
+                );
+            } else if *method != upper && METHODS.contains(&upper.as_str()) {
+                v.invalid_text(
+                    "include",
+                    Some(method),
+                    &format!("methods are told apart by case: write {upper}"),
+                );
+            }
+        }
     }
 }
 
@@ -822,6 +868,11 @@ struct PathConfig {
 impl Validate for PathConfig {
     fn validate(&self, v: &mut Validation) {
         v.required("path", self.path.as_ref());
+        if let Some(path) = self.path.as_deref()
+            && let Some(problem) = path_problem(path, false)
+        {
+            v.invalid_text("path", Some(path), problem);
+        }
     }
 }
 
@@ -833,6 +884,12 @@ struct PathPrefixConfig {
 impl Validate for PathPrefixConfig {
     fn validate(&self, v: &mut Validation) {
         v.required("prefix", self.prefix.as_ref());
+        // An empty prefix is the prefix of every path
+        if let Some(prefix) = self.prefix.as_deref().filter(|p| !p.is_empty())
+            && let Some(problem) = path_problem(prefix, true)
+        {
+            v.invalid_text("prefix", Some(prefix), problem);
+        }
     }
 }
 
@@ -862,7 +919,7 @@ const HIGHEST_STATUS: u16 = 599;
 
 /// A status code (`404`) or class (`5xx`, any case) as the range it covers.
 fn status_range(value: Option<&str>) -> Option<(u16, u16)> {
-    let trimmed = value?.trim_matches(|c| c <= ' ').to_lowercase();
+    let trimmed = value?.trim().to_lowercase();
     let chars: Vec<char> = trimmed.chars().collect();
     if chars.len() != 3 || !('1'..='5').contains(&chars[0]) {
         return None;
@@ -1014,8 +1071,34 @@ mod tests {
     }
 
     #[test]
-    fn closest_name_within_five_edits() {
-        assert_eq!(closest_within_five("PathPrefx", &all_names()), Some("PathPrefix"));
-        assert_eq!(closest_within_five("Zeta", &all_names()), Some("Path"));
+    fn closest_name_within_two_edits() {
+        assert_eq!(closest("PathPrefx", &all_names()), Some("PathPrefix"));
+        assert_eq!(closest("Zeta", &all_names()), None);
+    }
+
+    #[test]
+    fn paths_methods_hosts_that_requests_have_are_taken() {
+        for path in [
+            "/",
+            "*",
+            "/a/",
+            "/a b",
+            "/100%",
+            "/a;v=1/b",
+            "/...",
+            "/.well-known/x",
+            "/a%",
+        ] {
+            assert_eq!(path_problem(path, false), None, "{path}");
+        }
+        for prefix in ["/", "/a/.", "/.", "/a/..", "/a/;"] {
+            assert_eq!(path_problem(prefix, true), None, "{prefix}");
+        }
+        for path in ["/.", "/a/..;x", "/a/;x/b", "/a\u{7f}"] {
+            assert!(path_problem(path, false).is_some(), "{path}");
+        }
+        for host in ["a_b.example.com", "10.0.0.1", "::1", "[::1]", "xn--bcher-kva.example"] {
+            assert!(is_host_name(host), "{host}");
+        }
     }
 }

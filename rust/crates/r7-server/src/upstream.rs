@@ -1,5 +1,5 @@
 //! The upstream side: targets and their pools of hyper connections, and the heads r7 sends and
-//! relays (Java's `HttpUpstream`, `TargetAddress` and `Http1`).
+//! relays.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -10,6 +10,7 @@ use http::HeaderValue;
 use hyper::client::conn::http1::SendRequest;
 use hyper_util::rt::TokioIo;
 use r7_config::paced::Paced;
+use r7_config::text;
 use tokio::net::TcpStream;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::timeout;
@@ -18,7 +19,7 @@ use crate::body::RtBody;
 use crate::headers::Headers;
 use crate::report::{ComponentStatus, Health};
 
-/// Largest upstream response head, and most header lines in one (Java's `UpstreamOptions`).
+/// Largest upstream response head, and most header lines in one.
 pub const MAX_HEAD_BYTES: usize = 64 * 1024;
 pub const MAX_HEADER_COUNT: usize = 200;
 const MAX_IDLE_PER_TARGET: usize = 64;
@@ -44,7 +45,7 @@ pub struct Options {
     pub preserve_host: bool,
 }
 
-/// Where a target URL points (`TargetAddress.of`).
+/// Where a target URL points.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetAddress {
     pub host: String,
@@ -64,11 +65,8 @@ impl TargetAddress {
             None if secure => 443,
             None => 80,
         };
-        let base_path = if uri.path == "/" {
-            String::new()
-        } else {
-            uri.path.clone()
-        };
+        // The request's path starts with the '/' that would follow it
+        let base_path = uri.path.trim_end_matches('/').to_owned();
         let host_header = if uri.port.is_some() {
             format!("{host}:{port}")
         } else {
@@ -322,7 +320,7 @@ where
 {
     let handshake = hyper::client::conn::http1::Builder::new()
         .max_headers(MAX_HEADER_COUNT)
-        // The whole response head within MAX_HEAD_BYTES, as Java's upstream client holds it
+        // The whole response head within MAX_HEAD_BYTES
         .max_buf_size(MAX_HEAD_BYTES)
         .handshake(io);
     let (sender, connection) = match handshake.await {
@@ -498,7 +496,7 @@ fn is_field_value(value: &str) -> bool {
         .all(|c| !((c < ' ' && c != '\t') || c == '\u{7f}' || (c as u32) > 0xff))
 }
 
-/// The port a client addressed: the `Host` port, else the scheme's (`Http1.portOf`).
+/// The port a client addressed: the `Host` port, else the scheme's.
 pub fn port_of(host: Option<&str>, scheme: &str) -> u16 {
     let fallback = if scheme.eq_ignore_ascii_case("https") { 443 } else { 80 };
     let Some(host) = host else {
@@ -523,7 +521,7 @@ pub fn port_of(host: Option<&str>, scheme: &str) -> u16 {
     }
 }
 
-/// The host name a client addressed, without a port (`Http1.hostNameOf`).
+/// The host name a client addressed, without a port.
 pub fn host_name_of(host: Option<&str>) -> &str {
     match host {
         None | Some("") => "localhost",
@@ -546,7 +544,7 @@ pub struct Forward<'a> {
     pub forwarded_proto: &'static str,
 }
 
-/// The headers r7 sends upstream (`Http1.requestHead`): the client's, less what r7 writes
+/// The headers r7 sends upstream: the client's, less what r7 writes
 /// itself, then `Host`, the forwarding headers and the body's framing; `None` when the request
 /// cannot be written as HTTP/1.1, which the client hears as 400.
 pub fn request_headers(target: &Target, preserve_host: bool, f: &Forward<'_>) -> Option<Headers> {
@@ -620,7 +618,7 @@ pub fn request_headers(target: &Target, preserve_host: bool, f: &Forward<'_>) ->
     Some(out)
 }
 
-/// The request's length across its `Content-Length` values (`Http1.requestContentLength`).
+/// The request's length across its `Content-Length` values.
 pub fn request_content_length(headers: &Headers) -> Result<i64, String> {
     let mut length = -1;
     for value in headers.all("Content-Length") {
@@ -630,7 +628,7 @@ pub fn request_content_length(headers: &Headers) -> Result<i64, String> {
 }
 
 /// A `Content-Length` value merged with what came before: comma lists allowed, every member
-/// the same, at most 18 digits (`Http1.mergeContentLength`).
+/// the same, at most 18 digits.
 pub fn merge_content_length(previous: i64, value: &str) -> Result<i64, String> {
     let mut merged = previous;
     for member in value.split(',') {
@@ -676,7 +674,7 @@ pub struct ResponseHead {
     pub upgrade: Vec<String>,
 }
 
-/// The upstream's head as r7 relays it (`Http1.readResponseHead`): hop-by-hop headers and the
+/// The upstream's head as r7 relays it: hop-by-hop headers and the
 /// ones its `Connection` names dropped; `Err` for a head r7 refuses.
 pub fn response_head(status: u16, headers: http::HeaderMap) -> Result<ResponseHead, String> {
     let mut head = ResponseHead {
@@ -711,11 +709,7 @@ pub fn response_head(status: u16, headers: http::HeaderMap) -> Result<ResponseHe
         // Text only for the fields read here; the rest go on as they came
         let value: std::borrow::Cow<'_, str> = if ["content-length", "transfer-encoding", "connection"].contains(&name)
         {
-            match std::str::from_utf8(wire_value.as_bytes()) {
-                // ASCII reads the same as ISO-8859-1: no copy needed
-                Ok(text) if text.is_ascii() => text.into(),
-                _ => latin1(wire_value.as_bytes()).into(),
-            }
+            text::read(wire_value.as_bytes())
         } else {
             "".into()
         };
@@ -732,7 +726,7 @@ pub fn response_head(status: u16, headers: http::HeaderMap) -> Result<ResponseHe
             tokens.extend(value.split(',').map(|t| t.trim_matches([' ', '\t']).to_owned()));
         } else if status == 101 && name.eq_ignore_ascii_case("Upgrade") {
             // Several lines are one list, and its empty members count for nothing
-            let to = latin1(wire_value.as_bytes());
+            let to = text::read(wire_value.as_bytes());
             let members = to.split(',').map(|t| t.trim_matches([' ', '\t']));
             head.upgrade
                 .extend(members.filter(|t| !t.is_empty()).map(str::to_owned));
@@ -750,39 +744,13 @@ pub fn response_head(status: u16, headers: http::HeaderMap) -> Result<ResponseHe
     Ok(head)
 }
 
-/// Header bytes as text, one character per byte (ISO-8859-1), as Java reads them.
-pub fn latin1(bytes: &[u8]) -> String {
-    // Header text is almost always ASCII, which is the same in both: one copy, no per-byte work
-    if bytes.is_ascii() {
-        return String::from_utf8(bytes.to_vec()).unwrap_or_default();
-    }
-    bytes.iter().map(|&b| b as char).collect()
-}
-
-/// Text written back as the bytes it was read from; `None` for a character past U+00FF.
-pub fn latin1_bytes(text: &str) -> Option<Vec<u8>> {
-    if text.is_ascii() {
-        return Some(text.as_bytes().to_vec());
-    }
-    text.chars().map(|c| u8::try_from(u32::from(c)).ok()).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn latin1_round_trips_ascii_and_the_rest() {
-        assert_eq!(latin1(b"plain"), "plain");
-        assert_eq!(latin1(b"caf\xe9"), "caf\u{e9}");
-        assert_eq!(latin1_bytes("caf\u{e9}"), Some(b"caf\xe9".to_vec()));
-        assert_eq!(latin1_bytes("plain"), Some(b"plain".to_vec()));
-        assert_eq!(latin1_bytes("\u{20ac}"), None);
-    }
-
-    #[test]
     fn target_addresses() {
-        let a = TargetAddress::of("http://127.0.0.1:8080/base").unwrap();
+        let a = TargetAddress::of("http://127.0.0.1:8080/base/").unwrap();
         assert_eq!(
             (a.port, a.base_path.as_str(), a.host_header.as_str()),
             (8080, "/base", "127.0.0.1:8080")
@@ -795,7 +763,7 @@ mod tests {
     }
 
     #[test]
-    fn ports_and_host_names_as_java_reads_them() {
+    fn ports_and_host_names() {
         assert_eq!(port_of(Some("api.example.com"), "http"), 80);
         assert_eq!(port_of(Some("api.example.com:8443"), "http"), 8443);
         assert_eq!(port_of(Some("[::1]"), "https"), 443);

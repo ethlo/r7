@@ -723,7 +723,6 @@ fn a_request_cut_off_while_the_journal_holds_it_back_is_on_record() {
     assert_eq!(asked.load(Ordering::SeqCst), 0);
 }
 
-/// As Java's `JournalStoppedTest`.
 #[test]
 fn a_stopped_journal_refuses_what_it_cannot_record() {
     let (port, asked) = upstream(|request, stream| match request.split(' ').nth(1).unwrap_or_default() {
@@ -838,49 +837,6 @@ fn a_directory_another_gateway_journals_to_is_refused() {
     r7_journal::segment::create_directories(&dir).expect("created");
     assert!(Journaling::open(&config(&dir), &env).is_ok(), "free again");
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// The Java gateway holds `gateway.lock` with a POSIX lock, which only another process can see.
-#[test]
-fn a_directory_a_java_gateway_journals_to_is_refused() {
-    let dir = std::env::temp_dir().join(format!("r7-gateway-journal-java-{}", std::process::id()));
-    r7_journal::segment::create_directories(&dir).expect("created");
-    let mut java = std::process::Command::new(std::env::current_exe().expect("this test"))
-        .args(["--exact", "a_java_gateway_for_another_test", "--ignored", "--nocapture"])
-        .env("R7_TEST_LOCKED_DIRECTORY", &dir)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .expect("started");
-    let mut lines = BufReader::new(java.stdout.take().expect("its output")).lines();
-    assert!(
-        lines.any(|line| line.is_ok_and(|line| line.ends_with("held"))),
-        "it holds the lock"
-    );
-
-    let refused = Journaling::open(&config(&dir), &env).err().expect("refused");
-    assert!(
-        refused.starts_with("another gateway is using the journal in "),
-        "{refused}"
-    );
-
-    java.kill().expect("killed");
-    java.wait().expect("ended");
-    assert!(Journaling::open(&config(&dir), &env).is_ok(), "free again");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// Locks the file as Java's `FileChannel.tryLock` does, until it is killed.
-#[test]
-#[ignore = "started by a_directory_a_java_gateway_journals_to_is_refused"]
-fn a_java_gateway_for_another_test() {
-    let Some(dir) = std::env::var_os("R7_TEST_LOCKED_DIRECTORY") else {
-        return;
-    };
-    let file = std::fs::File::create(PathBuf::from(dir).join("gateway.lock")).expect("the lock file");
-    rustix::fs::fcntl_lock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive).expect("locked");
-    println!("held");
-    let _ = std::io::stdin().read(&mut [0]);
 }
 
 /// One piece of a body can be larger than a whole segment.

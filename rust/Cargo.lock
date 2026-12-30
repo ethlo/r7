@@ -1085,6 +1085,7 @@ version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
  "fancy-regex",
+ "http",
  "r7-config",
  "serde",
  "serde_json",
@@ -1119,6 +1120,8 @@ dependencies = [
  "crc32c",
  "r7-journal-fbs",
  "rustix",
+ "serde",
+ "serde_json",
  "tracing",
  "zstd",
 ]
@@ -1153,6 +1156,7 @@ dependencies = [
  "r7-core",
  "r7-journal",
  "r7-journal-fbs",
+ "r7-tailer",
  "rcgen",
  "rustix",
  "rustls",

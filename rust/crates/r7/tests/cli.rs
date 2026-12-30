@@ -1,5 +1,4 @@
-//! The `r7` binary as a shell runs it: arguments, the environment, and exit statuses, as Java's
-//! `R7Helidon.command` gives them.
+//! The `r7` binary as a shell runs it: arguments, the environment, and exit statuses.
 
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -54,6 +53,40 @@ fn an_invalid_configuration_exits_1() {
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
     assert!(text(&out.stderr).starts_with("routes.yaml:"), "{}", text(&out.stderr));
+}
+
+#[test]
+fn what_a_start_refuses_the_check_refuses_with_the_same_words() {
+    let dir = scratch("as-startup");
+    std::fs::write(dir.join("routes.yaml"), ROUTES).unwrap();
+    std::fs::write(dir.join("tailer.yaml"), "journal_dir: .\n").unwrap();
+    let server = |text: &str| std::fs::write(dir.join("server.yaml"), text).unwrap();
+    let refused = |mode: &[&str], env: &[(&str, &str)]| {
+        let check = r7(&[mode, &["--validate-only"]].concat(), &dir, env);
+        let start = r7(mode, &dir, env);
+        assert_eq!(check.status.code(), Some(1), "{env:?}: {}", text(&check.stdout));
+        assert_eq!(start.status.code(), Some(1), "{env:?}: {}", text(&start.stderr));
+        // The start may have logged a warning before it stops
+        assert!(
+            text(&start.stderr).ends_with(&text(&check.stderr)),
+            "{env:?}:\n{}\n{}",
+            text(&check.stderr),
+            text(&start.stderr)
+        );
+    };
+    server("");
+    refused(&[], &[KEY, ("R7_LOG", "loud")]);
+    refused(&[], &[KEY, ("SSL_CERT_FILE", "/nowhere/ca.pem")]);
+    refused(&[], &[KEY, ("R7_MANAGEMENT_HOST", "0.0.0.0:9")]);
+    refused(&["tail"], &[("R7_LOG", "loud")]);
+    for settings in [
+        "server: {port: 18888}",
+        "server: {host: '*'}",
+        "storage: {work_dir: ''}",
+    ] {
+        server(settings);
+        refused(&[], &[KEY]);
+    }
 }
 
 #[test]

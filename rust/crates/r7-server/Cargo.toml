@@ -45,5 +45,6 @@ workspace = true
 
 [dev-dependencies]
 r7-journal-fbs = { path = "../r7-journal-fbs" }
+r7-tailer = { path = "../r7-tailer" }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }

@@ -1,5 +1,5 @@
-//! `routes.yaml` as written: the root, groups and routes, their upstreams and journal blocks, with
-//! Java's checks before binding (`RoutesTreeCheck`) and its validation of each part.
+//! `routes.yaml` as written: the root, groups and routes, their upstreams and journal blocks, with the
+//! checks before binding ([`check_tree`]) and the validation of each part.
 
 use std::fmt;
 use std::sync::Arc;
@@ -197,7 +197,7 @@ impl<'de> Deserialize<'de> for FilterDefinition {
     }
 }
 
-/// What a value is, in the words of Java's `ConfigMessages.describe`.
+/// What a value is, in the words of a message.
 pub fn describe(node: &Node) -> String {
     match node {
         Node::Null => "null".to_owned(),
@@ -422,7 +422,6 @@ impl GroupDefinition {
 
     fn validate(&self, v: &mut Validation) {
         v.required("group", self.group.as_ref());
-        v.journal_text("group", self.group.as_deref());
         if self.group.as_deref() == Some(UNROUTED_ROUTE_ID) {
             v.field_error(
                 "group",
@@ -453,7 +452,6 @@ impl RouteDefinition {
 
     fn validate(&self, v: &mut Validation) {
         v.required("id", self.id.as_ref());
-        v.journal_text("id", self.id.as_deref());
         if self.id.as_deref() == Some(UNROUTED_ROUTE_ID) {
             v.field_error(
                 "id",
@@ -535,12 +533,12 @@ impl UpstreamConfig {
             timeouts.validate(&mut v.nested("timeouts"));
         }
         if let Some(fallback) = &self.fallback {
-            v.nested("fallback").required("route_id", fallback.route_id.as_ref());
+            v.nested("fallback").not_blank("route_id", fallback.route_id.as_deref());
         }
     }
 }
 
-/// Where a target URL sends requests, as Java's `TargetAddress` reads it from a valid target.
+/// Where a target URL sends requests, read from a valid target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetAddress {
     /// The URL's host, an IPv6 address in brackets.
@@ -549,7 +547,8 @@ pub struct TargetAddress {
     pub port: u16,
     /// Whether the scheme is https, in any case.
     pub secure: bool,
-    /// The raw path prepended to every forwarded request target; empty for none or `/`.
+    /// The raw path prepended to every forwarded request target; empty for none or `/`,
+    /// and without a trailing `/`.
     pub base_path: String,
     /// The host, with the port only when the URL names one.
     pub host_header: String,
@@ -574,7 +573,8 @@ impl TargetAddress {
             None if secure => 443,
             None => 80,
         };
-        let base_path = if uri.path == "/" { String::new() } else { uri.path };
+        // The request's path starts with the '/' that would follow it
+        let base_path = uri.path.trim_end_matches('/').to_owned();
         let host_header = if uri.port.is_some() {
             format!("{host}:{port}")
         } else {
@@ -591,7 +591,6 @@ impl TargetAddress {
 }
 
 impl TargetConfig {
-    /// Java's `TargetConfig.validate`.
     pub fn validate(&self, v: &mut Validation) {
         v.not_blank("url", self.url.as_deref());
         // Never sent upstream, and journaled as gateway.target: refused, and not repeated
@@ -605,7 +604,6 @@ impl TargetConfig {
             );
             return;
         }
-        v.journal_text("url", self.url.as_deref());
         let Some(url) = self.url.as_deref().filter(|u| !is_blank(u)) else {
             return;
         };
@@ -682,13 +680,20 @@ impl TimeoutConfig {
                 ),
             );
         }
-        v.fits_int_millis("read", self.read.map(|d| d.0));
-        v.fits_int_millis("connect", self.connect.map(|d| d.0));
+        v.at_most_max_timeout("read", self.read.map(|d| d.0));
+        v.at_most_max_timeout("connect", self.connect.map(|d| d.0));
     }
 }
 
 fn quote_duration(duration: Duration) -> String {
     r7_config::human_units::format_duration(duration)
+}
+
+/// Whether the HTTP client takes this path and query, which it reads with this same parser, and
+/// sends all of it: a fragment it would leave out. One it does not take would fail every probe,
+/// and the target would be out for good.
+fn can_be_requested(path: &str) -> bool {
+    !path.contains('#') && path.parse::<http::Uri>().is_ok()
 }
 
 impl HealthCheckConfig {
@@ -726,6 +731,15 @@ impl HealthCheckConfig {
                 "path",
                 Some(path),
                 "Health check path must not begin with '//', which names a host rather than a path",
+            );
+        }
+        if let Some(path) = &self.path
+            && !can_be_requested(path)
+        {
+            v.invalid_text(
+                "path",
+                Some(path),
+                "Health check path must be written as it goes in a request: percent-encode every character a URL can't hold, such as a space as '%20' and '#' as '%23'",
             );
         }
         if let Some(interval) = self.interval
@@ -811,7 +825,7 @@ impl JournalDirectionDefinition {
 impl JournalRuleDefinition {
     fn validate(&self, v: &mut Validation, on_response: bool) {
         if let Some(id) = &self.id {
-            v.not_blank("id", Some(id)).journal_text("id", Some(id));
+            v.not_blank("id", Some(id));
         }
         match &self.r#match {
             None => v.error(None, "match is required"),
@@ -882,8 +896,8 @@ fn unrouted_direction(v: &mut Validation, direction: Option<&JournalDirectionDef
     }
 }
 
-/// Java's `RoutesTreeCheck`: what binding cannot report well, found in the tree before it is
-/// bound. Entries are named by their id, as validation names them.
+/// What binding cannot report well, found in the tree before it is bound. Entries are named by their
+/// id, as validation names them.
 pub fn check_tree(root: &Node, v: &mut Validation) {
     let Node::Map(_) = root else { return };
     check_inherited_keys(root, v);
@@ -1018,5 +1032,29 @@ fn check_entries(list: Option<&Node>, v: &mut Validation, key: &str, message: &s
 impl fmt::Display for JournalLevel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.name())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_health_check_path_is_one_the_client_can_request() {
+        let long = |length: usize| format!("/{}", "a".repeat(length - 1));
+        for path in ["/", "/health", "/h?a=b&c=%20", "/h/%C3%A6", "/h?a=`", &long(65534)] {
+            assert!(can_be_requested(path), "{path}");
+        }
+        for path in [
+            "/a b",
+            "/h\n",
+            "/h#top",
+            "/<h>",
+            "/h`",
+            "/h?probe=\"ready\"",
+            &long(65535),
+        ] {
+            assert!(!can_be_requested(path), "{path}");
+        }
     }
 }

@@ -1,0 +1,11 @@
+GET /echo/a HTTP/1.1\r\n
+Host: 127.0.0.1:<upstream-port>\r\n
+User-Agent: caf\xC3\xA9 \xE2\x82\xAC\r\n
+Accept-Language: caf\xE9\r\n
+X-Note: caf\xC3\xA9\r\n
+X-Forwarded-For: 127.0.0.1\r\n
+X-Forwarded-Host: api.example.com\r\n
+X-Forwarded-Proto: http\r\n
+X-Forwarded-Server: api.example.com\r\n
+X-Forwarded-Port: 80\r\n
+\r\n

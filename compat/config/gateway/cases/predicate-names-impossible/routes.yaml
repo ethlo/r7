@@ -1,0 +1,20 @@
+routes:
+  - id: api
+    match:
+      - not:
+          HasRequestHeader: {name: 'X-A:'}
+      - RequestHeader: {name: 'X A', value: b}
+      - MatchRequestHeader: {name: 'X/A', regexp: b}
+      - HasCookie: {name: 'a=1'}
+      - Cookie: {name: '', value: b}
+      - MatchCookie: {name: 'a;', regexp: b}
+    journal:
+      on_response:
+        - match:
+            - HasResponseHeader: {name: 'X-A:'}
+            - ResponseHeader: {name: 'X A', value: b}
+            - MatchResponseHeader: {name: 'X/A', regexp: b}
+          response: {level: METADATA}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9

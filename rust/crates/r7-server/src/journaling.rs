@@ -1,6 +1,6 @@
-//! One exchange's journal, as Java's `StatefulJournal` keeps it: the route's levels resolved by
-//! its rules, records held until a level says they are written, headers and query values
-//! redacted, bodies capped and checksummed over exactly what the journal kept.
+//! One exchange's journal: the route's levels resolved by its rules, records held until a level says
+//! they are written, headers and query values redacted, bodies capped and checksummed over exactly
+//! what the journal kept.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -22,8 +22,8 @@ pub const RULE_KEY: &str = "gateway.journal.rule";
 /// Each rule whose condition could not be decided, and so did not fire.
 pub const RULE_ERROR_KEY: &str = "gateway.journal.rule_error";
 
-/// An exchange's attributes, as Java's `FastGatewayAttributes` keeps them: pairs in the order
-/// written, a name repeated by `add`, replaced by `set` where it first stood.
+/// An exchange's attributes: pairs in the order written, a name repeated by `add`, replaced by `set`
+/// where it first stood.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Attributes(Vec<(String, String)>);
 
@@ -67,12 +67,6 @@ impl Attributes {
         pairs.extend(self.0.iter().map(|(n, v)| (n.as_str(), v.as_str())));
         pairs
     }
-}
-
-/// Text as the journal stores it, one byte per character (ISO-8859-1): an identity value is
-/// first turned into its UTF-8 bytes, one character each, as Java's `asJournalText` does.
-pub fn journal_text(value: &str) -> String {
-    value.bytes().map(char::from).collect()
 }
 
 /// What the journal keeps and how it hides the rest: `security` in server.yaml.
@@ -139,14 +133,6 @@ impl Policy {
 /// Headers as written: bytes, values redacted.
 type Written = Vec<(Vec<u8>, Vec<u8>)>;
 
-/// Text as R7fJournal copies it: the low byte of each UTF-16 unit.
-fn bytes(text: &str) -> Vec<u8> {
-    if text.is_ascii() {
-        return text.as_bytes().to_vec();
-    }
-    text.encode_utf16().map(|unit| unit as u8).collect()
-}
-
 const REQUEST_LEVEL: u8 = 1;
 const RESPONSE_LEVEL: u8 = 2;
 const REQUEST_CAP: u8 = 4;
@@ -184,7 +170,7 @@ pub struct ExchangeJournal {
     upstream_response_base: Option<Written>,
     /// One exchange's fingerprints by value: a header that passed the filters unchanged is
     /// fingerprinted once, not once per record.
-    fingerprints: Vec<(String, String)>,
+    fingerprints: Vec<(Vec<u8>, String)>,
     bytes_written: usize,
     write_failed: bool,
 }
@@ -496,25 +482,25 @@ impl ExchangeJournal {
             Direction::Response => &security.safe_response_headers,
         };
         headers
-            .iter()
+            .iter_bytes()
             .map(|(name, value)| {
                 let kept = if safe.contains(name) {
-                    bytes(value)
+                    value.to_vec()
                 } else {
-                    bytes(&self.fingerprint(value))
+                    self.fingerprint(value).into_bytes()
                 };
-                (bytes(name), kept)
+                (name.as_bytes().to_vec(), kept)
             })
             .collect()
     }
 
-    fn fingerprint(&mut self, value: &str) -> String {
+    fn fingerprint(&mut self, value: &[u8]) -> String {
         if let Some((_, fp)) = self.fingerprints.iter().find(|(v, _)| v == value) {
             return fp.clone();
         }
-        let fp = self.security.fingerprint.of_text(value);
+        let fp = self.security.fingerprint.of_bytes(value);
         if self.fingerprints.len() < 32 {
-            self.fingerprints.push((value.to_owned(), fp.clone()));
+            self.fingerprints.push((value.to_vec(), fp.clone()));
         }
         fp
     }

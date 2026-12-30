@@ -1,5 +1,5 @@
-//! `server.yaml`: the gateway's listeners, limits, upstream pool and journal storage, with Java's
-//! defaults, validation and messages, and the effective configuration the management view shows.
+//! `server.yaml`: the gateway's listeners, limits, upstream pool and journal storage, with their
+//! defaults and validation, and the effective configuration the management view shows.
 
 use std::path::Path;
 use std::time::Duration;
@@ -11,7 +11,7 @@ use crate::bind::{ConfigDuration, DataSize};
 use crate::cidr::CidrRange;
 use crate::human_units::{format_duration, format_size};
 use crate::problem::{ConfigError, ConfigProblem};
-use crate::validation::{MAX_INT_MILLIS, Validation, is_blank, java_strip};
+use crate::validation::{MAX_TIMEOUT, Validation, is_blank, is_host_name};
 
 pub use crate::load::Environment;
 
@@ -19,11 +19,11 @@ const MANAGEMENT_HOST_VARIABLE: &str = "R7_MANAGEMENT_HOST";
 const WORK_DIR_VARIABLE: &str = "R7_JOURNAL_DIR";
 const FINGERPRINT_KEY_VARIABLE: &str = "R7_FINGERPRINT_KEY";
 
-/// The longest input a configured regular expression is budgeted for (Java's `RegexBudget`).
+/// The longest input a configured regular expression is budgeted for.
 pub const MAX_REGEX_INPUT_LENGTH: u64 = 62_500;
-/// The shortest fingerprint key (Java's `Fingerprint.MIN_KEY_LENGTH`).
+/// The shortest fingerprint key, in characters.
 pub const MIN_FINGERPRINT_KEY_LENGTH: usize = 32;
-/// Journal segment bounds (Java's `R7fJournalProvider`).
+/// Journal segment bounds.
 pub const MIN_SEGMENT_SIZE: u64 = 64 * 1024;
 pub const SEGMENT_SIZE_MULTIPLE: u64 = 32 * 1024;
 pub const MAX_SEGMENT_SIZE: u64 = (i32::MAX as u64) / SEGMENT_SIZE_MULTIPLE * SEGMENT_SIZE_MULTIPLE;
@@ -64,7 +64,6 @@ pub struct Management {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Http {
-    pub enable_http2: Option<bool>,
     pub request_parse_timeout: Option<ConfigDuration>,
 }
 
@@ -96,8 +95,7 @@ pub struct Storage {
     pub retention: Option<Retention>,
 }
 
-/// When the gateway deletes the journal's segments: never unless set. The Rust gateway's own:
-/// beside the Java one this is the reaper's work, and these are the settings of its `reaper.yaml`.
+/// When the gateway deletes the journal's segments: never unless set.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Retention {
     pub ttl: Option<ConfigDuration>,
@@ -116,8 +114,7 @@ pub struct JournalSecurity {
     pub safe_query_parameters_case_sensitive: Option<bool>,
 }
 
-/// The key never shows, as in Java's `JournalSecurityConfig.toString()`: it protects every
-/// fingerprinted value in the journal.
+/// The key never shows: it protects every fingerprinted value in the journal.
 impl std::fmt::Debug for JournalSecurity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("JournalSecurity")
@@ -175,12 +172,21 @@ impl ServerConfig {
         self.storage.clone().unwrap_or_default()
     }
 
-    /// Every problem with the settings, in the order Java's `validate` finds them.
+    /// Every problem with the settings.
     pub fn validate(&self, env: Environment) -> Vec<ConfigProblem> {
         let mut problems = Vec::new();
         let mut v = Validation::new(&mut problems);
         self.server().validate(&mut v.nested("server"));
-        self.management().validate(&mut v.nested("management"));
+        self.management().validate(&mut v.nested("management"), env);
+        if self.management().port() == self.server().port() {
+            v.nested("management").field_error(
+                "port",
+                format!(
+                    "must differ from server.port, but both are {}: the gateway and the management port each need their own, whatever host they bind to",
+                    self.server().port()
+                ),
+            );
+        }
         self.http().validate(&mut v.nested("http"));
         self.proxy().validate(&mut v.nested("proxy"));
         self.limits().validate(&mut v.nested("limits"));
@@ -216,7 +222,6 @@ impl ServerConfig {
                 "allowed_hosts": list(&management.allowed_hosts),
             },
             "http": {
-                "enable_http2": http.enable_http2(),
                 "request_parse_timeout": format_duration(http.request_parse_timeout()),
             },
             "proxy": {
@@ -278,21 +283,25 @@ impl ServerCore {
     }
 
     fn validate(&self, v: &mut Validation<'_>) {
+        listen_host(v, &self.host(), "");
         if !(1..=65535).contains(&self.port()) {
             v.field_error("port", "must be between 1 and 65535");
         }
         v.require_positive_int("max_connections", Some(i64::from(self.max_connections())));
-        v.require_positive_duration("idle_timeout", Some(self.idle_timeout()), MAX_INT_MILLIS);
+        v.require_positive_duration("idle_timeout", Some(self.idle_timeout()), MAX_TIMEOUT);
         v.require_positive_int("backlog", Some(i64::from(self.backlog())));
     }
 }
+
+/// Each shard has files of its own open and mapped: thousands take longer to open than a start may.
+const MAX_SHARDS: i32 = 1024;
 
 impl Management {
     /// `R7_MANAGEMENT_HOST`, when set, is the default; an explicit host takes precedence.
     pub fn host(&self, env: Environment) -> String {
         self.host.clone().unwrap_or_else(|| {
             from_environment(env, MANAGEMENT_HOST_VARIABLE)
-                .map_or_else(|| "127.0.0.1".to_owned(), |h| java_strip(&h).to_owned())
+                .map_or_else(|| "127.0.0.1".to_owned(), |h| h.trim().to_owned())
         })
     }
 
@@ -312,34 +321,41 @@ impl Management {
         self.max_connections.unwrap_or(64)
     }
 
-    fn validate(&self, v: &mut Validation<'_>) {
+    fn validate(&self, v: &mut Validation<'_>, env: Environment) {
+        let from = if self.host.is_none() {
+            format!(" (from {MANAGEMENT_HOST_VARIABLE})")
+        } else {
+            String::new()
+        };
+        listen_host(v, &self.host(env), &from);
         if !(1..=65535).contains(&self.port()) {
             v.field_error("port", "must be between 1 and 65535");
         }
-        v.require_positive_duration(
-            "request_parse_timeout",
-            Some(self.request_parse_timeout()),
-            MAX_INT_MILLIS,
-        );
-        v.require_positive_duration("idle_timeout", Some(self.idle_timeout()), MAX_INT_MILLIS);
+        v.require_positive_duration("request_parse_timeout", Some(self.request_parse_timeout()), MAX_TIMEOUT);
+        v.require_positive_duration("idle_timeout", Some(self.idle_timeout()), MAX_TIMEOUT);
         v.require_positive_int("max_connections", Some(i64::from(self.max_connections())));
         for host in list(&self.allowed_hosts) {
             v.not_blank("allowed_hosts", host.as_deref());
+            if let Some(host) = host.as_deref().map(str::trim).filter(|h| !h.is_empty())
+                && !is_host_name(host)
+            {
+                v.invalid_text(
+                    "allowed_hosts",
+                    Some(host),
+                    "must be a host name or an IP address, without a scheme, port or wildcard: the port is not compared",
+                );
+            }
         }
     }
 }
 
 impl Http {
-    pub fn enable_http2(&self) -> bool {
-        self.enable_http2.unwrap_or(false)
-    }
-
     pub fn request_parse_timeout(&self) -> Duration {
         duration(self.request_parse_timeout, Duration::from_secs(2))
     }
 
     fn validate(&self, v: &mut Validation<'_>) {
-        v.fits_int_millis("request_parse_timeout", Some(self.request_parse_timeout()));
+        v.at_most_max_timeout("request_parse_timeout", Some(self.request_parse_timeout()));
     }
 }
 
@@ -364,8 +380,17 @@ impl Proxy {
         if self.max_connections_per_target() < 1 {
             v.field_error("max_connections_per_target", "must be >= 1");
         }
-        v.fits_int_millis("max_request_time", Some(self.max_request_time()));
-        v.fits_int_millis("ttl", Some(self.ttl()));
+        if self.max_queue_size() < 0 {
+            v.field_error("max_queue_size", "must be >= 0");
+        }
+        if self.max_request_time().is_zero() {
+            v.field_error(
+                "max_request_time",
+                "must be longer than 0: every request would be answered 504",
+            );
+        }
+        v.at_most_max_timeout("max_request_time", Some(self.max_request_time()));
+        v.at_most_max_timeout("ttl", Some(self.ttl()));
     }
 }
 
@@ -412,8 +437,7 @@ impl Storage {
     /// `R7_JOURNAL_DIR`, when set, is the default; an explicit `work_dir` takes precedence.
     pub fn work_dir(&self, env: Environment) -> String {
         self.work_dir.clone().unwrap_or_else(|| {
-            from_environment(env, WORK_DIR_VARIABLE)
-                .map_or_else(|| "journals".to_owned(), |d| java_strip(&d).to_owned())
+            from_environment(env, WORK_DIR_VARIABLE).map_or_else(|| "journals".to_owned(), |d| d.trim().to_owned())
         })
     }
 
@@ -445,7 +469,7 @@ impl Storage {
     pub fn compression(&self) -> String {
         self.compression
             .as_deref()
-            .map_or_else(|| COMPRESSION_ZSTD.to_owned(), |c| java_trim(c).to_lowercase())
+            .map_or_else(|| COMPRESSION_ZSTD.to_owned(), |c| c.trim().to_lowercase())
     }
 
     pub fn compression_level(&self) -> i32 {
@@ -463,6 +487,7 @@ impl Storage {
 
     fn validate(&self, v: &mut Validation<'_>, env: Environment) {
         self.journal_security().validate(&mut v.nested("journal_security"), env);
+        v.not_blank("work_dir", Some(&self.work_dir(env)));
         let compression = self.compression();
         if compression != COMPRESSION_ZSTD && compression != COMPRESSION_NONE {
             let written = self.compression.as_deref().unwrap_or("null");
@@ -484,6 +509,11 @@ impl Storage {
         let shard_count = self.shard_count(2);
         if shard_count < 1 {
             v.field_error("shard_count", "must be >= 1");
+        } else if shard_count > MAX_SHARDS {
+            v.field_error(
+                "shard_count",
+                format!("must be at most {MAX_SHARDS}, but was {shard_count}"),
+            );
         } else if shard_count & (shard_count - 1) != 0 {
             let highest = highest_one_bit(shard_count);
             let next = if highest >= 1 << 30 { highest } else { highest << 1 };
@@ -549,7 +579,7 @@ impl Retention {
 }
 
 impl JournalSecurity {
-    /// The request headers whose values are shown: Java's `resolveSafeRequestHeaders`.
+    /// The request headers whose values are shown.
     pub fn safe_request_headers(&self) -> crate::safe_headers::HeaderNameSet {
         crate::safe_headers::HeaderNameSet::resolve(
             crate::safe_headers::SAFE_REQUEST_HEADERS,
@@ -558,7 +588,7 @@ impl JournalSecurity {
         )
     }
 
-    /// The response headers whose values are shown: Java's `resolveSafeResponseHeaders`.
+    /// The response headers whose values are shown.
     pub fn safe_response_headers(&self) -> crate::safe_headers::HeaderNameSet {
         crate::safe_headers::HeaderNameSet::resolve(
             crate::safe_headers::SAFE_RESPONSE_HEADERS,
@@ -647,17 +677,36 @@ impl JournalSecurity {
     }
 }
 
+/// Refuses a `host` that no address or name can be written as, which the start would only find out
+/// when it listens. Whether a name resolves, or an address is this machine's, is not known here.
+fn listen_host(v: &mut Validation<'_>, host: &str, from: &str) {
+    let bare = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
+    let (address, zone) = bare
+        .split_once('%')
+        .map_or((bare, None), |(address, zone)| (address, Some(zone)));
+    let address = address.parse::<std::net::Ipv6Addr>().is_ok() && zone.is_none_or(is_interface);
+    let named = !host.is_empty() && host.chars().all(|c| c.is_alphanumeric() || "-_.".contains(c));
+    if !named && !address {
+        v.field_error(
+            "host",
+            format!(
+                "must be an IP address or a host name, without a scheme or port (0.0.0.0 is every IPv4 interface), got '{host}'{from}"
+            ),
+        );
+    }
+}
+
+/// What Linux takes as an interface's name, or its number.
+fn is_interface(zone: &str) -> bool {
+    (1..=15).contains(&zone.len()) && !zone.contains(|c: char| c.is_whitespace() || c.is_control() || "/:%".contains(c))
+}
+
 fn highest_one_bit(value: i32) -> i32 {
     if value <= 0 {
         0
     } else {
         1 << (31 - value.leading_zeros())
     }
-}
-
-/// Java's `String.trim`.
-fn java_trim(text: &str) -> &str {
-    text.trim_matches(|c| c <= ' ')
 }
 
 /// `%[0-9A-Fa-f]{2}` anywhere in `name`.
@@ -751,6 +800,71 @@ mod tests {
             let refused = read(&format!("  retention:\n    {retention}\n")).expect_err(retention);
             assert_eq!(refused.lines().first().map(String::as_str), Some(line));
         }
+    }
+
+    #[test]
+    fn what_cannot_be_listened_on_is_refused() {
+        let read = |text: &str, management_host: Option<&str>| {
+            let env = |name: &str| match name {
+                FINGERPRINT_KEY_VARIABLE => Some("k".repeat(40)),
+                MANAGEMENT_HOST_VARIABLE => management_host.map(str::to_owned),
+                _ => None,
+            };
+            load(Path::new("server.yaml"), Some(text), &env)
+                .map(|_| ())
+                .map_err(|e| e.lines().first().cloned().unwrap_or_default())
+        };
+        for host in [
+            "127.0.0.1",
+            "::",
+            "[::1]",
+            "fe80::1%eth0",
+            "localhost",
+            "r7_a.internal.",
+        ] {
+            assert_eq!(
+                read(&format!("server: {{host: '{host}'}}"), Some(host)),
+                Ok(()),
+                "{host}"
+            );
+        }
+        for host in [
+            "",
+            " ",
+            "*",
+            "0.0.0.0:80",
+            "http://0.0.0.0",
+            " 0.0.0.0",
+            "[0.0.0.0]",
+            "::1:80:x",
+            "::1%",
+            "::1%bad zone",
+            "::1%a%b",
+            "::1%longer-than-an-interface",
+        ] {
+            for section in ["server", "management"] {
+                let refused = read(&format!("{section}: {{host: '{host}'}}"), None).expect_err(host);
+                assert!(
+                    refused.contains(&format!("{section}.host: must be an IP address")),
+                    "{refused}"
+                );
+            }
+        }
+        let refused = read("", Some("0.0.0.0:9")).expect_err("a port");
+        assert!(
+            refused.ends_with("got '0.0.0.0:9' (from R7_MANAGEMENT_HOST)"),
+            "{refused}"
+        );
+        let refused = read("server: {port: 18888}", None).expect_err("one port twice");
+        assert!(
+            refused.contains("management.port: must differ from server.port, but both are 18888"),
+            "{refused}"
+        );
+        let refused = read("storage: {work_dir: ''}", None).expect_err("no directory");
+        assert!(
+            refused.contains("storage.work_dir: 'work_dir' cannot be blank"),
+            "{refused}"
+        );
     }
 
     #[test]

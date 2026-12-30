@@ -73,10 +73,11 @@ how; `--duration 20m --cycle 1m` tries a change to it. It is not part of CI.
 
 `compat/` pins what r7 does with its inputs: configurations and their `--validate-only` outcome,
 raw HTTP exchanges, journals, tailer outputs and checkpoints (see `compat/README.md`). The Rust
-tests read it and fail on any difference, naming the file. Its journals were written by the
-earlier Java gateway and stay as fixtures: r7 must keep reading them.
+tests read it and fail on any difference, naming the file. Its journals were written by an
+earlier version and stay as fixtures: r7 must keep reading them.
 `R7_COMPAT_WRITE=1 cargo test -p r7-core --test validate_only` rewrites the outcome of
-`compat/config/gateway` cases that differ. Regenerate only when the change is intended, and
+`compat/config/gateway` cases that differ, and the same with `-p r7-server --test http_compat` the
+journal and counters of the HTTP scripts. Regenerate only when the change is intended, and
 review the diff as part of the change: it is the user-visible part of it.
 
 ## Design notes
@@ -84,7 +85,7 @@ review the diff as part of the change: it is the user-visible part of it.
 Design notes are in `design/`; start at `design/README.md`. Documents directly in `design/` are
 kept current, `design/plans/` is unbuilt work, and `design/history/` is the record of how things
 got here: read it for the why, but never as a description of the current code (much of it
-describes the Java implementation). `design/limitations.md` lists known limitations; update it
+describes the Java gateway that came before). `design/limitations.md` lists known limitations; update it
 when you add or remove one.
 
 ## Crate layout and dependency direction
@@ -140,7 +141,7 @@ layer's constants so the two cannot drift.
 
 `${VAR:default}` interpolation happens before type conversion; a missing variable with no
 default fails validation. Header matching is case-insensitive throughout. Regular expressions
-have Java's `Pattern` meaning (the corpus and `design/limitations.md` pin the corners).
+have the syntax of `fancy-regex`, with `\d`, `\w` and `\s` in ASCII (`r7-core`'s `regex.rs`).
 
 ## Journaling: read the specs before touching it
 
@@ -169,7 +170,8 @@ The rules most easily broken by a well-intentioned local fix:
   stalls the reader on it; nothing is skipped. Counters increment after delivery, not before.
 - **Deletion requires proof.** "Scan found no records" is not proof; quarantine instead.
   Decisions one component makes about bytes another cannot see must travel in the file.
-- Journal text (header names/values, start lines) is **ISO-8859-1**, one character per byte.
+- Text in the journal is UTF-8, and header values are the bytes that arrived. Read either with
+  `r7_config::text::read`, which takes invalid UTF-8 as ISO-8859-1.
 - The gateway writes binary only. Conversion to JSON/WARC belongs to the tailer, never the
   request path.
 

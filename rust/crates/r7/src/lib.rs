@@ -75,7 +75,7 @@ Usage: r7 [tail] [--validate-only]
   tail             run the tailer instead, by tailer.yaml: it turns the gateway's journal into WARC files and JSON lines
   --validate-only  load and validate the files as at startup, then exit: 0 if valid, 1 if not
 ";
-/// Java's `R7Helidon.USAGE_ERROR`: arguments this does not understand.
+/// Arguments this does not understand.
 const USAGE_ERROR: u8 = 2;
 
 /// The gateway program, and what it was built with beside r7's own filters and predicates.
@@ -112,19 +112,23 @@ impl Gateway {
     /// with `tail` it is the tailer, which has no use for what is registered here, and
     /// `--validate-only` checks the configuration of either and exits. Once in a process.
     pub fn run(&mut self) -> ExitCode {
-        // Lossy, as Java decodes them: an argument that is not UTF-8 still gets the usage text
+        // Lossy: an argument that is not UTF-8 still gets the usage text
         let args: Vec<String> = std::env::args_os()
             .skip(1)
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
-        // Lossy, as Java decodes the environment: a file named by a value that is not UTF-8 is
-        // then not found and refused, never taken for an unset variable
+        // Lossy: a file named by a value that is not UTF-8 is then not found and refused, never taken for an
+        // unset variable
         let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
         let _flush = r7_config::logging::FlushAtEnd;
         match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
             [] => self.installed(serve),
             [VALIDATE_ONLY] => self.installed(|| {
-                let outcome = check::run(&env, &env);
+                // In the order `serve` finds them
+                if let Err(message) = r7_config::logging::check(&env).and_then(|()| r7_server::tls::trust_named(&env)) {
+                    return failed(&message);
+                }
+                let outcome = check::run_and(&env, &env, |loaded| Runtime::check(&loaded.server, &loaded.snapshot));
                 print!("{}", outcome.out);
                 eprint!("{}", outcome.err);
                 ExitCode::from(u8::try_from(outcome.status).unwrap_or(1))
@@ -133,13 +137,17 @@ impl Gateway {
                 Ok(signal) => ExitCode::from(u8::try_from(128 + signal).unwrap_or(1)),
                 Err(message) => failed(&message),
             },
-            [TAIL, VALIDATE_ONLY] => match r7_config::tailer::check(&env) {
-                Ok(checked) => {
-                    println!("{checked}");
-                    ExitCode::SUCCESS
+            [TAIL, VALIDATE_ONLY] => {
+                let checked = r7_config::logging::check(&env)
+                    .and_then(|()| r7_config::tailer::check(&env).map_err(|e| e.to_string()));
+                match checked {
+                    Ok(checked) => {
+                        println!("{checked}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(message) => failed(&message),
                 }
-                Err(e) => failed(&e.to_string()),
-            },
+            }
             _ => {
                 eprint!("Unknown arguments: {}\n{USAGE}", args.join(" "));
                 ExitCode::from(USAGE_ERROR)
@@ -160,8 +168,8 @@ fn failed(message: &str) -> ExitCode {
     ExitCode::from(1)
 }
 
-/// Loads the configuration as Java's `BlockingGateway.fromEnvironment` does and serves until
-/// the process is stopped; 1 when the configuration is refused or the port cannot be had.
+/// Loads the configuration and serves until the process is stopped; 1 when the configuration is
+/// refused or the port cannot be had.
 fn serve() -> ExitCode {
     let started = SystemTime::now();
     let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
@@ -191,7 +199,7 @@ fn serve() -> ExitCode {
     };
     let core = loaded.server.server();
     let address = format!("{}:{}", core.host(), core.port());
-    let mut listeners = match r7_server::server::bind(&address, workers) {
+    let mut listeners = match r7_server::server::bind(&address, workers, core.backlog()) {
         Ok(listeners) => listeners,
         Err(e) => {
             return failed(&format!("cannot listen on {address}: {e}"));
@@ -200,7 +208,7 @@ fn serve() -> ExitCode {
     let gateway = reload::Gateway::new(runtime);
     let port = loaded.server.management();
     let management_address = format!("{}:{}", port.host(&env), port.port());
-    let bound = r7_server::server::bind(&management_address, 1).map(|mut l| l.remove(0));
+    let bound = r7_server::server::bind(&management_address, 1, 1024).map(|mut l| l.remove(0));
     let management_listener = match bound {
         Ok(listener) => listener,
         Err(e) => {
@@ -284,7 +292,7 @@ fn serve() -> ExitCode {
 }
 
 /// Stops the gateway on SIGTERM or SIGINT, and says which it was in `signalled`: the exit status
-/// is then 128 more, as a shell's and Java's is.
+/// is then 128 more, as a shell's is.
 fn stop_on_signals(gateway: &Arc<reload::Gateway>, signalled: &Arc<AtomicU8>) -> Result<(), String> {
     for kind in [SignalKind::terminate(), SignalKind::interrupt()] {
         let mut signals = signal(kind).map_err(|e| format!("cannot listen for signals: {e}"))?;

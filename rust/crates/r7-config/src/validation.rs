@@ -1,16 +1,13 @@
-//! Problems found in bound settings, each under the path of the setting, as Java's
-//! `ValidationResult` collects them, and the checks of its `ValidatorUtils` with their messages.
+//! Problems found in bound settings, each under the path of the setting, and the checks that settings
+//! share.
 
 use std::time::Duration;
 
 use crate::human_units::{format_duration, format_size};
 use crate::problem::ConfigProblem;
 
-/// The longest duration an `int` count of milliseconds holds, about 24.8 days.
-pub const MAX_INT_MILLIS: Duration = Duration::from_millis(i32::MAX as u64);
-
-/// The highest character a header, cookie, query parameter or journal text can hold.
-pub const MAX_STORABLE: char = '\u{FF}';
+/// Longer than any timeout is meant to be.
+pub const MAX_TIMEOUT: Duration = Duration::from_secs(24 * 86_400);
 
 /// The value an [`Validation::invalid`] message must not repeat: a secret.
 pub const REDACTED: &str = "<redacted>";
@@ -20,7 +17,7 @@ pub const REDACTED: &str = "<redacted>";
 pub struct Validation<'a> {
     prefix: String,
     problems: &'a mut Vec<ConfigProblem>,
-    /// Settings whose value a message never repeats (Java's `ValidatorUtils.sensitive`).
+    /// Settings whose value a message never repeats.
     sensitive: Vec<String>,
 }
 
@@ -199,55 +196,30 @@ impl<'a> Validation<'a> {
         self
     }
 
-    /// A duration handed on as an `int` count of milliseconds must fit one.
-    pub fn fits_int_millis(&mut self, field: &str, value: Option<Duration>) -> &mut Self {
+    pub fn at_most_max_timeout(&mut self, field: &str, value: Option<Duration>) -> &mut Self {
         if let Some(value) = value
-            && value > MAX_INT_MILLIS
+            && value > MAX_TIMEOUT
         {
-            let days = MAX_INT_MILLIS.as_secs() / 86_400;
-            self.field_error(
-                field,
-                format!(
-                    "'{field}' must not exceed {}ms (about {days} days), but was {}. It is passed on as an int number of milliseconds; use {days}d or less.",
-                    MAX_INT_MILLIS.as_millis(),
-                    format_duration(value)
-                ),
-            );
+            let (max, value) = (format_duration(MAX_TIMEOUT), format_duration(value));
+            self.field_error(field, format!("'{field}' must not exceed {max}, got: {value}"));
         }
         self
     }
 
-    /// Text a filter sets as a header, cookie or query parameter value: printable ISO-8859-1,
-    /// tab allowed.
+    /// Text a filter sets as a header, cookie or query parameter value: no control character but a
+    /// tab.
     pub fn safe_header_text(&mut self, field: &str, value: Option<&str>) -> &mut Self {
         if let Some(value) = value
             && let Some((index, c)) = value
                 .chars()
                 .enumerate()
-                .find(|(_, c)| *c > MAX_STORABLE || *c == '\u{7F}' || (*c < ' ' && *c != '\t'))
+                .find(|(_, c)| c.is_ascii_control() && *c != '\t')
         {
             self.invalid_text(
                 field,
                 Some(value),
                 &format!(
-                    "character U+{:04X} at index {index} cannot appear in an HTTP header, cookie, or query parameter value; use printable ISO-8859-1 text",
-                    u32::from(c)
-                ),
-            );
-        }
-        self
-    }
-
-    /// Text the gateway records in the journal itself, which holds ISO-8859-1 only.
-    pub fn journal_text(&mut self, field: &str, value: Option<&str>) -> &mut Self {
-        if let Some(value) = value
-            && let Some((index, c)) = value.chars().enumerate().find(|(_, c)| *c > MAX_STORABLE)
-        {
-            self.invalid_text(
-                field,
-                Some(value),
-                &format!(
-                    "character U+{:04X} at index {index} is outside ISO-8859-1; this value is recorded in the journal, which stores ISO-8859-1 text only (percent-encode it, or use an ASCII name)",
+                    "character U+{:04X} at index {index} cannot appear in an HTTP header, cookie, or query parameter value",
                     u32::from(c)
                 ),
             );
@@ -291,26 +263,24 @@ impl<'a> Validation<'a> {
     }
 }
 
+/// Whether a `Host` header without its port could be this: a name, or an IP address, an IPv6 one
+/// with or without its brackets.
+pub fn is_host_name(host: &str) -> bool {
+    let bare = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
+    bare.parse::<std::net::Ipv6Addr>().is_ok()
+        || (!host.is_empty()
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-._~%!$&'()+;=".contains(c)))
+}
+
 pub fn is_token_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c)
 }
 
-/// Java's `Character.isWhitespace`: what `String.isBlank` looks for and `String.strip` removes.
-/// Unlike Rust's `char::is_whitespace`, it counts U+001C to U+001F and leaves out the no-break
-/// spaces and U+0085.
-pub fn is_java_whitespace(c: char) -> bool {
-    matches!(c, '\u{1C}'..='\u{1F}')
-        || (c.is_whitespace() && !matches!(c, '\u{A0}' | '\u{2007}' | '\u{202F}' | '\u{85}'))
-}
-
-/// Java's `String.strip`.
-pub fn java_strip(text: &str) -> &str {
-    text.trim_matches(is_java_whitespace)
-}
-
-/// Java's `String.isBlank`: nothing but whitespace.
+/// Nothing but whitespace.
 pub fn is_blank(text: &str) -> bool {
-    text.chars().all(is_java_whitespace)
+    text.trim().is_empty()
 }
 
 #[cfg(test)]
@@ -318,7 +288,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn paths_nest_as_java_joins_them() {
+    fn paths_nest() {
         let mut problems = Vec::new();
         let mut root = Validation::new(&mut problems);
         root.error(None, "file");
@@ -340,38 +310,27 @@ mod tests {
         v.invalid_value("password", Some("42"), "bad number");
         v.safe_header_text("value", Some("a\r\nb"));
         v.http_token("value", Some("not a token"));
-        v.journal_text("value", Some("caf\u{0101}"));
         v.invalid_text("name", Some("shown"), "plain");
         v.invalid_text("name", Some(REDACTED), "redacted");
         v.invalid_value("count", Some("7"), "plain number");
         let messages: Vec<String> = problems.iter().map(|p| p.message.clone()).collect();
-        for secret in ["hunter2", "42", "a\r\nb", "not a token", "caf\u{0101}"] {
+        for secret in ["hunter2", "42", "a\r\nb", "not a token"] {
             assert!(messages.iter().all(|m| !m.contains(secret)), "{secret} in {messages:?}");
         }
-        assert!(messages.len() >= 7, "{messages:?}");
+        assert!(messages.len() >= 6, "{messages:?}");
         assert!(messages.contains(&"plain, got 'shown'".to_owned()), "{messages:?}");
         assert!(messages.contains(&"redacted".to_owned()), "{messages:?}");
         assert!(messages.contains(&"plain number, got 7".to_owned()), "{messages:?}");
     }
 
     #[test]
-    fn blank_is_java_blank() {
-        for blank in ["", " \t\n", "\u{1C}\u{1D}\u{1E}\u{1F}", "\u{2003}\u{2028}\u{3000}"] {
-            assert!(is_blank(blank), "{blank:?}");
-        }
-        for not in ["\u{A0}", "\u{2007}", "\u{202F}", "\u{85}", "\u{1}", "x"] {
-            assert!(!is_blank(not), "{not:?}");
-        }
-        assert_eq!(java_strip("\u{1C} a\u{2003}"), "a");
-        assert_eq!(java_strip("\u{A0}a\u{A0}"), "\u{A0}a\u{A0}");
-    }
-
-    #[test]
-    fn characters_are_counted_as_written() {
+    fn a_header_value_may_be_any_text_without_control_characters() {
         let mut problems = Vec::new();
-        Validation::new(&mut problems).journal_text("id", Some("a😀"));
+        Validation::new(&mut problems).safe_header_text("id", Some("caf\u{e9} \u{20ac}\t\u{1F600}"));
+        assert!(problems.is_empty());
+        Validation::new(&mut problems).safe_header_text("id", Some("\u{1F600}\r"));
         assert!(
-            problems[0].message.starts_with("character U+1F600 at index 1 "),
+            problems[0].message.starts_with("character U+000D at index 1 "),
             "{}",
             problems[0].message
         );

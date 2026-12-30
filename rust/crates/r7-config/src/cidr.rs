@@ -1,5 +1,5 @@
 //! An address range as `trusted_proxies` and the `RemoteAddr` predicate take it: an IPv4 or IPv6
-//! address with an optional prefix length, parsed and refused as Java's `CidrRange` does.
+//! address with an optional prefix length.
 //!
 //! `compat/vectors/cidr-ranges.json` is the contract.
 
@@ -15,7 +15,7 @@ pub struct CidrRange {
 }
 
 impl CidrRange {
-    /// Reads `cidr`, or says what is wrong with it in Java's words.
+    /// Reads `cidr`, or says what is wrong with it.
     pub fn parse(cidr: &str) -> Result<Self, String> {
         if crate::validation::is_blank(cidr) {
             return Err("CIDR must not be null or blank".to_owned());
@@ -27,8 +27,7 @@ impl CidrRange {
         }
         let host = parts[0];
         if host.contains(['[', ']', '%']) {
-            // Java's InetAddress also reads [::1] and a zone such as fe80::1%eth0, which name an
-            // address, not a network: refused
+            // [::1] and a zone such as fe80::1%eth0 name an address, not a network
             return Err(invalid(
                 " (write an IPv6 address without brackets or a zone, such as fe80::1)",
             ));
@@ -45,8 +44,7 @@ impl CidrRange {
             && ipv4_part.bytes().all(|b| b == b'.' || b.is_ascii_digit())
             && !is_dotted_quad(ipv4_part)
         {
-            // Java's InetAddress also reads 10.0.0 as 10.0.0.0 and 10.1 as 10.0.0.1, forms no
-            // other tool agrees on: refused
+            // 10.0.0 or 10.1: some tools fill these up to an address, each in its own way
             return Err(invalid(
                 " (an IPv4 address is four numbers from 0 to 255, such as 10.0.0.0)",
             ));
@@ -88,8 +86,7 @@ impl CidrRange {
         })
     }
 
-    /// Whether `address` is in the range. An IPv4-mapped IPv6 address is the IPv4 address it
-    /// maps, as Java's `InetAddress` reads it.
+    /// Whether `address` is in the range. An IPv4-mapped IPv6 address is the IPv4 address it maps.
     pub fn contains(&self, address: IpAddr) -> bool {
         let in_range = |bytes: &[u8]| {
             bytes.len() == self.network.len()

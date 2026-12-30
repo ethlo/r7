@@ -1,0 +1,35 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "static-rewrite-slash",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/static-bare/index.html",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "Host" : [ "api.example.com" ],
+      "Connection" : [ "close" ]
+    },
+    "header_bytes" : 82,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 400,
+    "reason" : "Bad Request",
+    "headers" : {
+      "Content-Type" : [ "text/plain; charset=utf-8" ],
+      "X-Content-Type-Options" : [ "nosniff" ]
+    },
+    "header_bytes" : 90,
+    "body_bytes" : 35,
+    "body" : "QmFkIFJlcXVlc3Q6IGFtYmlndW91cyByZXF1ZXN0IHBhdGg=",
+    "checksum" : "crc32c:30b1cc45"
+  }
+} ]

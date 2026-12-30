@@ -50,9 +50,6 @@ impl Settings {
     }
 
     pub fn of(config: &ServerConfig) -> Result<Self, String> {
-        if config.http().enable_http2() {
-            return Err("http.enable_http2: HTTP/2 does not run in the Rust gateway yet".to_owned());
-        }
         let limits = config.limits();
         let proxy = config.proxy();
         let max_head = limits.max_header_size();
@@ -168,8 +165,8 @@ fn contains(list: &[Arc<RtFilter>], filter: &Arc<RtFilter>) -> bool {
     list.iter().any(|f| Arc::ptr_eq(f, filter))
 }
 
-/// `DefaultGatewayRoute.upstreamKey`: what identifies a route's upstream within one loaded
-/// configuration. Group and route ids are one namespace.
+/// What identifies a route's upstream within one loaded configuration. Group and route ids are one
+/// namespace.
 pub fn upstream_key(built: &BuiltRoute) -> String {
     match built.upstream_level {
         Level::Root => "root".to_owned(),
@@ -330,8 +327,8 @@ impl Routes {
         Ok(route)
     }
 
-    /// `route` falling back to `fallback` (`DefaultGatewayRoute.asFallbackOfThis`): the filters
-    /// whose request phase already ran, those the two share, then the fallback's own.
+    /// `route` falling back to `fallback`: the filters whose request phase already ran, those the two
+    /// share, then the fallback's own.
     fn fallback_of(route: &Route, fallback: &Route) -> Route {
         let started: Vec<Arc<RtFilter>> = route
             .filters
@@ -426,6 +423,12 @@ pub struct Runtime {
 }
 
 impl Runtime {
+    /// Whether [`Runtime::new`] takes this configuration: builds all of it and keeps nothing.
+    pub fn check(config: &ServerConfig, snapshot: &Snapshot) -> Result<(), String> {
+        let settings = Settings::of(config)?;
+        Routes::build(snapshot, &settings, &Arc::default()).map(drop)
+    }
+
     pub fn new(config: &ServerConfig, snapshot: &Snapshot, shared: Shared) -> Result<Self, String> {
         let settings = Settings::of(config)?;
         let routes = Routes::build(snapshot, &settings, &shared.metrics)?;
@@ -449,6 +452,28 @@ impl Runtime {
             view,
             monitors: std::sync::Mutex::new(Vec::new()),
         })
+    }
+
+    /// Puts the `SimpleMetrics` windows of these routes in force, for the counters they share
+    /// with the routes they replace.
+    pub(crate) fn configure_metrics(&self) {
+        let windows = self.routes.list.iter().filter_map(|route| {
+            let mut from = route;
+            // A route without the filter is counted by that of the route it falls back to.
+            // Validation refuses a cycle, so this ends
+            let first = loop {
+                let first = from.filters.iter().find_map(|filter| match &**filter {
+                    RtFilter::SimpleMetrics(f) => Some((f.capacity, f.interval)),
+                    _ => None,
+                });
+                if first.is_some() {
+                    break first;
+                }
+                from = self.routes.by_id.get(from.fallback.as_ref()?)?;
+            };
+            Some((route.id.clone(), first?))
+        });
+        self.shared.metrics.configure(windows.collect());
     }
 
     /// Starts the health monitor of every upstream that has one, once per shared upstream.

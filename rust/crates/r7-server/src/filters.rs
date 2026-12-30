@@ -1,11 +1,11 @@
-//! The filters as they run on a request (Java's filter factories' `GF` classes). Each takes part
-//! in the phases its Java class implements: the client request, the upstream request, and the
-//! client response before it is committed.
+//! The filters as they run on a request. Each takes part in some of the stages: the client request,
+//! the upstream request, and the client response before it is committed.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::prelude::{BASE64_STANDARD, Engine as _};
 use serde::de::DeserializeOwned;
 
 use r7_config::bind::{HttpStatus, bind_value};
@@ -23,7 +23,7 @@ pub const TEXT_PLAIN_UTF8: &str = "text/plain; charset=utf-8";
 /// One match and its groups.
 pub type Found<'t> = fancy_regex::Captures<'t, str>;
 
-/// A pattern searched for as `Matcher.find()` searches, under the same budget as the predicates.
+/// A pattern searched for anywhere in a value, under the same budget as the predicates.
 pub struct Search(fancy_regex::Regex);
 
 impl Search {
@@ -52,7 +52,6 @@ pub enum Required {
     MatchRequestHeader(Pattern),
 }
 
-/// `CorsFactory.GF`.
 pub struct Cors {
     pub allowed_methods: Option<String>,
     pub allowed_headers: Option<String>,
@@ -68,8 +67,7 @@ impl Cors {
     }
 }
 
-/// Counts what goes through each route (`SimpleMetricsFactory`), in the counters of the route
-/// the request matched.
+/// Counts what goes through each route, in the counters of the route the request matched.
 pub struct SimpleMetrics {
     pub registry: Arc<Registry>,
     /// How many intervals the window holds
@@ -331,7 +329,7 @@ impl RtFilter {
                 let c = bind::<configs::InjectBasicAuth>(filter)?;
                 let credentials = format!("{}:{}", text(c.username), text(c.password));
                 RtFilter::InjectBasicAuth {
-                    header: format!("Basic {}", base64(credentials.as_bytes())),
+                    header: format!("Basic {}", BASE64_STANDARD.encode(credentials)),
                 }
             }
             "SetStatus" => RtFilter::SetStatus {
@@ -409,7 +407,7 @@ impl RtFilter {
             "TemplateRedirect" => {
                 let c = bind::<configs::TemplateRedirect>(filter)?;
                 let target = text(c.target);
-                let source = match c.source.filter(|s| !java_is_blank(s)) {
+                let source = match c.source.filter(|s| !s.trim().is_empty()) {
                     Some(source) => Some(Search::new(&source)?),
                     None => None,
                 };
@@ -429,7 +427,7 @@ impl RtFilter {
                     interval: c.interval(),
                 })
             }
-            other => return Err(format!("the {other} filter does not run in the Rust gateway yet")),
+            other => return Err(format!("r7 cannot run the {other} filter")),
         })
     }
 
@@ -486,7 +484,7 @@ impl RtFilter {
         }
     }
 
-    /// Runs on the client request (`ClientRequestGatewayFilter`).
+    /// Runs on the client request.
     pub fn on_client_request(&self) -> bool {
         matches!(
             self,
@@ -505,7 +503,7 @@ impl RtFilter {
         )
     }
 
-    /// Judges the exchange once it is over (`CompletedGatewayFilter`).
+    /// Judges the exchange once it is over.
     pub fn on_completed(&self) -> bool {
         matches!(
             self,
@@ -513,7 +511,7 @@ impl RtFilter {
         )
     }
 
-    /// Runs on the upstream request (`UpstreamRequestGatewayFilter`).
+    /// Runs on the upstream request.
     pub fn on_upstream_request(&self) -> bool {
         matches!(
             self,
@@ -536,7 +534,7 @@ impl RtFilter {
         )
     }
 
-    /// Runs on the client response before it is committed (`ClientResponseGatewayFilter`).
+    /// Runs on the client response before it is committed.
     pub fn on_response(&self) -> bool {
         matches!(
             self,
@@ -554,13 +552,7 @@ impl RtFilter {
     }
 }
 
-/// Java's `String.isBlank()`.
-fn java_is_blank(s: &str) -> bool {
-    s.chars().all(char::is_whitespace)
-}
-
-/// `CorsFactory.GF`'s constructor. Each list is a set, as Java binds it: in the order written,
-/// a repeated entry once.
+/// Each list is a set: in the order written, a repeated entry once.
 fn cors(c: configs::Cors) -> Cors {
     let joined = |values: Option<Vec<Option<String>>>| {
         list(values).map(|values| {
@@ -588,7 +580,6 @@ fn cors(c: configs::Cors) -> Cors {
     }
 }
 
-/// `SetResponseCookieFactory.buildSetCookieString`.
 fn set_cookie_line(c: configs::SetResponseCookie) -> String {
     let mut line = format!("{}={}", text(c.name), text(c.value));
     if let Some(domain) = c.domain {
@@ -613,38 +604,18 @@ fn set_cookie_line(c: configs::SetResponseCookie) -> String {
     line
 }
 
-/// `Base64.getEncoder()`: the standard alphabet, padded.
-fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = (u32::from(chunk[0]) << 16)
-            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
-            | u32::from(*chunk.get(2).unwrap_or(&0));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
-
-/// `ReplacementTemplate.queryValue`: the parameter's one value, or `None` when it is absent or
-/// its occurrences disagree.
+/// The parameter's one value, or `None` when it is absent or its occurrences disagree.
 pub fn query_value<'a>(mut values: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     let first = values.next()?;
     values.all(|v| v == first).then_some(first)
 }
 
-/// `PathEncoder.encodeQueryValue`: unreserved characters and `!$'()*,:@/` as they are.
+/// Unreserved characters and `!$'()*,:@/` as they are.
 pub fn encode_query_value(value: &str) -> String {
     encode(value, "-._~!$'()*,:@/")
 }
 
-/// `PathEncoder.encode`: unreserved characters and `!$&'()*+,;=:@/` as they are.
+/// Unreserved characters and `!$&'()*+,;=:@/` as they are.
 pub fn encode_path(value: &str) -> String {
     encode(value, "-._~!$&'()*+,;=:@/")
 }
@@ -676,16 +647,8 @@ mod tests {
     }
 
     #[test]
-    fn encoders_keep_what_java_keeps() {
+    fn encoders_keep_what_needs_no_escape() {
         assert_eq!(encode_path("/a b/ø?&="), "/a%20b/%C3%B8%3F&=");
         assert_eq!(encode_query_value("a&b=c d/"), "a%26b%3Dc%20d/");
-    }
-
-    #[test]
-    fn base64_is_the_standard_padded_alphabet() {
-        assert_eq!(base64(b"user:pass"), "dXNlcjpwYXNz");
-        assert_eq!(base64(b"a"), "YQ==");
-        assert_eq!(base64(b"ab"), "YWI=");
-        assert_eq!(base64(b""), "");
     }
 }

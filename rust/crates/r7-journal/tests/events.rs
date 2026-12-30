@@ -37,7 +37,7 @@ fn rebuilt(base: &Set, target: &Set, ops: &[Op]) -> Set {
 }
 
 #[test]
-fn shards_are_picked_as_the_java_gateway_picks_them() {
+fn a_request_id_keeps_its_shard() {
     // String.hashCode, spread as h ^ (h >>> 16), masked: values from the JDK
     for (id, of8, of64) in [
         ("abc", 3, 35),
@@ -306,12 +306,11 @@ fn an_exchange_reads_back_as_it_was_journaled() {
                         i64::from(u32::MAX),
                         "all ones is a checksum, not absence"
                     );
-                    // ISO-8859-1, as Java writes them: é is one byte, ☺ (U+263A) its low byte
                     assert_eq!(
                         headers(e.attributes()),
                         vec![
                             (b"gateway.route".to_vec(), b"api".to_vec()),
-                            (b"caf\xe9".to_vec(), vec![0x3a])
+                            ("caf\u{e9}".as_bytes().to_vec(), "\u{263a}".as_bytes().to_vec())
                         ]
                     );
                     assert!(!e.request_body_truncated());
@@ -428,7 +427,7 @@ fn a_journal_that_cannot_open_every_shard_closes_the_ones_it_opened() {
 }
 
 #[test]
-fn a_request_id_is_written_as_iso_8859_1_in_every_event() {
+fn a_request_id_is_written_as_utf_8_in_every_event() {
     let mut encoder = events::Encoder::default();
     let id = "caf\u{e9}-\u{2713}";
     let none = set(&[]);
@@ -450,7 +449,7 @@ fn a_request_id_is_written_as_iso_8859_1_in_every_event() {
         };
         assert_eq!(
             req_id.expect("an id").bytes(),
-            b"caf\xE9-\x13",
+            id.as_bytes(),
             "{:?}",
             event.event_type()
         );

@@ -1,5 +1,5 @@
-//! `r7 --validate-only`: Java's `ConfigCheck`. Loads and validates server.yaml and routes.yaml as
-//! startup does, builds the routes, and stops there: no listener, journal or upstream.
+//! `r7 --validate-only`: loads and validates server.yaml and routes.yaml as startup does, builds the
+//! routes, and stops there: no listener, journal or upstream.
 
 use std::path::{Path, PathBuf};
 
@@ -50,11 +50,26 @@ pub fn load(files: &dyn Fn(&str) -> Option<String>, env: Environment) -> Result<
         .map_err(|failure| message(failure, checking.as_deref()))
 }
 
-/// Java's `ConfigCheck.run`. `files` supplies only the variables that name the files; `env`
-/// resolves everything else (`${VAR}`, the environment-backed server defaults), as at startup.
+/// `files` supplies only the variables that name the files; `env` resolves everything else
+/// (`${VAR}`, the environment-backed server defaults), as at startup.
 pub fn run(files: &dyn Fn(&str) -> Option<String>, env: Environment) -> Outcome {
+    run_and(files, env, |_| Ok(()))
+}
+
+/// [`run`], and then `also` with what was loaded: what a start does with it that this crate does
+/// not know, so that the two cannot come to different answers.
+pub fn run_and(
+    files: &dyn Fn(&str) -> Option<String>,
+    env: Environment,
+    also: impl FnOnce(&Loaded) -> Result<(), String>,
+) -> Outcome {
     let mut checking: Option<String> = None;
-    match attempt(files, env, &mut checking) {
+    let checked = attempt(files, env, &mut checking).and_then(|(line, loaded)| {
+        checking = None;
+        also(&loaded).map_err(Failure::Message)?;
+        Ok((line, loaded))
+    });
+    match checked {
         Ok((line, _)) => Outcome {
             status: VALID,
             out: format!("{line}\n"),
@@ -141,7 +156,6 @@ fn prefix(checking: Option<&str>) -> String {
     checking.map_or_else(String::new, |c| format!("{c}: "))
 }
 
-/// Java's `BlockingGateway.requireRoutesFile`.
 fn require_routes_file(routes: &Path) -> Result<(), Failure> {
     if routes.is_file() {
         return Ok(());
@@ -160,7 +174,7 @@ fn read_bytes(file: &Path) -> Result<Vec<u8>, Failure> {
     std::fs::read(file).map_err(|e| Failure::Message(format!("cannot read {}: {e}", file.display())))
 }
 
-/// Java's `ConfigurationManager.decode`: see [`r7_config::yaml::decode`].
+/// See [`r7_config::yaml::decode`].
 pub fn decode(file: &Path, bytes: Vec<u8>) -> Result<String, ConfigError> {
     r7_config::yaml::decode(file, bytes)
 }

@@ -28,8 +28,7 @@ pub struct Gateway {
     stopping: tokio::sync::watch::Sender<bool>,
 }
 
-/// How long the requests in flight get to finish once the gateway is stopping, as Helidon gives
-/// them (its default `shutdown-grace-period`).
+/// How long the requests in flight get to finish once the gateway is stopping.
 pub const SHUTDOWN_GRACE: Duration = Duration::from_millis(500);
 
 /// When the running routes were loaded, and when an edit was last refused.
@@ -97,6 +96,7 @@ impl Gateway {
     pub fn replace(&self, runtime: Runtime) {
         let runtime = Arc::new(runtime);
         runtime.start_health_checks();
+        runtime.configure_metrics();
         let previous = self.current.swap(runtime);
         previous.stop_health_checks();
         // Loaded: an earlier refusal no longer describes what runs
