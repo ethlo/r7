@@ -84,7 +84,7 @@ fn exchanges() -> Vec<Vec<u8>> {
         b"HTTP/1.1 500 \xe9\r\nX-Bytes: \xff\xfe\r\nContent-Length: 0\r\n\r\n",
         b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n",
     ];
-    const ASKED: [&[u8]; 11] = [
+    const ASKED: [&[u8]; 12] = [
         b"GET http://any.example.com?a=/b HTTP/1.1\r\nHost: any.example.com\r\n\r\n",
         b"OPTIONS * HTTP/1.1\r\nHost: any.example.com\r\n\r\n",
         b"CONNECT any.example.com:443 HTTP/1.1\r\nHost: any.example.com\r\n\r\n",
