@@ -2,9 +2,8 @@
 
 **Status:** current.
 
-This is why `routes.yaml` has the shape it has. The user-facing contract, every key and every
-error message, is [`docs/config.md`](../docs/config.md) (§1 for levels and inheritance, §7 for
-journaling); this document holds the rules behind it and the alternatives that were turned down.
+This is why `routes.yaml` has the shape it has. The user-facing contract is
+[`docs/config.md`](../docs/config.md); this document holds the rules behind it and the alternatives that were turned down.
 After 1.0 the shape can only be extended, so a change to anything here is a breaking change.
 
 The plan that built it, with the worked Spring Cloud Gateway translation and the per-slice
