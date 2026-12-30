@@ -1,5 +1,5 @@
 //! r7's journal on disk: r7f version 2 segments (`design/journal-format.md`), written by
-//! shards the way the Java gateway writes them, read back, and recovered after a stop.
+//! shards, read back, and recovered after a stop.
 //!
 //! The FlatBuffer payload of an entry is opaque here; what goes in it is the gateway's.
 

@@ -7,7 +7,7 @@ use std::time::Instant;
 use r7_journal::events::{Checksum, Fields, IpSource, Level};
 
 /// A header or attribute set in the order it was journaled, repeats included. Names and values
-/// are the bytes that arrived, which the outputs read as ISO-8859-1.
+/// are the bytes that arrived, which the outputs read as [`r7_config::text::read`] does.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Headers {
     /// Name, value, name, value, ...
@@ -292,6 +292,12 @@ pub trait ExchangeListener {
 
     /// A piece of a body of an exchange nothing else was read of.
     fn orphaned_body(&mut self, _request_id: &str, _kind: BodyKind) -> Result<(), Refusal> {
+        Ok(())
+    }
+
+    /// Everything taken so far is on disk once this returns: the checkpoints are written next, and
+    /// what they cover is not offered again. After an error they are not.
+    fn sync(&mut self) -> std::io::Result<()> {
         Ok(())
     }
 

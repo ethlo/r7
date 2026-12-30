@@ -45,7 +45,7 @@ logged() {
 }
 
 finished() {
-  docker cp "$name-tailer:/checkpoints/.r7_checkpoints" - | grep -aE '^journal-[0-9]+-[0-9]+=-1'
+  docker cp "$name-tailer:/checkpoints/.r7_checkpoints" - | grep -a '"state": "finished"'
 }
 
 # stop <container>: it must end by itself, as asked

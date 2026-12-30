@@ -1,5 +1,5 @@
-//! The writer, the reader and recovery against each other and against the golden journals the
-//! Java writer made (`compat/journal`).
+//! The writer, the reader and recovery against each other and against the golden journals in
+//! `compat/journal`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -192,7 +192,7 @@ fn an_emptied_directory_does_not_give_its_numbers_out_again() {
 }
 
 #[test]
-fn the_files_beside_the_segments_are_the_java_writers() {
+fn the_files_beside_the_segments_keep_their_format() {
     let dir = temp_dir("bookkeeping");
     written(&dir, 1, 256 * 1024);
     let seq = fs::read_to_string(dir.join("shard-3.seq")).expect("sequence marker");
@@ -258,10 +258,9 @@ fn an_entry_no_segment_can_hold_is_refused_and_the_shard_carries_on() {
     }
 }
 
-/// The golden journals of `compat/journal` read as the Java tailer read them: every entry, in
-/// order, and the damage it reported where it reported it.
+/// Every entry of the golden journals, in order, and the damage where it is.
 #[test]
-fn the_golden_journals_read_as_the_java_reader_read_them() {
+fn the_golden_journals_read_as_expected() {
     for case in ["codec0", "codec2"] {
         let mut count = 0;
         for path in r7_journal::sealed_segments(&corpus(case)).expect("listed") {
@@ -309,10 +308,9 @@ fn the_golden_journals_read_as_the_java_reader_read_them() {
     );
 }
 
-/// The damage the Java tailer reported in the golden journals, as the seal record and the end
-/// of the data show it.
+/// The damage in the golden journals, as the seal record and the end of the data show it.
 #[test]
-fn a_sealed_segment_reports_damage_at_its_end_and_against_its_seal_as_the_java_reader_did() {
+fn a_sealed_segment_reports_damage_at_its_end_and_against_its_seal() {
     let first = |case: &str| r7_journal::sealed_segments(&corpus(case)).expect("listed").remove(0);
     let truncated = r7_journal::read_segment(&first("damaged-truncated"))
         .expect("readable")
@@ -622,7 +620,9 @@ fn recovery_reports_a_hole_and_keeps_the_entries_after_it() {
 #[test]
 fn recovery_deletes_what_was_never_written_and_quarantines_what_it_cannot_read() {
     let dir = temp_dir("recovery-quarantine");
-    let warmed = dir.join("shard-0-1-1.flux");
+    let emptied = dir.join("shard-0-1-1.flux");
+    let warmed = dir.join("shard-0-4-4.flux");
+    fs::write(&emptied, vec![0u8; 64 * 1024]).expect("written");
     fs::write(&warmed, vec![0u8; 64 * 1024]).expect("written");
     let lost_header = dir.join("shard-0-2-2.flux");
     let mut bytes = vec![0u8; 64 * 1024];
@@ -637,6 +637,9 @@ fn recovery_deletes_what_was_never_written_and_quarantines_what_it_cannot_read()
     assert_eq!(
         events,
         vec![
+            Event::CameBackEmpty {
+                segment: "shard-0-1-1.flux".into()
+            },
             Event::Quarantined {
                 segment: "shard-0-2-2.flux".into(),
                 reason:
@@ -649,7 +652,7 @@ fn recovery_deletes_what_was_never_written_and_quarantines_what_it_cannot_read()
             },
         ]
     );
-    assert!(!warmed.exists());
+    assert!(!emptied.exists() && !warmed.exists());
     assert!(dir.join("shard-0-2-2.flux.corrupt").exists() && dir.join("shard-0-3-3.flux.corrupt").exists());
 }
 
@@ -898,4 +901,74 @@ fn a_journal_that_cannot_create_segments_fails() {
     assert!(open(&dir).is_err());
     fs::remove_dir(dir.join("shard-0.seq.tmp")).expect("removed");
     open(&dir).expect("opens").close().expect("closed");
+}
+
+/// After a kill a shard has its active segment and one created ahead; any before those was filled.
+#[test]
+fn a_segment_that_was_written_to_and_came_back_empty_is_told() {
+    let started = Preamble::encode(1, 1, BLOCK as u32, format::CODEC_NONE);
+    let mut headless = vec![0; 2 * format::PREAMBLE_SIZE as usize];
+    headless[format::PREAMBLE_SIZE as usize] = 1;
+    let preamble = |bytes: &[u8]| {
+        let mut file = bytes.to_vec();
+        file.resize(2 * BLOCK as usize, 0);
+        file
+    };
+    for (case, files, told) in [
+        ("idle", vec![("1.flux", &started[..]), ("2.flux", b"")], vec![]),
+        ("new", vec![("1.flux", b"")], vec![]),
+        ("lost", vec![("1.flux", b""), ("2.flux", b"")], vec!["shard-0-1-1.flux"]),
+        (
+            "rotated",
+            vec![("1.flux", &started[..]), ("2.flux", b""), ("3.flux", b"")],
+            vec!["shard-0-1-1.flux", "shard-0-1-2.flux"],
+        ),
+        (
+            "filled",
+            vec![("1.flux", &started[..]), ("2-1-1.r7f", &started[..])],
+            vec!["shard-0-1-1.flux"],
+        ),
+        (
+            "filled, the next one's preamble lost",
+            vec![("1.flux", &started[..]), ("2.flux", &headless[..])],
+            vec!["shard-0-1-1.flux"],
+        ),
+        (
+            "filled, all of the next one lost",
+            vec![("1.flux", &started[..]), ("2-1-1.r7f", b"")],
+            vec!["shard-0-1-1.flux"],
+        ),
+        (
+            "sealed-next",
+            vec![("1.flux", b""), ("2-1-1.r7f", &started[..])],
+            vec!["shard-0-1-1.flux"],
+        ),
+    ] {
+        let dir = temp_dir(&format!("came-back-empty-{case}"));
+        // Another shard's numbers say nothing
+        fs::write(dir.join("shard-1-1-9.flux"), preamble(b"")).expect("written");
+        for (name, bytes) in files {
+            fs::write(dir.join(format!("shard-0-1-{name}")), preamble(bytes)).expect("written");
+        }
+        let events = recovery::recover(&dir).expect("recovered");
+        // What is set aside is told as well
+        let events: Vec<Event> = events
+            .into_iter()
+            .filter(|e| !matches!(e, Event::Quarantined { .. }))
+            .collect();
+        let expected: Vec<Event> = told
+            .into_iter()
+            .map(|segment| Event::CameBackEmpty {
+                segment: segment.to_owned(),
+            })
+            .collect();
+        assert_eq!(events, expected, "{case}");
+        assert_eq!(
+            fs::read_dir(&dir)
+                .expect("listed")
+                .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".flux"))
+                .count(),
+            0
+        );
+    }
 }

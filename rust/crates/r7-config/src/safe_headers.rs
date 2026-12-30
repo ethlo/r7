@@ -1,9 +1,9 @@
 //! The request and response headers whose values the journal records as they are, and the
-//! management view shows: Java's `JournalSecurity` lists, widened or replaced by server.yaml.
+//! management view shows: r7's own lists, widened or replaced by server.yaml.
 
 use std::collections::HashSet;
 
-/// Java's `JournalSecurity.SAFE_REQUEST_HEADERS`, lower case.
+/// Lower case.
 pub const SAFE_REQUEST_HEADERS: &[&str] = &[
     "accept",
     "accept-charset",
@@ -78,7 +78,7 @@ pub const SAFE_REQUEST_HEADERS: &[&str] = &[
     "x-request-id",
 ];
 
-/// Java's `JournalSecurity.SAFE_RESPONSE_HEADERS`, lower case.
+/// Lower case.
 pub const SAFE_RESPONSE_HEADERS: &[&str] = &[
     "accept-patch",
     "accept-post",
@@ -156,7 +156,7 @@ impl HeaderNameSet {
         self.0.contains(name)
     }
 
-    /// Java's `JournalSecurity.resolve`: `overrides` when any, otherwise `base` and `additional`.
+    /// `overrides` when any, otherwise `base` and `additional`.
     pub fn resolve<'a>(
         base: &[&str],
         additional: impl IntoIterator<Item = &'a str>,

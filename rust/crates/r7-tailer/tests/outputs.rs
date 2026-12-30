@@ -1,5 +1,4 @@
-//! The files written of the journal in compat/outputs, against those the Java tailer wrote.
-//! and the marks of what is missing, which it did not have.
+//! The files written of the journal in compat/outputs, against the expected ones.
 
 mod common;
 
@@ -71,7 +70,7 @@ fn latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| char::from(b)).collect()
 }
 
-/// `OutputsCompatTest.check`: what differs between runs is replaced the same way.
+/// What differs between runs is replaced.
 fn check(directory: &Path, name: &str) {
     let called = |file: &Path| file.file_name().unwrap().to_string_lossy().into_owned();
     let extension = |file: &str| file[file.find('.').expect("an extension")..].to_owned();
@@ -176,7 +175,7 @@ fn an_archive_without_the_bodies_which_have_files_of_their_own() {
 }
 
 #[test]
-fn addresses_have_the_keys_java_gives_them() {
+fn addresses_have_the_expected_keys() {
     let text = std::fs::read_to_string(compat().join("vectors/url-keys.json")).expect("read");
     let keys: BTreeMap<String, String> = serde_json::from_str(&text).expect("JSON");
     assert!(keys.len() > 30);

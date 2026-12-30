@@ -1,6 +1,5 @@
 //! What never reaches an upstream: hop-by-hop headers, headers the client's `Connection` names,
-//! forwarding claims, and `X-Forwarded-For`/`-Proto` unless a trusted proxy sent them (Java's
-//! `UpstreamHeaderSanitizer`).
+//! forwarding claims, and `X-Forwarded-For`/`-Proto` unless a trusted proxy sent them.
 
 use crate::headers::Headers;
 
@@ -147,7 +146,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn strips_what_java_strips() {
+    fn strips_what_must_not_reach_an_upstream() {
         let mut h = Headers::new();
         for (n, v) in [
             ("Host", "a"),

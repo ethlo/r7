@@ -15,6 +15,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{Ordering, fence};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::format::{
@@ -32,7 +33,7 @@ pub const DIRECTORY_MODE: u32 = 0o750;
 pub const MIN_SEGMENT_SIZE: u64 = 64 * 1024;
 /// Segments are whole blocks of the gateway's block size.
 pub const SEGMENT_SIZE_MULTIPLE: u64 = format::DEFAULT_BLOCK_SIZE as u64;
-/// Largest segment: the most whole blocks below 2 GiB, as the Java writer.
+/// Largest segment: the most whole blocks below 2 GiB.
 pub const MAX_SEGMENT_SIZE: u64 = (i32::MAX as u64) / SEGMENT_SIZE_MULTIPLE * SEGMENT_SIZE_MULTIPLE;
 
 pub fn now_millis() -> i64 {
@@ -74,6 +75,8 @@ pub struct Warmed {
     file: File,
     path: PathBuf,
     sequence: u64,
+    /// Dropped with this, so that who holds the other end knows the preamble is written.
+    taken: Option<Sender<()>>,
 }
 
 impl Segment {
@@ -87,6 +90,7 @@ impl Segment {
             let _ = std::fs::remove_file(&warmed.path);
             return Err(e);
         }
+        drop(warmed.taken);
         Ok(Segment {
             file: warmed.file,
             path: warmed.path,
@@ -261,7 +265,12 @@ impl Provider {
             Ok(file)
         })();
         match created {
-            Ok(file) => Ok(Warmed { file, path, sequence }),
+            Ok(file) => Ok(Warmed {
+                file,
+                path,
+                sequence,
+                taken: None,
+            }),
             Err(e) => {
                 let _ = fs::remove_file(&path);
                 Err(e)
@@ -271,6 +280,13 @@ impl Provider {
 }
 
 impl Warmed {
+    /// Until this file is a segment, or given up on.
+    pub(crate) fn until_started(&mut self) -> Receiver<()> {
+        let (tx, rx) = channel();
+        self.taken = Some(tx);
+        rx
+    }
+
     /// Deletes a warmed file no writer took.
     pub fn discard(self) {
         drop(self.file);
