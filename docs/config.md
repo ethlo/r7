@@ -1521,7 +1521,7 @@ What r7 accepts from a client:
 
 #### Invalid `Host`
 
-A request needs exactly one `Host`, and its value must be a host name or address with an optional port, or empty. Anything else, such as user info (`user@example.com`), a path, a space or characters outside ASCII, is answered `400` before it is routed or journaled. The same goes for the host in an absolute request target (`GET http://example.com/ HTTP/1.1`), which cannot be empty.
+A request needs exactly one `Host`, and its value must be a host name or address with an optional port, or empty. Anything else, such as user info (`user@example.com`), a path, a space or characters outside ASCII, is answered `400` before it is routed. The same goes for the host in an absolute request target (`GET http://example.com/ HTTP/1.1`), which cannot be empty.
 
 #### Headers forwarded to the upstream
 
