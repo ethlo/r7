@@ -109,7 +109,7 @@ enum Found {
 /// Whether a file has no preamble, as one no writer took. One that cannot be read is not known to.
 fn is_blank(path: &Path) -> bool {
     File::open(path)
-        .and_then(|file| Ok(all_zero(&file, 0, file.metadata()?.len().min(PREAMBLE_SIZE))?))
+        .and_then(|file| all_zero(&file, 0, file.metadata()?.len().min(PREAMBLE_SIZE)))
         .unwrap_or(true)
 }
 
