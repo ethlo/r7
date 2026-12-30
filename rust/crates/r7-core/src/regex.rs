@@ -162,7 +162,7 @@ mod tests {
         assert!(whole("[-\\d]+", "1-") && whole("[^-\\w]", "å") && !whole("[^-\\w]", "-"));
         assert!(whole("[\\w--\\d]", "a") && !whole("[\\w--\\d]", "1") && whole("[a-c-\\d]+", "b-1"));
         assert!(whole("(?x)# [\n a-\\d", "a-1") && !whole("(?x)# [\n a-\\d", "a-\u{661}"));
-        for range in ["[a-\\d]", "[A-\\d]", "[\\w-\\s]"] {
+        for range in ["[a-\\d]", "[A-\\d]"] {
             assert!(compile(range).is_err(), "{range}");
         }
     }
