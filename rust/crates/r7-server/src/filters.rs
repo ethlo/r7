@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::prelude::{BASE64_STANDARD, Engine as _};
 use serde::de::DeserializeOwned;
 
 use r7_config::bind::{HttpStatus, bind_value};
@@ -331,7 +332,7 @@ impl RtFilter {
                 let c = bind::<configs::InjectBasicAuth>(filter)?;
                 let credentials = format!("{}:{}", text(c.username), text(c.password));
                 RtFilter::InjectBasicAuth {
-                    header: format!("Basic {}", base64(credentials.as_bytes())),
+                    header: format!("Basic {}", BASE64_STANDARD.encode(credentials)),
                 }
             }
             "SetStatus" => RtFilter::SetStatus {
@@ -409,7 +410,7 @@ impl RtFilter {
             "TemplateRedirect" => {
                 let c = bind::<configs::TemplateRedirect>(filter)?;
                 let target = text(c.target);
-                let source = match c.source.filter(|s| !java_is_blank(s)) {
+                let source = match c.source.filter(|s| !s.trim().is_empty()) {
                     Some(source) => Some(Search::new(&source)?),
                     None => None,
                 };
@@ -554,11 +555,6 @@ impl RtFilter {
     }
 }
 
-/// Java's `String.isBlank()`.
-fn java_is_blank(s: &str) -> bool {
-    s.chars().all(char::is_whitespace)
-}
-
 /// `CorsFactory.GF`'s constructor. Each list is a set, as Java binds it: in the order written,
 /// a repeated entry once.
 fn cors(c: configs::Cors) -> Cors {
@@ -613,25 +609,6 @@ fn set_cookie_line(c: configs::SetResponseCookie) -> String {
     line
 }
 
-/// `Base64.getEncoder()`: the standard alphabet, padded.
-fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = (u32::from(chunk[0]) << 16)
-            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
-            | u32::from(*chunk.get(2).unwrap_or(&0));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
-
 /// `ReplacementTemplate.queryValue`: the parameter's one value, or `None` when it is absent or
 /// its occurrences disagree.
 pub fn query_value<'a>(mut values: impl Iterator<Item = &'a str>) -> Option<&'a str> {
@@ -679,13 +656,5 @@ mod tests {
     fn encoders_keep_what_java_keeps() {
         assert_eq!(encode_path("/a b/ø?&="), "/a%20b/%C3%B8%3F&=");
         assert_eq!(encode_query_value("a&b=c d/"), "a%26b%3Dc%20d/");
-    }
-
-    #[test]
-    fn base64_is_the_standard_padded_alphabet() {
-        assert_eq!(base64(b"user:pass"), "dXNlcjpwYXNz");
-        assert_eq!(base64(b"a"), "YQ==");
-        assert_eq!(base64(b"ab"), "YWI=");
-        assert_eq!(base64(b""), "");
     }
 }

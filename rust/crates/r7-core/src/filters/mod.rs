@@ -4,13 +4,12 @@
 pub mod configs;
 pub mod template;
 
-use r7_config::bind::bind_value;
+use r7_config::bind::{bind_value, closest};
 use r7_config::validation::Validation;
 use r7_config::yaml::Node;
 use serde::de::DeserializeOwned;
 
 use crate::extensions::{self, Instance};
-use crate::predicates::closest_within_five;
 
 /// Where a filter is declared: one instance for everything beneath it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -82,7 +81,7 @@ pub fn known(name: &str) -> Result<(), String> {
         return Ok(());
     }
     names.sort_unstable();
-    let suggestion = closest_within_five(name, &names).map_or_else(String::new, |c| format!(" Did you mean '{c}'?"));
+    let suggestion = closest(name, &names).map_or_else(String::new, |c| format!(" Did you mean '{c}'?"));
     Err(format!(
         "Unknown filter: '{name}'.{suggestion} Available filters are: {}",
         names.join(", ")

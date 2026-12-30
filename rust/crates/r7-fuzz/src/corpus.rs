@@ -84,15 +84,19 @@ fn exchanges() -> Vec<Vec<u8>> {
         b"HTTP/1.1 500 \xe9\r\nX-Bytes: \xff\xfe\r\nContent-Length: 0\r\n\r\n",
         b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n",
     ];
-    const ASKED: [&[u8]; 8] = [
+    const ASKED: [&[u8]; 12] = [
         b"GET http://any.example.com?a=/b HTTP/1.1\r\nHost: any.example.com\r\n\r\n",
         b"OPTIONS * HTTP/1.1\r\nHost: any.example.com\r\n\r\n",
         b"CONNECT any.example.com:443 HTTP/1.1\r\nHost: any.example.com\r\n\r\n",
+        b"CONNECT user:secret@h:80 HTTP/1.1\r\nHost: h\r\n\r\n",
+        b"CONNECT /user@h HTTP/1.1\r\nHost: h\r\n\r\n",
         b"GET http://any.example.com HTTP/1.1\r\nHost: any.example.com\r\n\r\n",
         b"GET /echo/a?b=c HTTP/1.1\r\nHost: a\r\n\r\nGET /echo/b HTTP/1.1\r\nHost: a\r\n\r\n",
         b"HEAD /f/response HTTP/1.1\r\nHost: a\r\n\r\nGET /echo HTTP/1.1\r\nHost: a\r\n\r\n",
         b"POST /strip/x HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nsent\r\n0\r\n\r\n",
         b"GET /echo HTTP/1.1\r\nHost: a\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\nframes",
+        b"GET /echo HTTP/1.0\r\nHost: a\r\nConnection: Upgrade, keep-alive\r\nUpgrade: websocket\r\n\r\nGET /echo HTTP/1.0\r\nHost: a\r\n\r\n",
+        b"GET /echo?a[]={b}|^`\\ HTTP/1.1\r\nHost: a\r\n\r\nGET /echo HTTP/1.1\r\nHost: a b\r\n\r\n",
     ];
     let input = |answer: &[u8], asked: &[u8]| {
         let length = u16::try_from(answer.len()).unwrap_or(u16::MAX);
@@ -113,7 +117,7 @@ fn exchanges() -> Vec<Vec<u8>> {
 
 /// What compat/management asks and more of it, alone and after some of the scripts to the gateway.
 fn managed() -> Vec<Vec<u8>> {
-    const ASKED: [&[u8]; 7] = [
+    const ASKED: [&[u8]; 8] = [
         b"GET / HTTP/1.1\r\nHost: localhost\r\nAccept: application/json\r\n\r\nGET /health HTTP/1.1\r\nHost: 127.0.0.1:1\r\n\r\n",
         b"GET /metrics HTTP/1.1\r\nHost: [::1]\r\n\r\nHEAD /ready HTTP/1.1\r\nHost: localhost\r\n\r\n",
         b"GET / HTTP/1.1\r\nHost: evil.example.com\r\n\r\n",
@@ -121,6 +125,7 @@ fn managed() -> Vec<Vec<u8>> {
         b"GET http://evil/ HTTP/1.1\r\nHost: localhost\r\n\r\n",
         b"OPTIONS * HTTP/1.0\r\n\r\n",
         b"GET /health HTTP/1.1\r\nHost: localhost :80\r\n\r\n",
+        b"GET / HTTP/1.0\r\nHost: localhost\r\n\r\nGET /health HTTP/1.1\r\nHost: localhost\r\n\r\n",
     ];
     let input = |traffic: &[u8], asked: &[u8]| {
         let length = u16::try_from(traffic.len()).unwrap_or(u16::MAX);

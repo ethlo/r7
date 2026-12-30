@@ -79,13 +79,13 @@ a value that fails holds `error`, the message, instead of a result.
 | File | Function |
 | --- | --- |
 | `fingerprints.json` | The journal's `fp:` fingerprint of a value under a key |
-| `yaml-trees.json` | YAML text as the config loader reads it before binding: each node with its type (`int`, `long`, `bigint`, `bool`, `null`, `str`, `map`, `seq`), where each value and key was written (`line:column` by JSON Pointer), or the error and its position. Scalars resolve by YAML 1.2's JSON schema (`True`, `yes`, `~` and `0x1F` are text), except that a float stays the text it was written as (`1.10`, `1e3`); aliases, second documents and tags other than `!!str` and `!` are refused. Where a syntax error is reported and how it is worded after `invalid YAML: ` are the Java parser's own: another implementation must refuse the same texts, and place an alias or a second document where Java does |
+| `yaml-trees.json` | YAML text as the config loader reads it before binding: each node with its type (`int`, `long`, `bigint`, `bool`, `null`, `str`, `map`, `seq`), where each value and key was written (`line:column` by JSON Pointer), or the error and its position. Scalars resolve by YAML 1.2's JSON schema (`True`, `yes`, `~` and `0x1F` are text), except that a float stays the text it was written as (`1.10`, `1e3`); aliases, second documents and tags other than `!!str` and `!` are refused. Where a syntax error is reported and how it is worded after `invalid YAML: ` are the parser's own |
 | `yaml-binding.json` | Each of a set of YAML values (`v: <value>`) bound to each kind of setting r7 has: `Boolean`, `boolean`, `Integer`, `int`, `Long`, `Double`, `String`, `Duration`, `DataSize`, enums, `HttpStatus`, lists, maps and a record. Holds the bound value (durations and sizes as config files write them, enums by name) or the error. A whole number is a number or text holding one, in range; a boolean is `true` or `false`, or text saying one of them in any ASCII case; an enum is its name as written (spaces around it are dropped), never a number; an empty value is refused where it is not text |
 | `human-units.json` | Durations (to milliseconds) and data sizes (to bytes) as config files write them |
 | `cidr-ranges.json` | Parsing a `trusted_proxies` or `RemoteAddr` range, and whether it contains an address |
 | `request-paths.json` | Percent-decoding a request path, the path guard's verdict (`DOT_SEGMENT`, `BACKSLASH`, ...), and re-encoding the path for the upstream; encoding a query value |
 | `safe-headers.json` | The built-in safe lists: headers whose values the journal keeps in plain text |
-| `redacted-queries.json` | A query string as the journal records it, with `page` and `q` safe, case-insensitive and case-sensitive |
+| `redacted-queries.json` | A query string as the journal records it, with `page` and `q` safe, case-insensitive (ASCII letters only) and case-sensitive |
 | `remote-addresses.json` | The client address r7 resolves from the peer and the lines of `X-Forwarded-For` and `X-Real-IP`, with `10.0.0.0/8` and `::1/128` trusted; no address and `UNKNOWN` when a trusted proxy names one that cannot be read |
 | `signed-tokens.json` | Whether a token's signature may be accepted with a set of keys, from Project Wycheproof. Tokens are split at their dots, so that scanners for leaked secrets do not take them for real ones |
 
@@ -136,13 +136,14 @@ point at the right frames is checked before they are replaced. The Rust tailer d
 
 ## Checkpoints (`checkpoints/`)
 
-A tailer carries on where the last one stopped, and reads checkpoint files the Java tailer left. The cases are one journal uncompressed (`codec0`) and as zstd batches (`codec2`), of
-two sealed segments. A first run sees only the first segment, and its consumer refuses the
+A tailer carries on where the last one stopped, also from a checkpoint file that beta.5 or an earlier
+version left, which was a properties file. The cases are one journal uncompressed (`codec0`) and as
+zstd batches (`codec2`), of two sealed segments. A first run sees only the first segment, and its consumer refuses the
 exchange `refused`; a second run starts from the file and sees both.
 
 | File | Holds |
 | --- | --- |
-| `checkpoints.properties` | What the first run leaves in `.r7_checkpoints`, in order and without the time. Where two exchanges began in one batch, the last number of `open.0` may be the sequence of either |
+| `checkpoints.properties` | What the first run left in `.r7_checkpoints` before the file became JSON. Today's file says the same. Where two exchanges began in one batch, the last number of `open.0` may be the sequence of either |
 | `expected-before.txt`, `expected-after.txt` | The exchanges each run delivers, with their request bodies |
 
 The segments are inputs. The Rust tailer runs the cases in

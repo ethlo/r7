@@ -5,7 +5,7 @@ record and find an exchange is in [Journaling](journaling.md).
 
 ## `tailer.yaml` { #tailer }
 
-The tailer reads `tailer.yaml` from the directory it starts in, `/app/config` in the image, or the file named in the `TAILER_CONFIG` environment
+The tailer reads `tailer.yaml` from the directory it starts in, `/app/config` in the image, or the file named in the `R7_TAILER_CONFIG` environment
 variable. Without one it uses the defaults below. Sizes take `kb`, `mb` and `gb`, and times take `ms`,
 `s`, `m`, `h` and `d`. `${VAR:default}` works as in `routes.yaml`.
 

@@ -56,7 +56,7 @@ RUN mkdir -p /journals /checkpoints /warc /json /bodies && chown 65532:65532 /jo
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS r7
 USER 65532:65532
 # Settings are read from the working directory, where the docs mount them. A file that is named
-# (R7_ROUTES_CONFIG, R7_SERVER_CONFIG, TAILER_CONFIG) still wins.
+# (R7_ROUTES_CONFIG, R7_SERVER_CONFIG, R7_TAILER_CONFIG) still wins.
 WORKDIR /app/config
 COPY --from=build /app/r7 /app/r7
 # /journals:    written and deleted from by the gateway; mount it read-only for the tailer.

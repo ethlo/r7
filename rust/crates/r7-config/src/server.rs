@@ -11,7 +11,7 @@ use crate::bind::{ConfigDuration, DataSize};
 use crate::cidr::CidrRange;
 use crate::human_units::{format_duration, format_size};
 use crate::problem::{ConfigError, ConfigProblem};
-use crate::validation::{MAX_INT_MILLIS, Validation, is_blank, java_strip};
+use crate::validation::{MAX_TIMEOUT, Validation, is_blank};
 
 pub use crate::load::Environment;
 
@@ -64,7 +64,6 @@ pub struct Management {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Http {
-    pub enable_http2: Option<bool>,
     pub request_parse_timeout: Option<ConfigDuration>,
 }
 
@@ -216,7 +215,6 @@ impl ServerConfig {
                 "allowed_hosts": list(&management.allowed_hosts),
             },
             "http": {
-                "enable_http2": http.enable_http2(),
                 "request_parse_timeout": format_duration(http.request_parse_timeout()),
             },
             "proxy": {
@@ -282,7 +280,7 @@ impl ServerCore {
             v.field_error("port", "must be between 1 and 65535");
         }
         v.require_positive_int("max_connections", Some(i64::from(self.max_connections())));
-        v.require_positive_duration("idle_timeout", Some(self.idle_timeout()), MAX_INT_MILLIS);
+        v.require_positive_duration("idle_timeout", Some(self.idle_timeout()), MAX_TIMEOUT);
         v.require_positive_int("backlog", Some(i64::from(self.backlog())));
     }
 }
@@ -292,7 +290,7 @@ impl Management {
     pub fn host(&self, env: Environment) -> String {
         self.host.clone().unwrap_or_else(|| {
             from_environment(env, MANAGEMENT_HOST_VARIABLE)
-                .map_or_else(|| "127.0.0.1".to_owned(), |h| java_strip(&h).to_owned())
+                .map_or_else(|| "127.0.0.1".to_owned(), |h| h.trim().to_owned())
         })
     }
 
@@ -316,12 +314,8 @@ impl Management {
         if !(1..=65535).contains(&self.port()) {
             v.field_error("port", "must be between 1 and 65535");
         }
-        v.require_positive_duration(
-            "request_parse_timeout",
-            Some(self.request_parse_timeout()),
-            MAX_INT_MILLIS,
-        );
-        v.require_positive_duration("idle_timeout", Some(self.idle_timeout()), MAX_INT_MILLIS);
+        v.require_positive_duration("request_parse_timeout", Some(self.request_parse_timeout()), MAX_TIMEOUT);
+        v.require_positive_duration("idle_timeout", Some(self.idle_timeout()), MAX_TIMEOUT);
         v.require_positive_int("max_connections", Some(i64::from(self.max_connections())));
         for host in list(&self.allowed_hosts) {
             v.not_blank("allowed_hosts", host.as_deref());
@@ -330,16 +324,12 @@ impl Management {
 }
 
 impl Http {
-    pub fn enable_http2(&self) -> bool {
-        self.enable_http2.unwrap_or(false)
-    }
-
     pub fn request_parse_timeout(&self) -> Duration {
         duration(self.request_parse_timeout, Duration::from_secs(2))
     }
 
     fn validate(&self, v: &mut Validation<'_>) {
-        v.fits_int_millis("request_parse_timeout", Some(self.request_parse_timeout()));
+        v.at_most_max_timeout("request_parse_timeout", Some(self.request_parse_timeout()));
     }
 }
 
@@ -364,8 +354,8 @@ impl Proxy {
         if self.max_connections_per_target() < 1 {
             v.field_error("max_connections_per_target", "must be >= 1");
         }
-        v.fits_int_millis("max_request_time", Some(self.max_request_time()));
-        v.fits_int_millis("ttl", Some(self.ttl()));
+        v.at_most_max_timeout("max_request_time", Some(self.max_request_time()));
+        v.at_most_max_timeout("ttl", Some(self.ttl()));
     }
 }
 
@@ -412,8 +402,7 @@ impl Storage {
     /// `R7_JOURNAL_DIR`, when set, is the default; an explicit `work_dir` takes precedence.
     pub fn work_dir(&self, env: Environment) -> String {
         self.work_dir.clone().unwrap_or_else(|| {
-            from_environment(env, WORK_DIR_VARIABLE)
-                .map_or_else(|| "journals".to_owned(), |d| java_strip(&d).to_owned())
+            from_environment(env, WORK_DIR_VARIABLE).map_or_else(|| "journals".to_owned(), |d| d.trim().to_owned())
         })
     }
 
@@ -445,7 +434,7 @@ impl Storage {
     pub fn compression(&self) -> String {
         self.compression
             .as_deref()
-            .map_or_else(|| COMPRESSION_ZSTD.to_owned(), |c| java_trim(c).to_lowercase())
+            .map_or_else(|| COMPRESSION_ZSTD.to_owned(), |c| c.trim().to_lowercase())
     }
 
     pub fn compression_level(&self) -> i32 {
@@ -655,11 +644,6 @@ fn highest_one_bit(value: i32) -> i32 {
     }
 }
 
-/// Java's `String.trim`.
-fn java_trim(text: &str) -> &str {
-    text.trim_matches(|c| c <= ' ')
-}
-
 /// `%[0-9A-Fa-f]{2}` anywhere in `name`.
 fn has_percent_escape(name: &str) -> bool {
     name.as_bytes()
@@ -667,40 +651,13 @@ fn has_percent_escape(name: &str) -> bool {
         .any(|w| w[0] == b'%' && w[1].is_ascii_hexdigit() && w[2].is_ascii_hexdigit())
 }
 
-/// `name` decoded as Java's `decodeForAdvice` decodes it, with `+` kept, or `name` itself where
-/// a `%` has no two ASCII hex digits after it. `None` where the escaped bytes are not UTF-8.
+/// `name` decoded, with `+` kept, or `name` itself where a `%` has no two hex digits after it.
+/// `None` where the escaped bytes are not UTF-8.
 fn decode_for_advice(name: &str) -> Option<String> {
-    let bytes = name.as_bytes();
-    // Java's URLDecoder refuses the whole name for a malformed escape anywhere in it
-    let malformed = bytes.iter().enumerate().any(|(i, &b)| {
-        b == b'%'
-            && !(bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit)
-                && bytes.get(i + 2).is_some_and(u8::is_ascii_hexdigit))
-    });
-    if malformed {
-        return Some(name.to_owned());
+    match crate::percent::decode(name.as_bytes()) {
+        Some(decoded) => String::from_utf8(decoded).ok(),
+        None => Some(name.to_owned()),
     }
-    let mut out = String::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] != b'%' {
-            let next = name[i..].find('%').map_or(name.len(), |n| i + n);
-            out.push_str(&name[i..next]);
-            i = next;
-            continue;
-        }
-        let mut run = Vec::new();
-        while i < bytes.len() && bytes[i] == b'%' {
-            let hex = name.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok());
-            match hex {
-                Some(byte) if bytes[i + 1].is_ascii_hexdigit() && bytes[i + 2].is_ascii_hexdigit() => run.push(byte),
-                _ => return Some(name.to_owned()),
-            }
-            i += 3;
-        }
-        out.push_str(&String::from_utf8(run).ok()?);
-    }
-    Some(out)
 }
 
 /// Reads `server.yaml` at `file`, or the built-in defaults when `text` is `None` (no file), and
@@ -718,7 +675,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn advice_decodes_as_url_decoder() {
+    fn advice_decodes_the_whole_name_or_nothing() {
         assert_eq!(decode_for_advice("a%20b").as_deref(), Some("a b"));
         assert_eq!(decode_for_advice("a+b%2Bc").as_deref(), Some("a+b+c"));
         assert_eq!(decode_for_advice("%C3%A6").as_deref(), Some("æ"));
