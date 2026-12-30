@@ -75,7 +75,7 @@
 <a href=#75 id=75 data-nosnippet>75</a>  tail             run the tailer instead, by tailer.yaml: it turns the gateway's journal into WARC files and JSON lines
 <a href=#76 id=76 data-nosnippet>76</a>  --validate-only  load and validate the files as at startup, then exit: 0 if valid, 1 if not
 <a href=#77 id=77 data-nosnippet>77</a>"</span>;
-<a href=#78 id=78 data-nosnippet>78</a><span class="doccomment">/// Arguments this does not understand.
+<a href=#78 id=78 data-nosnippet>78</a><span class="doccomment">/// Java's `R7Helidon.USAGE_ERROR`: arguments this does not understand.
 <a href=#79 id=79 data-nosnippet>79</a></span><span class="kw">const </span>USAGE_ERROR: u8 = <span class="number">2</span>;
 <a href=#80 id=80 data-nosnippet>80</a>
 <a href=#81 id=81 data-nosnippet>81</a><span class="doccomment">/// The gateway program, and what it was built with beside r7's own filters and predicates.
@@ -112,13 +112,13 @@
 <a href=#112 id=112 data-nosnippet>112</a>    /// with `tail` it is the tailer, which has no use for what is registered here, and
 <a href=#113 id=113 data-nosnippet>113</a>    /// `--validate-only` checks the configuration of either and exits. Once in a process.
 <a href=#114 id=114 data-nosnippet>114</a>    </span><span class="kw">pub fn </span>run(<span class="kw-2">&amp;mut </span><span class="self">self</span>) -&gt; ExitCode {
-<a href=#115 id=115 data-nosnippet>115</a>        <span class="comment">// Lossy: an argument that is not UTF-8 still gets the usage text
+<a href=#115 id=115 data-nosnippet>115</a>        <span class="comment">// Lossy, as Java decodes them: an argument that is not UTF-8 still gets the usage text
 <a href=#116 id=116 data-nosnippet>116</a>        </span><span class="kw">let </span>args: Vec&lt;String&gt; = std::env::args_os()
 <a href=#117 id=117 data-nosnippet>117</a>            .skip(<span class="number">1</span>)
 <a href=#118 id=118 data-nosnippet>118</a>            .map(|a| a.to_string_lossy().into_owned())
 <a href=#119 id=119 data-nosnippet>119</a>            .collect();
-<a href=#120 id=120 data-nosnippet>120</a>        <span class="comment">// Lossy: a file named by a value that is not UTF-8 is then not found and refused, never taken for an
-<a href=#121 id=121 data-nosnippet>121</a>        // unset variable
+<a href=#120 id=120 data-nosnippet>120</a>        <span class="comment">// Lossy, as Java decodes the environment: a file named by a value that is not UTF-8 is
+<a href=#121 id=121 data-nosnippet>121</a>        // then not found and refused, never taken for an unset variable
 <a href=#122 id=122 data-nosnippet>122</a>        </span><span class="kw">let </span>env = |name: <span class="kw-2">&amp;</span>str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
 <a href=#123 id=123 data-nosnippet>123</a>        <span class="kw">let </span>_flush = r7_config::logging::FlushAtEnd;
 <a href=#124 id=124 data-nosnippet>124</a>        <span class="kw">match </span>args.iter().map(String::as_str).collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;()[..] {
@@ -160,8 +160,8 @@
 <a href=#160 id=160 data-nosnippet>160</a>    ExitCode::from(<span class="number">1</span>)
 <a href=#161 id=161 data-nosnippet>161</a>}
 <a href=#162 id=162 data-nosnippet>162</a>
-<a href=#163 id=163 data-nosnippet>163</a><span class="doccomment">/// Loads the configuration and serves until the process is stopped; 1 when the configuration is
-<a href=#164 id=164 data-nosnippet>164</a>/// refused or the port cannot be had.
+<a href=#163 id=163 data-nosnippet>163</a><span class="doccomment">/// Loads the configuration as Java's `BlockingGateway.fromEnvironment` does and serves until
+<a href=#164 id=164 data-nosnippet>164</a>/// the process is stopped; 1 when the configuration is refused or the port cannot be had.
 <a href=#165 id=165 data-nosnippet>165</a></span><span class="kw">fn </span>serve() -&gt; ExitCode {
 <a href=#166 id=166 data-nosnippet>166</a>    <span class="kw">let </span>started = SystemTime::now();
 <a href=#167 id=167 data-nosnippet>167</a>    <span class="kw">let </span>env = |name: <span class="kw-2">&amp;</span>str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
@@ -284,7 +284,7 @@
 <a href=#284 id=284 data-nosnippet>284</a>}
 <a href=#285 id=285 data-nosnippet>285</a>
 <a href=#286 id=286 data-nosnippet>286</a><span class="doccomment">/// Stops the gateway on SIGTERM or SIGINT, and says which it was in `signalled`: the exit status
-<a href=#287 id=287 data-nosnippet>287</a>/// is then 128 more, as a shell's is.
+<a href=#287 id=287 data-nosnippet>287</a>/// is then 128 more, as a shell's and Java's is.
 <a href=#288 id=288 data-nosnippet>288</a></span><span class="kw">fn </span>stop_on_signals(gateway: <span class="kw-2">&amp;</span>Arc&lt;reload::Gateway&gt;, signalled: <span class="kw-2">&amp;</span>Arc&lt;AtomicU8&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;(), String&gt; {
 <a href=#289 id=289 data-nosnippet>289</a>    <span class="kw">for </span>kind <span class="kw">in </span>[SignalKind::terminate(), SignalKind::interrupt()] {
 <a href=#290 id=290 data-nosnippet>290</a>        <span class="kw">let </span><span class="kw-2">mut </span>signals = signal(kind).map_err(|e| <span class="macro">format!</span>(<span class="string">"cannot listen for signals: {e}"</span>))<span class="question-mark">?</span>;
