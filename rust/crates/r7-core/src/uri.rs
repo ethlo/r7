@@ -175,13 +175,14 @@ pub fn with_masked_query(text: &str) -> std::borrow::Cow<'_, str> {
 }
 
 /// Where the authority starts: after a leading `//` (a scheme-relative URL), or after the
-/// scheme's `://`, not one in the path, query or fragment.
+/// scheme's `://`, not one further in: what is before it must be able to be a scheme.
 fn authority_start(url: &str) -> Option<usize> {
     if url.starts_with("//") {
         return Some(2);
     }
     let scheme = url.find("://")?;
-    (!url[..scheme].contains(['/', '?', '#'])).then_some(scheme + 3)
+    let in_scheme = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.');
+    url[..scheme].bytes().all(in_scheme).then_some(scheme + 3)
 }
 
 /// The last `@` in the authority.
@@ -302,6 +303,9 @@ mod tests {
         assert_eq!(redacted("/x?token=user@pw"), "******");
         assert_eq!(redacted("user:pw@backend/x"), "******@backend/x");
         assert_eq!(redacted("https:/user:pw@backend/x"), "******@backend/x");
+        assert_eq!(redacted("user:pw@https://backend"), "******@https://backend");
+        assert_eq!(redacted("user:pw@https://a@backend"), "******@backend");
+        assert_eq!(redacted("user:pw://a@backend"), "******@backend");
         assert_eq!(redacted("//svc:pw@backend/x"), "//******@backend/x");
         assert_eq!(
             redacted("//svc:pw@backend/x?next=https://example.org"),
