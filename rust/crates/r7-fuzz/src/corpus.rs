@@ -89,6 +89,7 @@ fn exchanges() -> Vec<Vec<u8>> {
         b"OPTIONS * HTTP/1.1\r\nHost: any.example.com\r\n\r\n",
         b"CONNECT any.example.com:443 HTTP/1.1\r\nHost: any.example.com\r\n\r\n",
         b"CONNECT user:secret@h:80 HTTP/1.1\r\nHost: h\r\n\r\n",
+        b"CONNECT /user@h HTTP/1.1\r\nHost: h\r\n\r\n",
         b"GET http://any.example.com HTTP/1.1\r\nHost: any.example.com\r\n\r\n",
         b"GET /echo/a?b=c HTTP/1.1\r\nHost: a\r\n\r\nGET /echo/b HTTP/1.1\r\nHost: a\r\n\r\n",
         b"HEAD /f/response HTTP/1.1\r\nHost: a\r\n\r\nGET /echo HTTP/1.1\r\nHost: a\r\n\r\n",
