@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use crate::bind::bind;
 use crate::problem::{ConfigError, ConfigProblem};
 use crate::source::{Source, interpolate_document};
-use crate::validation::{is_blank, java_strip};
+use crate::validation::is_blank;
 use crate::yaml::{Node, decode, parse};
 
 /// Variables the process reads, as a function so a caller can hold them fixed.
@@ -40,14 +40,14 @@ pub fn load<T: DeserializeOwned + Default>(
     })
 }
 
-/// Java's `ConfigFiles.optional`: `default` in the working directory, which may be absent, unless
+/// `default` in the working directory, which may be absent, unless
 /// the variable names another file. That one must exist, since falling back to `defaults` would drop
 /// an operator's settings unseen.
 pub fn optional_file(env: Environment, variable: &str, default: &str, defaults: &str) -> Result<PathBuf, ConfigError> {
     let Some(configured) = env(variable).filter(|c| !is_blank(c)) else {
         return Ok(PathBuf::from(default));
     };
-    let path = PathBuf::from(java_strip(&configured));
+    let path = PathBuf::from(configured.trim());
     if !path.is_file() {
         return Err(ConfigError::message(format!(
             "{variable} names {}, which is not a file. Create it, or leave {variable} unset to run on {defaults}.",

@@ -1,4 +1,4 @@
-GET /search?q=abc&lang=en&rest=%2Fd%26e HTTP/1.1\r\n
+GET /search?q=abc&lang=en&rest=/d%26e HTTP/1.1\r\n
 Host: 127.0.0.1:<upstream-port>\r\n
 X-Forwarded-For: 127.0.0.1\r\n
 X-Forwarded-Host: api.example.com\r\n

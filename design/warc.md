@@ -237,7 +237,7 @@ WARC is a linear log; nothing is indexed. "All 404s this week" means reading eve
 
 The archiving world's answer is CDX/CDXJ — a sorted line-oriented sidecar index with a byte
 locator per record. **ClickHouse replaces that**: the tailer's JSON line, loaded as
-`JSONEachRow`, is already the ingest path (`docs/journaling.md`, "The JSON line").
+`JSONEachRow`, is already the ingest path (`docs/journaling_reference.md`, "The JSON line").
 
 One row per exchange: timestamp, status, method, path, route, upstream targets, duration,
 byte counts, request id — **plus the WARC locator: filename, offset, length**. Those locator

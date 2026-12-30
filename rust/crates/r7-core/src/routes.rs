@@ -609,6 +609,14 @@ impl TargetConfig {
         let Some(url) = self.url.as_deref().filter(|u| !is_blank(u)) else {
             return;
         };
+        if !url.is_ascii() {
+            v.invalid_text(
+                "url",
+                Some(url),
+                "Target URL must be ASCII: percent-encode other characters",
+            );
+            return;
+        }
         match uri::parse(url) {
             Ok(uri) => {
                 if uri
@@ -626,7 +634,6 @@ impl TargetConfig {
                         }
                     }
                 }
-                // Java's URI reads any number as a port; the connection would fail on each request
                 if uri.port.is_some_and(|p| p == 0 || p > 65535) {
                     v.invalid_text("url", Some(url), "Target URL must have a port from 1 to 65535");
                 }
@@ -636,14 +643,6 @@ impl TargetConfig {
                         "url",
                         Some(url),
                         "Target URL must not hold a query or fragment: r7 forwards the client's query",
-                    );
-                }
-                // Java's URI takes other characters as written; the path would reach the request line raw
-                if !url.is_ascii() {
-                    v.invalid_text(
-                        "url",
-                        Some(url),
-                        "Target URL must be ASCII: percent-encode other characters",
                     );
                 }
             }
@@ -683,8 +682,8 @@ impl TimeoutConfig {
                 ),
             );
         }
-        v.fits_int_millis("read", self.read.map(|d| d.0));
-        v.fits_int_millis("connect", self.connect.map(|d| d.0));
+        v.at_most_max_timeout("read", self.read.map(|d| d.0));
+        v.at_most_max_timeout("connect", self.connect.map(|d| d.0));
     }
 }
 
