@@ -423,6 +423,12 @@ pub struct Runtime {
 }
 
 impl Runtime {
+    /// Whether [`Runtime::new`] takes this configuration: builds all of it and keeps nothing.
+    pub fn check(config: &ServerConfig, snapshot: &Snapshot) -> Result<(), String> {
+        let settings = Settings::of(config)?;
+        Routes::build(snapshot, &settings, &Arc::default()).map(drop)
+    }
+
     pub fn new(config: &ServerConfig, snapshot: &Snapshot, shared: Shared) -> Result<Self, String> {
         let settings = Settings::of(config)?;
         let routes = Routes::build(snapshot, &settings, &shared.metrics)?;
