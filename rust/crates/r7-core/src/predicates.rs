@@ -63,6 +63,10 @@ impl Leg {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum UnroutedReason {
     NoRoute,
+    /// Not a request r7 can be sure to read as its sender meant it
+    MalformedRequest,
+    /// Its head, or the body it declares, is over a limit
+    TooLarge,
     Trace,
     AmbiguousPath,
     TransferEncoding,
@@ -74,12 +78,14 @@ pub enum UnroutedReason {
 
 impl UnroutedReason {
     /// Those a rule can name.
-    pub const ALL: [UnroutedReason; 5] = [
+    pub const ALL: [UnroutedReason; 7] = [
         UnroutedReason::NoRoute,
         UnroutedReason::Trace,
         UnroutedReason::AmbiguousPath,
         UnroutedReason::TransferEncoding,
         UnroutedReason::RegexBudget,
+        UnroutedReason::MalformedRequest,
+        UnroutedReason::TooLarge,
     ];
 
     pub fn config_name(self) -> &'static str {
@@ -89,6 +95,8 @@ impl UnroutedReason {
             UnroutedReason::AmbiguousPath => "ambiguous_path",
             UnroutedReason::TransferEncoding => "transfer_encoding",
             UnroutedReason::RegexBudget => "regex_budget",
+            UnroutedReason::MalformedRequest => "malformed_request",
+            UnroutedReason::TooLarge => "too_large",
             UnroutedReason::Failed => "failed",
         }
     }

@@ -11,6 +11,27 @@
       ]
     },
     {
+      "name": "a query with characters a URI escapes and browsers do not",
+      "level": "may",
+      "request": "GET /x?a[]={b}|c^`\\ HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 200,
+      "upstream_has": [
+        "GET /x?a[]={b}|c^`\\ HTTP/1.1"
+      ]
+    },
+    {
+      "name": "a query with a broken escape",
+      "level": "should",
+      "request": "GET /x?a=%zz HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 400
+    },
+    {
+      "name": "a query with a byte past ASCII",
+      "level": "should",
+      "request": "GET /x?a=\u00c3\u00a5 HTTP/1.1\r\nHost: a.example\r\n\r\n",
+      "status": 400
+    },
+    {
       "name": "GET with an asterisk",
       "level": "must",
       "request": "GET * HTTP/1.1\r\nHost: only.example\r\n\r\n",

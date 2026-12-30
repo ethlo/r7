@@ -349,6 +349,8 @@ pub struct Facts {
     /// The request as the pipeline had it, for one that never got as far as a target; `None`
     /// for an exchange that was not proxied
     pub unsent: Option<(Vec<u8>, Headers)>,
+    /// The version of the request, which its answer is in as well
+    pub protocol: &'static str,
     pub status: u16,
     pub response: Headers,
     pub started: Instant,
@@ -364,8 +366,8 @@ pub struct Finished {
     upgraded: bool,
 }
 
-/// `{PROTOCOL} {CODE} {REASON}`, in the client's protocol for either response.
-fn response_line(status: u16) -> Vec<u8> {
+/// `{PROTOCOL} {CODE} {REASON}`.
+fn response_line(protocol: &str, status: u16) -> Vec<u8> {
     let reason = crate::status::reason(status);
     // The code's digits, written from the last
     let (mut digits, mut at, mut rest) = ([0u8; 5], 5, status);
@@ -377,8 +379,9 @@ fn response_line(status: u16) -> Vec<u8> {
             break;
         }
     }
-    let mut line = Vec::with_capacity("HTTP/1.1 ".len() + (5 - at) + 1 + reason.len());
-    line.extend_from_slice(b"HTTP/1.1 ");
+    let mut line = Vec::with_capacity(protocol.len() + 1 + (5 - at) + 1 + reason.len());
+    line.extend_from_slice(protocol.as_bytes());
+    line.push(b' ');
     line.extend_from_slice(&digits[at..]);
     line.push(b' ');
     line.extend_from_slice(reason.as_bytes());
@@ -432,12 +435,14 @@ impl Finished {
             if let Some((status, headers, relayed)) = &recording.upstream {
                 state
                     .journal
-                    .upstream_response(*status, response_line(*status), headers, *relayed);
+                    .upstream_response(*status, response_line("HTTP/1.1", *status), headers, *relayed);
             }
         }
-        state
-            .journal
-            .client_response(facts.status, response_line(facts.status), &facts.response);
+        state.journal.client_response(
+            facts.status,
+            response_line(facts.protocol, facts.status),
+            &facts.response,
+        );
     }
 
     fn end(&self, state: &mut State, upstream_ended: bool) {
@@ -579,7 +584,7 @@ mod tests {
     fn a_response_line_is_protocol_code_and_reason() {
         for status in [200, 404, 101, 599, 999, 7, 65535] {
             let expected = format!("HTTP/1.1 {status} {}", crate::status::reason(status));
-            assert_eq!(response_line(status), expected.into_bytes());
+            assert_eq!(response_line("HTTP/1.1", status), expected.into_bytes());
         }
     }
 }
