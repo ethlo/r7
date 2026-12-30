@@ -2,10 +2,9 @@
 
 # r7: the gateway that remembers every request
 
-When someone asks what a client actually sent you, r7 has the answer. It routes traffic to your
-services and records every exchange, with its headers or its full bodies, to local disk, with
-secret header and query values stored as fingerprints. A tailer ships the record as WARC and JSON lines into the tools
-you already run. One `routes.yaml`, checked before it serves a single request.
+When someone asks what a client actually sent you, r7 has the answer. It is an HTTP gateway that routes
+traffic to your services and writes every exchange to local disk, headers or full bodies. Secrets in headers
+and query strings are stored as fingerprints. All of it is set up in one `routes.yaml`.
 
 ```yaml title="routes.yaml"
 # routes.yaml
@@ -34,26 +33,24 @@ docker run --rm -p 8888:8888 -p 127.0.0.1:18888:18888 \
   ghcr.io/ethlo/r7:1.0.0-beta.5
 ```
 
-That's a running gateway, with every request to `/api` journaled and a live dashboard on
+That's a running gateway. Every request to `/api` is recorded, and the dashboard is on
 `http://localhost:18888`.
 
 ## Why r7
 
-- **It remembers every request.** Record metadata, headers or full bodies per route, and turn up
-  the detail on its own when a response fails. Entries go to files on local disk,
-  with no network call while the client waits, and a tailer ships them as JSON lines, a WARC
-  archive, or both.
-- **Your configuration is checked before it runs.** Unknown keys, misspelled filters, bad regular
-  expressions and missing variables stop r7 at startup with a precise message, not a silent
-  misroute in production. A bad edit to a running gateway is rejected and the old routes keep
-  serving.
-- **Routing you can read top to bottom.** Routes match in the order you wrote them and the first
-  match wins. Each filter does one job. No scripting language, no hidden precedence rules.
-- **Extensions in plain Rust.** Each request stage has its own filter method that hands over
-  only what may change there. The builder image compiles your plug-in into a gateway of your own,
-  with no Rust toolchain on your machine.
-- **One small program.** The gateway, the tailer and journal retention are one native binary in
-  one image: it starts in milliseconds and holds tens of megabytes under load.
+- **It remembers every request.** Record the essentials, the headers or the full bodies per route, and let a
+  rule record more when a response fails. It goes to files on local disk, with no network call while the
+  client waits. A tailer turns them into JSON lines, a WARC archive, or both.
+- **Config errors stop at startup.** Unknown keys, misspelled filters, bad regular expressions and missing
+  variables stop r7 with a message that says where. A bad edit to a running gateway is rejected, and the old
+  routes keep serving.
+- **Routing you can read top to bottom.** Routes match in the order you wrote them, and the first match wins.
+  Each filter does one job.
+- **Extensions in plain Rust.** Each stage of a request has its own method, and it only gets what may change
+  at that point. The builder image compiles your plug-in into a gateway of your own, so you don't need a Rust
+  toolchain.
+- **One small program.** The gateway, the tailer and retention are one binary in one image. It starts in
+  milliseconds and holds tens of megabytes under load.
 
 r7 does not terminate TLS, and has no scripting language: see
 [where r7 fits, and where it does not](https://r7.ethlo.com/#use-something-else-when).
