@@ -2,7 +2,7 @@
 
 r7 is open source under the **[Apache License 2.0](https://github.com/ethlo/r7/blob/main/LICENSE)**, every module included.
 
-You can use, modify and redistribute r7, in production, at any company size, for any purpose, including commercial products and hosted services. Extensions you write against `r7-api` are yours to license as you like.
+You can use, modify and redistribute r7, in production, at any company size, for any purpose, including commercial products and hosted services. Plug-ins you write against the `r7` crate are yours to license as you like.
 
 ## The r7 name
 

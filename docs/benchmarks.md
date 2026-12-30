@@ -1,9 +1,9 @@
 # Benchmarks
 
-The question is what putting r7 in the request path costs. Against the no-gateway baseline the
-suite shows the total cost of the proxy hop. Against the passthrough run (r7 in the path, no
-filters, no journal) it shows what a journal level adds: same topology, same contention, so the
-noise cancels. Throughput and tail latency are reported together.
+What does it cost to put r7 in front of your service? Against the no-gateway baseline you see the cost of
+the extra hop. Against the passthrough run (r7 with no filters and no journal) you see what a journal
+level adds: the topology is the same, so the noise cancels. Throughput and tail latency are reported
+together.
 
 ## Method
 
@@ -52,23 +52,20 @@ limit, nginx backend image, workloads and wrk `a211dd5` / wrk2 `44a94c1`:
   [`host.txt`](assets/benchmarks/20261011-093954/host.txt) and the
   [current verdict over its files](assets/benchmarks/20261011-093954/verdict-current.txt).
 
-The December run measured the API GET and the browser page, with the journal off and at
-`METADATA`. The API POST, the header filters, `HEADERS`, `FULL` and the sweep are not in it, so
-they are not on this page yet. Each run carries its own no-gateway baseline, and the comparison
-with the other gateways is read against it: between the two runs the backend direct moved by
-under 5% in throughput and up to 0.35 ms at p99.
+The December run measured the API GET and the browser page, with the journal off and at `METADATA`. The
+API POST, the header filters, `HEADERS`, `FULL` and the sweep are not in it, so they are not on this page
+yet. Each run has its own no-gateway baseline, and the other gateways are read against theirs. Between the
+two runs, that baseline moved by under 5% in throughput and up to 0.35 ms at p99.
 
-The six cores are split four ways: nginx on one, **the gateway on two**, the load generator on two,
-the OS on one. Everything the gateway does, including the journal, shares those two cores, under
-a 990 MB memory limit. The absolute throughput below reflects that allocation: read it per core,
-and compare scenarios with each other.
+The six cores are split four ways: nginx on one, **the gateway on two**, the load generator on two, the OS
+on one. Everything the gateway does, the journal included, shares those two cores under a 990 MB memory
+limit. So read the absolute throughput per core, and compare the scenarios with each other.
 
 ## Results
 
-These figures give an indication of the cost, not a measurement to the decimal. Every gateway
-throughput figure carries the spread of its three repeats. Those repeats run against one gateway
-process, one after another, so the spread is the noise within a run, not between runs. A
-difference smaller than that spread is not a finding.
+Read these as an indication of the cost, not as a measurement to the decimal. Every throughput figure for a
+gateway has the spread of its three repeats, which run one after another against one gateway process. It is
+the noise within a run, not between runs. A difference smaller than the spread is not a finding.
 
 ### Latency at a fixed 20,000 req/s
 
@@ -82,16 +79,15 @@ on two cores for the API GET and 30% for the browser page; with `METADATA`, 36% 
 | r7 passthrough | 1.46 / 2.84 / 3.17 | 1.20 / 2.46 / 2.85 |
 | Journal `METADATA` | 1.65 / 3.03 / 3.44 | 1.27 / 2.64 / 3.05 |
 
-On the API GET, r7 adds nothing measurable at p99 over nginx direct, and 0.5 ms on the browser
-page, which returns 8 KB per request. `METADATA` records every exchange and adds 0.2 ms at p99 on
-both. The gateway's own CPU per request at this rate is 27 µs on the API GET and 33 µs on the
-browser page, 31 and 38 µs with `METADATA`.
+On the API GET, r7 adds nothing measurable at p99 over nginx direct. On the browser page, which returns
+8 KB per request, it adds 0.5 ms. `METADATA` records every exchange and adds 0.2 ms at p99 on both. At this
+rate the gateway uses 27 µs of CPU per request on the API GET and 33 µs on the browser page, or 31 and 38 µs
+with `METADATA`.
 
 ### Saturation throughput
 
-wrk opens every connection and measures the most the gateway sustains. Its latency figures
-understate the tail, so use the table above for latency. Requests per second, each value followed
-by the spread of its three repeats:
+wrk measures the most the gateway can sustain. Its latency figures understate the tail, so use the table
+above for latency. Requests per second, with the spread of the three repeats:
 
 | Scenario | Browser page GET | API GET |
 | --- | --- | --- |
@@ -99,9 +95,8 @@ by the spread of its three repeats:
 | r7 passthrough | 65,600 (±2.8%) | 58,250 (±1.6%), the backend's limit |
 | Journal `METADATA` | −14% (±0.9%) | −5% (±9.6%) |
 
-On the API GET r7 is within 10% of the backend answering directly, so its own ceiling is higher
-than that figure. `METADATA` costs 5% on the API GET, within that run's spread, and 14% on the
-browser page.
+On the API GET, r7 is within 10% of the backend answering directly, so its own ceiling is higher than that
+figure. `METADATA` costs 5% on the API GET, within that run's spread, and 14% on the browser page.
 
 ### Against other gateways
 

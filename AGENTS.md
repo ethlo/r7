@@ -208,6 +208,9 @@ that claim. Keep the copy confident and exact:
 - Numbers only from `benchmark/bench.sh` on the controlled machine, with `environment.txt`
   linked; throughput and the tail are claimed together.
 - Open a section with the reader's problem, then what r7 does about it.
+- Point first, in short sentences and plain words. If a sentence can lose a word, drop the word. Give
+  the reason with the rule. No em-dashes and no corporate phrasing.
+- Each topic is explained on one page, and the others link to it.
 
 ## Git commits
 
