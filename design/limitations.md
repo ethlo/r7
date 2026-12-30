@@ -14,8 +14,8 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
   networks is the operator's job (`docs/server.md`, "Dashboard, health and metrics").
 - **HTTP/1.1 only, on both sides.** `http.enable_http2: true` is refused, and there is no HTTP/3. A
   proxy in front of r7 can speak both to clients and HTTP/1.1 to r7.
-- **HTTP/1.0 is refused** with `505 HTTP Version Not Supported`. A client that speaks nothing else,
-  such as ApacheBench (`ab`), gets that answer.
+- **An HTTP/1.0 client gets one request per connection**, no upgrade, and `400` without a `Host`:
+  routes are found by it.
 - **Regular expressions** are read as `java.util.regex` reads them, apart from
   rare corners: `(?i)` and `\b` know letters outside ASCII without `(?u)` and `(?U)`, `$` is the
   very end of the text and not also the place before a last line break, and `\X`, `\N{…}`,
@@ -69,5 +69,7 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
   reads the request is checked only on `no_route`; on the other refusals r7 never interpreted
   the request, so such a rule is skipped. Telling those apart takes `UnroutedReason`, not a
   request predicate ([`docs/config.md`](../docs/config.md#rules-for-refusals)).
+- **What hyper cannot parse is not on record.** It answers such a request itself, with `400`, `414`
+  or `431` and an empty body, and r7 never sees it. `unrouted` does not journal it.
 - **Live tailing needs a shared page cache.** An idle tailer on the same host sees a commit within
   about 1 ms. A tailer on another host, or one reading a copy of the files, polls instead.

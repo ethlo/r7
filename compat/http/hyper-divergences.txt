@@ -8,4 +8,4 @@ cl-and-te: hyper drops Content-Length when Transfer-Encoding is present and fram
 cl-twice-same: hyper takes a Content-Length repeated with the same value as one (RFC 9112 6.3 allows it); Helidon refuses (400)
 fragment: hyper drops a fragment in the request target; Helidon refuses it (400). Clients never send one
 lf-only-line-endings: hyper reads a bare LF as a line end, which RFC 9112 2.2 allows; Helidon refuses (400)
-te-in-http10: both refuse, with different statuses: hyper refuses Transfer-Encoding in HTTP/1.0 while parsing (400), before r7's refusal of HTTP/1.0 (505)
+te-in-http10: both refuse, with different statuses: hyper refuses Transfer-Encoding in HTTP/1.0 (400), Helidon any HTTP/1.0 request (505)
