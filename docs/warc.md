@@ -1,8 +1,9 @@
 # The WARC profile
 
 The tailer writes standard [WARC 1.1](https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/),
-so any WARC reader can open the files. This page specifies what r7 puts in them on top of the
-standard: which records an exchange becomes, the `WARC-R7-*` fields, and what a reader can rely on.
+compressed with Zstandard. A WARC reader without Zstandard support can read them after `zstd -d`. This
+page specifies what r7 puts in them on top of the standard: which records an exchange becomes, the
+`WARC-R7-*` fields, and what a reader can rely on.
 How to run the tailer is in [Journaling](journaling.md#3-the-tailer).
 
 ## Files
@@ -93,8 +94,9 @@ To find a body:
   none. Follow `WARC-Concurrent-To`: the body of record 2 is in record 1, and the body of record 3 is in
   record 4. A head that r7 refused to relay is the exception, and its body is in no record.
 - **A `revisit`:** `WARC-Refers-To` leads to the earlier record that has the bytes.
-- **`WARC-Truncated: unspecified`:** this output does not have the body.
-- **`WARC-Truncated: length` on a `request` or `response`:** the record has only the first bytes.
+- **`WARC-Truncated: unspecified` on record 1 or 4:** the archive does not have the body.
+- **`WARC-Truncated: length` on a `request` or `response`:** the journal kept only the first bytes of the
+  body. Record 1 or 4 has them, unless you set `warc.bodies: false`.
 
 Deduplication remembers the last `dedup_cache_entries` digests, per tailer process. A body that comes
 again after that, or after a restart, is stored in full again. A `revisit` always points at an earlier
@@ -129,13 +131,13 @@ The r7 fields. A reader that does not know them can ignore them, as WARC require
   split across files.
 - **A failed write is taken back.** If the tailer fails partway through an exchange, it removes the
   records before it tries again, so there is no second copy. The exception is when the JSON line goes to
-  standard output and may have got out before the failure. Then the records stay, and the retry points
-  at them.
+  standard output and may have got out before the failure. Then the records stay, because that line may
+  point at them. The retry normally points at the same records, but it can write a second copy.
 - **A crash can archive an exchange twice.** An exchange is checkpointed once both outputs have it. If
   the tailer crashes after writing the WARC records but before the checkpoint, it writes them again on
   the next start. If you count exchanges, deduplicate on `WARC-R7-Request-Id`.
 - **The JSON line points here.** With both outputs on, the JSON line of every archived exchange has
   `warc: {file, offset, length}`: the sealed file's name and the byte range of the records. Decompress
   from `offset` to read them. A line without `warc` is an exchange that is not archived, because it is
-  incomplete, or has no body under `exchanges: with_body`. See
+  incomplete, or the journal has no body for it and `exchanges` is `with_body`. See
   [The JSON line](journaling.md#the-json-line).

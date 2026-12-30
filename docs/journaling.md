@@ -1,7 +1,8 @@
 # Journaling
 
-r7 writes every exchange to binary files on local disk, called journals. It doesn't format logs or
-call another service while the client waits, and that's why recording costs so little. A separate
+r7 records exchanges in binary files on local disk, called journals. Recording is off until you turn it
+on, and the journal level of each route says how much is kept. r7 doesn't format logs or call another
+service while the client waits, and that's why recording costs so little. A separate
 process, the **tailer**, reads the journals and turns them into JSON lines and WARC files. It is the
 same program, started as `r7 tail` in a container of its own.
 
@@ -79,7 +80,7 @@ directory, and keep the file. Only the gateway needs it. If you set `fingerprint
 **3. Read the result.** Each exchange is one JSON line on the tailer's standard output, where
 Promtail, Fluent Bit, Vector or your Docker logging driver picks it up. It has the timing, status,
 sizes and headers of every leg, and a `warc` pointer to the full record in `/warc` when the exchange
-had a body. This one is shortened and formatted; [the JSON line](#the-json-line) lists every field:
+is complete and the journal has a body for it. This one is shortened and formatted; [the JSON line](#the-json-line) lists every field:
 
 ```json
 {
@@ -168,10 +169,10 @@ and which rules may set it, is in [Configuration §7](config.md#body-cap-truncat
 
 ### Route ids and targets
 
-Every exchange records its route id and the upstream URLs that were tried (`route_id` and
+The end of an exchange records its route id and the upstream URLs that were tried (`route_id` and
 `upstream_request.targets` in the JSON line, `gateway.route.id` and `gateway.target` in the journal).
 A route in a [group](config.md#root-groups-and-routes) also has the group's id, as
-`gateway.route.group` in `attributes`.
+`gateway.route.group` in `attributes`. If the end is missing from the journal, so are these.
 
 The journal stores ISO-8859-1 text only. A route id, group id or target URL with any other character
 is refused at startup, and the message names the field.
@@ -179,9 +180,10 @@ is refused at startup, and the message names the field.
 ### Redacted header and query parameter values
 
 Headers and query strings carry secrets, and you don't want those in a log. r7 stores a fingerprint
-in place of every value it can't tell is safe. The name is kept, so you can see that it was there.
+in place of every value it can't tell is safe. The name is kept, so you can see that it was there. The exception is a query
+parameter without a value, where [the name is fingerprinted too](#names-without-a-value).
 
-**Bodies are recorded as sent.** Redaction covers header and query values only. Use `FULL` only on
+**Bodies are recorded as sent.** Redaction covers headers and the query only. Use `FULL` only on
 routes where you are allowed to keep the payloads.
 
 **Headers.** At `HEADERS` and `FULL`, a value is written as sent only when its name is on the safe
@@ -204,7 +206,7 @@ GET /search?page=2&api_key=fp:R5XU2m_VAik&q=fp:0uCr61zmqQQ HTTP/1.1      # journ
 - **Encoding.** Names and values are compared after percent-decoding, as the upstream reads them.
   `p%61ge` and `page` are the same parameter, and `q=a+b` and `q=a%20b` get the same fingerprint.
 - **Repeats.** Each occurrence of a repeated parameter is redacted on its own.
-- **Parameters without a value.** For `?s3cret-token` and `?s3cret-token=` the name itself is
+- <span id="names-without-a-value"></span>**Parameters without a value.** For `?s3cret-token` and `?s3cret-token=` the name itself is
   fingerprinted unless it is safe, because the name may be the secret: Base64 ends in `=`. If you
   often send an empty parameter (`?q=`), put its name on the safe list to see it.
 
@@ -258,10 +260,11 @@ The gateway writes to `journal_dir`, and the tailer only reads from it.
 The tailer reads the journals once and writes to one or both of two outputs:
 
 - **WARC files, the archive.** [WARC 1.1](https://iipc.github.io/warc-specifications/specifications/warc-format/warc-1.1/)
-  is the format the Internet Archive and national libraries use, so any WARC tool can read them, such
-  as [pywb](https://github.com/webrecorder/pywb). Use it for compliance, incident forensics, or
+  is the format the Internet Archive and national libraries use. Use it for compliance, incident forensics, or
   replaying traffic against a new backend. The files rotate and are named `.warc.zst`. Each record is
-  its own Zstandard frame, and `zstd -d` gives you plain WARC.
+  its own Zstandard frame. A tool without Zstandard support, such as
+  [pywb](https://github.com/webrecorder/pywb), can't open them as they are: `zstd -d` gives you plain
+  WARC for it.
 - **JSON lines, the log.** One JSON object per exchange, to standard output or to rotating files.
 
 With both on, a body is stored once, in the WARC file, and the JSON line points at it. Sometimes the
@@ -273,14 +276,15 @@ one.
 
 If writing the JSON line fails, the tailer takes back the WARC records and bodies before it tries
 again, so nothing is stored twice. Standard output is the exception, because it can deliver a whole
-line and still report a failure. There the records are kept, and the retry points at them. A line
+line and still report a failure. There the records are kept, because the line that got out may
+point at them. The retry normally points at the same records, but it can write a second copy. A line
 never points at bytes that were overwritten.
 
 **Configuration.** The tailer reads `tailer.yaml` from the working directory (`/app/config` in the
 image), or the file that the `TAILER_CONFIG` environment variable names, which must then exist. It
 has the same `${VAR:default}` interpolation as `routes.yaml`. Without a file you get the defaults: it
-reads `/journals`, writes JSON lines without bodies to standard output, and archives the exchanges
-that have a body under `/warc`.
+reads `/journals`, writes JSON lines without bodies to standard output, and archives the
+complete exchanges with a captured body under `/warc`.
 
 | Field            | Default        | Meaning |
 |------------------|----------------|---------|
@@ -313,11 +317,14 @@ the way it does.
 
 **CDXJ index.** Set `cdxj_index: true` to find an exchange by URL and time without scanning the
 archive. Every sealed `r7-….warc.zst` gets an `r7-….cdxj` beside it, in the format pywb and OutbackCDX
-read. It has one line per exchange, sorted by SURT key and timestamp, with the URL, status, mime type,
-payload digest, and the file name, offset and length of the client response record.
+read. It has one line per client response, sorted by SURT key and timestamp, with the URL, status, mime type,
+payload digest, and the file name, offset and length of the response record.
 
 - The index is in place before the WARC file is renamed, so a sealed `.warc.zst` always has its index.
   A file sealed after a crash is indexed on the next start.
+- An exchange without a client response, or whose response has no valid status line, is in the archive
+  but not in the index.
+- The offsets are those of the `.warc.zst`. If you decompress the file, build a new index for it.
 - Requests other than `GET` have `__wb_method=<method>` in their key, as pywb does it.
 - Request bodies are never copied into the index.
 
@@ -346,9 +353,10 @@ the leg's `checksum`. `zstd -d` on a whole file gives you every body in it, back
 
 - **A body is stored once per file.** If the file already has a body with the same SHA-256, the line
   points at that copy. A new file starts fresh, so a pointer never leads to an older file.
-- **A retry never stores a body twice.** Bodies are written before the line. If the line fails with
-  `output: file`, they are taken back first. On standard output they stay, and the retry points at
-  them, for the same reason as [above](#3-the-tailer).
+- **A failed line leaves no stray bodies in files.** Bodies are written before the line. If the line fails with
+  `output: file`, they are taken back first. On standard output they stay, for
+  the same reason as [above](#3-the-tailer), and the retry points at them if it writes to the same
+  file.
 - **Files are sealed like the other outputs.** A file is written as `.bodies.zst.open`, then
   fsync'd and renamed on roll by size or age. A line names the file by its sealed name while it
   may still be open, for up to `max_file_age`; a reader that does not find the file may read
@@ -493,7 +501,8 @@ When an auth filter verified the caller, the line carries who they are, in plain
 
 Who made the request is the first question you ask an audit record. So the identity is recorded as it
 is, like the client address, and not as a fingerprint. The credentials are not: the value of the
-`Authorization` header is never written in plain text. If two filters on a route set the identity,
+`Authorization` header is fingerprinted. That holds as long as you don't put it on the safe list, so
+keep every header that carries credentials off it. If two filters on a route set the identity,
 the last one wins.
 
 ### Other layouts
@@ -542,7 +551,7 @@ json:
 ## 4. Retention
 
 The gateway deletes its own journals. It keeps a segment until every tailer you list has read it,
-however long that takes:
+however long that takes, unless you also set a `ttl`:
 
 ```yaml title="server.yaml"
 storage:
@@ -560,7 +569,8 @@ storage:
 If you set neither `tailers` nor `ttl`, nothing is deleted, and the gateway logs a warning about it
 when it starts.
 
-**When a tailer stops**, its segments are kept, so the disk fills up until it runs again:
+**When a tailer stops**, its segments are kept until it runs again or `ttl` deletes them. Without a
+`ttl` the disk fills up:
 
 1. The gateway's health turns to `WARN` when the disk has less room than two more segments per shard.
    You see it in `/health`, `/metrics`, the dashboard and the log.
@@ -571,8 +581,9 @@ when it starts.
 Alert on `r7_gateway_health`, and size the disk for the longest time a tailer may be down.
 
 The gateway looks for segments to delete every minute, or more often if `ttl` is shorter than that.
-It also looks at startup, before it opens the journal, so a restart makes room on a full disk. The
-dashboard shows how many segments it has deleted and when it last looked. If something stops it, such
+It also looks at startup, before it opens the journal, so a restart makes room on a full disk if there
+are segments it may delete. If a tailer has not read them and you have no `ttl`, there are none, and you
+have to free or add space before you restart. The dashboard shows how many segments it has deleted and when it last looked. If something stops it, such
 as a checkpoint it can't read, the reason is in the log and in `journaling.retention.problem` of the
 status JSON.
 
@@ -612,7 +623,7 @@ volumes:
 | tailer | reads | writes its own | writes its own |
 
 The gateway only reads the tailer's checkpoints to see what is done. Anything short of "done" there
-leaves the segment in place.
+leaves the segment in place, until `ttl` if you set one.
 
 ## 5. Where the data goes next
 

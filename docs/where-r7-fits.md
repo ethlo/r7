@@ -1,6 +1,6 @@
 # Where r7 fits
 
-r7 adds a record of every exchange to your stack, and you keep the tools you have. What comes out of
+r7 adds a record of the exchanges you choose to journal to your stack, and you keep the tools you have. What comes out of
 it is WARC, JSON lines and Prometheus metrics, and they already read those.
 
 ```mermaid
@@ -44,7 +44,8 @@ Get two settings right, whichever shipper you use:
   get every exchange twice.
 - **Set the line limit high enough for a whole exchange.** Shippers split or drop a longer line, and a
   split line is no longer JSON. With `json.bodies: inline` both bodies can be in one line, base64
-  encoded: take the largest pair of bodies together, add a third, and add the headers.
+  encoded, which makes them a third larger. The headers, timings and JSON escaping come on top. Measure
+  your longest line and leave headroom above it.
 
 ### OpenTelemetry Collector
 
@@ -125,9 +126,9 @@ sinks:
 whole lines, so it should never be needed.
 
 This is a table for it, written against ClickHouse 26.8. Each leg goes in a `JSON` column, so you query
-a field such as `client_response.status` by its path. An exchange that the tailer gave up on has
-`incomplete` and no `start`, `duration` or `route_id`. Those columns stay empty rather than look like
-a real zero:
+a field such as `client_response.status` by its path. An exchange that is not whole has
+`incomplete`, so filter on that. If the journal has no end for it, it also lacks `start`, `duration` and
+`route_id`, and those columns stay empty rather than look like a real zero:
 
 ```sql
 CREATE TABLE r7_exchanges
@@ -168,10 +169,12 @@ files like any other JSON log. In Grafana, LogQL's `json` parser turns the field
 The WARC files are for keeping and replaying exchanges. [The WARC profile](warc.md) describes what is
 in them.
 
-Set `cdxj_index: true` to find an exchange by URL and time with [pywb](https://pywb.readthedocs.io/) or
-[OutbackCDX](https://github.com/nla/outbackcdx), without scanning the archive. The offsets point into
-the `.warc.zst` file as it is written, one Zstandard frame per record. So the reader has to support
-Zstandard-compressed WARC, and a file you decompress with `zstd -d` needs a new index.
+Set `cdxj_index: true` to find an exchange by URL and time without scanning the archive. The
+index is in the format that [pywb](https://pywb.readthedocs.io/) and
+[OutbackCDX](https://github.com/nla/outbackcdx) read. The offsets point into
+the `.warc.zst` file as it is written, one Zstandard frame per record. So replay from
+the index needs a reader with Zstandard support. For one without it, such as pywb, decompress the file
+with `zstd -d` and build a new index.
 
 r7 does not sign its records. If the archive has to hold up as evidence, put it on storage that nobody
 can change afterwards, such as
@@ -206,5 +209,6 @@ management:
 ```
 
 In Kubernetes, use `/health` on the same port as the liveness probe. It turns `503` only when the
-gateway's own housekeeping has stopped, never because an upstream is down. The body, and the
-`r7_gateway_health` metric, have the state in one word: `OK`, `WARN` or `ERROR`.
+gateway's own housekeeping has stopped, never because an upstream is down. The JSON body has
+the state in `health`: `OK`, `WARN` or `ERROR`. The `r7_gateway_health` metric has the same as a number:
+`0`, `1` or `2`.
