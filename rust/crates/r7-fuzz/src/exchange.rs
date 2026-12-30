@@ -403,6 +403,15 @@ fn path(target: &str) -> &str {
     }
 }
 
+/// The path of a request as it is journaled: a user and a password in an authority are not.
+fn kept_path(request: &Message) -> String {
+    let [method, target, _] = &request.line;
+    match target.rfind('@') {
+        Some(at) if method == "CONNECT" => format!("******{}", &target[at..]),
+        _ => path(target).to_owned(),
+    }
+}
+
 /// The names of a head, sorted, but for `without`: values may be fingerprints.
 fn names<'a>(all: impl Iterator<Item = &'a [u8]>, without: &[&str]) -> Vec<String> {
     let mut names: Vec<String> = all
@@ -502,7 +511,7 @@ fn compare(
         let own = entries.iter().position(|e| {
             let [method, target, _] = line_of(&e.client_request);
             let status = e.end.as_ref().map(|end| end.status);
-            method == request.line[0] && path(&target) == path(&request.line[1]) && status == Some(answer.status())
+            method == request.line[0] && path(&target) == kept_path(request) && status == Some(answer.status())
         });
         if own.is_none() && is_unjournaled(answer) {
             continue;
@@ -515,8 +524,14 @@ fn compare(
         };
         let end = entry.end.as_ref().ok_or("no end")?;
         let [method, target, version] = line_of(&entry.client_request);
-        let [asked_method, asked_target, asked_version] = &request.line;
-        if (&method, path(&target), &version) != (asked_method, path(asked_target), asked_version) {
+        let [asked_method, _, asked_version] = &request.line;
+        if (&*method, path(&target), &*version)
+            != (
+                asked_method.as_str(),
+                kept_path(request).as_str(),
+                asked_version.as_str(),
+            )
+        {
             return Err(format!("journaled as {method} {target} {version}: {:?}", request.line));
         }
         let [in_version, status, _] = line_of(&entry.client_response);
