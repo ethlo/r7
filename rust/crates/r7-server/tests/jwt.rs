@@ -325,10 +325,17 @@ async fn a_rotated_key_is_found_by_fetching_again() {
 async fn claims_are_forwarded_and_every_client_spelling_removed() {
     let f = fixture_with(
         vec![Ok(jwks("k1"))],
-        vec![("sub", "X-User-Id"), ("name", "X-User-Name"), ("level", "X-Level")],
+        vec![
+            ("sub", "X-User-Id"),
+            ("name", "X-User-Name"),
+            ("title", "X-Title"),
+            ("level", "X-Level"),
+        ],
     );
     let mut c = claims();
     c["name"] = json!("Zoë 😀");
+    // A control character and a number are not forwarded
+    c["title"] = json!("a\r\nX-Admin: 1");
     c["level"] = json!(3);
     let Verdict::Accepted { claims, .. } = verdict(&f.auth, &token(c)).await else {
         panic!("refused");
@@ -336,6 +343,7 @@ async fn claims_are_forwarded_and_every_client_spelling_removed() {
     let mut headers = Headers::new();
     headers.add("X_User_Id", "forged");
     headers.add("x-user-name", "forged");
+    headers.add("x-title", "forged");
     headers.add("X-LEVEL", "forged");
     headers.add("Accept", "*/*");
     f.auth.on_upstream_request(&mut headers, Some(&claims));
@@ -344,7 +352,8 @@ async fn claims_are_forwarded_and_every_client_spelling_removed() {
         all,
         vec![
             ("Accept".to_owned(), "*/*".to_owned()),
-            ("X-User-Id".to_owned(), "6f1c2d3e".to_owned())
+            ("X-User-Id".to_owned(), "6f1c2d3e".to_owned()),
+            ("X-User-Name".to_owned(), "Zoë 😀".to_owned()),
         ]
     );
     // A refused token forwards nothing, and the client's copies still go

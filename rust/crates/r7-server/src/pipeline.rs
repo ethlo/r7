@@ -1601,7 +1601,7 @@ fn template_redirect(
         encoded.push_str(&encode(last, &path[whole.end..]));
     }
     let decoded = raw.trim_matches([' ', '\t', '\n', '\u{c}', '\r']);
-    let safe = encoded.chars().all(|c| c as u32 <= 0xFF && c >= ' ' && c != '\u{7f}');
+    let safe = !encoded.contains(|c: char| c.is_ascii_control());
     if !stays_on_template_origin(target, decoded) || !safe || !stays_on_template_origin(target, &encoded) {
         ex.short = Some(ShortCircuit::text(400, INVALID_REDIRECT));
         return Ok(());
