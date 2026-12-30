@@ -648,7 +648,11 @@ impl RewritePath {
 
 impl FilterConfig for RewritePath {
     fn summary(&self, name: &str) -> String {
-        format!("{name}: {} -> {}", text(&self.regexp), text(&self.replacement))
+        format!(
+            "{name}: {} -> {}",
+            text(&self.regexp),
+            uri::with_masked_query(text(&self.replacement))
+        )
     }
 
     fn validate(&self, v: &mut Validation) {
@@ -1078,15 +1082,15 @@ impl FilterConfig for JwtAuth {
                 let only = issuers[0].as_ref();
                 format!(
                     "{name}: {}",
-                    jwks_url_of(
+                    uri::with_masked_query(&jwks_url_of(
                         only.and_then(|i| i.jwks_url.as_deref()),
                         only.and_then(|i| i.issuer.as_deref())
-                    )
+                    ))
                 )
             }
             None => format!(
                 "{name}: {}",
-                jwks_url_of(self.jwks_url.as_deref(), self.issuer.as_deref())
+                uri::with_masked_query(&jwks_url_of(self.jwks_url.as_deref(), self.issuer.as_deref()))
             ),
         }
     }
@@ -1340,7 +1344,7 @@ fn validate_http_url(v: &mut Validation, property: &str, value: &str) {
         return;
     }
     let Ok(uri) = uri::parse(value) else {
-        v.invalid_text(property, Some(value), "Not a valid URL");
+        v.invalid_text(property, Some(&uri::redacted(value)), "Not a valid URL");
         return;
     };
     let Some(scheme) = uri
@@ -1348,23 +1352,23 @@ fn validate_http_url(v: &mut Validation, property: &str, value: &str) {
         .as_deref()
         .filter(|s| s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https"))
     else {
-        v.invalid_text(property, Some(value), "Must be an http or https URL");
+        v.invalid_text(property, Some(&uri::redacted(value)), "Must be an http or https URL");
         return;
     };
     let Some(host) = uri.host.as_deref() else {
-        v.invalid_text(property, Some(value), "Must contain a valid host");
+        v.invalid_text(property, Some(&uri::redacted(value)), "Must contain a valid host");
         return;
     };
     if let Some(problem) = uri::host_problem(host) {
         let mut message = problem.to_owned();
         message[..1].make_ascii_uppercase();
-        v.invalid_text(property, Some(value), &message);
+        v.invalid_text(property, Some(&uri::redacted(value)), &message);
         return;
     }
     if !is_secure_scheme(scheme, host) {
         v.invalid_text(
             property,
-            Some(value),
+            Some(&uri::redacted(value)),
             "Must be https; plain http is accepted only for a loopback host",
         );
     }

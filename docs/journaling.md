@@ -160,7 +160,8 @@ r7 doesn't start without the fingerprint key. Three things to know about it:
 - **You can change it at any time.** Fingerprints from before and after won't match each other.
 
 A query parameter without a value, such as `?s3cret-token`, has its name fingerprinted, because the name
-may be the secret.
+may be the secret. A value with a `;` in it is fingerprinted even when its name is on the safe list,
+because some servers read what follows as another parameter.
 
 ## Find an exchange
 

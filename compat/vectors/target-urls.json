@@ -111,13 +111,13 @@
     "host_header" : "api.example.com."
   }, {
     "url" : "http://api.example.com/x?q=1",
-    "errors" : [ "Target URL must not hold a query or fragment: r7 forwards the client's query, got 'http://api.example.com/x?q=1'" ]
+    "errors" : [ "Target URL must not hold a query or fragment: r7 forwards the client's query, got 'http://api.example.com/x?******'" ]
   }, {
     "url" : "http://api.example.com/x#frag",
-    "errors" : [ "Target URL must not hold a query or fragment: r7 forwards the client's query, got 'http://api.example.com/x#frag'" ]
+    "errors" : [ "Target URL must not hold a query or fragment: r7 forwards the client's query, got 'http://api.example.com/x#******'" ]
   }, {
     "url" : "http://api.example.com?q",
-    "errors" : [ "Target URL must not hold a query or fragment: r7 forwards the client's query, got 'http://api.example.com?q'" ]
+    "errors" : [ "Target URL must not hold a query or fragment: r7 forwards the client's query, got 'http://api.example.com?******'" ]
   }, {
     "url" : "http://api_x.example.com",
     "host" : "api_x.example.com",

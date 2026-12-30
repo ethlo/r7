@@ -241,9 +241,14 @@ impl<'a> Validation<'a> {
             return self;
         }
         if let Some((index, c)) = value.chars().enumerate().find(|(_, c)| !is_token_char(*c)) {
+            // Only as far as that character: `X-Key: secret` as a name would show the secret
+            let mut shown: String = value.chars().take(index + 1).collect();
+            if shown.len() < value.len() {
+                shown.push('\u{2026}');
+            }
             self.invalid_text(
                 field,
-                Some(value),
+                Some(&shown),
                 &format!(
                     "character '{c}' at index {index} is not a valid HTTP token character; names may only contain letters, digits, and !#$%&'*+-.^_`|~"
                 ),
@@ -321,6 +326,16 @@ mod tests {
         assert!(messages.contains(&"plain, got 'shown'".to_owned()), "{messages:?}");
         assert!(messages.contains(&"redacted".to_owned()), "{messages:?}");
         assert!(messages.contains(&"plain number, got 7".to_owned()), "{messages:?}");
+    }
+
+    #[test]
+    fn a_name_is_shown_up_to_what_is_wrong_with_it() {
+        let mut problems = Vec::new();
+        let mut v = Validation::new(&mut problems);
+        v.http_token("name", Some("X-Key: hunter2"));
+        v.http_token("name", Some("X-Key:"));
+        assert!(problems[0].message.ends_with(", got 'X-Key:\u{2026}'"), "{problems:?}");
+        assert!(problems[1].message.ends_with(", got 'X-Key:'"), "{problems:?}");
     }
 
     #[test]

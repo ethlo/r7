@@ -98,7 +98,8 @@ pub fn redact_query(query: &[u8], safe: &QueryNames, fingerprint: &Fingerprint) 
         let eq = pair.iter().position(|&b| b == b'=');
         let name = &pair[..eq.unwrap_or(pair.len())];
         match eq {
-            _ if safe.contains(&percent::decode_query(name)) => out.extend_from_slice(pair),
+            // Some upstreams split on `;` as well, so what follows one can be another parameter
+            _ if !pair.contains(&b';') && safe.contains(&percent::decode_query(name)) => out.extend_from_slice(pair),
             None => out.extend_from_slice(fingerprint.of_text(&percent::decode_query(name)).as_bytes()),
             // A bare name too, or a Base64 value, which may end in `=`
             Some(at) if pair[at..].iter().all(|&b| b == b'=') => {

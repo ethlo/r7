@@ -277,6 +277,16 @@ impl<'a> NodeDeserializer<'a> {
         self.fail(format!("expected {expected}, got {}", describe(self.node)))
     }
 
+    /// Without the value: it can be a secret written a level too high, as in `BasicAuth: secret`.
+    fn not_a_mapping(&self) -> BindError {
+        let got = match self.node {
+            Node::Str(_) => "text".to_owned(),
+            Node::Int(_) | Node::Long(_) | Node::BigInt(_) => "a number".to_owned(),
+            node => describe(node),
+        };
+        self.fail(format!("expected a mapping, got {got}"))
+    }
+
     /// The scalar as text, or `None` for null, a list or a mapping.
     fn text(&self) -> Option<String> {
         match self.node {
@@ -583,7 +593,7 @@ impl<'de, 'a> de::Deserializer<'de> for NodeDeserializer<'a> {
 
     fn deserialize_map<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, BindError> {
         let Node::Map(entries) = self.node else {
-            return Err(self.mismatch("a mapping"));
+            return Err(self.not_a_mapping());
         };
         let mut access = MapAccess {
             parent: &self,
@@ -602,7 +612,7 @@ impl<'de, 'a> de::Deserializer<'de> for NodeDeserializer<'a> {
         visitor: V,
     ) -> Result<V::Value, BindError> {
         let Node::Map(entries) = self.node else {
-            return Err(self.mismatch("a mapping"));
+            return Err(self.not_a_mapping());
         };
         let mut access = MapAccess {
             parent: &self,

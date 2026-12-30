@@ -11,6 +11,7 @@ use crate::build::{BuiltRoute, JournalPolicy, JournalRule, Snapshot};
 use crate::filters::Filter;
 use crate::predicates::Condition;
 use crate::routes::{JournalLevel, TargetStateOverride, UpstreamConfig};
+use crate::uri;
 
 /// What a masked value shows.
 const MASK: &str = "******";
@@ -142,7 +143,7 @@ fn upstream(upstream: &UpstreamConfig) -> Value {
     let timeouts = upstream.timeouts();
     let health_check = upstream.health_check.as_ref().map_or(Value::Null, |h| {
         json!({
-            "path": h.path(),
+            "path": uri::with_masked_query(h.path()),
             "interval": format_duration(h.interval()),
             "fall": h.fall(),
             "rise": h.rise(),
@@ -329,9 +330,35 @@ fn masked_args(filter: &Filter, safe: &SafeHeaders<'_>) -> Value {
     Value::Object(
         entries
             .iter()
-            .map(|(k, v)| (k.clone(), if masked(k) { json!(MASK) } else { json_of(v) }))
+            .map(|(k, v)| {
+                (
+                    k.clone(),
+                    if masked(k) {
+                        json!(MASK)
+                    } else {
+                        without_queries(k, json_of(v))
+                    },
+                )
+            })
             .collect(),
     )
+}
+
+/// A built-in filter's setting, the query of a URL in it masked: `jwks_url`, also of each of
+/// `issuers`, and what `RewritePath` makes of the path.
+fn without_queries(name: &str, value: Value) -> Value {
+    match value {
+        Value::String(url) if matches!(name, "jwks_url" | "replacement") => json!(uri::with_masked_query(&url)),
+        Value::Array(items) => items.into_iter().map(|item| without_queries(name, item)).collect(),
+        Value::Object(entries) => entries
+            .into_iter()
+            .map(|(k, v)| {
+                let shown = without_queries(&k, v);
+                (k, shown)
+            })
+            .collect(),
+        other => other,
+    }
 }
 
 fn json_of(node: &Node) -> Value {
@@ -344,5 +371,23 @@ fn json_of(node: &Node) -> Value {
         Node::Str(s) => json!(s),
         Node::Map(entries) => Value::Object(entries.iter().map(|(k, v)| (k.clone(), json_of(v))).collect()),
         Node::Seq(items) => Value::Array(items.iter().map(json_of).collect()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_query_of_a_configured_url_is_masked() {
+        let settings = json!([
+            {"jwks_url": "https://h/keys?key=hunter2", "issuer": "https://h/r"},
+            {"jwks_url": "https://h/keys"},
+        ]);
+        let shown = without_queries("issuers", settings);
+        assert_eq!(shown[0]["jwks_url"], "https://h/keys?key=******");
+        assert_eq!(shown[0]["issuer"], "https://h/r");
+        assert_eq!(shown[1]["jwks_url"], "https://h/keys");
+        assert_eq!(without_queries("replacement", json!("/$1?k=hunter2")), "/$1?k=******");
     }
 }
