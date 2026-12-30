@@ -427,7 +427,7 @@ The rules every field follows:
   decimals.
 - Header and attribute values are always arrays of strings, in the order they were sent or set,
   so a header sent once and one sent twice have the same type. The names come in the order they
-  were first sent or set. Values outside the
+  were first sent or set. A header sent as both `Vary` and `vary` is one name. Values outside the
   [safe lists](#redacted-header-and-query-parameter-values) are fingerprints.
 - Enumerated values are upper case.
 - IPv6 addresses are in their canonical form ([RFC 5952](https://www.rfc-editor.org/rfc/rfc5952)):
