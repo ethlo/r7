@@ -1,7 +1,7 @@
 //! A request answered before its body has arrived is the last on its connection: the answer says
 //! so, and nothing sent after it is read as another request.
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::time::Duration;
 
@@ -56,7 +56,7 @@ fn upstream() -> u16 {
             let mut stream = stream.expect("accepted");
             std::thread::spawn(move || {
                 let mut start = [0; 11];
-                while let Ok(11) = stream.peek(&mut start) {
+                while stream.read_exact(&mut start).is_ok() {
                     let early = start.starts_with(b"POST /early");
                     if message(&mut stream, early).is_none() {
                         return;
@@ -126,7 +126,11 @@ fn an_answer_before_the_body_closes_the_connection() {
                     b"GET /next HTTP/1.1\r\nHost: api.example.com\r\nCookie: a=b\r\n\r\nGET /next HTTP/1.1\r\n\r\n";
                 let _ = client.write_all(next);
                 let mut rest = Vec::new();
-                let _ = client.read_to_end(&mut rest);
+                // Its end or a reset, never the read timeout: the connection is closed
+                if let Err(e) = client.read_to_end(&mut rest) {
+                    let closed = matches!(e.kind(), ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted);
+                    assert!(closed, "{path} {framing}: {e}");
+                }
                 assert_eq!(String::from_utf8_lossy(&rest), "", "{path} {framing}");
             });
         }
