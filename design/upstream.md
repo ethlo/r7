@@ -2,7 +2,7 @@
 
 **Status:** current. This describes how r7 talks to upstreams today. How it came to be, with
 the measurements behind each choice, is in [`history/upstream-client.md`](history/upstream-client.md).
-Operator-facing settings are in `docs/config.md` ("Proxy Client").
+Operator-facing settings are in `docs/server.md` ("Upstream connections").
 
 ## Shape
 
