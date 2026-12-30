@@ -683,8 +683,8 @@ impl TimeoutConfig {
                 ),
             );
         }
-        v.fits_int_millis("read", self.read.map(|d| d.0));
-        v.fits_int_millis("connect", self.connect.map(|d| d.0));
+        v.at_most_max_timeout("read", self.read.map(|d| d.0));
+        v.at_most_max_timeout("connect", self.connect.map(|d| d.0));
     }
 }
 

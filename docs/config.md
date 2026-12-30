@@ -850,7 +850,7 @@ filters:
         preferred_username: X-User-Name
 ```
 
-**What a token needs.** An asymmetric signature (RS, PS or ES, 256 to 512 bits), a numeric `exp`, a `sub`, and the type `JWT`, `at+jwt` or none.
+**What a token needs.** An asymmetric signature (RS, PS or ES, 256 to 512 bits), a numeric `exp`, a `sub` that is text or a whole number, and the type `JWT`, `at+jwt` or none.
 
 **Why `audience` is required.** An identity provider signs the tokens of all its clients with the same keys. Without an audience, a token issued to any client of the realm would pass. Keycloak only adds the client to `aud` if you set up an audience mapper on the client scope.
 
@@ -939,7 +939,7 @@ Logs in to the upstream with Basic credentials: r7 sets the `Authorization` head
 
 Limits the size of request bodies.
 
-* **Declared length** (`Content-Length`): a request declaring more than `max_size` is refused with `413 Payload Too Large` before anything is sent upstream; a malformed or negative length is refused with `400`.
+* **Declared length** (`Content-Length`): a request declaring more than `max_size` is refused with `413 Content Too Large` before anything is sent upstream; a malformed or negative length is refused with `400`.
 * **Undeclared length** (chunked): the body is counted as it streams. Once it is larger than `max_size`, r7 closes both the client connection and the upstream connection, so the upstream never gets the request as complete. By then it may be too late to send a response, and the client sees the connection close instead of a `413`.
 
 The server-wide `limits.max_entity_size` applies on top of this and cannot be raised by it.
@@ -1493,8 +1493,7 @@ The HTTP protocol towards the clients.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `enable_http2` | Boolean | Must be `false`, the default: r7 speaks HTTP/1.1 to clients and upstreams, and `true` is refused at startup. A TLS-terminating proxy in front of r7 can speak HTTP/2 to clients. |
-| `request_parse_timeout` | Duration | The timeout (e.g., `2s`) for parsing an incoming HTTP request. At most `24d` (2147483647 ms). |
+| `request_parse_timeout` | Duration | The timeout (e.g., `2s`) for parsing an incoming HTTP request. At most `24d`. |
 
 ### Limits Configuration (`limits`)
 
@@ -1535,7 +1534,7 @@ The client that talks to your upstreams. It speaks HTTP/1.1 and keeps a pool of 
 | `max_connections_per_target` | Integer | Requests in flight to one upstream target, each on a connection of its own. Defaults to `4096`. |
 | `max_queue_size` | Integer | Requests that may wait for one of those to finish; past it a request is answered `503`. Defaults to `1000`. |
 | `max_request_time` | Duration | The longest a proxied exchange may take to get the upstream's response head, waiting for a connection and sending the request body included, before it is answered `504`. The response body is not bounded by it: it is relayed for as long as it keeps arriving, each wait bounded by the upstream's `read` timeout. Defaults to `60s`; at most `24d` (2147483647 ms). |
-| `ttl` | Duration | How long an idle pooled connection is kept (e.g., `30s`): below the upstream's own keep-alive timeout, since a request that fails on a connection the upstream already closed is retried only when it is idempotent. At most `24d` (2147483647 ms). |
+| `ttl` | Duration | How long an idle pooled connection is kept (e.g., `30s`): below the upstream's own keep-alive timeout, since a request that fails on a connection the upstream already closed is retried only when it is idempotent. At most `24d`. |
 
 * **Bad framing from an upstream is answered with `502`**, and the connection is not reused. That is conflicting `Content-Length`s, folded headers, malformed chunks, and transfer codings other than `chunked`.
 * **A target that refuses the connection** is skipped, and the next one is tried.

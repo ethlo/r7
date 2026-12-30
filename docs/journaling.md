@@ -281,7 +281,7 @@ point at them. The retry normally points at the same records, but it can write a
 never points at bytes that were overwritten.
 
 **Configuration.** The tailer reads `tailer.yaml` from the working directory (`/app/config` in the
-image), or the file that the `TAILER_CONFIG` environment variable names, which must then exist. It
+image), or the file that the `R7_TAILER_CONFIG` environment variable names, which must then exist. It
 has the same `${VAR:default}` interpolation as `routes.yaml`. Without a file you get the defaults: it
 reads `/journals`, writes JSON lines without bodies to standard output, and archives the
 complete exchanges with a captured body under `/warc`.

@@ -477,7 +477,7 @@ fn is_unjournaled(method: &str, answer: &Message) -> bool {
     match answer.status() {
         400 | 414 | 501 | 505 => answer.body.is_empty() && closes,
         431 => closes,
-        413 => closes && (method == "HEAD" || answer.body == b"Request Entity Too Large"),
+        413 => closes && (method == "HEAD" || answer.body == b"Content Too Large"),
         _ => false,
     }
 }

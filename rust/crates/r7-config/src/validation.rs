@@ -7,7 +7,8 @@ use crate::human_units::{format_duration, format_size};
 use crate::problem::ConfigProblem;
 
 /// The longest duration an `int` count of milliseconds holds, about 24.8 days.
-pub const MAX_INT_MILLIS: Duration = Duration::from_millis(i32::MAX as u64);
+/// Longer than any timeout is meant to be.
+pub const MAX_TIMEOUT: Duration = Duration::from_secs(24 * 86_400);
 
 /// The highest character a header, cookie, query parameter or journal text can hold.
 pub const MAX_STORABLE: char = '\u{FF}';
@@ -199,20 +200,12 @@ impl<'a> Validation<'a> {
         self
     }
 
-    /// A duration handed on as an `int` count of milliseconds must fit one.
-    pub fn fits_int_millis(&mut self, field: &str, value: Option<Duration>) -> &mut Self {
+    pub fn at_most_max_timeout(&mut self, field: &str, value: Option<Duration>) -> &mut Self {
         if let Some(value) = value
-            && value > MAX_INT_MILLIS
+            && value > MAX_TIMEOUT
         {
-            let days = MAX_INT_MILLIS.as_secs() / 86_400;
-            self.field_error(
-                field,
-                format!(
-                    "'{field}' must not exceed {}ms (about {days} days), but was {}. It is passed on as an int number of milliseconds; use {days}d or less.",
-                    MAX_INT_MILLIS.as_millis(),
-                    format_duration(value)
-                ),
-            );
+            let (max, value) = (format_duration(MAX_TIMEOUT), format_duration(value));
+            self.field_error(field, format!("'{field}' must not exceed {max}, got: {value}"));
         }
         self
     }
@@ -295,22 +288,9 @@ pub fn is_token_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c)
 }
 
-/// Java's `Character.isWhitespace`: what `String.isBlank` looks for and `String.strip` removes.
-/// Unlike Rust's `char::is_whitespace`, it counts U+001C to U+001F and leaves out the no-break
-/// spaces and U+0085.
-pub fn is_java_whitespace(c: char) -> bool {
-    matches!(c, '\u{1C}'..='\u{1F}')
-        || (c.is_whitespace() && !matches!(c, '\u{A0}' | '\u{2007}' | '\u{202F}' | '\u{85}'))
-}
-
-/// Java's `String.strip`.
-pub fn java_strip(text: &str) -> &str {
-    text.trim_matches(is_java_whitespace)
-}
-
-/// Java's `String.isBlank`: nothing but whitespace.
+/// Nothing but whitespace.
 pub fn is_blank(text: &str) -> bool {
-    text.chars().all(is_java_whitespace)
+    text.trim().is_empty()
 }
 
 #[cfg(test)]
@@ -352,18 +332,6 @@ mod tests {
         assert!(messages.contains(&"plain, got 'shown'".to_owned()), "{messages:?}");
         assert!(messages.contains(&"redacted".to_owned()), "{messages:?}");
         assert!(messages.contains(&"plain number, got 7".to_owned()), "{messages:?}");
-    }
-
-    #[test]
-    fn blank_is_java_blank() {
-        for blank in ["", " \t\n", "\u{1C}\u{1D}\u{1E}\u{1F}", "\u{2003}\u{2028}\u{3000}"] {
-            assert!(is_blank(blank), "{blank:?}");
-        }
-        for not in ["\u{A0}", "\u{2007}", "\u{202F}", "\u{85}", "\u{1}", "x"] {
-            assert!(!is_blank(not), "{not:?}");
-        }
-        assert_eq!(java_strip("\u{1C} a\u{2003}"), "a");
-        assert_eq!(java_strip("\u{A0}a\u{A0}"), "\u{A0}a\u{A0}");
     }
 
     #[test]

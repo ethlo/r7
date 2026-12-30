@@ -80,12 +80,12 @@ impl BasicAuth {
         let Some(scheme) = header.get(..6).filter(|s| s.eq_ignore_ascii_case("Basic ")) else {
             return Verdict::Unauthorized;
         };
-        let encoded = header[scheme.len()..].trim_matches(|c: char| c <= ' ');
+        let encoded = header[scheme.len()..].trim_ascii();
         let key: [u8; 32] = Sha256::digest(encoded.as_bytes()).into();
         if let Some(user) = self.cached(&key) {
             return Verdict::Accepted(user);
         }
-        let Some(decoded) = java_base64_decode(encoded) else {
+        let Some(decoded) = decode_base64(encoded) else {
             return Verdict::Unauthorized;
         };
         let decoded = String::from_utf8_lossy(&decoded).into_owned();
@@ -151,47 +151,15 @@ fn cost_of(hash: &str) -> u32 {
     hash.get(start..start + 2).and_then(|c| c.parse().ok()).unwrap_or(0)
 }
 
-/// `Base64.getDecoder().decode`: the standard alphabet, padding optional but exact when present,
-/// nothing else allowed.
-pub fn java_base64_decode(text: &str) -> Option<Vec<u8>> {
-    let value = |c: u8| -> Option<u32> {
-        Some(match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        } as u32)
-    };
-    let bytes = text.as_bytes();
-    let data_end = bytes.iter().position(|&b| b == b'=').unwrap_or(bytes.len());
-    let (data, padding) = bytes.split_at(data_end);
-    if !padding.iter().all(|&b| b == b'=') {
-        return None;
-    }
-    let remainder = data.len() % 4;
-    match (remainder, padding.len()) {
-        (1, _) => return None,
-        (_, 0) => {}
-        (2, 2) | (3, 1) => {}
-        _ => return None,
-    }
-    let mut out = Vec::with_capacity(data.len() * 3 / 4);
-    for chunk in data.chunks(4) {
-        let mut acc = 0u32;
-        for (i, &c) in chunk.iter().enumerate() {
-            acc |= value(c)? << (18 - 6 * i);
-        }
-        out.push((acc >> 16) as u8);
-        if chunk.len() > 2 {
-            out.push((acc >> 8) as u8);
-        }
-        if chunk.len() > 3 {
-            out.push(acc as u8);
-        }
-    }
-    Some(out)
+/// The bytes of a Basic credential, padded or not.
+pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    use base64::alphabet::STANDARD;
+    use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
+    const LENIENT: GeneralPurposeConfig =
+        GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent);
+    const ENGINE: GeneralPurpose = GeneralPurpose::new(&STANDARD, LENIENT);
+    ENGINE.decode(text).ok()
 }
 
 #[cfg(test)]
@@ -199,16 +167,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn base64_as_java_decodes_it() {
-        assert_eq!(java_base64_decode("dXNlcjpwYXNz").unwrap(), b"user:pass");
-        assert_eq!(java_base64_decode("YQ==").unwrap(), b"a");
-        assert_eq!(java_base64_decode("YQ").unwrap(), b"a");
-        assert_eq!(java_base64_decode("YWI=").unwrap(), b"ab");
-        assert!(java_base64_decode("YQ=").is_none());
-        assert!(java_base64_decode("Y").is_none());
-        assert!(java_base64_decode("YQ==YQ==").is_none());
-        assert!(java_base64_decode("dXNl cjpw").is_none());
-        assert!(java_base64_decode("dXNlcjpw-_").is_none());
+    fn base64_is_read_with_and_without_padding() {
+        assert_eq!(decode_base64("dXNlcjpwYXNz").unwrap(), b"user:pass");
+        assert_eq!(decode_base64("YQ==").unwrap(), b"a");
+        assert_eq!(decode_base64("YQ").unwrap(), b"a");
+        assert_eq!(decode_base64("YWI=").unwrap(), b"ab");
+        assert!(decode_base64("Y").is_none());
+        assert!(decode_base64("YQ==YQ==").is_none());
+        assert!(decode_base64("dXNl cjpw").is_none());
+        assert!(decode_base64("dXNlcjpw-_").is_none());
     }
 
     #[tokio::test]
