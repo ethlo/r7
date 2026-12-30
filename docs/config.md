@@ -587,6 +587,8 @@ Deletes a specific cookie from the `Cookie` header before the request is routed 
 
 Appends a new query parameter to the request URL. Multiple parameters with the same name are supported.
 
+The three query parameter filters leave every other parameter as the client wrote it, so a signature over them still holds. An added name or value is percent-encoded, a space as `%20`.
+
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | String | Yes | The name of the query parameter to add. |
