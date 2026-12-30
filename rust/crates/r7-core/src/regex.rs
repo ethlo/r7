@@ -64,50 +64,49 @@ pub fn whole_input(expression: &str) -> Result<fancy_regex::Regex, String> {
     build(&format!("\\A(?:{pattern})\\z")).or_else(|why| build(&format!("\\A(?:{pattern}\n)\\z")).map_err(|_| why))
 }
 
-/// `expression` with `\d`, `\w` and `\s`, and what they leave out, as classes of ASCII characters.
+/// `expression` with `\d`, `\w` and `\s`, and what they leave out, as classes of ASCII characters: in
+/// brackets, which mean the same inside another class.
 fn with_ascii_classes(expression: &str) -> Result<String, String> {
-    let (ascii, after_hyphen) = rewritten(expression, None);
-    if after_hyphen {
-        // The engine refuses `[A-\d]`, but would read `[A-[0-9]]` as a range up to `[`. It is left to
-        // tell a range from a hyphen in its own right
-        build(&rewritten(expression, Some(r"\d")).0)?;
+    let ascii = rewritten(expression, |letter| {
+        Some(match letter {
+            'd' => "[0-9]",
+            'D' => "[^0-9]",
+            'w' => "[0-9A-Za-z_]",
+            'W' => "[^0-9A-Za-z_]",
+            's' => r"[\t-\r\x20]",
+            'S' => r"[^\t-\r\x20]",
+            _ => return None,
+        })
+    })?;
+    if ascii != expression {
+        // The engine refuses `[A-\d]`, but would read `[A-[0-9]]` as a range up to `[`: it is asked with
+        // another class first, one that takes little room
+        build(&rewritten(expression, |letter| {
+            "dDwWsS".contains(letter).then_some(r"\p{Zl}")
+        })?)?;
     }
     Ok(ascii)
 }
 
-/// `expression` with those classes in brackets, which mean the same inside another class, and
-/// whether there is one after a hyphen: such a one is written as `after_hyphen`, if given.
-fn rewritten(expression: &str, after_hyphen: Option<&str>) -> (String, bool) {
+/// `expression` with what `replaced` gives for the letter of an escape in place of the escape.
+fn rewritten(expression: &str, replaced: impl Fn(char) -> Option<&'static str>) -> Result<String, String> {
     let mut out = String::with_capacity(expression.len());
-    let (mut hyphen, mut found) = (false, false);
     let mut chars = expression.chars();
     while let Some(c) = chars.next() {
-        if c != '\\' {
-            // `(?x)` skips blanks, in a class too
-            hyphen = c == '-' || (hyphen && c.is_whitespace());
-            out.push(c);
-            continue;
+        let letter = if c == '\\' { chars.next() } else { None };
+        // It can call the whole pattern, which is not what was written once it is anchored
+        if letter == Some('g') {
+            return Err("\\g, a call to a group, is not supported".to_owned());
         }
-        let letter = chars.next();
-        let class = match letter {
-            Some('d') => "[0-9]",
-            Some('D') => "[^0-9]",
-            Some('w') => "[0-9A-Za-z_]",
-            Some('W') => "[^0-9A-Za-z_]",
-            Some('s') => r"[\t-\r\x20]",
-            Some('S') => r"[^\t-\r\x20]",
-            _ => {
+        match letter.and_then(&replaced) {
+            Some(class) => out.push_str(class),
+            None => {
                 out.push(c);
                 out.extend(letter);
-                hyphen = false;
-                continue;
             }
-        };
-        found |= hyphen;
-        out.push_str(after_hyphen.filter(|_| hyphen).unwrap_or(class));
-        hyphen = false;
+        }
     }
-    (out, found)
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -162,7 +161,15 @@ mod tests {
         assert!(whole("[-\\d]+", "1-") && whole("[^-\\w]", "å") && !whole("[^-\\w]", "-"));
         assert!(whole("[\\w--\\d]", "a") && !whole("[\\w--\\d]", "1") && whole("[a-c-\\d]+", "b-1"));
         assert!(whole("(?x)# [\n a-\\d", "a-1") && !whole("(?x)# [\n a-\\d", "a-\u{661}"));
-        for range in ["[a-\\d]", "[A-\\d]"] {
+        for range in [
+            "[a-\\d]",
+            "[A-\\d]",
+            "[\\d-a]",
+            "[\\d-\\d]",
+            "[\\S-a]",
+            "(?x)[A- \\d]",
+            "(?x)[A-# comment\n\\d]",
+        ] {
             assert!(compile(range).is_err(), "{range}");
         }
     }
@@ -179,6 +186,14 @@ mod tests {
             assert!(compile(large).is_err(), "{}", &large[..20]);
         }
         assert!(compile("(?<=(a|b{65535}))c").is_ok());
+    }
+
+    #[test]
+    fn a_group_is_not_called() {
+        for call in ["a(?:\\g<0>)?b", "(a)\\g1", "\\g<-1>"] {
+            assert!(compile(call).is_err_and(|why| why.contains("not supported")), "{call}");
+        }
+        assert!(whole("\\\\g", "\\g"));
     }
 
     #[test]
