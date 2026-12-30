@@ -1,10 +1,8 @@
 //! Wires an exchange to the journal: opens it at startup, tees bodies as they pass, and writes
-//! the exchange's records and its end when the response is over, as Java's
-//! `GatewayPipeline.completeJournal` does.
+//! the exchange's records and its end when the response is over.
 
 use std::cell::Cell;
 use std::net::IpAddr;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll};
@@ -18,7 +16,7 @@ use r7_journal::events::{Checksum, End, IpSource};
 use r7_journal::{Journal, JournalConfig, Waiting, recovery};
 
 use crate::headers::Headers;
-use crate::journaling::{Attributes, ExchangeJournal, JournalSecurity, Policy, journal_text};
+use crate::journaling::{Attributes, ExchangeJournal, JournalSecurity, Policy};
 use crate::matching::RequestView;
 use crate::remote;
 use crate::retention::Retention;
@@ -43,63 +41,31 @@ pub struct Journaling {
     /// What keeps the journal from filling the disk.
     pub retention: Arc<Retention>,
     /// Holds the directory for as long as this lives, or the process.
-    _lock: Lock,
+    _lock: std::fs::File,
 }
 
-/// The file in the journal's directory that the Java and the Rust gateway both lock.
-const LOCK_FILE: &str = "gateway.lock";
-
-/// The journal's directory, held for this process alone. The file's lock is let go first, while the
-/// directory's still keeps another journal of this process out: that one's lock on the file would
-/// go with it.
-struct Lock {
-    _file: std::fs::File,
-    _directory: std::fs::File,
-}
-
-/// Takes the journal's directory for this process alone: recovery would seal or delete the
-/// segments another gateway is writing.
-///
-/// Two locks, as each misses something. The one on the directory tells two journals of one
-/// process apart, but Java can only lock a file. The one on the file, of the kind Java takes, is
-/// the process's: a second one here would be granted, and closing it would release the first. So
-/// the directory comes first.
-fn lock(dir: &std::path::Path) -> Result<Lock, String> {
-    use rustix::fs::{FlockOperation, fcntl_lock, flock};
-    let failed = |e: std::io::Error| format!("cannot open the journal in {}: {e}", dir.display());
-    let directory = std::fs::File::open(dir).map_err(failed)?;
-    held(dir, flock(&directory, FlockOperation::NonBlockingLockExclusive))?;
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .mode(0o640)
-        .open(dir.join(LOCK_FILE))
-        .map_err(failed)?;
-    held(dir, fcntl_lock(&file, FlockOperation::NonBlockingLockExclusive))?;
-    Ok(Lock {
-        _file: file,
-        _directory: directory,
-    })
-}
-
-fn held(dir: &std::path::Path, locked: rustix::io::Result<()>) -> Result<(), String> {
+/// Takes the journal's directory for this process alone, for as long as the file is open: recovery
+/// would seal or delete the segments another gateway is writing.
+fn lock(dir: &std::path::Path) -> Result<std::fs::File, String> {
+    use rustix::fs::{FlockOperation, flock};
     use rustix::io::Errno;
-    match locked {
-        Ok(()) => Ok(()),
-        Err(Errno::WOULDBLOCK | Errno::ACCESS) => Err(format!(
-            "another gateway is using the journal in {}: give each its own storage.work_dir",
-            dir.display()
-        )),
-        // A file system without locks, as some network ones are
-        Err(e) => {
-            tracing::error!(
-                "the journal in {} cannot be locked ({e}): make sure no other gateway uses it",
+    let directory =
+        std::fs::File::open(dir).map_err(|e| format!("cannot open the journal in {}: {e}", dir.display()))?;
+    match flock(&directory, FlockOperation::NonBlockingLockExclusive) {
+        Ok(()) => {}
+        Err(Errno::WOULDBLOCK) => {
+            return Err(format!(
+                "another gateway is using the journal in {}: give each its own storage.work_dir",
                 dir.display()
-            );
-            Ok(())
+            ));
         }
+        // A file system without locks, as some network ones are
+        Err(e) => tracing::error!(
+            "the journal in {} cannot be locked ({e}): make sure no other gateway uses it",
+            dir.display()
+        ),
     }
+    Ok(directory)
 }
 
 impl Journaling {
@@ -391,9 +357,9 @@ fn response_line(protocol: &str, status: u16) -> Vec<u8> {
     line
 }
 
-/// A response head's size on the wire, as Java counts it.
+/// A response head's size on the wire.
 pub fn head_bytes(headers: &Headers) -> u64 {
-    "HTTP/1.1".len() as u64 + 1 + 3 + 2 + headers.field_units() as u64 + 2
+    "HTTP/1.1".len() as u64 + 1 + 3 + 2 + headers.field_bytes() as u64 + 2
 }
 
 impl Finished {
@@ -464,8 +430,8 @@ impl Finished {
                 wall - i64::try_from(now.saturating_duration_since(m).as_nanos()).unwrap_or(0)
             })
         };
-        let identity = self.facts.identity.as_ref().map(IdentityText::of);
-        let attributes = self.attributes(identity.as_ref());
+        let identity = self.facts.identity.as_ref();
+        let attributes = self.attributes(identity);
         state.journal.end_exchange(End {
             client_start: at(Some(facts.started)),
             client_end: wall,
@@ -485,9 +451,8 @@ impl Finished {
         });
     }
 
-    /// `GatewayPipeline.tagExchangeAttributes`: the exchange's attributes and the gateway's
-    /// own, borrowed where they are kept rather than copied.
-    fn attributes<'a>(&'a self, identity: Option<&'a IdentityText>) -> Vec<(&'a str, &'a str)> {
+    /// The exchange's attributes and the gateway's own, borrowed where they are kept rather than copied.
+    fn attributes<'a>(&'a self, identity: Option<&'a Identity>) -> Vec<(&'a str, &'a str)> {
         let recording = &self.recording;
         let mut attributes = recording.attributes.pairs_with_room(4);
         attributes.push((ROUTE_ID_KEY, recording.route_id.as_str()));
@@ -533,25 +498,6 @@ fn set_pair<'a>(pairs: &mut Vec<(&'a str, &'a str)>, name: &'a str, value: &'a s
             });
         }
         None => pairs.push((name, value)),
-    }
-}
-
-/// An identity's values as the journal writes them (`journal_text`).
-struct IdentityText {
-    scheme: &'static str,
-    issuer: Option<String>,
-    subject: String,
-    username: Option<String>,
-}
-
-impl IdentityText {
-    fn of(identity: &Identity) -> IdentityText {
-        IdentityText {
-            scheme: identity.scheme,
-            issuer: identity.issuer.as_deref().map(journal_text),
-            subject: journal_text(&identity.subject),
-            username: identity.username.as_deref().map(journal_text),
-        }
     }
 }
 

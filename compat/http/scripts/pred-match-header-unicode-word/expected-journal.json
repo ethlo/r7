@@ -12,9 +12,9 @@
     "path" : "/p/match-header",
     "protocol" : "HTTP/1.1",
     "headers" : {
-      "Host" : [ "api.example.com" ],
-      "Connection" : [ "close" ],
-      "X-Version" : [ "fp:M7VM9cJIk9g" ]
+      "host" : [ "api.example.com" ],
+      "x-version" : [ "fp:2i_vI8fU5Io" ],
+      "connection" : [ "close" ]
     },
     "header_bytes" : 90,
     "body_bytes" : 0
@@ -25,8 +25,8 @@
     "status" : 404,
     "reason" : "Not Found",
     "headers" : {
-      "Content-Type" : [ "text/plain; charset=utf-8" ],
-      "X-Content-Type-Options" : [ "nosniff" ]
+      "content-type" : [ "text/plain; charset=utf-8" ],
+      "x-content-type-options" : [ "nosniff" ]
     },
     "header_bytes" : 90,
     "body_bytes" : 26

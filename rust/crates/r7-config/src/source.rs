@@ -1,5 +1,5 @@
 //! A config file's tree and where each node was written, so that a problem named by its path
-//! (`routes.api.filters[0].AddQueryParameter.name`) is shown at its line: Java's `ConfigSource`.
+//! (`routes.api.filters[0].AddQueryParameter.name`) is shown at its line.
 //!
 //! Paths name routes and groups by their id, as an operator reads them, so looking one up walks
 //! the tree: in a list a segment is matched against each entry's `id` or `group`, joining
@@ -107,7 +107,7 @@ fn joined(segments: &[Segment], from: usize, count: usize) -> String {
     out
 }
 
-/// A value node as Jackson's `asString` gives it, for an `id` or `group`.
+/// A value node as text, for an `id` or `group`.
 fn text(entry: &Node, key: &str) -> Option<String> {
     match entry.get(key)? {
         Node::Str(s) => Some(s.clone()),
@@ -254,9 +254,9 @@ pub(crate) fn path_of(root: Option<&Node>, steps: &[Step]) -> String {
     out.strip_prefix('.').map(str::to_owned).unwrap_or(out)
 }
 
-/// Interpolates every text value of `document` in place, in file order, as the Java loader does
-/// before binding: keys are left as written. A reference that cannot be resolved is refused at
-/// the path of the value that holds it, with the ids interpolated so far.
+/// Interpolates every text value of `document` in place, in file order: keys are left as written.
+/// A reference that cannot be resolved is refused at the path of the value that holds it, with the
+/// ids interpolated so far.
 pub fn interpolate_document(
     document: &mut Document,
     lookup: impl Fn(&str) -> Option<String>,

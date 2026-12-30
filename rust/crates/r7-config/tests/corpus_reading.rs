@@ -23,7 +23,7 @@ fn environment() -> HashMap<String, String> {
         .collect()
 }
 
-/// The stderr lines the Java loader prints for the case, as far as reading goes.
+/// The stderr lines expected of the case, as far as reading goes.
 fn read(case: &str) -> Vec<String> {
     let text = std::fs::read_to_string(root().join("gateway/cases").join(case).join("routes.yaml")).unwrap();
     let file = Path::new("<case>/routes.yaml");
@@ -48,7 +48,7 @@ fn expected(case: &str) -> Vec<String> {
 }
 
 #[test]
-fn refusals_while_reading_match_java() {
+fn refusals_while_reading() {
     for case in ["yaml-alias", "yaml-two-documents", "yaml-tag", "env-variable-missing"] {
         assert_eq!(read(case), expected(case), "{case}");
     }
@@ -73,16 +73,19 @@ fn every_routes_file_of_the_corpus_reads() {
             let Ok(text) = std::fs::read_to_string(case.join("routes.yaml")) else {
                 continue;
             };
-            let java_refused_reading = std::fs::read_to_string(case.join("expected.json")).is_ok_and(|e| {
+            let to_be_refused = std::fs::read_to_string(case.join("expected.json")).is_ok_and(|e| {
                 e.contains("invalid YAML")
                     || e.contains("is an alias")
                     || e.contains("is a YAML tag")
                     || e.contains("second YAML document")
             });
-            if parse(&text).is_err() != java_refused_reading {
+            if parse(&text).is_err() != to_be_refused {
                 refused.push(case.display().to_string());
             }
         }
     }
-    assert!(refused.is_empty(), "read differently from Java: {refused:?}");
+    assert!(
+        refused.is_empty(),
+        "read when to be refused, or refused when not: {refused:?}"
+    );
 }

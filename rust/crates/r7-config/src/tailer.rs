@@ -1,5 +1,5 @@
-//! `tailer.yaml`: which journal the tailer reads and the files it writes, with Java's defaults,
-//! validation and messages.
+//! `tailer.yaml`: which journal the tailer reads and the files it writes, with their defaults and
+//! validation.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -175,7 +175,7 @@ impl TailerConfig {
         self.json.clone().unwrap_or_default()
     }
 
-    /// Every problem with the settings, in the order Java's `validate` finds them.
+    /// Every problem with the settings.
     pub fn validate(&self) -> Vec<ConfigProblem> {
         let mut problems = Vec::new();
         let mut v = Validation::new(&mut problems);
@@ -373,7 +373,7 @@ pub fn load(file: &Path, text: Option<&str>, env: Environment) -> Result<TailerC
     load::load(file, text, env, TailerConfig::validate)
 }
 
-/// The settings in the file `TAILER_CONFIG` names, or `tailer.yaml` in the working directory, or the
+/// The settings in the file `R7_TAILER_CONFIG` names, or `tailer.yaml` in the working directory, or the
 /// defaults without that file.
 pub fn find(env: Environment) -> Result<TailerConfig, ConfigError> {
     read(env).map(|(config, ..)| config)
@@ -390,5 +390,12 @@ pub fn check(env: Environment) -> Result<String, ConfigError> {
 }
 
 fn read(env: Environment) -> Result<(TailerConfig, PathBuf, bool), ConfigError> {
-    load::load_optional(env, "TAILER_CONFIG", "tailer.yaml", TailerConfig::validate)
+    let named = |variable| env(variable).is_some_and(|file| !file.trim().is_empty());
+    if named("TAILER_CONFIG") && !named("R7_TAILER_CONFIG") {
+        // Left out unseen, the tailer would run on the defaults
+        return Err(ConfigError::message(
+            "TAILER_CONFIG is now R7_TAILER_CONFIG. Rename the variable.",
+        ));
+    }
+    load::load_optional(env, "R7_TAILER_CONFIG", "tailer.yaml", TailerConfig::validate)
 }

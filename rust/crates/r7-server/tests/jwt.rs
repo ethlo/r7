@@ -1,5 +1,5 @@
-//! JwtAuth against keys generated here: the cases Java's `JwtAuthFactoryTest` covers, and the
-//! key cache's rules. No token or key is kept in the repository.
+//! JwtAuth against keys generated here, and the key cache's rules. No token or key is kept in the
+//! repository.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -148,25 +148,23 @@ async fn es512_and_ps256_verify() {
 }
 
 #[tokio::test]
-async fn a_numeric_subject_reads_as_text() {
-    // A whole number as written, any other as Java's Double.toString writes it
-    for (sub, text) in [
-        ("42", "42"),
-        ("1.5", "1.5"),
-        ("100.0", "100.0"),
-        ("1e7", "1.0E7"),
-        ("1.5e20", "1.5E20"),
-        ("0.0001", "1.0E-4"),
-    ] {
+async fn a_subject_that_is_a_number_is_a_whole_one() {
+    let with_subject = async |sub: &str| {
         let payload = claims()
             .to_string()
             .replacen("\"sub\":\"6f1c2d3e\"", &format!("\"sub\":{sub}"), 1);
         assert!(payload.contains(&format!("\"sub\":{sub}")), "{payload}");
-        let t = sign(json!({"alg": "RS256", "kid": "k1"}), &payload);
-        match verdict(&fixture().auth, &t).await {
-            Verdict::Accepted { subject, .. } => assert_eq!(subject, text, "{sub}"),
+        verdict(&fixture().auth, &sign(json!({"alg": "RS256", "kid": "k1"}), &payload)).await
+    };
+    for sub in ["42", "-1", "18446744073709551615"] {
+        match with_subject(sub).await {
+            Verdict::Accepted { subject, .. } => assert_eq!(subject, sub),
             _ => panic!("refused {sub}"),
         }
+    }
+    // A fraction or an exponent could be written in more than one way
+    for sub in ["1.5", "100.0", "1e7", "18446744073709551616"] {
+        assert!(matches!(with_subject(sub).await, Verdict::Unauthorized(_)), "{sub}");
     }
 }
 
@@ -200,7 +198,7 @@ async fn refused_tokens() {
     let mut no_subject = claims();
     no_subject.as_object_mut().unwrap().remove("sub");
     assert_invalid(&token(no_subject)).await;
-    // The names alone pass nimbus's check; Java refuses these since #358
+    // The names are there, and say nothing
     let mut null_expiry = claims();
     null_expiry["exp"] = json!(null);
     assert_invalid(&token(null_expiry)).await;
@@ -327,10 +325,17 @@ async fn a_rotated_key_is_found_by_fetching_again() {
 async fn claims_are_forwarded_and_every_client_spelling_removed() {
     let f = fixture_with(
         vec![Ok(jwks("k1"))],
-        vec![("sub", "X-User-Id"), ("name", "X-User-Name"), ("level", "X-Level")],
+        vec![
+            ("sub", "X-User-Id"),
+            ("name", "X-User-Name"),
+            ("title", "X-Title"),
+            ("level", "X-Level"),
+        ],
     );
     let mut c = claims();
     c["name"] = json!("Zoë 😀");
+    // A control character and a number are not forwarded
+    c["title"] = json!("a\r\nX-Admin: 1");
     c["level"] = json!(3);
     let Verdict::Accepted { claims, .. } = verdict(&f.auth, &token(c)).await else {
         panic!("refused");
@@ -338,6 +343,7 @@ async fn claims_are_forwarded_and_every_client_spelling_removed() {
     let mut headers = Headers::new();
     headers.add("X_User_Id", "forged");
     headers.add("x-user-name", "forged");
+    headers.add("x-title", "forged");
     headers.add("X-LEVEL", "forged");
     headers.add("Accept", "*/*");
     f.auth.on_upstream_request(&mut headers, Some(&claims));
@@ -346,7 +352,8 @@ async fn claims_are_forwarded_and_every_client_spelling_removed() {
         all,
         vec![
             ("Accept".to_owned(), "*/*".to_owned()),
-            ("X-User-Id".to_owned(), "6f1c2d3e".to_owned())
+            ("X-User-Id".to_owned(), "6f1c2d3e".to_owned()),
+            ("X-User-Name".to_owned(), "Zoë 😀".to_owned()),
         ]
     );
     // A refused token forwards nothing, and the client's copies still go

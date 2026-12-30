@@ -3,10 +3,9 @@
 
 use crate::problem::ConfigError;
 
-/// Replaces every reference in `input`, looking each name up with `lookup`, the way the Java
-/// implementation's `EnvInterpolator` does: references are found left to right, a name ends at
-/// the first `:` (what follows is the default, which may be empty), and a reference is never
-/// nested. Unlike Java, there are no JVM system properties to fall back on.
+/// Replaces every reference in `input`, looking each name up with `lookup`: references are found left
+/// to right, a name ends at the first `:` (what follows is the default, which may be empty), and a
+/// reference is never nested.
 pub fn interpolate(input: &str, lookup: impl Fn(&str) -> Option<String>) -> Result<String, ConfigError> {
     let bytes = input.as_bytes();
     let mut out = String::with_capacity(input.len());

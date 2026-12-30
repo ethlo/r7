@@ -1,7 +1,6 @@
-//! `JwtAuth` (Java `JwtAuthFactory`): a `Bearer` JWT from a trusted issuer, verified against that
-//! issuer's JWKS, as nimbus-jose-jwt verifies it there: the same token syntax, the same
-//! algorithms (RS, PS and ES, 256 to 512), the same key matching and claim checks, and the same
-//! key cache (refreshed ahead of expiry, a fetch rate limited to two per 30 s, retried once).
+//! `JwtAuth`: a `Bearer` JWT from a trusted issuer, verified against that issuer's JWKS with RS, PS or
+//! ES, 256 to 512. The keys are cached: refreshed ahead of expiry, a fetch rate limited to two per
+//! 30 s, retried once.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -101,7 +100,7 @@ enum Curve {
     P256,
     P384,
     P521,
-    /// secp256k1: a key nimbus reads, but no algorithm here verifies with
+    /// secp256k1: a key that can stand in a set, but no algorithm here verifies with
     P256K,
 }
 
@@ -134,7 +133,7 @@ impl Curve {
     }
 }
 
-/// A key from a JWKS, as nimbus `JWK.parse` reads it.
+/// A key from a JWKS.
 pub struct Jwk {
     kid: Option<String>,
     usage: Option<String>,
@@ -288,7 +287,7 @@ impl Jwk {
         }))
     }
 
-    /// nimbus `JWKMatcher.forJWSHeader` for an RSA or EC algorithm
+    /// Whether the key is one for the header's algorithm, and its `kid` if it names one
     fn matches(&self, header: &Header) -> bool {
         let type_matches = match self.material {
             Material::Rsa { .. } => header.alg.rsa().is_some(),
@@ -329,13 +328,12 @@ fn uncompressed_point(curve: Curve, x: &[u8], y: &[u8]) -> Option<Vec<u8>> {
     Some(point)
 }
 
-/// The JWS header fields nimbus reads before it checks a signature.
+/// The JWS header fields read before a signature is checked.
 struct Header {
     alg: Alg,
     kid: Option<String>,
     x5t_s256: Option<String>,
-    /// Critical parameters: none of them is understood, so no signature passes (nimbus's
-    /// verifiers defer none)
+    /// Critical parameters: none of them is understood, so no signature passes
     crit: bool,
 }
 
@@ -348,8 +346,8 @@ pub enum Refusal {
     Unavailable,
 }
 
-/// The verified claims (`JwtClaims`): nimbus keeps `sub` as text, `aud` as a list and the
-/// times as dates, so only other claims that are JSON strings read as strings.
+/// The verified claims. `sub` is text, `aud` a list and the times are times, so only other claims
+/// that are JSON strings read as strings.
 #[derive(Debug)]
 pub struct Claims {
     json: Map<String, Value>,
@@ -388,7 +386,7 @@ pub enum Verdict {
 }
 
 /// The token checks `JwtAuth` and `ClientCredentials` share: the issuer picks the keys, then the
-/// type, the algorithm, the signature and the claims, as nimbus's `DefaultJWTProcessor` runs them.
+/// type, the algorithm, the signature and the claims.
 pub struct Verifier {
     issuers: HashMap<String, Arc<KeySource>>,
     audience: String,
@@ -466,7 +464,7 @@ impl JwtAuth {
         if !prefix.eq_ignore_ascii_case(BEARER) {
             return Verdict::Unauthorized(CHALLENGE);
         }
-        let token = java_trim(&value[BEARER.len()..]);
+        let token = value[BEARER.len()..].trim_ascii();
         match self.verifier.verify(token).await {
             Ok(claims) => {
                 let username = claims
@@ -523,7 +521,8 @@ impl Verifier {
         // expire, and "sub": null names nobody
         let subject = match parsed.claims.get("sub") {
             Some(Value::String(s)) => s.clone(),
-            Some(Value::Number(n)) => java_number_text(n),
+            // A whole number is as written; a fraction has more than one spelling
+            Some(Value::Number(n)) if !n.is_f64() => n.to_string(),
             _ => return Err(Refusal::Invalid),
         };
         if matches!(parsed.claims.get("exp"), None | Some(Value::Null)) {
@@ -535,8 +534,7 @@ impl Verifier {
         })
     }
 
-    /// nimbus `DefaultJWTClaimsVerifier`: the audience, `exp` and `sub` present, the exact
-    /// issuer, and the time window
+    /// The audience, `exp` and `sub` present, the exact issuer, and the time window
     fn claims_pass(&self, claims: &Map<String, Value>, issuer: &str, now_ms: i64) -> Result<(), Refusal> {
         let audience: Vec<&str> = match claims.get("aud") {
             Some(Value::String(one)) => vec![one.as_str()],
@@ -599,52 +597,14 @@ impl JwtAuth {
         if last.is_none_or(|at| now.duration_since(at) >= DROP_WARNING_INTERVAL) {
             *last = Some(now);
             tracing::warn!(
-                "JwtAuth left claim '{claim}' out of header {header}: its value holds a character beyond ISO-8859-1 or a control character. {total} claim value(s) left out so far."
+                "JwtAuth left claim '{claim}' out of header {header}: its value holds a control character. {total} claim value(s) left out so far."
             );
         }
     }
 }
 
-/// Java `TextValues.isStorable` and no control character
 fn is_header_value(value: &str) -> bool {
-    value.chars().all(|c| (c as u32) <= 0xFF && c >= ' ' && c != '\u{7f}')
-}
-
-/// Java `String.trim`: every char up to U+0020 off both ends
-fn java_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c <= ' ')
-}
-
-/// `String.valueOf` of the number Gson read (`ToNumberPolicy.LONG_OR_DOUBLE`): a long as
-/// written, a double as `Double.toString` writes it
-fn java_number_text(number: &Number) -> String {
-    match number.as_i64() {
-        Some(i) => i.to_string(),
-        None => java_double_text(number.as_f64().unwrap_or(0.0)),
-    }
-}
-
-/// `Double.toString`: the shortest digits that read back as the same double (as Rust's), in
-/// plain notation from 10^-3 up to 10^7 and computerized scientific notation outside it, with
-/// at least one digit after the point either way (`1.0`, `1.5`, `1.0E7`, `1.5E-4`)
-fn java_double_text(f: f64) -> String {
-    let magnitude = f.abs();
-    if f == 0.0 || (1e-3..1e7).contains(&magnitude) {
-        let plain = format!("{f}");
-        return if plain.contains('.') {
-            plain
-        } else {
-            format!("{plain}.0")
-        };
-    }
-    let scientific = format!("{f:e}");
-    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
-    let mantissa = if mantissa.contains('.') {
-        mantissa.to_owned()
-    } else {
-        format!("{mantissa}.0")
-    };
-    format!("{mantissa}E{exponent}")
+    !value.contains(|c: char| c.is_ascii_control())
 }
 
 /// A NumericDate in milliseconds. One too far off for that is the furthest there is on its side
@@ -702,7 +662,7 @@ fn verified(header: &Header, keys: &[Arc<KeySet>], input: &[u8], signature: &[u8
     false
 }
 
-/// A compact JWS, read as `SignedJWT.parse` and `getJWTClaimsSet` read it.
+/// A compact JWS.
 struct Parsed {
     /// `None` for an algorithm outside RS, PS and ES: the processor finds no key for it
     header: Option<Header>,
@@ -791,7 +751,7 @@ fn is_jwe_algorithm(alg: &str) -> bool {
     )
 }
 
-/// `JWTClaimsSet.parse`: the registered claims must have their types
+/// The registered claims must have their types
 fn registered_claims_typed(claims: &Map<String, Value>) -> bool {
     claims.iter().all(|(name, value)| match name.as_str() {
         "iss" | "jti" => matches!(value, Value::String(_) | Value::Null),
@@ -819,7 +779,6 @@ fn base64url(text: &str) -> Option<Vec<u8>> {
     ENGINE.decode(text).ok()
 }
 
-/// JSON as Gson reads it for nimbus: a member named twice is an error, at any depth
 /// JSON whose objects with a member name twice carry [`DUPLICATE_MEMBER`], so the caller
 /// decides how much a duplicate refuses: a whole token, or one key of a set.
 fn parse_marking_duplicates(text: &str) -> Result<Value, String> {

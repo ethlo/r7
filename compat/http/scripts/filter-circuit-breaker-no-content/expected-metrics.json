@@ -9,6 +9,6 @@
   "f-breaker-no-content.upstream" : 1,
   "f-breaker-no-content.upstream_statuses.503" : 1,
   "listener.bytes_received" : 145,
-  "listener.bytes_sent" : 136,
+  "listener.bytes_sent" : 132,
   "listener.request_count" : 2
 }

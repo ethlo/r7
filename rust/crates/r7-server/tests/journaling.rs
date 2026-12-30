@@ -1,5 +1,5 @@
-//! One exchange's journal, as Java's StatefulJournal keeps it: what is written, when, at which
-//! level, and what is redacted, capped and checksummed.
+//! One exchange's journal: what is written, when, at which level, and what is redacted, capped and
+//! checksummed.
 
 use std::cell::Cell;
 use std::path::PathBuf;

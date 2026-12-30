@@ -193,8 +193,10 @@ match:
 
 `not` takes one condition. For "none of these", write `not: { or: [...] }`.
 
-- **A regex must match the whole value.** It is written as in Java. `user` does not match `superuser`, but `.*user.*` does. It is case
+- **A regex must match the whole value.** `user` does not match `superuser`, but `.*user.*` does. It is case
   sensitive unless it starts with `(?i)`.
+- **The regex syntax** is that of Rust's [`fancy-regex`](https://docs.rs/fancy-regex/latest/fancy_regex/#syntax),
+  without calls to a group. `\d`, `\w` and `\s` match ASCII only. Write `\p{L}` for any letter.
 - **If a header, parameter or cookie is repeated, every value must match.** Otherwise a client could send
   `?role=user&role=admin` and hope that your service reads the other one.
 - **Header names ignore case.** Values don't.

@@ -12,16 +12,10 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
 - **The management port is unauthenticated.** It binds to 127.0.0.1 by default. The container
   images bind it to all interfaces so that a published port works, and keeping it off untrusted
   networks is the operator's job (`docs/server.md`, "Dashboard, health and metrics").
-- **HTTP/1.1 only, on both sides.** `http.enable_http2: true` is refused, and there is no HTTP/3. A
+- **No HTTP/2 and no HTTP/3, on either side.** r7 speaks HTTP/1.1 to upstreams. A
   proxy in front of r7 can speak both to clients and HTTP/1.1 to r7.
 - **An HTTP/1.0 client gets one request per connection**, no upgrade, and `400` without a `Host`:
   routes are found by it.
-- **Regular expressions** are read as `java.util.regex` reads them, apart from
-  rare corners: `(?i)` and `\b` know letters outside ASCII without `(?u)` and `(?U)`, `$` is the
-  very end of the text and not also the place before a last line break, and `\X`, `\N{…}`,
-  `\p{java…}`, `\p{In…}`, an `&&` with nothing after it, a blank inside an escape under `(?x)` (`\x 41`), a reference to
-  a group the pattern does not have, and a count that repeats a repetition or nothing (`a+{2}`, `{2}a`) are refused at
-  startup (`compat/vectors/regexes.json`).
 - **Forwarding without `Via`, `Max-Forwards` or interim answers.** r7 adds no `Via`, passes
   `Max-Forwards` on unchanged, and does not relay a `1xx` such as `103 Early Hints`. RFC 9110 asks
   a gateway for all three. `Via` would tell clients and upstreams about the setup. Each is a case
