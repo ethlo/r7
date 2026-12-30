@@ -11,7 +11,7 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
   TLS-terminating load balancer (`SECURITY.md`, [`asvs-l2.md`](asvs-l2.md) "Scope").
 - **The management port is unauthenticated.** It binds to 127.0.0.1 by default. The container
   images bind it to all interfaces so that a published port works, and keeping it off untrusted
-  networks is the operator's job (`docs/config.md`, "Management configuration").
+  networks is the operator's job (`docs/server.md`, "Dashboard, health and metrics").
 - **HTTP/1.1 only, on both sides.** `http.enable_http2: true` is refused, and there is no HTTP/3. A
   proxy in front of r7 can speak both to clients and HTTP/1.1 to r7.
 - **HTTP/1.0 is refused** with `505 HTTP Version Not Supported`. A client that speaks nothing else,
@@ -33,14 +33,14 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
   provider keeps its cached token until 30 seconds before that token expires. Short access-token
   lifetimes at the identity provider bound the window (`docs/config.md`, "ClientCredentials").
 - **No lockout in `BasicAuth`.** Put a `RateLimiter` in front of it on any route that untrusted
-  clients can reach (`docs/config.md`, "Password guessing").
+  clients can reach (`docs/config.md`, "BasicAuth").
 - **The journal fingerprints sensitive values and never removes them.** A header or query
   parameter value outside the safe lists is replaced by a keyed HMAC fingerprint
   (`fingerprint_key`). The name and the fact that a value was there stay in the record.
   There is no option to remove values, because removal changes the recorded exchange without
   leaving a trace. To keep values out of the journal entirely, lower the route's journal level:
-  `METADATA` records no headers, and `NONE` records no request line (`docs/config.md`,
-  "Journal Redaction").
+  `METADATA` records no headers, and `NONE` records no request line (`docs/journaling.md`,
+  "Keep secrets out of the record").
 
 ## Journal
 
@@ -59,9 +59,9 @@ line here. A PR that adds one adds it here. Work to lift one belongs in
   (`docs/performance_tuning.md`, "Journal compression").
 - **A power loss costs what the kernel had not written to disk.** r7 does not sync journal writes.
   Tests on ext4 and XFS lost the last 2 to 34 seconds, and nothing limits it
-  (`docs/performance_tuning.md`, "Journal compression"). A segment that comes back empty is logged
-  at the next start. Entries lost at the end of the newest segment with data are not: nothing on
-  disk says they were there (`design/journal-format.md` §8).
+  (`docs/performance_tuning.md`, "A power loss costs more than a crash"). A segment that comes back
+  empty is logged at the next start. Entries lost at the end of the newest segment with data are not:
+  nothing on disk says they were there (`design/journal-format.md` §8).
 - **Damage costs up to a block.** After a hole or a bad checksum, a reader resumes at the next
   block boundary, so up to 32 KB of intact entries per damaged region are lost
   (`design/journal-format.md` §6). Compressed, a damaged batch costs all of its entries, about
