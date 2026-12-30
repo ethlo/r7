@@ -120,7 +120,8 @@ inputs. They are read in `rust/crates/r7-tailer/tests/corpus.rs`.
 
 The files the tailer writes of the journal in `segments/`, whose exchanges repeat bodies, carry
 addresses the index has to normalise, and have media types and heads that are missing or
-malformed. Two configurations:
+malformed. Exchanges 13 and 14 lack an upstream head and a body that the rest of their records
+speak of, so their lines are marked `head_missing` and `body_missing`. Two configurations:
 
 | Case | Outputs |
 | --- | --- |
