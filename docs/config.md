@@ -255,6 +255,9 @@ The name says what a filter does: `Add` keeps what is there, `Set` replaces it, 
 
 Some backends read `X_Tenant` and `X-Tenant` as the same header. If yours does, set or remove both spellings.
 
+The query filters leave the other parameters exactly as the client wrote them, so a signature over them still
+holds.
+
 `SetResponseCookie` takes a `name` and a `value`, and optionally `domain`, `path` and `max_age`. It is `secure`,
 `http_only` and `same_site: Lax` unless you say otherwise.
 
