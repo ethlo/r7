@@ -17,7 +17,8 @@ const SECURITY: [&str; 5] = [
 /// A name that could be another site's, where one is told from an address by its letters: the
 /// port must not answer to it (DNS rebinding).
 fn foreign(host: &[u8]) -> bool {
-    let host = String::from_utf8_lossy(host).to_lowercase();
+    // Each byte a character, as the port reads it: 0xA0 is a blank and not part of a name
+    let host = host.iter().copied().map(char::from).collect::<String>().to_lowercase();
     let name = host.split(':').next().unwrap_or_default().trim().trim_end_matches('.');
     !host.starts_with('[') && name != "localhost" && name.contains(|c: char| c.is_ascii_alphabetic())
 }
@@ -129,6 +130,15 @@ pub fn management(data: &[u8]) {
     if let Some(line) = metrics.lines().find(|line| !is_sample(line)) {
         panic!("not a sample: {line:?}");
     }
+}
+
+#[test]
+fn a_foreign_name_is_told_from_an_own_one() {
+    for own in ["localhost", "LOCALHOST.:80", "127.0.0.1:1", "[::1]"] {
+        assert!(!foreign(own.as_bytes()), "{own}");
+    }
+    assert!(!foreign(b"\xA0localhost"));
+    assert!(foreign(b"evil.example") && foreign(b"localhost.evil.example"));
 }
 
 #[test]
