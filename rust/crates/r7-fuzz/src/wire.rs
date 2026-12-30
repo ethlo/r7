@@ -137,6 +137,8 @@ impl<'a> Reader<'a> {
     }
 }
 
+pub const OLD: &str = "HTTP/1.0";
+
 enum Framing {
     None,
     Chunked,
@@ -179,8 +181,9 @@ fn started(line: &[u8], fields: Vec<(String, Vec<u8>)>) -> Read<Message> {
     })
 }
 
-/// The request at the start of `bytes`, and its length.
-pub fn request(bytes: &[u8]) -> Read<(Message, usize)> {
+/// The request at the start of `bytes`, and its length: of HTTP/1.0 only if `old` is taken, which
+/// a client may send and r7 may not.
+pub fn request(bytes: &[u8], old: bool) -> Read<(Message, usize)> {
     let mut reader = Reader { bytes, at: 0 };
     let line = reader.line()?;
     let fields = reader.fields()?;
@@ -199,7 +202,7 @@ pub fn request(bytes: &[u8]) -> Read<(Message, usize)> {
     if !(target.starts_with('/') || absolute || method == "CONNECT" || (method == "OPTIONS" && target == "*")) {
         return Err(Malformed("a request target in no form there is"));
     }
-    if version != "HTTP/1.1" {
+    if version != "HTTP/1.1" && !(old && version == OLD) {
         return Err(Malformed("a version"));
     }
     if message.all("host").count() != 1 {
@@ -218,7 +221,7 @@ pub fn response(bytes: &[u8], method: &str, closed: bool) -> Read<(Message, usiz
     let mut message = started(line, fields)?;
     let status = message.status();
     // Up to 999, as r7 passes on the number that an upstream chose
-    if message.line[0] != "HTTP/1.1" || message.line[1].len() != 3 || !(100..1000).contains(&status) {
+    if !matches!(&*message.line[0], "HTTP/1.1" | OLD) || message.line[1].len() != 3 || !(100..1000).contains(&status) {
         return Err(Malformed("a status line"));
     }
     if message.line[2].chars().any(|c| c.is_ascii_control() && c != '\t') {
