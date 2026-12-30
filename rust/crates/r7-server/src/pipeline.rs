@@ -571,6 +571,16 @@ impl Exchange {
         }
     }
 
+    /// Whether the request has a body that was not read to its end.
+    fn body_outstanding(&self) -> bool {
+        self.has_body
+            && !self.upgraded
+            && self
+                .client_body
+                .as_ref()
+                .is_none_or(|outcome| outcome.sent_at().is_none())
+    }
+
     /// What the listener counts of this exchange once it is over, for whoever sees it end.
     fn served(&mut self) -> Option<Served> {
         let mut served = self.served.take()?;
@@ -868,10 +878,16 @@ pub async fn handle(
     ex.served = Some(Served::new(&rt.shared.listener, ex.started, ex.header_bytes));
     ex.idle_timeout = rt.settings.idle_timeout;
     let refused = malformed.or_else(|| over_limits(rt, &mut ex));
-    let response = match unless_it_panics(answer(rt, &mut ex, refused)).await {
+    let mut response = match unless_it_panics(answer(rt, &mut ex, refused)).await {
         Some(response) => response,
         None => ex.failed(),
     };
+    if !ex.close_after && ex.body_outstanding() {
+        // What arrives next belongs to this request, whatever the client takes it for: it must not
+        // send another one here
+        let close = http::HeaderValue::from_static("close");
+        response.headers_mut().append(http::header::CONNECTION, close);
+    }
     (response, ex.served())
 }
 

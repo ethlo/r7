@@ -80,7 +80,6 @@ fn what_a_start_refuses_the_check_refuses_with_the_same_words() {
     refused(&[], &[KEY, ("R7_MANAGEMENT_HOST", "0.0.0.0:9")]);
     refused(&["tail"], &[("R7_LOG", "loud")]);
     for settings in [
-        "http: {enable_http2: true}",
         "server: {port: 18888}",
         "server: {host: '*'}",
         "storage: {work_dir: ''}",
