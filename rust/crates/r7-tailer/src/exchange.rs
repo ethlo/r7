@@ -272,6 +272,12 @@ pub trait ExchangeListener {
         Ok(())
     }
 
+    /// Everything taken so far is on disk once this returns: the checkpoints are written next, and
+    /// what they cover is not offered again. After an error they are not.
+    fn sync(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+
     /// The body read is not the one the gateway recorded; told before `complete`.
     fn checksum_mismatch(
         &mut self,

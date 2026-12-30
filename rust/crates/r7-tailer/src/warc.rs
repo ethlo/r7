@@ -156,6 +156,11 @@ impl WarcWriter {
         self.files.roll_if_due()
     }
 
+    /// What was written is on disk once this returns.
+    pub fn sync(&mut self) -> io::Result<()> {
+        self.files.sync()
+    }
+
     pub fn close(&mut self) -> io::Result<()> {
         self.files.seal()
     }

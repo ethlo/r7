@@ -31,6 +31,9 @@ The settings for reading are at the top of `tailer.yaml`, and each output has a 
 - **A failed write is cut off, and nothing else is.** What came before it in the file was delivered and
   is not coming back, so it stays. If the file cannot be cut, that is done before anything else is
   written to it.
+- **Outputs are synced before the checkpoint.** The checkpoint is synced, so without this a power
+  loss leaves it saying "delivered" about records the disk never got. If the sync fails, no
+  checkpoint is written. Standard output has nothing to sync.
 - **Files are rolled between exchanges**, never inside one. The size limit is one a file crosses.
 - **A file that holds only its header is not kept**, so a quiet tailer leaves no empty files.
 - **Age counts when nothing happens too.** Files are looked at after every pass, also an empty one, and

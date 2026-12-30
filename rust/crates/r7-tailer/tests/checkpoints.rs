@@ -1,5 +1,5 @@
 //! `compat/checkpoints`: a tailer carries on from the checkpoint file of beta.5 and earlier, and
-//! writes the same down in its own.
+//! writes the same down in its own. And what is on disk before it is written.
 
 mod common;
 
@@ -57,4 +57,22 @@ fn a_tailer_carries_on_from_a_checkpoint_file_of_before_version_1() {
         add(&second);
         assert_eq!(read(&dir, &[]), expected("expected-after.txt"));
     }
+}
+
+/// What a checkpoint covers is never read again, so after a power loss it must be in the outputs.
+#[test]
+fn checkpoints_are_written_only_once_what_they_cover_is_on_disk() {
+    let dir = TempDir::new("synced-first");
+    let journal = journal(&dir, 1);
+    whole(&journal, "a");
+    journal.flush().expect("placed");
+    let (mut tailer, told) = tailer(&dir);
+    told.borrow_mut().refuse_sync = true;
+    assert!(tailer.tick().expect("a tick").unsaved);
+    assert_eq!(told.borrow().delivered(), ["a"]);
+    assert!(!dir.join(FILE_NAME).exists());
+    told.borrow_mut().refuse_sync = false;
+    assert!(!tailer.tick().expect("a tick").unsaved);
+    assert_eq!(told.borrow().synced, 1);
+    assert!(dir.join(FILE_NAME).exists());
 }
