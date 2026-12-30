@@ -2238,8 +2238,18 @@ tell its errors from r7's own.</p>
 </tr>
 <tr>
 <td><code>transfer_encoding</code></td>
-<td><code>400</code></td>
+<td><code>400</code>, <code>501</code></td>
 <td>A <code>Transfer-Encoding</code> other than <code>chunked</code></td>
+</tr>
+<tr>
+<td><code>malformed_request</code></td>
+<td><code>400</code></td>
+<td>The path, the <code>Host</code> or the <code>Content-Length</code> isn't valid</td>
+</tr>
+<tr>
+<td><code>too_large</code></td>
+<td><code>413</code>, <code>414</code>, <code>431</code></td>
+<td>The headers or the body are over a <a href="../server/#limits-configuration-limits">limit</a></td>
 </tr>
 <tr>
 <td><code>trace</code></td>
@@ -2253,6 +2263,7 @@ tell its errors from r7's own.</p>
 </tr>
 </tbody>
 </table>
+<p>What isn't HTTP at all gets <code>400</code>, <code>414</code> or <code>431</code>, and is never recorded.</p>
 <h4 id="rules-for-refusals">Record only some of them</h4>
 <p>This keeps the misses on your API, so you find the client that calls a route you removed, and drops the rest:</p>
 <div class="language-yaml highlight"><pre><span></span><code><span id="True-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="nt">unrouted</span><span class="p">:</span>
