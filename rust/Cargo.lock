@@ -1155,6 +1155,7 @@ dependencies = [
  "r7-core",
  "r7-journal",
  "r7-journal-fbs",
+ "r7-tailer",
  "rcgen",
  "rustix",
  "rustls",

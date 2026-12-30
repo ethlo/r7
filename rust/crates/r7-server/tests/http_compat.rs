@@ -1,11 +1,10 @@
-//! The scripts in `compat/http`, run against the Rust gateway the way Java's `HttpCompatTest`
-//! runs them against the Java one: the same client, the same recording upstream, the same
-//! normalising. Every script must match its expected files.
-//!
-//! What the gateway journals of them is compared by Java's `ForeignHttpJournalTest`, from the
-//! directory `R7_COMPAT_JOURNALS` names.
+//! The scripts in `compat/http`, each sent to the gateway in front of a recording upstream. What the
+//! client and the upstream got, what was journaled and what was counted must match the script's
+//! expected files.
 //!
 //! `R7_COMPAT_SHOW=1` prints what differs; `R7_COMPAT_ONLY=a,b` runs only the scripts named.
+//! `R7_COMPAT_WRITE=1` writes the journal and the counters that differ into the scripts instead of
+//! failing.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{ErrorKind, Read, Write};
@@ -20,7 +19,12 @@ use r7_server::management::Management;
 use r7_server::recording::Journaling;
 use r7_server::report::Fixed;
 use r7_server::runtime::{Runtime, Shared};
-use serde_json::Value;
+use r7_tailer::exchange::{Exchange, ExchangeListener, Incomplete, Refusal};
+use r7_tailer::integrity::Integrity;
+use r7_tailer::json::{Bodies, write_line};
+use r7_tailer::reassembly::ReassemblyOptions;
+use r7_tailer::tailer::{Stop, Tailer};
+use serde_json::{Value, json};
 
 const DEFAULT_UPSTREAM_RESPONSE: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok";
 const CLIENT_IDLE: Duration = Duration::from_millis(1000);
@@ -371,7 +375,7 @@ impl<R: Read> Recorder<'_, R> {
     }
 }
 
-/// Reads one request as Java's `RequestReader` does: whether it arrived whole.
+/// Reads one request: whether it arrived whole.
 fn read_request(stream: &mut impl Read, bytes: &mut Vec<u8>) -> bool {
     let mut r = Recorder { stream, bytes };
     let end = b"\r\n\r\n";
@@ -635,7 +639,7 @@ fn start_gateway(env: HashMap<String, String>, listener: std::net::TcpListener) 
 
 // --- The counters ----------------------------------------------------------------------------
 
-/// Every counter of the management port's status by its path, as Java's `ScriptMetrics` takes it.
+/// Every counter of the management port's status by its path.
 fn counters(management: &Management) -> BTreeMap<String, i64> {
     management.render();
     let request = hyper::Request::get("/").header("Accept", "application/json").body(());
@@ -681,7 +685,7 @@ fn collect(path: &str, node: &Value, into: &mut BTreeMap<String, i64>) {
     }
 }
 
-/// What was added to the counters, compared with what Java's gateway adds to them.
+/// What was added to the counters, against what the script expects.
 fn check_counters(
     expected_file: &Path,
     before: &BTreeMap<String, i64>,
@@ -696,24 +700,14 @@ fn check_counters(
     let expected = std::fs::read_to_string(expected_file).expect("expected-metrics.json");
     let expected: BTreeMap<String, i64> = serde_json::from_str(&expected).expect("JSON");
     let names: BTreeSet<&String> = expected.keys().chain(added.keys()).collect();
-    // What Helidon refuses never reaches the Java gateway; what hyper lets through and r7 refuses
-    // is a request its listener counts
-    let refused_by_helidon = expected.is_empty();
-    // Read from the upstream, and not sent: a filter made the answer a 204 or 205, which has no
-    // body. Java counts it as sent
-    let unsent: i64 = (expected.keys())
-        .filter_map(|n| {
-            n.strip_suffix(".client_statuses.204")
-                .or_else(|| n.strip_suffix(".client_statuses.205"))
-        })
-        .filter_map(|route| expected.get(&format!("{route}.egress.body_bytes")))
-        .sum();
+    if expected != added && writes() {
+        std::fs::write(expected_file, pretty(&json!(added), 0) + "\n").expect("written");
+        return;
+    }
     for name in names {
-        let (java, rust) = (expected.get(name).unwrap_or(&0), added.get(name).unwrap_or(&0));
-        let allowed = name.starts_with("listener.") && refused_by_helidon
-            || name == "listener.bytes_sent" && java - rust == unsent;
-        if java != rust && !allowed {
-            problems.push(format!("{name}: expected {java}, was {rust}"));
+        let (wanted, was) = (expected.get(name).unwrap_or(&0), added.get(name).unwrap_or(&0));
+        if wanted != was {
+            problems.push(format!("{name}: expected {wanted}, was {was}"));
         }
     }
 }
@@ -914,8 +908,125 @@ fn check(expected_file: &Path, actual: &[u8], head_request: bool, requests: bool
     }
 }
 
-/// Every file under `static/` gets this modification time, 2026-01-01T00:00:00Z, as in Java's
-/// harness, so that ETag and Last-Modified are the same on every checkout
+fn writes() -> bool {
+    std::env::var_os("R7_COMPAT_WRITE").is_some()
+}
+
+/// JSON as the expected files are laid out.
+fn pretty(value: &Value, depth: usize) -> String {
+    let indent = "  ".repeat(depth + 1);
+    match value {
+        Value::Object(fields) if !fields.is_empty() => {
+            let fields: Vec<String> = fields
+                .iter()
+                .map(|(name, value)| format!("{indent}{} : {}", json!(name), pretty(value, depth + 1)))
+                .collect();
+            format!("{{\n{}\n{}}}", fields.join(",\n"), "  ".repeat(depth))
+        }
+        Value::Array(items) if !items.is_empty() => {
+            let items: Vec<String> = items.iter().map(|item| pretty(item, depth)).collect();
+            format!("[ {} ]", items.join(", "))
+        }
+        Value::Object(_) => "{ }".to_owned(),
+        Value::Array(_) => "[ ]".to_owned(),
+        _ => value.to_string(),
+    }
+}
+
+/// The exchanges of the journal as the JSON line shows them, bodies inline.
+#[derive(Default)]
+struct Lines(Vec<Value>);
+
+impl Lines {
+    fn add(&mut self, exchange: &Exchange, incomplete: Option<Incomplete>) {
+        let bodies = Bodies::Inline {
+            request: true,
+            response: true,
+        };
+        let mut line = Vec::new();
+        write_line(&mut line, exchange, incomplete, bodies, None);
+        self.0.push(serde_json::from_slice(&line).expect("JSON"));
+    }
+}
+
+impl ExchangeListener for Lines {
+    fn complete(&mut self, exchange: &Exchange) -> Result<(), Refusal> {
+        self.add(exchange, None);
+        Ok(())
+    }
+
+    fn incomplete(&mut self, exchange: &Exchange, reason: Incomplete) -> Result<(), Refusal> {
+        self.add(exchange, Some(reason));
+        Ok(())
+    }
+}
+
+struct NoDamage;
+impl Integrity for NoDamage {}
+
+/// What differs between runs is replaced, and header names are lower case.
+fn mask_line(node: &mut Value, ports: &[(u16, &str)]) {
+    match node {
+        Value::Object(fields) => {
+            for (name, value) in fields {
+                let token = match name.as_str() {
+                    "request_id" => "<request-id>",
+                    "start" | "end" | "first_byte" => "<time>",
+                    "duration" => "<duration>",
+                    "headers" => {
+                        let headers = std::mem::take(value.as_object_mut().expect("headers"));
+                        for (name, values) in headers {
+                            let name = name.to_ascii_lowercase();
+                            let made_up = values[0].as_str().is_some_and(|v| is_request_id(v.as_bytes()));
+                            let own = name == "x-request-id" || name == "x-correlation-id" && made_up;
+                            value[name] = if own { json!(["<request-id>"]) } else { values };
+                        }
+                        mask_line(value, ports);
+                        continue;
+                    }
+                    _ => {
+                        mask_line(value, ports);
+                        continue;
+                    }
+                };
+                *value = json!(token);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| mask_line(item, ports)),
+        Value::String(text) => {
+            for (port, token) in ports {
+                *text = text.replace(&format!(":{port}"), &format!(":{token}"));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn check_journal(expected_file: &Path, mut actual: Vec<Value>, ports: &[(u16, &str)], problems: &mut Vec<String>) {
+    // The order they began in
+    actual.sort_by_key(|line| line["start"].to_string());
+    let mut actual = Value::Array(actual);
+    mask_line(&mut actual, ports);
+    let mut expected: Value =
+        serde_json::from_str(&std::fs::read_to_string(expected_file).expect("expected-journal.json")).expect("JSON");
+    mask_line(&mut expected, &[]);
+    if actual == expected {
+        return;
+    }
+    if writes() {
+        std::fs::write(expected_file, pretty(&actual, 0) + "\n").expect("written");
+        return;
+    }
+    problems.push(format!(
+        "{} differs\n--- expected\n{}\n--- actual\n{}",
+        expected_file.display(),
+        pretty(&expected, 0),
+        pretty(&actual, 0)
+    ));
+}
+
+/// Every file under `static/` gets this modification time, 2026-01-01T00:00:00Z, so that ETag and
+/// Last-Modified are the same on every checkout
 const STATIC_MTIME: u64 = 1_767_225_600;
 
 fn copy_static(from: &Path, to: &Path) {
@@ -945,18 +1056,18 @@ fn compat_http_scripts() {
     let listener = std::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))).expect("gateway listener");
     let gateway_port = listener.local_addr().expect("address").port();
     let work_dir = std::env::temp_dir().join(format!("r7-compat-{}", std::process::id()));
-    let keep = std::env::var_os("R7_COMPAT_JOURNALS").map(PathBuf::from);
     std::fs::create_dir_all(&work_dir).expect("work dir");
     let static_dir = work_dir.join("static");
-    let journals = keep.as_ref().unwrap_or(&work_dir).join("journals");
+    let journals = work_dir.join("journals");
     assert!(!journals.exists(), "{} holds journals already", journals.display());
     let _ = std::fs::remove_dir_all(&static_dir);
     copy_static(&compat_dir().join("static"), &static_dir);
+    let dead_port = free_port();
     let env: HashMap<String, String> = [
         ("COMPAT_GATEWAY_PORT", gateway_port.to_string()),
         ("COMPAT_MANAGEMENT_PORT", free_port().to_string()),
         ("COMPAT_UPSTREAM_PORT", upstream.port.to_string()),
-        ("COMPAT_DEAD_PORT", free_port().to_string()),
+        ("COMPAT_DEAD_PORT", dead_port.to_string()),
         ("COMPAT_WORK_DIR", journals.display().to_string()),
         ("COMPAT_STATIC_DIR", static_dir.display().to_string()),
     ]
@@ -975,17 +1086,24 @@ fn compat_http_scripts() {
     scripts.sort();
     assert!(!scripts.is_empty(), "there are scripts");
 
-    let divergent: BTreeSet<String> = std::fs::read_to_string(compat_dir().join("hyper-divergences.txt"))
-        .expect("hyper-divergences.txt")
-        .lines()
-        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
-        .filter_map(|l| l.split(':').next().map(|n| n.trim().to_owned()))
-        .collect();
-    // For Java's reading of the journal: each script with the time it began
-    let mut ran = format!("gateway\t{}\nupstream\t{}\n", gateway.port, upstream.port);
+    let checkpoints = work_dir.join("checkpoints");
+    std::fs::create_dir_all(&checkpoints).expect("a directory");
+    let mut tailer = Tailer::open(
+        &journals,
+        &checkpoints,
+        Lines::default(),
+        NoDamage,
+        ReassemblyOptions::default(),
+        Stop::default(),
+    )
+    .expect("a tailer");
+    let ports = [
+        (gateway.port, "<gateway-port>"),
+        (upstream.port, "<upstream-port>"),
+        (dead_port, "<port>"),
+    ];
     let mut passing = BTreeSet::new();
     let mut failing = Vec::new();
-    let mut converged = Vec::new();
     let mut before = counters(&gateway.management);
     for dir in &scripts {
         let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
@@ -998,11 +1116,6 @@ fn compat_http_scripts() {
             Err(_) => DEFAULT_UPSTREAM_RESPONSE.to_vec(),
         };
         upstream.expect(answer);
-        let began = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("a clock past 1970");
-        let compared = !divergent.contains(&name);
-        ran.push_str(&format!("{name}\t{}\t{compared}\n", began.as_nanos()));
         let response = send(gateway.port, &request);
         thread::sleep(SETTLE);
         let received = upstream.received(UPSTREAM_IDLE + Duration::from_millis(1000));
@@ -1028,15 +1141,12 @@ fn compat_http_scripts() {
             &mut problems,
         );
         let now = counters(&gateway.management);
-        if !divergent.contains(&name) {
-            check_counters(&dir.join("expected-metrics.json"), &before, &now, &mut problems);
-        }
+        check_counters(&dir.join("expected-metrics.json"), &before, &now, &mut problems);
+        tailer.tick().expect("the journal is read");
+        let lines = std::mem::take(&mut tailer.listener_mut().0);
+        check_journal(&dir.join("expected-journal.json"), lines, &ports, &mut problems);
         before = now;
-        if divergent.contains(&name) {
-            if problems.is_empty() {
-                converged.push(name);
-            }
-        } else if problems.is_empty() {
+        if problems.is_empty() {
             passing.insert(name);
         } else {
             if show {
@@ -1047,17 +1157,10 @@ fn compat_http_scripts() {
     }
 
     gateway.stop();
-    if let Some(keep) = &keep {
-        std::fs::write(keep.join("scripts.tsv"), ran).expect("scripts.tsv");
-    }
     let _ = std::fs::remove_dir_all(&work_dir);
     assert!(
         failing.is_empty(),
         "scripts that do not match: {failing:?} (R7_COMPAT_SHOW=1 shows why)"
-    );
-    assert!(
-        converged.is_empty(),
-        "scripts in hyper-divergences.txt that match now, to take off the list: {converged:?}"
     );
     eprintln!("{} compat/http scripts match", passing.len());
 }
