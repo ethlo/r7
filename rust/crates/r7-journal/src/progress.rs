@@ -83,12 +83,18 @@ impl Checkpoints {
     /// An error for anything it cannot tell: a segment taken for finished is deleted, and one taken
     /// for unread is delivered again.
     pub fn parse(bytes: &[u8]) -> Result<Checkpoints, String> {
-        if !bytes.trim_ascii_start().starts_with(b"{") {
-            return before_version_1(bytes);
-        }
-        let read: Checkpoints = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        let read: Checkpoints = if bytes.trim_ascii_start().starts_with(b"{") {
+            serde_json::from_slice(bytes).map_err(|e| e.to_string())?
+        } else {
+            before_version_1(bytes)?
+        };
         if read.version != VERSION {
             return Err(format!("version {} of the checkpoint file is not known", read.version));
+        }
+        for (shard, progress) in &read.shards {
+            if progress.open.as_ref().is_some_and(|open| open.request_ids.is_empty()) {
+                return Err(format!("does not name the open exchanges of shard {shard}"));
+            }
         }
         Ok(read)
     }
@@ -274,6 +280,7 @@ mod tests {
             r#"{"version": 1, "shards": {"0": {"segments": {"1": {"state": "reading"}}}}}"#,
             r#"{"version": 1, "shards": {"0": {"segments": {}, "opne": {}}}}"#,
             r#"{"version": 1, "shards": {}, "more": 1}"#,
+            r#"{"version": 1, "shards": {"0": {"segments": {}, "open": {"segment": 1, "offset": 1, "sequence": 1, "request_ids": []}}}}"#,
             r#"{"version": 1, "shards": {"0": {"segments": {"1": {"state": "reading", "offset": 1, "next_sequence": 1, "more": 1}}}}}"#,
             "",
             "#R7 Tailer Progress\n",
@@ -288,6 +295,7 @@ mod tests {
             "journal-x-1=-1:1",
             "open.0=?",
             "open.0.0=req-x",
+            "open.0=1\\:1024\\:1",
             "open.0=1:1:1\nopen.0.0=\\u12",
             "something=else",
         ] {
