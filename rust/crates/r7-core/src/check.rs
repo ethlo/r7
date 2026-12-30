@@ -53,8 +53,23 @@ pub fn load(files: &dyn Fn(&str) -> Option<String>, env: Environment) -> Result<
 /// Java's `ConfigCheck.run`. `files` supplies only the variables that name the files; `env`
 /// resolves everything else (`${VAR}`, the environment-backed server defaults), as at startup.
 pub fn run(files: &dyn Fn(&str) -> Option<String>, env: Environment) -> Outcome {
+    run_and(files, env, |_| Ok(()))
+}
+
+/// [`run`], and then `also` with what was loaded: what a start does with it that this crate does
+/// not know, so that the two cannot come to different answers.
+pub fn run_and(
+    files: &dyn Fn(&str) -> Option<String>,
+    env: Environment,
+    also: impl FnOnce(&Loaded) -> Result<(), String>,
+) -> Outcome {
     let mut checking: Option<String> = None;
-    match attempt(files, env, &mut checking) {
+    let checked = attempt(files, env, &mut checking).and_then(|(line, loaded)| {
+        checking = None;
+        also(&loaded).map_err(Failure::Message)?;
+        Ok((line, loaded))
+    });
+    match checked {
         Ok((line, _)) => Outcome {
             status: VALID,
             out: format!("{line}\n"),

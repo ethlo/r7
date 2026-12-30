@@ -97,6 +97,7 @@ impl Gateway {
     pub fn replace(&self, runtime: Runtime) {
         let runtime = Arc::new(runtime);
         runtime.start_health_checks();
+        runtime.configure_metrics();
         let previous = self.current.swap(runtime);
         previous.stop_health_checks();
         // Loaded: an earlier refusal no longer describes what runs

@@ -423,6 +423,12 @@ pub struct Runtime {
 }
 
 impl Runtime {
+    /// Whether [`Runtime::new`] takes this configuration: builds all of it and keeps nothing.
+    pub fn check(config: &ServerConfig, snapshot: &Snapshot) -> Result<(), String> {
+        let settings = Settings::of(config)?;
+        Routes::build(snapshot, &settings, &Arc::default()).map(drop)
+    }
+
     pub fn new(config: &ServerConfig, snapshot: &Snapshot, shared: Shared) -> Result<Self, String> {
         let settings = Settings::of(config)?;
         let routes = Routes::build(snapshot, &settings, &shared.metrics)?;
@@ -446,6 +452,28 @@ impl Runtime {
             view,
             monitors: std::sync::Mutex::new(Vec::new()),
         })
+    }
+
+    /// Puts the `SimpleMetrics` windows of these routes in force, for the counters they share
+    /// with the routes they replace.
+    pub(crate) fn configure_metrics(&self) {
+        let windows = self.routes.list.iter().filter_map(|route| {
+            let mut from = route;
+            // A route without the filter is counted by that of the route it falls back to.
+            // Validation refuses a cycle, so this ends
+            let first = loop {
+                let first = from.filters.iter().find_map(|filter| match &**filter {
+                    RtFilter::SimpleMetrics(f) => Some((f.capacity, f.interval)),
+                    _ => None,
+                });
+                if first.is_some() {
+                    break first;
+                }
+                from = self.routes.by_id.get(from.fallback.as_ref()?)?;
+            };
+            Some((route.id.clone(), first?))
+        });
+        self.shared.metrics.configure(windows.collect());
     }
 
     /// Starts the health monitor of every upstream that has one, once per shared upstream.

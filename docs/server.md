@@ -57,7 +57,7 @@ r7 looks for both files in the directory it starts in, `/app/config` in the imag
 | `port` | `8888` | The port to listen on |
 | `max_connections` | `20000` | Client connections at once. More have to wait. Keep it below the limit for open files |
 | `idle_timeout` | `30s` | Closes a connection that nothing happens on. A quiet WebSocket has to ping more often than this |
-| `backlog` | `1000` | How many new connections can wait |
+| `backlog` | `1000` | How many new connections can wait, for each core |
 
 ## Limits: `limits` { #limits-configuration-limits }
 

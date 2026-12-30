@@ -125,6 +125,11 @@ impl std::fmt::Debug for Filter {
 trait FilterConfig: DeserializeOwned {
     fn validate(&self, v: &mut Validation);
 
+    /// The name of the header or cookie it is about.
+    fn target(&self) -> Option<&str> {
+        None
+    }
+
     /// For RewritePath: whether its replacement sets the query, once validated.
     fn sets_query(&self) -> bool {
         false
@@ -205,5 +210,6 @@ fn check<C: FilterConfig>(name: &str, args: &Node, v: &mut Validation) -> Option
         }
     };
     config.validate(v);
+    crate::names::check(name, config.target(), v);
     (!v.has_errors()).then(|| (config.sets_query(), config.summary(name)))
 }
