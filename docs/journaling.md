@@ -206,7 +206,7 @@ content-length: 37
 ```
 
 If a body is missing and the header says `WARC-Type: revisit`, r7 has stored the same body before.
-[Finding the body](warc.md#where-the-body-is) says where to look.
+[Finding the body](warc.md#finding-the-body) says where to look.
 
 **Give clients an id to quote.** Add the [`AddCorrelationId`](config.md#addcorrelationid) filter, and
 every response has an `x-correlation-id` header with the `request_id` in it.
