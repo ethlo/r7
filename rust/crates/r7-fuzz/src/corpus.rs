@@ -149,6 +149,8 @@ fn regexes() -> Vec<Vec<u8>> {
         "(?ix) \\p{L}{2,3}+ [a#\\D] # c\nab 12-_\u{e9}",
         "(?<!a)(?>b|\\S)\\b\\k<x>?(?P<x>\\K\\G)\nab 12-_\u{e9}",
         "(?<x>a\\g<x>?b)(?(1)c|[]\\w])$\naabbc",
+        "(?(0)a)\\K\na",
+        "(?x)(?(0)a)\\K # c\na",
     ];
     written.map(|seed| seed.as_bytes().to_vec()).into()
 }
