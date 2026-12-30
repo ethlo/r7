@@ -45,13 +45,13 @@ fn build(pattern: &str) -> Result<fancy_regex::Regex, String> {
 
 /// The compiled pattern, or why it is refused.
 pub fn compile(expression: &str) -> Result<fancy_regex::Regex, String> {
-    let pattern = with_ascii_classes(expression)?;
-    let parsed = fancy_regex::Expr::parse_tree(&pattern).map_err(|e| e.to_string())?;
-    // A call can be to the whole pattern, which is not what was written once it is anchored
+    let parsed = fancy_regex::Expr::parse_tree(expression).map_err(|e| e.to_string())?;
+    // A call can be to the whole pattern, which is not what was written once it is anchored. Refused
+    // before anything is built: that can take time exponential in the calls a group makes to itself
     if parsed.contains_subroutines {
         return Err("a call to a group, as `\\g<1>` or `(?P>name)`, is not supported".to_owned());
     }
-    let regex = build(&pattern)?;
+    let regex = build(&with_ascii_classes(expression)?)?;
     // The engine takes the last of a group name used twice, and a template would not say which
     let mut names = std::collections::HashSet::new();
     if let Some(name) = regex.capture_names().flatten().find(|name| !names.insert(*name)) {
@@ -199,6 +199,8 @@ mod tests {
             "(a)\\g1",
             "(a)\\g<-1>",
             "(?x)a # b\n(?P>0)?",
+            // Takes far longer than a test may to build
+            "(?<x>\\w\\g<x>?\\g<x>?\\g<x>?\\g<x>?\\g<x>?)",
         ] {
             assert!(compile(call).is_err_and(|why| why.contains("not supported")), "{call}");
         }
