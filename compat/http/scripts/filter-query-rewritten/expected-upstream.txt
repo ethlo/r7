@@ -1,4 +1,4 @@
-GET /f/query?keep=%2B+&flag&mode=x+y&added=a%26b%3Dc%2F%C3%B8 HTTP/1.1\r\n
+GET /f/query?keep=%2B+&flag&mode=x%20y&added=a%26b%3Dc/%C3%B8 HTTP/1.1\r\n
 Host: 127.0.0.1:<upstream-port>\r\n
 X-Forwarded-For: 127.0.0.1\r\n
 X-Forwarded-Host: api.example.com\r\n

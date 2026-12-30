@@ -708,40 +708,13 @@ fn has_percent_escape(name: &str) -> bool {
         .any(|w| w[0] == b'%' && w[1].is_ascii_hexdigit() && w[2].is_ascii_hexdigit())
 }
 
-/// `name` decoded as Java's `decodeForAdvice` decodes it, with `+` kept, or `name` itself where
-/// a `%` has no two ASCII hex digits after it. `None` where the escaped bytes are not UTF-8.
+/// `name` decoded, with `+` kept, or `name` itself where a `%` has no two hex digits after it.
+/// `None` where the escaped bytes are not UTF-8.
 fn decode_for_advice(name: &str) -> Option<String> {
-    let bytes = name.as_bytes();
-    // Java's URLDecoder refuses the whole name for a malformed escape anywhere in it
-    let malformed = bytes.iter().enumerate().any(|(i, &b)| {
-        b == b'%'
-            && !(bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit)
-                && bytes.get(i + 2).is_some_and(u8::is_ascii_hexdigit))
-    });
-    if malformed {
-        return Some(name.to_owned());
+    match crate::percent::decode(name.as_bytes()) {
+        Some(decoded) => String::from_utf8(decoded).ok(),
+        None => Some(name.to_owned()),
     }
-    let mut out = String::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] != b'%' {
-            let next = name[i..].find('%').map_or(name.len(), |n| i + n);
-            out.push_str(&name[i..next]);
-            i = next;
-            continue;
-        }
-        let mut run = Vec::new();
-        while i < bytes.len() && bytes[i] == b'%' {
-            let hex = name.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok());
-            match hex {
-                Some(byte) if bytes[i + 1].is_ascii_hexdigit() && bytes[i + 2].is_ascii_hexdigit() => run.push(byte),
-                _ => return Some(name.to_owned()),
-            }
-            i += 3;
-        }
-        out.push_str(&String::from_utf8(run).ok()?);
-    }
-    Some(out)
 }
 
 /// Reads `server.yaml` at `file`, or the built-in defaults when `text` is `None` (no file), and
@@ -759,7 +732,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn advice_decodes_as_url_decoder() {
+    fn advice_decodes_the_whole_name_or_nothing() {
         assert_eq!(decode_for_advice("a%20b").as_deref(), Some("a b"));
         assert_eq!(decode_for_advice("a+b%2Bc").as_deref(), Some("a+b+c"));
         assert_eq!(decode_for_advice("%C3%A6").as_deref(), Some("æ"));
