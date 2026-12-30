@@ -160,18 +160,34 @@ pub fn redacted(url: &str) -> std::borrow::Cow<'_, str> {
     format!("{before}{user_info}{}{query}", &rest[..end]).into()
 }
 
-/// `text` with the value of each parameter after its first `?` as `******`: a query can carry a
-/// key, and the names say enough of what it is. For a template, see `template::masked`.
+/// `text` with the value of each parameter after its first `?`, and its fragment, as `******`: a
+/// query can carry a key, and the names say enough of what it is. One with no value may be the key,
+/// such as one in Base64 that ends in `=`. For a template, see `template::masked`.
 pub fn with_masked_query(text: &str) -> std::borrow::Cow<'_, str> {
-    let Some((before, query)) = text.split_once('?') else {
+    const MASK: &str = "******";
+    let (before, fragment) = split(text, '#');
+    let (path, query) = split(before, '?');
+    if query.is_none() && fragment.is_none() {
         return text.into();
-    };
-    let parameters = query.split('&').map(|parameter| match parameter.split_once('=') {
-        Some((name, _)) => format!("{name}=******"),
-        None if parameter.is_empty() => String::new(),
-        None => "******".to_owned(),
-    });
-    format!("{before}?{}", parameters.collect::<Vec<_>>().join("&")).into()
+    }
+    let mut shown = path.to_owned();
+    for (i, parameter) in query.iter().flat_map(|q| q.split('&')).enumerate() {
+        shown.push(if i == 0 { '?' } else { '&' });
+        match parameter.split_once('=') {
+            Some((name, value)) if !value.trim_matches('=').is_empty() => {
+                shown.push_str(name);
+                shown.push('=');
+                shown.push_str(MASK);
+            }
+            _ if parameter.is_empty() => {}
+            _ => shown.push_str(MASK),
+        }
+    }
+    if fragment.is_some() {
+        shown.push('#');
+        shown.push_str(MASK);
+    }
+    shown.into()
 }
 
 /// Where the authority starts: after a leading `//` (a scheme-relative URL), or after the
@@ -278,12 +294,15 @@ mod tests {
     fn a_masked_query_keeps_its_names() {
         assert_eq!(
             with_masked_query("/h?key=pw&b=c=d&&pw&e="),
-            "/h?key=******&b=******&&******&e=******"
+            "/h?key=******&b=******&&******&******"
         );
         assert_eq!(
             with_masked_query("https://h/x?key=$12345&b={pw}"),
             "https://h/x?key=******&b=******"
         );
+        assert_eq!(with_masked_query("https://h/x?pw#x=y"), "https://h/x?******#******");
+        assert_eq!(with_masked_query("https://h/x#pw?a=b"), "https://h/x#******");
+        assert_eq!(with_masked_query("https://h/x?cHc=="), "https://h/x?******");
         assert_eq!(with_masked_query("https://h/x"), "https://h/x");
     }
 
