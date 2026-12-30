@@ -850,7 +850,7 @@ filters:
         preferred_username: X-User-Name
 ```
 
-**What a token needs.** An asymmetric signature (RS, PS or ES, 256 to 512 bits), a numeric `exp`, a `sub` that is text or a whole number, and the type `JWT`, `at+jwt` or none.
+**What a token needs.** An asymmetric signature (RS, PS or ES, 256 to 512 bits), a numeric `exp`, a `sub` that is text or a whole number of up to 64 bits, and the type `JWT`, `at+jwt` or none.
 
 **Why `audience` is required.** An identity provider signs the tokens of all its clients with the same keys. Without an audience, a token issued to any client of the realm would pass. Keycloak only adds the client to `aud` if you set up an audience mapper on the client scope.
 

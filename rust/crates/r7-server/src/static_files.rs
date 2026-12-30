@@ -538,15 +538,16 @@ pub fn parse_range(header: &str, size: u64) -> Option<Option<(u64, u64)>> {
         return Some((length > 0).then(|| (size - length, length)));
     }
     let start = crate::pipeline::whole_number(first)?;
-    if start >= size {
-        return Some(None);
-    }
     let end = if last.is_empty() {
-        size - 1
+        u64::MAX
     } else {
-        crate::pipeline::whole_number(last)?.min(size - 1)
+        crate::pipeline::whole_number(last)?
     };
-    (end >= start).then(|| Some((start, end - start + 1)))
+    // Not a range at all, whatever the file's size
+    if end < start {
+        return None;
+    }
+    Some((start < size).then(|| (start, end.min(size - 1) - start + 1)))
 }
 
 pub fn content_type(file: &Path) -> &'static str {
@@ -899,6 +900,9 @@ mod tests {
         assert_eq!(parse_range("bytes=90-", 100), Some(Some((90, 10))));
         assert_eq!(parse_range("bytes=+5-6", 100), None);
         assert_eq!(parse_range("bytes=100-", 100), Some(None));
+        assert_eq!(parse_range("bytes=100-+101", 100), None);
+        assert_eq!(parse_range("bytes=101-100", 100), None);
+        assert_eq!(parse_range("bytes=0-", 0), Some(None));
         assert_eq!(parse_range("bytes=-0", 100), Some(None));
         assert_eq!(parse_range("bytes=5-3", 100), None);
         assert_eq!(parse_range("bytes=0-1,3-4", 100), None);

@@ -151,15 +151,16 @@ fn cost_of(hash: &str) -> u32 {
     hash.get(start..start + 2).and_then(|c| c.parse().ok()).unwrap_or(0)
 }
 
-/// The bytes of a Basic credential, padded or not.
+/// The bytes of a Basic credential, padded in full or not at all.
 pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
     use base64::Engine;
-    use base64::alphabet::STANDARD;
-    use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
-    const LENIENT: GeneralPurposeConfig =
-        GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent);
-    const ENGINE: GeneralPurpose = GeneralPurpose::new(&STANDARD, LENIENT);
-    ENGINE.decode(text).ok()
+    use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
+    let engine = if text.ends_with('=') {
+        &STANDARD
+    } else {
+        &STANDARD_NO_PAD
+    };
+    engine.decode(text).ok()
 }
 
 #[cfg(test)]
@@ -173,6 +174,7 @@ mod tests {
         assert_eq!(decode_base64("YQ").unwrap(), b"a");
         assert_eq!(decode_base64("YWI=").unwrap(), b"ab");
         assert!(decode_base64("Y").is_none());
+        assert!(decode_base64("YQ=").is_none());
         assert!(decode_base64("YQ==YQ==").is_none());
         assert!(decode_base64("dXNl cjpw").is_none());
         assert!(decode_base64("dXNlcjpw-_").is_none());
