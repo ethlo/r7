@@ -190,7 +190,7 @@ Every other header and query value is stored as a
 | `safe_query_parameters` | Query parameters to record in plain text |
 | `safe_query_parameters_case_sensitive` | `true` if `id` and `ID` are different in your API. Default `false` |
 | `additional_safe_request_headers`, `additional_safe_response_headers` | Headers to add to the built-in list |
-| `safe_request_headers`, `safe_response_headers` | Your own list in place of the built-in one |
+| `safe_request_headers`, `safe_response_headers` | Your own list in place of the built-in one. An empty list keeps the built-in one |
 
 ```yaml title="server.yaml"
 storage:

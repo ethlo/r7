@@ -45,7 +45,7 @@ Look at record 1 for the request's body and record 4 for the response's:
 | The record has | Then |
 | --- | --- |
 | No `WARC-Truncated` | It has the whole body. Without a `WARC-Payload-Digest`, there was none |
-| `WARC-Type: revisit` | The same body is in an earlier record. `WARC-Refers-To` says which |
+| `WARC-Type: revisit` | The same body is in an earlier record. `WARC-Refers-To` says which. Ignore `WARC-Truncated` here |
 | `WARC-Truncated: length` | Only the first [`truncate_body_at`](journaling.md#capping-bodies) bytes were recorded |
 | `WARC-Truncated: unspecified` | The archive doesn't have it: it was not recorded, or `warc.bodies` is `false` |
 | `WARC-R7-Checksum-Mismatch: true` | The body was damaged on disk, and is left out |
@@ -53,7 +53,8 @@ Look at record 1 for the request's body and record 4 for the response's:
 A body cut by `truncate_body_at` is left out too when `warc.bodies` is `false`.
 
 `WARC-Payload-Digest` is the SHA-256 of the recorded body in base32, also on a record that doesn't hold it.
-r7 doesn't change bodies on the way through, so records 1 and 2 have the same one, and so have 3 and 4.
+r7 doesn't change bodies on the way through, so records 1 and 2 have the same one, and so have 3 and 4. The
+exception is a response that r7 refused to pass on: record 4 then has r7's own error, and record 3 has no digest.
 
 ## Fields
 

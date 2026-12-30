@@ -39,8 +39,8 @@ was the bottleneck.
 
 ### What the record costs in throughput
 
-Recording every exchange at `METADATA` takes 14% off the highest throughput for the browser page, and 5% for
-the API GET.
+Recording every exchange at `METADATA` takes 14% off the highest throughput for the browser page. For the
+API GET it is 5%, but those runs vary by almost 10%, so read it as too small to measure here.
 
 ### Startup and memory
 

@@ -586,8 +586,8 @@ journal:
       response: { level: HEADERS }
 ```
 
-- **The first rule that matches wins**, separately for the request and the response. A route's rules come
-  before its group's, and `on_response` has the last word.
+- **The first rule that sets a value wins**, separately for `level` and `truncate_body_at`, and for the
+  request and the response. A route's rules come before its group's, and `on_response` has the last word.
 - **`on_response` can't ask for the request body.** It has already passed.
 - **The record says which rule applied**, in the `gateway.journal.rule` attribute.
 

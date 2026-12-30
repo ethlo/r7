@@ -259,7 +259,8 @@ the tailer is done with it. If the tailer stops, the journals wait for it. If yo
 the journal and the copy.
 
 That means the disk can fill up, and then **r7 answers `500` or `503` on the routes it
-records, rather than let traffic through without a record**. So:
+records, rather than let traffic through without a record**. Requests that finished just before the disk
+filled up can still be missing from the journal. So:
 
 - Size the disk for the longest time the tailer may be down.
 - Alert on `r7_gateway_health`. It goes above `0` before the disk is full.
