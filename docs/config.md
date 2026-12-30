@@ -493,6 +493,8 @@ Filters change the request or the response, limit traffic, or refuse a request, 
 
 ### Mutation: Headers, Cookies, and Parameters
 
+The filters that set a header can't set `Content-Length` or `Transfer-Encoding`. r7 writes those for the body it sends. A name no header can have, such as `X-A:`, is refused.
+
 #### AddRequestHeader
 
 Appends an HTTP header before forwarding the request to the upstream target.
@@ -554,7 +556,7 @@ Injects or replaces a cookie directly in the `Cookie` header of the incoming req
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | String | Yes | The exact name of the cookie. |
-| `value` | String | Yes | The value of the cookie. |
+| `value` | String | Yes | The value of the cookie. It can't hold a `;`, which starts another cookie. |
 
 #### SetResponseCookie
 
@@ -720,7 +722,7 @@ Validates an HTTP header is present. Short-circuits the request if the header is
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | String | Yes | The exact name of the required header. |
-| `reject_status_code` | Integer | No | The HTTP status code to return if validation fails. Defaults to `400`. |
+| `reject_status_code` | Integer | No | The HTTP status code to return if validation fails, from `200` to `599`. Defaults to `400`. |
 
 #### RequireMatchRequestHeader
 
@@ -730,7 +732,7 @@ Validates an HTTP header is present and its value matches a specified regular ex
 | --- | --- | --- | --- |
 | `name` | String | Yes | The exact name of the required header. |
 | `regexp` | String | Yes | The regex pattern the header value must match. |
-| `reject_status_code` | Integer | No | The HTTP status code to return if validation fails. Defaults to `400`. |
+| `reject_status_code` | Integer | No | The HTTP status code to return if validation fails, from `200` to `599`. Defaults to `400`. |
 
 #### RequireQueryParameter
 
@@ -739,7 +741,7 @@ Validates a specific query parameter is present in the request URL.
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | String | Yes | The exact name of the required query parameter. |
-| `reject_status_code` | Integer | No | The HTTP status code to return if validation fails. Defaults to `400`. |
+| `reject_status_code` | Integer | No | The HTTP status code to return if validation fails, from `200` to `599`. Defaults to `400`. |
 
 #### RequireMatchQueryParameter
 
@@ -749,7 +751,7 @@ Validates a query parameter is present and its value matches a specified regular
 | --- | --- | --- | --- |
 | `name` | String | Yes | The exact name of the required query parameter. |
 | `regexp` | String | Yes | The regex pattern the parameter value must match. |
-| `reject_status_code` | Integer | No | The HTTP status code to return if validation fails. Defaults to `400`. |
+| `reject_status_code` | Integer | No | The HTTP status code to return if validation fails, from `200` to `599`. Defaults to `400`. |
 
 #### RequireCookie
 
@@ -758,7 +760,7 @@ Validates a specific cookie is present in the request.
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `name` | String | Yes | The exact name of the required cookie. |
-| `reject_status_code` | Integer | No | The HTTP status code to return if validation fails. Defaults to `400`. |
+| `reject_status_code` | Integer | No | The HTTP status code to return if validation fails, from `200` to `599`. Defaults to `400`. |
 
 #### RequireMatchCookie
 
@@ -768,7 +770,7 @@ Validates a cookie is present and its value matches a specified regular expressi
 | --- | --- | --- | --- |
 | `name` | String | Yes | The exact name of the required cookie. |
 | `regexp` | String | Yes | The regex pattern the cookie value must match. |
-| `reject_status_code` | Integer | No | The HTTP status code to return if validation fails. Defaults to `400`. |
+| `reject_status_code` | Integer | No | The HTTP status code to return if validation fails, from `200` to `599`. Defaults to `400`. |
 
 #### BasicAuth
 
@@ -1004,12 +1006,13 @@ If the one request that is let through proves nothing, the circuit opens again. 
 
 #### ReturnResponse
 
-Answers with a fixed response, without calling an upstream. The content type is `text/plain; charset=utf-8` unless a `SetResponseHeader` sets it. Response filters still run on the answer, also those declared after `ReturnResponse`.
+Answers with a fixed response, without calling an upstream. Response filters still run on the answer, also those declared after `ReturnResponse`.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `status` | Integer | Yes | The HTTP status code to return (e.g., `200`, `418`). |
+| `status` | Integer | Yes | The HTTP status code to return, from `200` to `599`. |
 | `body` | String | Yes | The plain text or JSON payload to return in the response body. |
+| `content_type` | String | No | The `Content-Type` of the answer. Defaults to `text/plain; charset=utf-8`. |
 
 #### StaticContent
 
@@ -1055,7 +1058,7 @@ Sets the status code the client gets, whatever the upstream answered.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `status` | Integer | Yes | The valid HTTP status code (100-599) to enforce on the response. |
+| `status` | Integer | Yes | The status code of the answer, from `200` to `599`. |
 
 ---
 

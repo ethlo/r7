@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use crate::extensions::{self, Instance};
+use crate::names;
 use crate::regex;
 use crate::routes::ConditionDefinition;
 
@@ -612,7 +613,9 @@ fn bind_checked<C: DeserializeOwned + Validate>(name: &str, value: &Node, v: &mu
         }
     };
     let mut problems = Vec::new();
-    config.validate(&mut Validation::at(&mut problems, prefix));
+    let mut own = Validation::at(&mut problems, prefix);
+    config.validate(&mut own);
+    names::check(name, config.target(), &mut own);
     if problems.is_empty() {
         Some(config)
     } else {
@@ -625,6 +628,11 @@ fn bind_checked<C: DeserializeOwned + Validate>(name: &str, value: &Node, v: &mu
 
 trait Validate {
     fn validate(&self, v: &mut Validation);
+
+    /// The name of the header, cookie or query parameter it is about.
+    fn target(&self) -> Option<&str> {
+        None
+    }
 }
 
 #[derive(Deserialize)]
@@ -682,6 +690,10 @@ struct NameRequired {
 }
 
 impl Validate for NameRequired {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.required("name", self.name.as_ref());
     }
@@ -694,6 +706,10 @@ struct NameNotBlank {
 }
 
 impl Validate for NameNotBlank {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.not_blank("name", self.name.as_deref());
     }
@@ -707,6 +723,10 @@ struct NameValueRequired {
 }
 
 impl Validate for NameValueRequired {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.required("name", self.name.as_ref())
             .required("value", self.value.as_ref());
@@ -721,6 +741,10 @@ struct NameValueNotBlank {
 }
 
 impl Validate for NameValueNotBlank {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn validate(&self, v: &mut Validation) {
         v.not_blank("name", self.name.as_deref())
             .not_blank("value", self.value.as_deref());
@@ -735,6 +759,10 @@ struct NameRegexp {
 }
 
 impl Validate for NameRegexp {
+    fn target(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     fn validate(&self, v: &mut Validation) {
         // A pattern that matches a header, cookie or query value can be a secret
         v.sensitive(&["regexp"]);

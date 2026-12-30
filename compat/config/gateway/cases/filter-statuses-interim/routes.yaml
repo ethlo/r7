@@ -1,0 +1,13 @@
+routes:
+  - id: api
+    match:
+      - PathPrefix: {prefix: /api}
+    filters:
+      - SetStatus: {status: 103}
+      - ReturnResponse: {status: 101, body: ''}
+      - RequireCookie: {name: a, reject_status_code: 100}
+      - RequireMatchCookie: {name: a, regexp: a, reject_status_code: 199}
+      - RequireMatchQueryParameter: {name: a, regexp: a, reject_status_code: 150}
+    upstream:
+      targets:
+        - url: http://127.0.0.1:9
