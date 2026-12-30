@@ -1,5 +1,4 @@
-//! Query parameters and cookies as the Java gateway reads and rewrites them
-//! (`BlockingGatewayRequest.Query`, `HeaderCookies` and `RepeatedValues`).
+//! Query parameters and cookies as filters read and rewrite them.
 
 use r7_config::percent;
 
@@ -101,12 +100,7 @@ impl Query {
     }
 }
 
-/// Java's `String.trim()`.
-pub fn java_trim(s: &str) -> &str {
-    s.trim_matches(|c: char| c <= ' ')
-}
-
-/// The cookies of the `Cookie` lines (`HeaderCookies.parse`).
+/// The cookies of the `Cookie` lines.
 pub fn cookies(headers: &Headers) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for line in headers.all("Cookie") {
@@ -114,7 +108,10 @@ pub fn cookies(headers: &Headers) -> Vec<(String, String)> {
             if let Some(eq) = pair.find('=')
                 && eq > 0
             {
-                out.push((java_trim(&pair[..eq]).to_owned(), java_trim(&pair[eq + 1..]).to_owned()));
+                out.push((
+                    pair[..eq].trim_ascii().to_owned(),
+                    pair[eq + 1..].trim_ascii().to_owned(),
+                ));
             }
         }
     }
@@ -137,7 +134,6 @@ fn write_cookies(headers: &mut Headers, all: &[(String, String)]) {
     }
 }
 
-/// `HeaderCookies.set`.
 pub fn set_cookie(headers: &mut Headers, name: &str, value: &str) {
     let mut all = cookies(headers);
     all.retain(|(n, _)| n != name);
@@ -145,7 +141,6 @@ pub fn set_cookie(headers: &mut Headers, name: &str, value: &str) {
     write_cookies(headers, &all);
 }
 
-/// `HeaderCookies.remove`.
 pub fn remove_cookie(headers: &mut Headers, name: &str) {
     let mut all = cookies(headers);
     let before = all.len();
@@ -159,8 +154,8 @@ fn is_space(c: u8) -> bool {
     c == b' ' || c == b'\t'
 }
 
-/// Every cookie named `name`, on every `Cookie` line, read as `RepeatedValues.cookieCheck` reads
-/// them (surrounding quotes dropped); `test` must hold for each, and there must be one.
+/// Every cookie named `name`, on every `Cookie` line, surrounding quotes dropped; `test` must hold for
+/// each, and there must be one.
 pub fn all_cookies(headers: &Headers, name: &str, mut test: impl FnMut(&str) -> bool) -> bool {
     let mut any = false;
     for line in headers.all("Cookie") {
@@ -225,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn cookies_read_as_java_reads_them() {
+    fn cookies_are_read_from_every_line() {
         let mut h = Headers::new();
         h.add("Cookie", "a=1; b = \"2\" ;c");
         h.add("Cookie", "a=1");

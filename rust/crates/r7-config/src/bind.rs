@@ -1,12 +1,11 @@
-//! Binding a YAML tree to r7's settings, as the Java loader's Jackson mapper binds it: the same
-//! values accepted, the same refused, and the same message at the same path for each refusal.
+//! Binding a YAML tree to r7's settings: which values each kind of setting accepts, and the message
+//! and path of each refusal.
 //!
 //! `compat/vectors/yaml-binding.json` is the contract: every kind of setting r7 has, bound from
 //! the same set of YAML values.
 //!
-//! Settings are plain `serde` types. A setting Java leaves `null` when it is not written is an
-//! `Option`; a primitive one takes `#[serde(default)]`. A record refuses keys it does not have
-//! (as `FAIL_ON_UNKNOWN_PROPERTIES` does), whatever its `serde` attributes say.
+//! Settings are plain `serde` types. A setting that may be left out is an `Option`, or takes
+//! `#[serde(default)]`. A mapping refuses keys it does not have, whatever its `serde` attributes say.
 
 use std::fmt;
 use std::time::Duration;
@@ -16,7 +15,7 @@ use serde::de::{self, DeserializeOwned, DeserializeSeed, IntoDeserializer, Visit
 use crate::human_units;
 use crate::problem::{ConfigError, ConfigProblem};
 use crate::source::{Step, path_of};
-use crate::validation::{is_blank, java_strip};
+use crate::validation::is_blank;
 use crate::yaml::Node;
 
 /// Binds `node`, the root of a file's tree, to `T`; a refusal names the path where it happened
@@ -31,8 +30,7 @@ pub fn bind<T: DeserializeOwned>(node: &Node) -> Result<T, ConfigError> {
 }
 
 /// Binds `node`, a value read on its own (a filter's or a predicate's settings), to `T`; a
-/// refusal names the path within it after `prefix`, as Java's `ConfigMessages.problemOf` joins
-/// them.
+/// refusal names the path within it after `prefix`.
 pub fn bind_value<T: DeserializeOwned>(node: &Node, prefix: Option<&str>) -> Result<T, ConfigProblem> {
     T::deserialize(NodeDeserializer {
         node,
@@ -279,7 +277,7 @@ impl<'a> NodeDeserializer<'a> {
         self.fail(format!("expected {expected}, got {}", describe(self.node)))
     }
 
-    /// The scalar as Jackson's `getString` gives it, or `None` for null, a list or a mapping.
+    /// The scalar as text, or `None` for null, a list or a mapping.
     fn text(&self) -> Option<String> {
         match self.node {
             Node::Bool(b) => Some(b.to_string()),
@@ -295,7 +293,7 @@ impl<'a> NodeDeserializer<'a> {
     fn whole(&self, min: i128, max: i128) -> Result<i128, BindError> {
         let written = match self.node {
             Node::Int(_) | Node::Long(_) | Node::BigInt(_) => self.text().unwrap_or_default(),
-            Node::Str(s) if is_whole(java_strip(s)) => java_strip(s).to_owned(),
+            Node::Str(s) if is_whole(s.trim()) => s.trim().to_owned(),
             _ => return Err(self.mismatch("a whole number")),
         };
         let negative = written.starts_with('-');
@@ -322,14 +320,15 @@ impl<'a> NodeDeserializer<'a> {
             .map_err(|e| self.fail(first_message(e)))
     }
 
-    /// As Java's `HttpStatusDeserializer`, which reads the scalar's text with `Integer.parseInt`.
     fn http_status(&self) -> Result<u128, BindError> {
         let text = self.text().ok_or_else(|| self.mismatch("an HTTP status code"))?;
         if is_blank(&text) {
             return Err(self.fail("an HTTP status code cannot be empty"));
         }
-        let code: i32 = java_parse_int(java_trim(&text))
-            .ok_or_else(|| self.fail(format!("expected an HTTP status code, got '{text}'")))?;
+        let code: i32 = text
+            .trim()
+            .parse()
+            .map_err(|_| self.fail(format!("expected an HTTP status code, got '{text}'")))?;
         if !(100..=599).contains(&code) {
             return Err(self.fail(format!("an HTTP status code is from 100 to 599, but this is {code}")));
         }
@@ -337,7 +336,7 @@ impl<'a> NodeDeserializer<'a> {
     }
 }
 
-/// What a node is, in the words of Java's `ConfigMessages.describe`.
+/// What a node is, in the words of a message.
 fn describe(node: &Node) -> String {
     match node {
         Node::Null => "null".to_owned(),
@@ -381,22 +380,7 @@ fn is_decimal(text: &str) -> bool {
     mantissa_ok && exponent_ok
 }
 
-/// Java's `String.trim`: every character up to U+0020 removed from both ends.
-fn java_trim(text: &str) -> &str {
-    text.trim_matches(|c| c <= ' ')
-}
-
-/// Java's `Integer.parseInt`: an optional sign and decimal digits, within an `int`.
-fn java_parse_int(text: &str) -> Option<i32> {
-    let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    text.parse().ok()
-}
-
-/// The message for a key that is not an option where it was written, as Java's
-/// `ConfigMessages.unknownOption` words it.
+/// The message for a key that is not an option where it was written.
 pub fn unknown_option(name: &str, known: &[&str]) -> String {
     let mut options: Vec<&str> = known.to_vec();
     options.sort_unstable();
@@ -425,21 +409,19 @@ pub fn closest<'c>(name: &str, candidates: &[&'c str]) -> Option<&'c str> {
     best.filter(|_| best_distance <= 2)
 }
 
-/// Levenshtein distance over UTF-16 code units, as Java's `String.charAt` counts them.
+/// Levenshtein distance.
 fn distance(a: &str, b: &str) -> usize {
-    let a: Vec<u16> = a.encode_utf16().collect();
-    let b: Vec<u16> = b.encode_utf16().collect();
-    let mut previous: Vec<usize> = (0..=b.len()).collect();
-    let mut current = vec![0; b.len() + 1];
-    for i in 1..=a.len() {
-        current[0] = i;
-        for j in 1..=b.len() {
-            let cost = usize::from(a[i - 1] != b[j - 1]);
-            current[j] = (current[j - 1] + 1).min(previous[j] + 1).min(previous[j - 1] + cost);
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, from) in a.chars().enumerate() {
+        let mut diagonal = std::mem::replace(&mut row[0], i + 1);
+        for (j, to) in b.iter().enumerate() {
+            let changed = diagonal + usize::from(from != *to);
+            diagonal = row[j + 1];
+            row[j + 1] = changed.min(diagonal + 1).min(row[j] + 1);
         }
-        std::mem::swap(&mut previous, &mut current);
     }
-    previous[b.len()]
+    row[b.len()]
 }
 
 macro_rules! whole_number {
@@ -470,8 +452,8 @@ impl<'de, 'a> de::Deserializer<'de> for NodeDeserializer<'a> {
     fn deserialize_bool<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, BindError> {
         let value = match self.node {
             Node::Bool(b) => *b,
-            Node::Str(s) if java_strip(s).eq_ignore_ascii_case("true") => true,
-            Node::Str(s) if java_strip(s).eq_ignore_ascii_case("false") => false,
+            Node::Str(s) if s.trim().eq_ignore_ascii_case("true") => true,
+            Node::Str(s) if s.trim().eq_ignore_ascii_case("false") => false,
             _ => return Err(self.mismatch("true or false")),
         };
         visitor.visit_bool(value).map_err(|e| self.place(e))
@@ -493,7 +475,7 @@ impl<'de, 'a> de::Deserializer<'de> for NodeDeserializer<'a> {
     fn deserialize_f64<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, BindError> {
         let written = match self.node {
             Node::Int(_) | Node::Long(_) | Node::BigInt(_) => self.text().unwrap_or_default(),
-            Node::Str(s) => java_strip(s).to_owned(),
+            Node::Str(s) => s.trim().to_owned(),
             _ => return Err(self.mismatch("a number")),
         };
         if !is_decimal(&written) {
@@ -566,8 +548,7 @@ impl<'de, 'a> de::Deserializer<'de> for NodeDeserializer<'a> {
         visitor.visit_u128(value).map_err(|e| self.place(e))
     }
 
-    /// A list, or a lone value as a list of one (Jackson's `ACCEPT_SINGLE_VALUE_AS_ARRAY`), read
-    /// at the lone value's own path.
+    /// A list, or a lone value as a list of one, read at the lone value's own path.
     fn deserialize_seq<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, BindError> {
         let items: Vec<NodeDeserializer<'a>> = match self.node {
             Node::Seq(items) => items
@@ -640,7 +621,7 @@ impl<'de, 'a> de::Deserializer<'de> for NodeDeserializer<'a> {
         visitor: V,
     ) -> Result<V::Value, BindError> {
         if name == ROUTE_ENTRY {
-            // As Java's RouteEntryDeserializer: a group when it names `group`, else a route
+            // A group when it names `group`, else a route
             let names_group = matches!(self.node, Node::Map(entries) if entries.iter().any(|(k, _)| k == "group"));
             return visitor.visit_enum(EntryAccess {
                 variant: if names_group { "group" } else { "route" },
@@ -648,9 +629,8 @@ impl<'de, 'a> de::Deserializer<'de> for NodeDeserializer<'a> {
             });
         }
         match self.node {
-            // Jackson tries the name again with `String.trim()`
-            Node::Str(s) if variants.contains(&java_trim(s)) => visitor
-                .visit_enum(java_trim(s).into_deserializer())
+            Node::Str(s) if variants.contains(&s.trim()) => visitor
+                .visit_enum(s.trim().into_deserializer())
                 .map_err(|e: BindError| self.place(e)),
             _ => Err(self.mismatch(&format!("one of {}", variants.join(", ")))),
         }
@@ -812,7 +792,7 @@ mod tests {
     }
 
     #[test]
-    fn an_enum_name_is_trimmed_as_jackson_trims_it() {
+    fn an_enum_name_is_trimmed() {
         #[derive(serde::Deserialize, Debug, PartialEq)]
         #[allow(clippy::upper_case_acronyms)]
         enum Level {
@@ -829,28 +809,7 @@ mod tests {
     }
 
     #[test]
-    fn a_blank_status_code_is_blank_as_java_counts_blank() {
-        #[derive(serde::Deserialize, Debug)]
-        #[allow(dead_code)]
-        struct Settings {
-            status: HttpStatus,
-        }
-        let message = |text: &str| {
-            let tree = crate::yaml::parse(text).unwrap().root.unwrap();
-            bind_value::<Settings>(&tree, None).unwrap_err().message
-        };
-        assert_eq!(message("status: \"\\u2003\"\n"), "an HTTP status code cannot be empty");
-        assert_eq!(message("status: \"\\x1C\"\n"), "an HTTP status code cannot be empty");
-        assert!(
-            message("status: \"\\x01\"\n").starts_with("expected an HTTP status code, got '"),
-            "{}",
-            message("status: \"\\x01\"\n")
-        );
-        assert!(message("status: \"\\u00A0\"\n").starts_with("expected an HTTP status code, got '"));
-    }
-
-    #[test]
-    fn decimals_as_java_reads_them() {
+    fn decimals_have_digits_and_no_words() {
         for yes in ["1", "-1", "+1.5", "1.", ".5", "1e3", "1.5E-3", "0.0"] {
             assert!(is_decimal(yes), "{yes}");
         }
@@ -865,6 +824,9 @@ mod tests {
     fn closest_option_within_two_edits() {
         assert_eq!(closest("nmae", &["count", "name"]), Some("name"));
         assert_eq!(closest("zzzz", &["count", "name"]), None);
+        for (a, b, edits) in [("", "ab", 2), ("ab", "", 2), ("kitten", "sitting", 3), ("æb", "b", 1)] {
+            assert_eq!(distance(a, b), edits, "{a} {b}");
+        }
         assert_eq!(
             unknown_option("a", &["name", "count"]),
             "unknown option 'a'; the options here are count, name"

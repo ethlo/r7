@@ -1,6 +1,6 @@
 //! The management port: the dashboard, the status JSON it reads, `/metrics`, `/health` and
 //! `/ready`. It only reads, and answers from a report rendered every two seconds, so asking
-//! costs nothing however often (Java's `ManagementEndpoint`).
+//! costs nothing however often.
 
 use std::collections::HashSet;
 use std::net::Ipv4Addr;
@@ -20,7 +20,6 @@ use crate::body::{RtBody, empty, full};
 use crate::reload::Gateway;
 use crate::report::{Fixed, Health, Report};
 use crate::server::{self, Limits};
-use crate::upstream::latin1;
 
 const RENDER_INTERVAL: Duration = Duration::from_secs(2);
 
@@ -165,7 +164,7 @@ impl Management {
 
     /// The answer to one request; nothing is computed for it.
     pub fn answer<B>(&self, request: &Request<B>) -> Response<RtBody> {
-        let text = |name: HeaderName| request.headers().get(name).map(|v| latin1(v.as_bytes()));
+        let text = |name: HeaderName| request.headers().get(name).map(|v| r7_config::text::read(v.as_bytes()));
         // A name the operator did not configure is what DNS rebinding looks like from here
         if !text(header::HOST).is_none_or(|host| self.hosts.allows(&host)) {
             return self.response(StatusCode::MISDIRECTED_REQUEST, None);

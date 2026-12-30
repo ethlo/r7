@@ -357,8 +357,8 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// The entries of a Codec 2 batch (§4.4). `ceiling` bounds the declared plain length, as the
-/// file's size does in Java's reader, so a damaged header cannot ask for gigabytes.
+/// The entries of a Codec 2 batch (§4.4). `ceiling` bounds the declared plain length, so a damaged
+/// header cannot ask for gigabytes.
 fn inflate_batch(content: &[u8], ceiling: u64) -> Result<Vec<Entry>, String> {
     if content.len() < BATCH_HEADER_SIZE + 1 {
         return Err(format!("batch too short to hold its header ({} bytes)", content.len()));
@@ -481,8 +481,8 @@ pub fn scan<S: Source + ?Sized>(fragments: &Fragments<'_, S>, tail: Tail, mut vi
         ..Scan::default()
     };
     let mut position = format::PREAMBLE_SIZE;
-    // Signed, as Java reads them, and wide enough not to wrap: no segment holds 2^31 entries, so a
-    // Sequence past that is a step backwards and never the last one before the count starts over
+    // Signed, and wide enough not to wrap: no segment holds 2^31 entries, so a Sequence past that is a
+    // step backwards and never the last one before the count starts over
     let signed = |sequence: u32| i64::from(sequence as i32);
     let mut expected = signed(format::FIRST_SEQUENCE);
     let mut damage: Option<(u64, String)> = None;

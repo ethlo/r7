@@ -1,7 +1,5 @@
-//! ClientCredentials against a token endpoint on loopback: the cases Java's
-//! `ClientCredentialsFactoryTest` (PR #269) covered, its review findings among them, and the ones
-//! async Rust adds (a caller that goes away mid-exchange). No token or key is kept in the
-//! repository: they are made here.
+//! ClientCredentials against a token endpoint on loopback, also with a caller that goes away
+//! mid-exchange. No token or key is kept in the repository: they are made here.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};

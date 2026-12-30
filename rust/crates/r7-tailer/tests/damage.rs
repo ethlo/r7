@@ -1,5 +1,4 @@
-//! What the tailer makes of damaged segments and of consumers that refuse, as Java's
-//! `JournalIntegrityTest` has it.
+//! What the tailer makes of damaged segments and of consumers that refuse.
 
 mod common;
 
@@ -9,7 +8,7 @@ use std::path::{Path, PathBuf};
 use common::*;
 use r7_journal::events::Checksum;
 use r7_journal::format;
-use r7_journal::progress::{self, FILE_NAME};
+use r7_journal::progress::{Checkpoints, FILE_NAME, Progress};
 use r7_tailer::reassembly::ReassemblyOptions;
 use r7_tailer::tailer::Stop;
 use serde_json::{Value, json};
@@ -209,8 +208,13 @@ fn a_segment_shortened_behind_its_checkpoint_is_not_taken_for_read() {
     let (segment, places) = sealed(&dir, 6);
     let cut = places[places.len() / 2];
     truncate(&segment, cut.start);
-    let checkpoint = format!("journal-0-1={}:{}\n", places[places.len() - 1].start, cut.sequence);
-    std::fs::write(dir.join(FILE_NAME), checkpoint).expect("written");
+    let mut checkpoints = Checkpoints::default();
+    let read = Progress::Reading {
+        offset: places[places.len() - 1].start,
+        next_sequence: cut.sequence.into(),
+    };
+    checkpoints.shards.entry(0).or_default().segments.insert(1, read);
+    std::fs::write(dir.join(FILE_NAME), checkpoints.to_json()).expect("written");
     let told = one_tick(&dir);
     let told = told.borrow();
     assert_eq!(missing(&told), 12);
@@ -236,8 +240,8 @@ fn a_sequence_that_goes_back_ends_the_segment_which_is_kept_and_not_read_again()
             [json!("abandoned after a sequence regression")]
         );
     }
-    let saved = progress::parse_properties(&std::fs::read(dir.join(FILE_NAME)).expect("read")).expect("valid");
-    assert_eq!(saved["journal-0-1"], "-2:13", "held back, not finished");
+    let saved = Checkpoints::read(&dir).expect("valid");
+    assert_eq!(saved.shards[&0].segments[&1], Progress::Undelivered {}, "held back");
 
     // It holds the shard's next segment up no longer than it takes to say so
     let journal = journal(&dir, 0);
@@ -258,8 +262,8 @@ fn a_segment_recovery_cut_short_of_readable_entries_is_never_finished() {
     let told = one_tick(&dir);
     assert_eq!(told.borrow().delivered(), ["req-0", "req-1", "req-2"]);
     assert!(told.borrow().integrity.is_empty(), "nothing the tailer reads is wrong");
-    let saved = std::fs::read_to_string(dir.join(FILE_NAME)).expect("read");
-    assert!(saved.contains("journal-0-1=-2\\:13"), "{saved}");
+    let saved = Checkpoints::read(&dir).expect("valid");
+    assert_eq!(saved.shards[&0].segments[&1], Progress::Undelivered {});
     assert!(one_tick(&dir).borrow().delivered().is_empty());
 }
 

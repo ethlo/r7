@@ -9,6 +9,6 @@
   "f-reset-content.upstream" : 2,
   "f-reset-content.upstream_statuses.200" : 2,
   "listener.bytes_received" : 144,
-  "listener.bytes_sent" : 88,
+  "listener.bytes_sent" : 84,
   "listener.request_count" : 2
 }

@@ -12,9 +12,9 @@
     "path" : "/limited",
     "protocol" : "HTTP/1.1",
     "headers" : {
-      "Host" : [ "api.example.com" ],
-      "Connection" : [ "close" ],
-      "Content-Length" : [ "1500" ]
+      "host" : [ "api.example.com" ],
+      "content-length" : [ "1500" ],
+      "connection" : [ "close" ]
     },
     "header_bytes" : 90,
     "body_bytes" : 0
@@ -25,14 +25,14 @@
     "status" : 413,
     "reason" : "Content Too Large",
     "headers" : {
-      "Content-Type" : [ "text/plain; charset=utf-8" ],
-      "X-Content-Type-Options" : [ "nosniff" ]
+      "content-type" : [ "text/plain; charset=utf-8" ],
+      "x-content-type-options" : [ "nosniff" ]
     },
     "header_bytes" : 90,
     "body_bytes" : 17,
     "body_truncated" : true,
-    "body" : "UA==",
-    "checksum" : "crc32c:03588982"
+    "body" : "Qw==",
+    "checksum" : "crc32c:0056bd19"
   },
   "attributes" : {
     "gateway.shortcircuit.name" : [ "RequestSizeLimit" ]

@@ -1,5 +1,5 @@
 //! `compat/config/tailer`: every case's file (or the defaults where it has none) refused with
-//! Java's message, or read to the settings Java shows.
+//! the expected message, or read to the expected settings.
 
 use std::path::{Path, PathBuf};
 
@@ -7,7 +7,7 @@ use r7_config::{ConfigError, tailer, yaml};
 use serde_json::{Value, json};
 
 #[test]
-fn tailer_yaml_as_java_reads_it() {
+fn tailer_yaml_is_read_or_refused_as_expected() {
     let effective = |file: &Path, text: Option<&str>| Ok(tailer::load(file, text, &|_| None)?.effective());
     assert!(checked("tailer", effective) >= 26);
 }

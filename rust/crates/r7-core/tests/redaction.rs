@@ -1,5 +1,5 @@
 //! `compat/vectors/fingerprints.json` and `redacted-queries.json`: values fingerprinted and
-//! queries redacted as the Java journal writes them.
+//! queries redacted as the journal writes them.
 
 use std::path::PathBuf;
 
@@ -14,7 +14,7 @@ fn vectors(name: &str) -> Value {
 }
 
 #[test]
-fn values_fingerprint_as_in_java() {
+fn values_fingerprint_as_expected() {
     let v = vectors("fingerprints.json");
     let fingerprint = Fingerprint::new(v["key"].as_str().unwrap());
     let cases = v["cases"].as_array().unwrap();
@@ -26,15 +26,6 @@ fn values_fingerprint_as_in_java() {
             case["fingerprint"].as_str().unwrap(),
             "{value:?}"
         );
-        // A header value carries the same characters as ISO-8859-1 bytes, where it can
-        if value.chars().all(|c| (c as u32) < 256) {
-            let bytes: Vec<u8> = value.chars().map(|c| c as u8).collect();
-            assert_eq!(
-                fingerprint.of_latin1(&bytes),
-                case["fingerprint"].as_str().unwrap(),
-                "{value:?}"
-            );
-        }
     }
 }
 
@@ -43,7 +34,7 @@ fn text(bytes: &[u8]) -> &str {
 }
 
 #[test]
-fn queries_redact_as_in_java() {
+fn queries_redact_as_expected() {
     let v = vectors("redacted-queries.json");
     let fingerprint = Fingerprint::new(v["key"].as_str().unwrap());
     let cases = v["cases"].as_array().unwrap();

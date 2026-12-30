@@ -1,6 +1,6 @@
-//! The replacement syntax of RewritePath and TemplateRedirect, as Java's `ReplacementTemplate`
-//! parses it: `$1` for a numbered group, `{name}` for a named one, `{query.NAME}` for a query
-//! parameter and `\x` for the literal character x: the parts, and the refusals loading reports.
+//! The replacement syntax of RewritePath and TemplateRedirect: `$1` for a numbered group, `{name}`
+//! for a named one, `{query.NAME}` for a query parameter and `\x` for the literal character x: the
+//! parts, and the refusals loading reports.
 
 use fancy_regex::Regex;
 
@@ -54,7 +54,7 @@ pub enum Part {
     Data(char),
 }
 
-/// `appendLiteral`: braces sent as written are escaped.
+/// Braces sent as written are escaped.
 fn append_literal(literal: &mut String, c: char, wire: bool) {
     match c {
         '{' if wire => literal.push_str("%7B"),
@@ -63,7 +63,6 @@ fn append_literal(literal: &mut String, c: char, wire: bool) {
     }
 }
 
-/// `componentAfter`.
 fn component_after(c: char, current: Component) -> Component {
     if c == '?' || c == '#' {
         Component::QueryOrFragment
@@ -72,9 +71,8 @@ fn component_after(c: char, current: Component) -> Component {
     }
 }
 
-/// Java's `ReplacementTemplate.parse`: the parts of `template`, or the message naming its
-/// mistake. `wire` is TemplateRedirect's form, sent as written; RewritePath's is decoded, and its
-/// first unescaped `?` starts the query.
+/// The parts of `template`, or the message naming its mistake. `wire` is TemplateRedirect's form,
+/// sent as written; RewritePath's is decoded, and its first unescaped `?` starts the query.
 pub fn parse(template: &str, groups: &Groups, wire: bool) -> Result<Vec<Part>, String> {
     let chars: Vec<char> = template.chars().collect();
     let group_count = groups.count();
@@ -166,8 +164,7 @@ fn flush(parts: &mut Vec<Part>, literal: &mut String, component: Component) {
     }
 }
 
-/// Java's `RewritePathFactory.parts`: the template's parts, its query, if it has one, checked so
-/// a request can never name a parameter.
+/// The template's parts, its query, if it has one, checked so a request can never name a parameter.
 pub fn rewrite_parts(pattern: &Regex, replacement: &str) -> Result<Vec<Part>, String> {
     let parts = parse(replacement, &Groups::of(pattern), false)?;
     let mut in_query = false;

@@ -517,8 +517,8 @@ impl Shard {
             },
             bytes_placed: AtomicU64::new(0),
         }));
-        // The writer starts the first segment now, as Java's does, so a journal that cannot
-        // create one fails at startup rather than on the first request
+        // The writer starts the first segment now, so a journal that cannot create one fails at startup
+        // rather than on the first request
         lock(&inner.writer).ensure_capacity(1).map_err(|e| match e {
             JournalError::Io(e) => e,
             other => io::Error::other(other.to_string()),
