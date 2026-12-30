@@ -1,0 +1,5 @@
+{
+  "exit" : 1,
+  "stdout" : "",
+  "stderr" : "<case>/routes.yaml:2:5: routes.api: has no upstream and no filter that answers, so every request would get 500: name upstream.targets, or add ReturnResponse, StaticContent or TemplateRedirect\n<case>/routes.yaml: 1 error\n"
+}

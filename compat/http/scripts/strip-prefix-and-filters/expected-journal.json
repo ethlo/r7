@@ -21,7 +21,7 @@
     "path" : "/base/a/b",
     "query" : "q=fp:_4iIT7cVkls",
     "protocol" : "HTTP/1.1",
-    "targets" : [ "http://127.0.0.1:<upstream-port>/base" ]
+    "targets" : [ "http://127.0.0.1:<upstream-port>/base/" ]
   },
   "upstream_response" : {
     "level" : "METADATA",

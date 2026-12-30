@@ -1676,7 +1676,10 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
                     answer.give(ex);
                 }
             }
-            RtFilter::StaticContent(content) => return Next::Done(serve_static(ex, route, content.clone()).await),
+            RtFilter::StaticContent(content) if !rewritten_path_is_ambiguous(ex) => {
+                return Next::Done(serve_static(ex, route, content.clone()).await);
+            }
+            RtFilter::StaticContent(_) => return Next::Done(refuse_rewritten_path(ex, route)),
             RtFilter::AddCorrelationId { trust_incoming } => {
                 let resolved = match ex.headers.first(X_CORRELATION_ID) {
                     Some(incoming) if *trust_incoming => incoming.to_owned(),
@@ -1705,12 +1708,8 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
             return Next::Done(short_circuit(ex, route, Some(filter.name())));
         }
     }
-    if let Some(uri) = &ex.upstream_uri {
-        let path = uri.split('?').next().unwrap_or_default();
-        if paths::check(&paths::decode(path)).is_some() {
-            ex.short = Some(ShortCircuit::text(400, AMBIGUOUS_PATH.as_bytes()));
-            return Next::Done(short_circuit(ex, route, None));
-        }
+    if rewritten_path_is_ambiguous(ex) {
+        return Next::Done(refuse_rewritten_path(ex, route));
     }
     Next::Done(match &route.upstream {
         None => {
@@ -1738,6 +1737,20 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
             }
         },
     })
+}
+
+/// Whether the filters made a path that r7 would refuse from a client.
+fn rewritten_path_is_ambiguous(ex: &Exchange) -> bool {
+    ex.upstream_uri.as_ref().is_some_and(|uri| {
+        let path = uri.split('?').next().unwrap_or_default();
+        // Without its '/', a rewritten path would run into the method or the target's own path
+        !path.starts_with('/') || paths::check(&paths::decode(path)).is_some()
+    })
+}
+
+fn refuse_rewritten_path(ex: &mut Exchange, route: &Arc<Route>) -> Response<RtBody> {
+    ex.short = Some(ShortCircuit::text(400, AMBIGUOUS_PATH.as_bytes()));
+    short_circuit(ex, route, None)
 }
 
 /// `StaticContent` short-circuits with 200, and the server answers from the files: its own status and

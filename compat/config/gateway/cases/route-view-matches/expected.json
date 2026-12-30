@@ -52,7 +52,7 @@
       }
     },
     "route_version" : "view-1",
-    "route_source_digest" : "8f3cfe86eb6621a304f2aa8141d34c5449a8912f6ec3d0a6d6500a999466cda7",
+    "route_source_digest" : "2c15e63f940bcf8ad82e33ce3b056830362dfc772305634bf830185a77137bb6",
     "unrouted_journal" : {
       "request_level" : "METADATA",
       "response_level" : "NONE",
@@ -89,7 +89,7 @@
         "summary" : "and",
         "children" : [ {
           "name" : "Host",
-          "summary" : "Host: api.example.com, *.example.org, www.example.com, ::1, 2001:db8::1",
+          "summary" : "Host: api.example.com, b.example.org, www.example.com, ::1, 2001:db8::1",
           "children" : [ ]
         }, {
           "name" : "Method",

@@ -65,11 +65,8 @@ impl TargetAddress {
             None if secure => 443,
             None => 80,
         };
-        let base_path = if uri.path == "/" {
-            String::new()
-        } else {
-            uri.path.clone()
-        };
+        // The request's path starts with the '/' that would follow it
+        let base_path = uri.path.trim_end_matches('/').to_owned();
         let host_header = if uri.port.is_some() {
             format!("{host}:{port}")
         } else {
@@ -753,7 +750,7 @@ mod tests {
 
     #[test]
     fn target_addresses() {
-        let a = TargetAddress::of("http://127.0.0.1:8080/base").unwrap();
+        let a = TargetAddress::of("http://127.0.0.1:8080/base/").unwrap();
         assert_eq!(
             (a.port, a.base_path.as_str(), a.host_header.as_str()),
             (8080, "/base", "127.0.0.1:8080")
