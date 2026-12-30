@@ -2,8 +2,7 @@
 //! from `journal.fbs`, with a body's bytes carried as the entry's raw payload.
 //!
 //! The bytes need not equal Java's; what a reader decodes from them must. Header sets are
-//! written in order with every repeat, names and values as the bytes that arrived (ISO-8859-1
-//! on the Java side, which reads them back the same way).
+//! written in order with every repeat, names and values as the bytes that arrived.
 
 use r7_journal_fbs as fbs;
 use r7_journal_fbs::flatbuffers::{self, FlatBufferBuilder, ForwardsUOffset, Vector, WIPOffset};
@@ -211,17 +210,6 @@ pub fn diff<B: Fields + ?Sized, T: Fields + ?Sized>(base: &B, target: &T, ops: &
     }
 }
 
-/// Text as Java's `String.getBytes(int, int, byte[], int)` copies it into the journal: the low
-/// byte of each UTF-16 unit.
-fn latin1_into(text: &str, out: &mut Vec<u8>) {
-    out.clear();
-    if text.is_ascii() {
-        out.extend_from_slice(text.as_bytes());
-    } else {
-        out.extend(text.encode_utf16().map(|unit| unit as u8));
-    }
-}
-
 /// The shard an exchange's entries go to: Java's `String.hashCode` of the request id, spread
 /// as `h ^ (h >>> 16)` and masked, so a Rust and a Java gateway place an exchange alike.
 pub fn shard_of(request_id: &str, shard_count: usize) -> usize {
@@ -277,12 +265,7 @@ impl Default for Encoder {
 
 impl Encoder {
     fn request_id(&mut self, id: &str) -> WIPOffset<Vector<'static, u8>> {
-        if id.is_ascii() {
-            return self.fbb.create_vector(id.as_bytes());
-        }
-        let mut bytes = Vec::with_capacity(id.len());
-        latin1_into(id, &mut bytes);
-        self.fbb.create_vector(&bytes)
+        self.fbb.create_vector(id.as_bytes())
     }
 
     pub fn client_request<H: Fields + ?Sized>(
@@ -467,22 +450,15 @@ impl Encoder {
         fbs::Header::create(&mut self.fbb, &fbs::HeaderArgs { name, value })
     }
 
-    /// Attributes are text, written as Java writes them: one byte per UTF-16 unit, its low
-    /// byte (ISO-8859-1 for every character that has one), so the Java tailer reads back the
-    /// same characters.
+    /// Attributes are text, in UTF-8.
     fn attribute_vector(&mut self, attributes: &[(&str, &str)]) -> Option<HeaderVector<'static>> {
         if attributes.is_empty() {
             return None;
         }
         let mut offsets = std::mem::take(&mut self.headers);
         offsets.clear();
-        let mut text = Vec::with_capacity(64);
         for (name, value) in attributes {
-            latin1_into(name, &mut text);
-            let name = Some(self.fbb.create_vector(&text));
-            latin1_into(value, &mut text);
-            let value = Some(self.fbb.create_vector(&text));
-            offsets.push(fbs::Header::create(&mut self.fbb, &fbs::HeaderArgs { name, value }));
+            offsets.push(self.header(name.as_bytes(), value.as_bytes()));
         }
         let vector = self.fbb.create_vector(&offsets);
         self.headers = offsets;

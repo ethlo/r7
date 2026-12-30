@@ -69,12 +69,6 @@ impl Attributes {
     }
 }
 
-/// Text as the journal stores it, one byte per character (ISO-8859-1): an identity value is
-/// first turned into its UTF-8 bytes, one character each, as Java's `asJournalText` does.
-pub fn journal_text(value: &str) -> String {
-    value.bytes().map(char::from).collect()
-}
-
 /// What the journal keeps and how it hides the rest: `security` in server.yaml.
 pub struct JournalSecurity {
     pub safe_request_headers: HeaderNameSet,
@@ -139,14 +133,6 @@ impl Policy {
 /// Headers as written: bytes, values redacted.
 type Written = Vec<(Vec<u8>, Vec<u8>)>;
 
-/// Text as R7fJournal copies it: the low byte of each UTF-16 unit.
-fn bytes(text: &str) -> Vec<u8> {
-    if text.is_ascii() {
-        return text.as_bytes().to_vec();
-    }
-    text.encode_utf16().map(|unit| unit as u8).collect()
-}
-
 const REQUEST_LEVEL: u8 = 1;
 const RESPONSE_LEVEL: u8 = 2;
 const REQUEST_CAP: u8 = 4;
@@ -184,7 +170,7 @@ pub struct ExchangeJournal {
     upstream_response_base: Option<Written>,
     /// One exchange's fingerprints by value: a header that passed the filters unchanged is
     /// fingerprinted once, not once per record.
-    fingerprints: Vec<(String, String)>,
+    fingerprints: Vec<(Vec<u8>, String)>,
     bytes_written: usize,
     write_failed: bool,
 }
@@ -496,25 +482,25 @@ impl ExchangeJournal {
             Direction::Response => &security.safe_response_headers,
         };
         headers
-            .iter()
+            .iter_bytes()
             .map(|(name, value)| {
                 let kept = if safe.contains(name) {
-                    bytes(value)
+                    value.to_vec()
                 } else {
-                    bytes(&self.fingerprint(value))
+                    self.fingerprint(value).into_bytes()
                 };
-                (bytes(name), kept)
+                (name.as_bytes().to_vec(), kept)
             })
             .collect()
     }
 
-    fn fingerprint(&mut self, value: &str) -> String {
+    fn fingerprint(&mut self, value: &[u8]) -> String {
         if let Some((_, fp)) = self.fingerprints.iter().find(|(v, _)| v == value) {
             return fp.clone();
         }
-        let fp = self.security.fingerprint.of_text(value);
+        let fp = self.security.fingerprint.of_bytes(value);
         if self.fingerprints.len() < 32 {
-            self.fingerprints.push((value.to_owned(), fp.clone()));
+            self.fingerprints.push((value.to_vec(), fp.clone()));
         }
         fp
     }

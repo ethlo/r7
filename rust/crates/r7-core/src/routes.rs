@@ -422,7 +422,6 @@ impl GroupDefinition {
 
     fn validate(&self, v: &mut Validation) {
         v.required("group", self.group.as_ref());
-        v.journal_text("group", self.group.as_deref());
         if self.group.as_deref() == Some(UNROUTED_ROUTE_ID) {
             v.field_error(
                 "group",
@@ -453,7 +452,6 @@ impl RouteDefinition {
 
     fn validate(&self, v: &mut Validation) {
         v.required("id", self.id.as_ref());
-        v.journal_text("id", self.id.as_deref());
         if self.id.as_deref() == Some(UNROUTED_ROUTE_ID) {
             v.field_error(
                 "id",
@@ -605,7 +603,6 @@ impl TargetConfig {
             );
             return;
         }
-        v.journal_text("url", self.url.as_deref());
         let Some(url) = self.url.as_deref().filter(|u| !is_blank(u)) else {
             return;
         };
@@ -811,7 +808,7 @@ impl JournalDirectionDefinition {
 impl JournalRuleDefinition {
     fn validate(&self, v: &mut Validation, on_response: bool) {
         if let Some(id) = &self.id {
-            v.not_blank("id", Some(id)).journal_text("id", Some(id));
+            v.not_blank("id", Some(id));
         }
         match &self.r#match {
             None => v.error(None, "match is required"),

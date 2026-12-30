@@ -16,6 +16,7 @@ pub mod safe_headers;
 pub mod server;
 pub mod source;
 pub mod tailer;
+pub mod text;
 pub mod validation;
 pub mod yaml;
 

@@ -370,6 +370,12 @@ routes:
     filters:
       - TemplateRedirect: { target: /elsewhere }
 
+  - id: f-redirect-text
+    match:
+      - PathPrefix: { prefix: /f/renamed }
+    filters:
+      - TemplateRedirect: { target: /łódź }
+
   # A fallback of a fallback: the Cors started on chain-a answers at chain-c too
   - id: chain-a
     match:

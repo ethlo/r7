@@ -600,15 +600,14 @@ impl JwtAuth {
         if last.is_none_or(|at| now.duration_since(at) >= DROP_WARNING_INTERVAL) {
             *last = Some(now);
             tracing::warn!(
-                "JwtAuth left claim '{claim}' out of header {header}: its value holds a character beyond ISO-8859-1 or a control character. {total} claim value(s) left out so far."
+                "JwtAuth left claim '{claim}' out of header {header}: its value holds a control character. {total} claim value(s) left out so far."
             );
         }
     }
 }
 
-/// Java `TextValues.isStorable` and no control character
 fn is_header_value(value: &str) -> bool {
-    value.chars().all(|c| (c as u32) <= 0xFF && c >= ' ' && c != '\u{7f}')
+    !value.contains(|c: char| c.is_ascii_control())
 }
 
 /// A NumericDate in milliseconds. One too far off for that is the furthest there is on its side

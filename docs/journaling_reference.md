@@ -126,6 +126,7 @@ reading:
 - A field without a value is left out. It is never `null`.
 - Times are UTC, and durations are in seconds.
 - Header values are always lists, also when the header was sent once.
+- A header value that isn't valid UTF-8 is read as ISO-8859-1.
 - Values that may be secrets are [fingerprints](journaling.md#redacted-header-and-query-parameter-values).
 - New fields will come, so ignore the ones you don't know.
 

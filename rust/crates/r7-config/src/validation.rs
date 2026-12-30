@@ -6,12 +6,8 @@ use std::time::Duration;
 use crate::human_units::{format_duration, format_size};
 use crate::problem::ConfigProblem;
 
-/// The longest duration an `int` count of milliseconds holds, about 24.8 days.
 /// Longer than any timeout is meant to be.
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(24 * 86_400);
-
-/// The highest character a header, cookie, query parameter or journal text can hold.
-pub const MAX_STORABLE: char = '\u{FF}';
 
 /// The value an [`Validation::invalid`] message must not repeat: a secret.
 pub const REDACTED: &str = "<redacted>";
@@ -210,37 +206,20 @@ impl<'a> Validation<'a> {
         self
     }
 
-    /// Text a filter sets as a header, cookie or query parameter value: printable ISO-8859-1,
-    /// tab allowed.
+    /// Text a filter sets as a header, cookie or query parameter value: no control character but a
+    /// tab.
     pub fn safe_header_text(&mut self, field: &str, value: Option<&str>) -> &mut Self {
         if let Some(value) = value
             && let Some((index, c)) = value
                 .chars()
                 .enumerate()
-                .find(|(_, c)| *c > MAX_STORABLE || *c == '\u{7F}' || (*c < ' ' && *c != '\t'))
+                .find(|(_, c)| c.is_ascii_control() && *c != '\t')
         {
             self.invalid_text(
                 field,
                 Some(value),
                 &format!(
-                    "character U+{:04X} at index {index} cannot appear in an HTTP header, cookie, or query parameter value; use printable ISO-8859-1 text",
-                    u32::from(c)
-                ),
-            );
-        }
-        self
-    }
-
-    /// Text the gateway records in the journal itself, which holds ISO-8859-1 only.
-    pub fn journal_text(&mut self, field: &str, value: Option<&str>) -> &mut Self {
-        if let Some(value) = value
-            && let Some((index, c)) = value.chars().enumerate().find(|(_, c)| *c > MAX_STORABLE)
-        {
-            self.invalid_text(
-                field,
-                Some(value),
-                &format!(
-                    "character U+{:04X} at index {index} is outside ISO-8859-1; this value is recorded in the journal, which stores ISO-8859-1 text only (percent-encode it, or use an ASCII name)",
+                    "character U+{:04X} at index {index} cannot appear in an HTTP header, cookie, or query parameter value",
                     u32::from(c)
                 ),
             );
@@ -320,26 +299,27 @@ mod tests {
         v.invalid_value("password", Some("42"), "bad number");
         v.safe_header_text("value", Some("a\r\nb"));
         v.http_token("value", Some("not a token"));
-        v.journal_text("value", Some("caf\u{0101}"));
         v.invalid_text("name", Some("shown"), "plain");
         v.invalid_text("name", Some(REDACTED), "redacted");
         v.invalid_value("count", Some("7"), "plain number");
         let messages: Vec<String> = problems.iter().map(|p| p.message.clone()).collect();
-        for secret in ["hunter2", "42", "a\r\nb", "not a token", "caf\u{0101}"] {
+        for secret in ["hunter2", "42", "a\r\nb", "not a token"] {
             assert!(messages.iter().all(|m| !m.contains(secret)), "{secret} in {messages:?}");
         }
-        assert!(messages.len() >= 7, "{messages:?}");
+        assert!(messages.len() >= 6, "{messages:?}");
         assert!(messages.contains(&"plain, got 'shown'".to_owned()), "{messages:?}");
         assert!(messages.contains(&"redacted".to_owned()), "{messages:?}");
         assert!(messages.contains(&"plain number, got 7".to_owned()), "{messages:?}");
     }
 
     #[test]
-    fn characters_are_counted_as_written() {
+    fn a_header_value_may_be_any_text_without_control_characters() {
         let mut problems = Vec::new();
-        Validation::new(&mut problems).journal_text("id", Some("a😀"));
+        Validation::new(&mut problems).safe_header_text("id", Some("caf\u{e9} \u{20ac}\t\u{1F600}"));
+        assert!(problems.is_empty());
+        Validation::new(&mut problems).safe_header_text("id", Some("\u{1F600}\r"));
         assert!(
-            problems[0].message.starts_with("character U+1F600 at index 1 "),
+            problems[0].message.starts_with("character U+000D at index 1 "),
             "{}",
             problems[0].message
         );

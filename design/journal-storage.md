@@ -504,54 +504,14 @@ move. A restart, graceful or a hard kill, loses nothing:
 
 # 12. Text Encoding
 
-## 12.1 The stored encoding
+A header name, a header value, a start line and an attribute are bytes in the journal.
 
-Header names, header values, attribute names, attribute values and start lines are stored
-as **ISO-8859-1 (latin-1) bytes**, and read back the same way.
+What came from the network is stored as it arrived. What r7 or a filter wrote (route ids, header
+values, attributes) is stored as UTF-8, which is also how it goes out on the wire.
 
-This matches the wire: HTTP/1.1 header field values are latin-1 by definition, so values
-arriving from a client round-trip byte-for-byte. It also keeps the write path free of
-encoding work — the writer copies each character's low byte directly into its scratch
-buffer with no intermediate allocation.
-
-Readers MUST decode these fields as ISO-8859-1. Decoding as UTF-8 or US-ASCII maps every
-byte above 127 to U+FFFD, which silently rewrites the record rather than reproducing it.
-
-## 12.2 The constraint this places on filters
-
-A character outside latin-1 cannot be represented. The writer truncates each character to
-its low byte, so `U+2013` (en dash) is stored as `0x13`, and the original value is
-unrecoverable.
-
-This cannot arise from client traffic. It can only arise when a filter or plugin sets a
-header or attribute from an arbitrary Java string — a translated message, a name from a
-database, a JSON field.
-
-Therefore **values set programmatically are validated at the point of modification**.
-Every `MutableGatewayHeaders` implementation rejects an out-of-range value on `set` and
-`add`, throwing `InvalidTextValueException` with the field name and the index of the
-offending character — including `MutableFastGatewayHeaders`, which is what filters
-actually mutate at runtime. Validating only the standalone containers would leave the
-guarantee true in tests and false in production. The mutable attribute containers are
-covered the same way. A `null` name or value is refused the same way, reporting
-`TextValues.ABSENT` as the index — a null would otherwise reach the journal writer and
-fail there, far from the filter that set it. See `com.ethlo.r7.api.TextValues`.
-
-Multi-value `set(name, Iterable)` validates every value into a local list before mutating
-anything, so a rejected value leaves the container exactly as it was and a single-pass
-source is iterated only once. An empty iterable removes the entry.
-
-Rejecting there rather than at journal-write time is deliberate: the error names the
-filter that produced the value instead of surfacing much later as mojibake in an audit
-record, it keeps the check out of the journal write path, and it is consistent with the
-gateway being fail-closed — a request whose metadata cannot be recorded faithfully is not
-quietly recorded wrongly. The cost is a scan of each value a filter sets, on the request
-path; header values are short and the scan allocates nothing.
-
-Callers needing to carry arbitrary Unicode through an attribute should encode it
-explicitly — percent-encoding or base64 — and decode it in the consumer. The journal
-layer does not do this for them, because a silent re-encoding is indistinguishable from a
-corrupted record when someone comes to read the audit trail.
+A reader takes the bytes as UTF-8. When they are not valid UTF-8, it reads one character for each
+byte (ISO-8859-1), so an old client's `caf\xE9` is still `café` and no byte turns into U+FFFD. r7,
+its filters and the tailer all read text with the same function, `r7_config::text::read`.
 
 ---
 

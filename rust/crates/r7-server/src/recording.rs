@@ -17,7 +17,7 @@ use r7_journal::events::{Checksum, End, IpSource};
 use r7_journal::{Journal, JournalConfig, Waiting, recovery};
 
 use crate::headers::Headers;
-use crate::journaling::{Attributes, ExchangeJournal, JournalSecurity, Policy, journal_text};
+use crate::journaling::{Attributes, ExchangeJournal, JournalSecurity, Policy};
 use crate::matching::RequestView;
 use crate::remote;
 use crate::retention::Retention;
@@ -360,7 +360,7 @@ fn response_line(protocol: &str, status: u16) -> Vec<u8> {
 
 /// A response head's size on the wire, as Java counts it.
 pub fn head_bytes(headers: &Headers) -> u64 {
-    "HTTP/1.1".len() as u64 + 1 + 3 + 2 + headers.field_units() as u64 + 2
+    "HTTP/1.1".len() as u64 + 1 + 3 + 2 + headers.field_bytes() as u64 + 2
 }
 
 impl Finished {
@@ -431,8 +431,8 @@ impl Finished {
                 wall - i64::try_from(now.saturating_duration_since(m).as_nanos()).unwrap_or(0)
             })
         };
-        let identity = self.facts.identity.as_ref().map(IdentityText::of);
-        let attributes = self.attributes(identity.as_ref());
+        let identity = self.facts.identity.as_ref();
+        let attributes = self.attributes(identity);
         state.journal.end_exchange(End {
             client_start: at(Some(facts.started)),
             client_end: wall,
@@ -454,7 +454,7 @@ impl Finished {
 
     /// `GatewayPipeline.tagExchangeAttributes`: the exchange's attributes and the gateway's
     /// own, borrowed where they are kept rather than copied.
-    fn attributes<'a>(&'a self, identity: Option<&'a IdentityText>) -> Vec<(&'a str, &'a str)> {
+    fn attributes<'a>(&'a self, identity: Option<&'a Identity>) -> Vec<(&'a str, &'a str)> {
         let recording = &self.recording;
         let mut attributes = recording.attributes.pairs_with_room(4);
         attributes.push((ROUTE_ID_KEY, recording.route_id.as_str()));
@@ -500,25 +500,6 @@ fn set_pair<'a>(pairs: &mut Vec<(&'a str, &'a str)>, name: &'a str, value: &'a s
             });
         }
         None => pairs.push((name, value)),
-    }
-}
-
-/// An identity's values as the journal writes them (`journal_text`).
-struct IdentityText {
-    scheme: &'static str,
-    issuer: Option<String>,
-    subject: String,
-    username: Option<String>,
-}
-
-impl IdentityText {
-    fn of(identity: &Identity) -> IdentityText {
-        IdentityText {
-            scheme: identity.scheme,
-            issuer: identity.issuer.as_deref().map(journal_text),
-            subject: journal_text(&identity.subject),
-            username: identity.username.as_deref().map(journal_text),
-        }
     }
 }
 

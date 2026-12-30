@@ -299,8 +299,9 @@ the fixed form becomes the contract, and the files here are regenerated with the
   are built, shown and reported in the order they are written.
 - Messages name values as a config file writes them: `received 2`, `Sample: 0.0000001` (not Java's
   `2.0` and `1.0E-7`), and a `leg` written as a list is `received a list`, not its `toString()`. A
-  character outside ISO-8859-1 is named by its code point and counted in characters as written
-  (`U+1F600 at index 4`), not as UTF-16 halves.
+  character that cannot be used is counted in characters as written, not as UTF-16 halves.
+- Text is UTF-8, in the config, on the wire and in the journal. A header value goes out as the bytes
+  that arrived, and one that is not UTF-8 is read as ISO-8859-1 (`header-text`).
 - YAML limits are refused in r7's words at their place: mappings and lists nested more than 100
   levels deep (Jackson's own limit was 500, named its constraint class and had no position), and a
   `%YAML` directive other than `1.x` (`invalid YAML: %YAML 2.0 is a version r7 does not read`).
