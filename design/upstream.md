@@ -26,8 +26,9 @@ What a target shares between the workers is its limit: a semaphore with
 3. **Connection.** The most recently used idle one that is younger than `ttl`, else a new one. One
    timer for each pool closes the others as they expire, so a quiet target is not left with sockets
    that the upstream has given up on.
-4. **Head.** r7 writes `Host`, the forwarding headers and the framing itself, and never passes on the
-   client's. A request that cannot be written as HTTP/1.1 is answered `400`.
+4. **Head.** r7 writes the framing itself. It also writes `Host` and the forwarding headers, and
+   drops the client's, with two exceptions: `preserve_host` keeps the client's `Host`, and a peer in
+   `trusted_proxies` may have set `X-Forwarded-For` and `X-Forwarded-Proto`. A request that cannot be written as HTTP/1.1 is answered `400`.
 5. **Body.** It is relayed as it arrives, counted against the route's limit and journaled on the way.
    It is never collected first.
 6. **Response.** The head is checked and cleaned (below), then the body is relayed as it arrives. The
@@ -57,7 +58,9 @@ one. Neither side can take half a body for a whole.
   tried once more on a new connection, but only if hyper still has the whole request, or if the
   request has no body and its method is idempotent (RFC 9110 §9.2.2).
 
-A wait that ran out is answered `504`, and anything else that fails `502`.
+A request that no target took is answered `503`: each one refused the connection or did not accept it
+in time, or no slot came free. When the time below runs out while it connects or waits
+for an answer, that is `504`. Anything else that fails is `502`.
 
 **Waiting is bounded.** `max_request_time` covers the time up to the response head: the slot, the
 connection, the retries and the client's body. The `read` timeout covers each silence of the upstream

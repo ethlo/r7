@@ -57,13 +57,16 @@ for and does not claim.
 
 ## 5. When the disk is slow
 
-One thread serves many exchanges, so it must never wait for the disk. Adding an entry never does.
-Instead, each exchange asks if the writer keeps up before its first record and before each piece of a
+One thread serves many exchanges, so it must never wait for the disk. With compression on, adding an
+entry never does. Instead, each exchange asks if the writer keeps up before its first record and before each piece of a
 body. When two full stages are waiting, the exchange waits and the thread serves others. The client
 sees a slower answer, and memory stays bounded.
 
 The records that end an exchange are always taken. Holding them back would keep finished exchanges in
 memory and free nothing.
+
+With `compression: none` there is no writer in between. The thread that serves the request writes the
+entry itself, and a slow disk holds up every other exchange on that thread.
 
 ## 6. When the disk is full
 
@@ -161,7 +164,8 @@ starts or finishes, on a graceful stop, and otherwise at most once a second.
 - **Delivery is at least once.** After a hard kill, what was delivered in the last second may come
   again.
 - **The segments have to be there.** If the one an exchange began in has been deleted, the tailer says
-  how many exchanges it could not rebuild. `storage.retention` with the tailer listed keeps them.
+  how many exchanges it could not rebuild. `storage.retention` with the
+  tailer listed keeps them, unless a `ttl` is set too: that deletes a segment by its age, read or not.
 - **A checkpoint file it cannot read stops the tailer.** Starting over would deliver everything again.
   Taking a segment for finished would have it deleted.
 
