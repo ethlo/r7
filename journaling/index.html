@@ -1145,7 +1145,8 @@ query parameter is. Add the ones you want to read:</p>
 <li><strong>You can change it at any time.</strong> Fingerprints from before and after won't match each other.</li>
 </ul>
 <p>A query parameter without a value, such as <code>?s3cret-token</code>, has its name fingerprinted, because the name
-may be the secret.</p>
+may be the secret. A value with a <code>;</code> in it is fingerprinted even when its name is on the safe list,
+because some servers read what follows as another parameter.</p>
 <h2 id="find-an-exchange">Find an exchange</h2>
 <p>The tailer writes one JSON line per exchange to its standard output. Find the calls that failed:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="True-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>logs<span class="w"> </span>--no-log-prefix<span class="w"> </span>r7-tailer<span class="w"> </span><span class="se">\</span>
