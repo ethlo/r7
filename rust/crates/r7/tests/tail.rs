@@ -221,6 +221,24 @@ fn settings_that_are_wrong_end_the_program_with_what_is_wrong() {
     assert_eq!((checked.status.code(), checked.stderr), (Some(1), out.stderr));
 }
 
+/// Left unseen, the tailer would run on the defaults.
+#[test]
+fn the_variable_by_its_old_name_is_refused() {
+    let dir = TempDir::new("program-old-name");
+    let mut command = command(&dir);
+    command.arg("--validate-only").stderr(Stdio::piped());
+    command.env("TAILER_CONFIG", "mine.yaml");
+    for new_name in [None, Some(" ")] {
+        if let Some(blank) = new_name {
+            command.env("R7_TAILER_CONFIG", blank);
+        }
+        let out = command.output().expect("ended");
+        assert_eq!(out.status.code(), Some(1));
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(said.contains("Rename the variable."), "{said}");
+    }
+}
+
 #[test]
 fn settings_are_checked_without_reading_a_journal() {
     let dir = TempDir::new("program-check");

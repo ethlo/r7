@@ -378,7 +378,8 @@ pub fn check(env: Environment) -> Result<String, ConfigError> {
 }
 
 fn read(env: Environment) -> Result<(TailerConfig, PathBuf, bool), ConfigError> {
-    if env("TAILER_CONFIG").is_some_and(|c| !c.trim().is_empty()) && env("R7_TAILER_CONFIG").is_none() {
+    let named = |variable| env(variable).is_some_and(|file| !file.trim().is_empty());
+    if named("TAILER_CONFIG") && !named("R7_TAILER_CONFIG") {
         // Left out unseen, the tailer would run on the defaults
         return Err(ConfigError::message(
             "TAILER_CONFIG is now R7_TAILER_CONFIG. Rename the variable.",
