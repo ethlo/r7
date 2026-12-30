@@ -692,11 +692,11 @@ fn quote_duration(duration: Duration) -> String {
     r7_config::human_units::format_duration(duration)
 }
 
-/// Whether the HTTP client takes this path and query and sends all of it. One it does not take
-/// would fail every probe, and the target would be out for good.
+/// Whether the HTTP client takes this path and query, which it reads with this same parser, and
+/// sends all of it: a fragment it would leave out. One it does not take would fail every probe,
+/// and the target would be out for good.
 fn can_be_requested(path: &str) -> bool {
-    let before_query = path.split('?').next().unwrap_or(path);
-    !path.contains(|c: char| c.is_ascii_control() || " #<>".contains(c)) && !before_query.contains('`')
+    !path.contains('#') && path.parse::<http::Uri>().is_ok()
 }
 
 impl HealthCheckConfig {
@@ -742,7 +742,7 @@ impl HealthCheckConfig {
             v.invalid_text(
                 "path",
                 Some(path),
-                "Health check path must be written as it goes in a request, with spaces, '#', '<', '>' and '`' percent-encoded",
+                "Health check path must be written as it goes in a request, with a space, '#' or any other character no URL holds percent-encoded",
             );
         }
         if let Some(interval) = self.interval
@@ -1035,5 +1035,29 @@ fn check_entries(list: Option<&Node>, v: &mut Validation, key: &str, message: &s
 impl fmt::Display for JournalLevel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.name())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_health_check_path_is_one_the_client_can_request() {
+        let long = |length: usize| format!("/{}", "a".repeat(length - 1));
+        for path in ["/", "/health", "/h?a=b&c=%20", "/h/%C3%A6", "/h?a=`", &long(65534)] {
+            assert!(can_be_requested(path), "{path}");
+        }
+        for path in [
+            "/a b",
+            "/h\n",
+            "/h#top",
+            "/<h>",
+            "/h`",
+            "/h?probe=\"ready\"",
+            &long(65535),
+        ] {
+            assert!(!can_be_requested(path), "{path}");
+        }
     }
 }
