@@ -378,6 +378,33 @@ fn a_request_refused_before_routing_is_on_record() {
 }
 
 #[test]
+fn a_user_in_a_refused_host_is_not_on_record() {
+    let gateway = start(
+        "refused-host",
+        "unrouted:\n  journal:\n    request: {level: HEADERS}\nroutes:\n  - id: any\n    match:\n      - PathPrefix: {prefix: /}\n    filters:\n      - ReturnResponse: {status: 200, body: routed}\n",
+    );
+    for hosts in [
+        "Host: user:secret@h\r\n",
+        "Host: h\r\nHost: user:secret@h:80\r\n",
+        "Host: user:sec@ret@h\r\n",
+    ] {
+        assert_eq!(gateway.send(&format!("GET /a HTTP/1.1\r\n{hosts}\r\n")).0, 400);
+    }
+    gateway.gateway.stop();
+    gateway.serving.join().expect("no panic");
+    gateway.journal.close().expect("closed");
+    let segments = r7_journal::sealed_segments(&gateway.dir).expect("listed");
+    let journaled: Vec<u8> = segments
+        .iter()
+        .flat_map(|segment| std::fs::read(segment).expect("readable"))
+        .collect();
+    let _ = std::fs::remove_dir_all(&gateway.dir);
+    let journaled = String::from_utf8_lossy(&journaled);
+    assert_eq!(journaled.matches("******@h").count(), 3);
+    assert!(!journaled.contains("user") && !journaled.contains("ret@"));
+}
+
+#[test]
 fn a_request_header_is_set_and_removed_by_its_exact_name() {
     let (port, _) = upstream(|request, stream| respond(stream, "200 OK", request));
     let filters = "    filters:\n      - SetRequestHeader: {name: X-Tenant, value: a}\n      - RemoveRequestHeader: {name: X-Debug}\n";
