@@ -908,7 +908,7 @@ fn a_journal_that_cannot_create_segments_fails() {
 /// After a kill a shard has its active segment and one created ahead; any before those was filled.
 #[test]
 fn a_segment_that_was_written_to_and_came_back_empty_is_told() {
-    let started = format::Preamble::encode(1, 1, BLOCK as u32, format::CODEC_NONE);
+    let started = Preamble::encode(1, 1, BLOCK as u32, format::CODEC_NONE);
     let preamble = |bytes: &[u8]| {
         let mut file = bytes.to_vec();
         file.resize(2 * BLOCK as usize, 0);
@@ -922,6 +922,11 @@ fn a_segment_that_was_written_to_and_came_back_empty_is_told() {
             "rotated",
             vec![("1.flux", &started[..]), ("2.flux", b""), ("3.flux", b"")],
             vec!["shard-0-1-1.flux", "shard-0-1-2.flux"],
+        ),
+        (
+            "filled",
+            vec![("1.flux", &started[..]), ("2-1-1.r7f", &started[..])],
+            vec!["shard-0-1-1.flux"],
         ),
         (
             "sealed-next",

@@ -49,12 +49,17 @@ pub fn recover(dir: &Path) -> io::Result<Vec<Event>> {
     if !dir.exists() {
         return Ok(events);
     }
-    // The writer creates a shard's next segment only once it takes the one before it
-    let mut newest: HashMap<i32, i64> = HashMap::new();
+    // Each shard's newest file and newest one in use. The writer creates the next file only once the
+    // one before it has a preamble, and starts on it only once that one is full
+    let mut newest: HashMap<i32, (i64, Option<i64>)> = HashMap::new();
     for entry in fs::read_dir(dir)? {
-        if let Some(name) = entry?.file_name().to_str().and_then(segment_name) {
-            let sequence = newest.entry(name.shard).or_insert(name.sequence);
-            *sequence = name.sequence.max(*sequence);
+        let entry = entry?;
+        if let Some(name) = entry.file_name().to_str().and_then(segment_name) {
+            let (file, used) = newest.entry(name.shard).or_insert((name.sequence, None));
+            *file = name.sequence.max(*file);
+            if !is_blank(&entry.path()) {
+                *used = Some(name.sequence).max(*used);
+            }
         }
     }
     let mut active = Vec::new();
@@ -74,13 +79,13 @@ pub fn recover(dir: &Path) -> io::Result<Vec<Event>> {
         match recover_file(&file, &name, &mut events) {
             Ok(Found::Data) => {}
             Ok(Found::Empty { started }) => {
-                // Taken by the writer when the next one is there, and filled when the one after is.
-                // One with a preamble and nothing else may be all an idle shard had
-                let after = if started { 2 } else { 1 };
+                // One with a preamble and nothing else may be all an idle shard had, unless the
+                // next one is in use, which the one after that shows as well
                 let written = segment_name(&name).is_some_and(|n| {
-                    newest
-                        .get(&n.shard)
-                        .is_some_and(|last| *last >= n.sequence.saturating_add(after))
+                    newest.get(&n.shard).is_some_and(|&(file, used)| {
+                        used.is_some_and(|used| used > n.sequence)
+                            || file > n.sequence.saturating_add(i64::from(started))
+                    })
                 });
                 if written {
                     events.push(Event::CameBackEmpty { segment: name });
@@ -99,6 +104,13 @@ enum Found {
     Data,
     /// Nothing, and the file is gone; `started` when it had a preamble.
     Empty { started: bool },
+}
+
+/// Whether a file has no preamble, as one no writer took. One that cannot be read is not known to.
+fn is_blank(path: &Path) -> bool {
+    File::open(path)
+        .and_then(|file| Ok(all_zero(&file, 0, file.metadata()?.len().min(PREAMBLE_SIZE))?))
+        .unwrap_or(true)
 }
 
 /// Of an active, a sealed or a quarantined segment.

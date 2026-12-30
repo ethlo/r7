@@ -96,8 +96,10 @@ bodies. It also takes a fraction of the CPU.
   Entries larger than a stage, and the records that end an exchange, are not held back by that limit, so
   more can be waiting when the disk stalls. A graceful shutdown writes everything first.
 - **A power loss costs more, compressed or not.** r7 leaves it to the kernel to write the journal to disk,
-  so it takes everything not written yet: up to about 35 seconds of entries with Linux's defaults. Lower
-  `vm.dirty_expire_centisecs` on the host to lose less, at the cost of more disk writes.
+  so it takes everything not written yet. Linux starts on data 30 seconds old by default, and a slow disk
+  adds to that: power losses in r7's own tests took the last 2 to 34 seconds. A lower
+  `vm.dirty_expire_centisecs` on the host makes it start earlier, at the cost of more disk writes. It is not
+  a limit on what can be lost.
 - **Damage costs a batch**, about 32 KB of entries before compression. Uncompressed, it costs the rest of
   a 32 KB block.
 - **One writer thread per shard**, busy in proportion to the bytes journaled.
