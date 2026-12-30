@@ -51,7 +51,7 @@ pub fn write_line(
     if let Some(reason) = incomplete {
         line.text("incomplete", reason.name());
     }
-    line.latin1("route_id", attributes.and_then(|a| a.first(ROUTE_ID)));
+    line.bytes("route_id", attributes.and_then(|a| a.first(ROUTE_ID)));
     if let Some(end) = end {
         line.time("start", end.client_start);
         line.time("end", end.client_end);
@@ -66,10 +66,7 @@ pub fn write_line(
     if let Some(attributes) = attributes.filter(|a| a.first(IDENTITY_SUBJECT).is_some()) {
         let mut identity = line.object("identity");
         for (field, attribute) in IDENTITY_FIELDS {
-            // Stored as UTF-8, unlike every other attribute
-            if let Some(value) = attributes.first(attribute) {
-                identity.text(field, &String::from_utf8_lossy(value));
-            }
+            identity.bytes(field, attributes.first(attribute));
         }
         identity.close();
     }
@@ -220,10 +217,10 @@ impl Object<'_> {
         quote(self.out, value.as_bytes());
     }
 
-    fn latin1(&mut self, name: &str, value: Option<&[u8]>) {
+    fn bytes(&mut self, name: &str, value: Option<&[u8]>) {
         if let Some(value) = value {
             self.name(name);
-            quote_latin1(self.out, value);
+            quote_bytes(self.out, value);
         }
     }
 
@@ -267,14 +264,14 @@ impl Object<'_> {
         let space = |b: &u8| *b == b' ';
         let (first, last) = match (line.iter().position(space), line.iter().rposition(space)) {
             (Some(first), Some(last)) if first < last => (first, last),
-            _ => return self.latin1("path", Some(line)),
+            _ => return self.bytes("path", Some(line)),
         };
-        self.latin1("method", Some(&line[..first]));
+        self.bytes("method", Some(&line[..first]));
         let target = &line[first + 1..last];
         let query = target.iter().position(|b| *b == b'?');
-        self.latin1("path", Some(&target[..query.unwrap_or(target.len())]));
-        self.latin1("query", query.map(|at| &target[at + 1..]));
-        self.latin1("protocol", Some(&line[last + 1..]));
+        self.bytes("path", Some(&target[..query.unwrap_or(target.len())]));
+        self.bytes("query", query.map(|at| &target[at + 1..]));
+        self.bytes("protocol", Some(&line[last + 1..]));
     }
 
     /// `HTTP/1.1 503 Service Unavailable`; `status` is said instead of the line's.
@@ -284,12 +281,12 @@ impl Object<'_> {
         if code.is_none() {
             (protocol, code) = (None, protocol);
         }
-        self.latin1("protocol", protocol);
+        self.bytes("protocol", protocol);
         let code = code.and_then(|c| std::str::from_utf8(c).ok()?.parse::<i32>().ok());
         if let Some(status) = status.map(i32::from).or(code) {
             self.number("status", i64::from(status));
         }
-        self.latin1("reason", parts.next().filter(|reason| !reason.is_empty()));
+        self.bytes("reason", parts.next().filter(|reason| !reason.is_empty()));
     }
 
     /// Each name once, where it first came, with all of its values. Left out when there are none.
@@ -311,7 +308,7 @@ impl Object<'_> {
             if n > 0 {
                 self.out.push(b',');
             }
-            quote_latin1(self.out, name_at(&field[0]));
+            quote_bytes(self.out, name_at(&field[0]));
             self.out.push(b':');
             self.array(field.iter().map(|&index| headers.at(index).1));
         }
@@ -332,7 +329,7 @@ impl Object<'_> {
             if index > 0 {
                 self.out.push(b',');
             }
-            quote_latin1(self.out, value);
+            quote_bytes(self.out, value);
         }
         self.out.push(b']');
     }
@@ -416,13 +413,9 @@ pub(crate) fn quote(out: &mut Vec<u8>, text: &[u8]) {
     out.push(b'"');
 }
 
-/// A JSON string of ISO-8859-1 `text`.
-fn quote_latin1(out: &mut Vec<u8>, text: &[u8]) {
-    if text.is_ascii() {
-        quote(out, text);
-    } else {
-        quote(out, crate::event::latin1(text).as_bytes());
-    }
+/// A JSON string of `text` as [`r7_config::text::read`] reads it.
+fn quote_bytes(out: &mut Vec<u8>, text: &[u8]) {
+    quote(out, r7_config::text::read(text).as_bytes());
 }
 
 /// Where JSON lines go.
@@ -458,7 +451,7 @@ mod tests {
 
     fn quoted(text: &[u8]) -> String {
         let mut out = Vec::new();
-        quote_latin1(&mut out, text);
+        quote_bytes(&mut out, text);
         String::from_utf8(out).expect("UTF-8")
     }
 
@@ -466,6 +459,7 @@ mod tests {
     fn strings_are_escaped_as_jackson_escapes_them() {
         assert_eq!(quoted(b"a\"b\\c/\x08\x09\x0a\x0c\x0d"), r#""a\"b\\c/\b\t\n\f\r""#);
         assert_eq!(quoted(b"\x00\x1f\x7f"), "\"\\u0000\\u001F\u{7f}\"");
+        assert_eq!(quoted("caf\u{e9} \u{20ac}".as_bytes()), "\"caf\u{e9} \u{20ac}\"");
         assert_eq!(quoted(b"caf\xe9\x80"), "\"caf\u{e9}\u{80}\"");
     }
 

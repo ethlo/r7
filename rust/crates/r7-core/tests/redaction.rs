@@ -26,15 +26,6 @@ fn values_fingerprint_as_in_java() {
             case["fingerprint"].as_str().unwrap(),
             "{value:?}"
         );
-        // A header value carries the same characters as ISO-8859-1 bytes, where it can
-        if value.chars().all(|c| (c as u32) < 256) {
-            let bytes: Vec<u8> = value.chars().map(|c| c as u8).collect();
-            assert_eq!(
-                fingerprint.of_latin1(&bytes),
-                case["fingerprint"].as_str().unwrap(),
-                "{value:?}"
-            );
-        }
     }
 }
 

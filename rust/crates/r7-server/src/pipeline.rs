@@ -32,7 +32,7 @@ use crate::runtime::{Route, Runtime};
 use crate::sanitize::sanitize;
 use crate::server::Answer;
 use crate::stats::Served;
-use crate::upstream::{self, ConnectError, Forward, Target, Upstream, latin1};
+use crate::upstream::{self, ConnectError, Forward, Target, Upstream};
 use r7_config::paced::Paced;
 use r7_core::filters::configs::stays_on_template_origin;
 use r7_core::filters::template::{Component, Part};
@@ -180,48 +180,6 @@ pub struct Exchange {
     correlation_id: Option<String>,
 }
 
-/// Java's `String.length()` of text read as ISO-8859-1 or US-ASCII: one unit per character.
-fn units(s: &str) -> u64 {
-    if s.is_ascii() {
-        s.len() as u64
-    } else {
-        s.chars().count() as u64
-    }
-}
-
-/// Bytes as Java's US-ASCII decoder reads a request line: anything above 0x7f becomes U+FFFD.
-fn ascii(bytes: &[u8]) -> String {
-    if let Ok(text) = std::str::from_utf8(bytes)
-        && text.is_ascii()
-    {
-        return text.to_owned();
-    }
-    bytes
-        .iter()
-        .map(|&b| if b < 0x80 { b as char } else { '\u{FFFD}' })
-        .collect()
-}
-
-/// Text as the journal's start lines hold it: the low byte of each UTF-16 unit.
-fn text_bytes(text: &str) -> Vec<u8> {
-    if text.is_ascii() {
-        return text.as_bytes().to_vec();
-    }
-    text.encode_utf16().map(|unit| unit as u8).collect()
-}
-
-/// A journaled line, its pieces joined as `text_bytes` writes text: made in one allocation.
-fn line_bytes(parts: &[&str]) -> Vec<u8> {
-    if !parts.iter().all(|part| part.is_ascii()) {
-        return text_bytes(&parts.concat());
-    }
-    let mut line = Vec::with_capacity(parts.iter().map(|part| part.len()).sum());
-    for part in parts {
-        line.extend_from_slice(part.as_bytes());
-    }
-    line
-}
-
 /// The digits of a header value such as `Content-Length`, without a sign.
 pub(crate) fn whole_number(value: &str) -> Option<u64> {
     let digits = value.trim_ascii();
@@ -247,20 +205,20 @@ impl Exchange {
         // CONNECT names an authority and nothing else (RFC 9112 §3.2.3): that is its target
         // A malformed one of another method is journaled as it was asked
         let authority_form = uri.scheme().is_none();
-        let authority = uri.authority().map(|a| latin1(a.as_str().as_bytes()));
+        let authority = uri.authority().map(|a| a.as_str().to_owned());
         let raw_path = match &authority {
             // A user and a password in it are not for the journal
             Some(authority) if authority_form => match authority.rfind('@') {
                 Some(at) => format!("******{}", &authority[at..]),
                 None => authority.clone(),
             },
-            _ => ascii(uri.path().as_bytes()),
+            _ => uri.path().to_owned(),
         };
-        let raw_query = uri.query().map(|q| ascii(q.as_bytes())).unwrap_or_default();
+        let raw_query = uri.query().unwrap_or_default().to_owned();
         let decoded_path = paths::decode(&raw_path);
-        let mut size = units(method.as_str()) + 1 + before_path(uri) + uri.path().len() as u64 + 1 + 8 + 2;
+        let mut size = method.as_str().len() as u64 + 1 + before_path(uri) + uri.path().len() as u64 + 1 + 8 + 2;
         if !raw_query.is_empty() {
-            size += 1 + units(&raw_query);
+            size += 1 + raw_query.len() as u64;
         }
         // Room for a Host an absolute-form target adds
         let mut headers = Headers::with_capacity(fields.len() + 1);
@@ -424,7 +382,9 @@ impl Exchange {
     fn finished(&mut self) -> Option<Arc<Finished>> {
         let recording = self.recording.take()?;
         let unsent = (self.proxy_started.is_some() && recording.sent.is_none()).then(|| {
-            let line = line_bytes(&[self.method.as_str(), " ", &self.forward_target(""), " HTTP/1.1"]);
+            let line = [self.method.as_str(), " ", &self.forward_target(""), " HTTP/1.1"]
+                .concat()
+                .into_bytes();
             (line, self.headers.clone())
         });
         let facts = Facts {
@@ -711,7 +671,7 @@ impl Exchange {
         let (policy, journaling) = (route.journal.as_ref()?, rt.shared.journaling.as_ref()?);
         let query = self.client_query.to_query_string();
         let separator = if query.is_empty() { "" } else { "?" };
-        let line = line_bytes(&[
+        let line = [
             self.method.as_str(),
             " ",
             &self.raw_path,
@@ -719,7 +679,9 @@ impl Exchange {
             &query,
             " ",
             self.protocol(),
-        ]);
+        ]
+        .concat()
+        .into_bytes();
         let mut recording = Recording::new(
             journaling,
             policy,
@@ -814,7 +776,7 @@ fn malformed(request: &Request<Incoming>, max_head_bytes: u64) -> Option<Refused
     if lengths > 1 || (lengths == 1 && chunked) {
         return bad("Bad Request: Ambiguous body length");
     }
-    if !escapes_ok(uri.path()) || !uri.query().is_none_or(valid_query) {
+    if !target_ok(uri.path()) || !uri.query().is_none_or(target_ok) {
         return bad("Bad Request: Malformed request target");
     }
     None
@@ -880,10 +842,10 @@ fn escapes_ok(text: &str) -> bool {
     true
 }
 
-/// A query of ASCII whose escapes are whole. What it may hold unescaped is left to hyper, which
+/// A path or a query of ASCII whose escapes are whole. What it may hold unescaped is left to hyper, which
 /// takes `[ ] { } | ^ \` and the backtick: browsers send them.
-fn valid_query(query: &str) -> bool {
-    query.is_ascii() && escapes_ok(query)
+fn target_ok(part: &str) -> bool {
+    part.is_ascii() && escapes_ok(part)
 }
 
 /// `BlockingGateway.handle`.
@@ -1940,13 +1902,15 @@ async fn exchange_with(
         return Attempt::Failed((400, "Bad request"));
     };
     if let Some(recording) = &mut ex.recording {
-        let line = line_bytes(&[
+        let line = [
             ex.method.as_str(),
             " ",
             &target.address.base_path,
             &forward_target,
             " HTTP/1.1",
-        ]);
+        ]
+        .concat()
+        .into_bytes();
         recording.sent = Some((line, headers.clone()));
     }
     let permit = match target.acquire_slot(deadline).await {
@@ -2197,20 +2161,6 @@ fn switch_protocols(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_line_is_its_pieces_as_journal_text() {
-        assert_eq!(
-            line_bytes(&["GET", " ", "/a", "?", "q=1", " HTTP/1.1"]),
-            b"GET /a?q=1 HTTP/1.1"
-        );
-        assert_eq!(line_bytes(&[]), b"");
-        // Not ASCII: one byte per UTF-16 unit, as text_bytes writes it
-        assert_eq!(
-            line_bytes(&["GET /caf\u{e9}", " HTTP/1.1"]),
-            text_bytes("GET /caf\u{e9} HTTP/1.1")
-        );
-    }
 
     #[test]
     fn paths_encode_as_java_encodes_them() {

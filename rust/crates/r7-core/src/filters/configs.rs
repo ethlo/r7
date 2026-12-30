@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use r7_config::bind::{ConfigDuration, DataSize, HttpStatus};
 use r7_config::human_units::format_duration;
-use r7_config::validation::{MAX_STORABLE, REDACTED, Validation, is_blank};
+use r7_config::validation::{REDACTED, Validation, is_blank};
 use serde::Deserialize;
 use serde::de::{MapAccess, Visitor};
 
@@ -906,19 +906,19 @@ impl FilterConfig for BasicAuth {
 }
 
 /// A Basic challenge's realm, as `BasicAuth` and `ClientCredentials` send it: blank is the
-/// default, and every character must fit a header value.
+/// default, and it has no control character but a tab.
 fn validate_realm(v: &mut Validation, realm: Option<&str>) {
     let realm = realm.filter(|r| !is_blank(r)).unwrap_or(DEFAULT_REALM);
     if let Some((index, c)) = realm
         .chars()
         .enumerate()
-        .find(|(_, c)| *c > MAX_STORABLE || *c == '\u{7F}' || (*c < ' ' && *c != '\t'))
+        .find(|(_, c)| c.is_ascii_control() && *c != '\t')
     {
         v.invalid_text(
             "realm",
             Some(realm),
             &format!(
-                "character U+{:04X} at index {index} cannot appear in an HTTP challenge; use printable ISO-8859-1 text",
+                "character U+{:04X} at index {index} cannot appear in an HTTP challenge",
                 u32::from(c)
             ),
         );

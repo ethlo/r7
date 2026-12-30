@@ -169,7 +169,8 @@ The rules most easily broken by a well-intentioned local fix:
   stalls the reader on it; nothing is skipped. Counters increment after delivery, not before.
 - **Deletion requires proof.** "Scan found no records" is not proof; quarantine instead.
   Decisions one component makes about bytes another cannot see must travel in the file.
-- Journal text (header names/values, start lines) is **ISO-8859-1**, one character per byte.
+- Text in the journal is UTF-8, and header values are the bytes that arrived. Read either with
+  `r7_config::text::read`, which takes invalid UTF-8 as ISO-8859-1.
 - The gateway writes binary only. Conversion to JSON/WARC belongs to the tailer, never the
   request path.
 

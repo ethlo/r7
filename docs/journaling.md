@@ -174,8 +174,8 @@ The end of an exchange records its route id and the upstream URLs that were trie
 A route in a [group](config.md#root-groups-and-routes) also has the group's id, as
 `gateway.route.group` in `attributes`. If the end is missing from the journal, so are these.
 
-The journal stores ISO-8859-1 text only. A route id, group id or target URL with any other character
-is refused at startup, and the message names the field.
+Text in the journal is UTF-8. A header value is kept as the exact bytes that arrived, and one that is
+not valid UTF-8 is shown in the JSON line as ISO-8859-1, so nothing is lost or replaced.
 
 ### Redacted header and query parameter values
 

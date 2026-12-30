@@ -46,16 +46,8 @@ impl Fingerprint {
         self.of_bytes(value.as_bytes())
     }
 
-    /// The fingerprint of a header value as it arrived: each byte is a character
-    /// (ISO-8859-1), and the characters' UTF-8 is what is keyed, as Java reads header values.
-    pub fn of_latin1(&self, value: &[u8]) -> String {
-        if value.is_ascii() {
-            return self.of_bytes(value);
-        }
-        self.of_text(&latin1(value))
-    }
-
-    fn of_bytes(&self, value: &[u8]) -> String {
+    /// The fingerprint of a header value as it arrived.
+    pub fn of_bytes(&self, value: &[u8]) -> String {
         let tag = hmac::sign(&self.key, value);
         let digest = tag.as_ref();
         let bits = u64::from_be_bytes(digest[..8].try_into().expect("32-byte tag"));
@@ -69,11 +61,6 @@ impl Fingerprint {
         out.push(char::from(BASE64URL[((bits << 2) & 0x3F) as usize]));
         out
     }
-}
-
-/// Bytes as ISO-8859-1 characters.
-pub fn latin1(bytes: &[u8]) -> String {
-    bytes.iter().map(|&b| char::from(b)).collect()
 }
 
 /// Query parameters whose values the journal keeps, matched against the decoded name.

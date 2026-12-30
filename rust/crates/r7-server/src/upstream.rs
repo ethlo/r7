@@ -10,6 +10,7 @@ use http::HeaderValue;
 use hyper::client::conn::http1::SendRequest;
 use hyper_util::rt::TokioIo;
 use r7_config::paced::Paced;
+use r7_config::text;
 use tokio::net::TcpStream;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::timeout;
@@ -711,11 +712,7 @@ pub fn response_head(status: u16, headers: http::HeaderMap) -> Result<ResponseHe
         // Text only for the fields read here; the rest go on as they came
         let value: std::borrow::Cow<'_, str> = if ["content-length", "transfer-encoding", "connection"].contains(&name)
         {
-            match std::str::from_utf8(wire_value.as_bytes()) {
-                // ASCII reads the same as ISO-8859-1: no copy needed
-                Ok(text) if text.is_ascii() => text.into(),
-                _ => latin1(wire_value.as_bytes()).into(),
-            }
+            text::read(wire_value.as_bytes())
         } else {
             "".into()
         };
@@ -732,7 +729,7 @@ pub fn response_head(status: u16, headers: http::HeaderMap) -> Result<ResponseHe
             tokens.extend(value.split(',').map(|t| t.trim_matches([' ', '\t']).to_owned()));
         } else if status == 101 && name.eq_ignore_ascii_case("Upgrade") {
             // Several lines are one list, and its empty members count for nothing
-            let to = latin1(wire_value.as_bytes());
+            let to = text::read(wire_value.as_bytes());
             let members = to.split(',').map(|t| t.trim_matches([' ', '\t']));
             head.upgrade
                 .extend(members.filter(|t| !t.is_empty()).map(str::to_owned));
@@ -750,35 +747,9 @@ pub fn response_head(status: u16, headers: http::HeaderMap) -> Result<ResponseHe
     Ok(head)
 }
 
-/// Header bytes as text, one character per byte (ISO-8859-1), as Java reads them.
-pub fn latin1(bytes: &[u8]) -> String {
-    // Header text is almost always ASCII, which is the same in both: one copy, no per-byte work
-    if bytes.is_ascii() {
-        return String::from_utf8(bytes.to_vec()).unwrap_or_default();
-    }
-    bytes.iter().map(|&b| b as char).collect()
-}
-
-/// Text written back as the bytes it was read from; `None` for a character past U+00FF.
-pub fn latin1_bytes(text: &str) -> Option<Vec<u8>> {
-    if text.is_ascii() {
-        return Some(text.as_bytes().to_vec());
-    }
-    text.chars().map(|c| u8::try_from(u32::from(c)).ok()).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn latin1_round_trips_ascii_and_the_rest() {
-        assert_eq!(latin1(b"plain"), "plain");
-        assert_eq!(latin1(b"caf\xe9"), "caf\u{e9}");
-        assert_eq!(latin1_bytes("caf\u{e9}"), Some(b"caf\xe9".to_vec()));
-        assert_eq!(latin1_bytes("plain"), Some(b"plain".to_vec()));
-        assert_eq!(latin1_bytes("\u{20ac}"), None);
-    }
 
     #[test]
     fn target_addresses() {

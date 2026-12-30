@@ -4,6 +4,7 @@
 use std::net::IpAddr;
 use std::sync::Arc;
 
+use r7_config::text;
 use r7_journal::Entry;
 use r7_journal::events::{Checksum, IpSource, Level};
 use r7_journal_fbs as fbs;
@@ -51,11 +52,6 @@ pub enum HeaderSet<'a> {
     Delta(fbs::HeaderDelta<'a>),
 }
 
-/// ISO-8859-1, which every byte string is something in.
-pub fn latin1(bytes: &[u8]) -> String {
-    bytes.iter().map(|&b| char::from(b)).collect()
-}
-
 /// The event of `entry`, or why this build cannot decode it: the framing held, so the bytes are
 /// what the writer wrote. `None` for a body event whose bytes were not journaled.
 pub fn decode(entry: &Entry) -> Result<Option<Event<'_>>, String> {
@@ -64,7 +60,7 @@ pub fn decode(entry: &Entry) -> Result<Option<Event<'_>>, String> {
     macro_rules! head {
         ($accessor:ident) => {{
             let ev = event.$accessor().ok_or_else(|| missing("a payload"))?;
-            let id = latin1(ev.req_id().ok_or_else(|| missing("a request id"))?.bytes());
+            let id = text::read(ev.req_id().ok_or_else(|| missing("a request id"))?.bytes()).into_owned();
             let level = Level::read(ev.journal_level())
                 .ok_or_else(|| format!("journal level out of range: {}", ev.journal_level().0))?;
             let start_line = ev.start_line().ok_or_else(|| missing("a start line"))?.bytes().to_vec();
@@ -74,7 +70,7 @@ pub fn decode(entry: &Entry) -> Result<Option<Event<'_>>, String> {
     macro_rules! body {
         ($accessor:ident, $kind:expr) => {{
             let ev = event.$accessor().ok_or_else(|| missing("a payload"))?;
-            let id = latin1(ev.req_id().ok_or_else(|| missing("a request id"))?.bytes());
+            let id = text::read(ev.req_id().ok_or_else(|| missing("a request id"))?.bytes()).into_owned();
             let length = ev.length() as usize;
             if length == 0 || entry.raw.is_empty() {
                 return Ok(None);
@@ -143,7 +139,7 @@ pub fn decode(entry: &Entry) -> Result<Option<Event<'_>>, String> {
         fbs::EventPayload::ResponseBody => body!(event_as_response_body, BodyKind::Response),
         fbs::EventPayload::EndExchange => {
             let ev = event.event_as_end_exchange().ok_or_else(|| missing("a payload"))?;
-            let id = latin1(ev.req_id().ok_or_else(|| missing("a request id"))?.bytes());
+            let id = text::read(ev.req_id().ok_or_else(|| missing("a request id"))?.bytes()).into_owned();
             let checksum = |stored: i64| {
                 Checksum::read(stored).ok_or_else(|| format!("body checksum field out of range: {stored}"))
             };

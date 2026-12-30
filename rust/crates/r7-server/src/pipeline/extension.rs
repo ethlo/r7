@@ -312,7 +312,7 @@ fn assert_no_spelling_frames(name: &str) {
 fn assert_field(name: &str, value: &str) {
     assert_not_framing(name);
     let ok = http::HeaderName::from_bytes(name.as_bytes()).is_ok()
-        && upstream::latin1_bytes(value).is_some_and(|v| http::HeaderValue::from_bytes(&v).is_ok());
+        && http::HeaderValue::from_bytes(value.as_bytes()).is_ok();
     // The value can be a secret
     assert!(
         ok,
@@ -366,16 +366,7 @@ macro_rules! common {
             }
 
             /// Sets an attribute of the exchange's journal entry.
-            ///
-            /// # Panics
-            /// With a character outside ISO-8859-1, which the journal has no room for. The
-            /// request is then answered with 500.
             pub fn set_attribute(&mut self, name: &str, value: &str) {
-                assert!(
-                    upstream::latin1_bytes(name).is_some() && upstream::latin1_bytes(value).is_some(),
-                    "the attribute '{}' has a character outside ISO-8859-1",
-                    name.escape_debug()
-                );
                 if let Some(recording) = &mut self.0.recording {
                     recording.attributes.set(name, value);
                 }

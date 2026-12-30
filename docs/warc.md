@@ -62,8 +62,8 @@ The records of an exchange are written together, in the order the messages happe
   records; with `exchanges: all`, every exchange does.
 
 Each record's block is an `application/http` message: the start line and headers as journaled,
-a blank line, and the body when this record stores it. Header values are ISO-8859-1, as in the
-journal; [redacted values](journaling.md#redacted-header-and-query-parameter-values) appear as
+a blank line, and the body when this record stores it. Header values are the bytes that
+arrived; [redacted values](journaling.md#redacted-header-and-query-parameter-values) appear as
 their fingerprints.
 
 r7 streams bodies without changing them, so the body r7 forwarded is the body the client sent,

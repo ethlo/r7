@@ -1,9 +1,8 @@
-//! Header lists as r7 keeps them: insertion order, names compared case-insensitively in ASCII,
-//! as Java's `WireHeaders` does.
+//! Header lists as r7 keeps them: insertion order, names compared case-insensitively in ASCII.
 //!
 //! A field read from the wire is kept as hyper's own name and value (shared, not copied) and
-//! goes back out the same way; text a filter writes is kept as text. Values are read as
-//! ISO-8859-1 text, one character per byte, as Java reads them.
+//! goes back out byte for byte. Filters read a value as text ([`r7_config::text::read`]), and the
+//! text they write goes out as UTF-8.
 
 use std::sync::Arc;
 
@@ -100,11 +99,16 @@ fn visible_ascii(bytes: &[u8]) -> bool {
     !bad
 }
 
-/// A value: hyper's when it is visible ASCII (so its text is its bytes), else its text.
+/// A value as it goes on the wire, and its text where that is not its bytes.
 #[derive(Clone)]
 enum Value {
-    Wire(HeaderValue),
-    Text(String),
+    /// Visible ASCII and tabs.
+    Ascii(HeaderValue),
+    Text {
+        text: String,
+        /// `None` when it holds a control character, which no field value may.
+        wire: Option<HeaderValue>,
+    },
 }
 
 impl Value {
@@ -113,58 +117,59 @@ impl Value {
         // parser both refuse them), so `to_str` reads it exactly when it is ASCII: a check made
         // a word at a time, not a byte
         if value.as_bytes().is_ascii() {
-            Self::Wire(value)
+            Self::Ascii(value)
         } else {
-            Self::Text(value.as_bytes().iter().map(|&b| b as char).collect())
+            Self::Text {
+                text: r7_config::text::read(value.as_bytes()).into_owned(),
+                wire: Some(value),
+            }
         }
     }
 
     /// Text a filter or r7 wrote. Visible ASCII, which nearly all of it is, is kept as the
-    /// value it goes out as, its bytes taken over rather than copied: it is then not converted
-    /// again each time the headers are written.
+    /// value it goes out as, its bytes taken over rather than copied.
     fn text(text: String) -> Self {
         if !visible_ascii(text.as_bytes()) {
-            return Self::Text(text);
+            let wire = HeaderValue::from_bytes(text.as_bytes()).ok();
+            return Self::Text { text, wire };
         }
         match HeaderValue::from_maybe_shared(Bytes::from(text)) {
-            Ok(value) => Self::Wire(value),
+            Ok(value) => Self::Ascii(value),
             // Every visible ASCII byte is a field value byte (RFC 9110 §5.5)
-            Err(_) => Self::Text(String::new()),
+            Err(_) => Self::Text {
+                text: String::new(),
+                wire: None,
+            },
         }
     }
 
     fn as_str(&self) -> &str {
         match self {
             // Only ever holds a value to_str reads
-            Self::Wire(value) => value.to_str().unwrap_or_default(),
-            Self::Text(value) => value,
+            Self::Ascii(value) => value.to_str().unwrap_or_default(),
+            Self::Text { text, .. } => text,
         }
     }
 
-    /// Its length in characters, as Java counts text read one character per byte.
-    fn units(&self) -> usize {
+    /// As it arrived or goes out.
+    fn as_bytes(&self) -> &[u8] {
         match self {
-            // Visible ASCII: a character per byte
-            Self::Wire(value) => value.len(),
-            Self::Text(text) if text.is_ascii() => text.len(),
-            Self::Text(text) => text.chars().count(),
+            Self::Ascii(value) | Self::Text { wire: Some(value), .. } => value.as_bytes(),
+            Self::Text { text, wire: None } => text.as_bytes(),
         }
     }
 
     fn to_wire(&self) -> Option<HeaderValue> {
         match self {
-            Self::Wire(value) => Some(value.clone()),
-            Self::Text(value) => {
-                let bytes = crate::upstream::latin1_bytes(value)?;
-                HeaderValue::from_bytes(&bytes).ok()
-            }
+            Self::Ascii(value) => Some(value.clone()),
+            Self::Text { wire, .. } => wire.clone(),
         }
     }
 
     fn into_wire(self) -> Option<HeaderValue> {
         match self {
-            Self::Wire(value) => Some(value),
-            other => other.to_wire(),
+            Self::Ascii(value) => Some(value),
+            Self::Text { wire, .. } => wire,
         }
     }
 }
@@ -210,16 +215,21 @@ impl Headers {
         self.entries.is_empty()
     }
 
-    /// The characters the fields take as header lines, `name: value` and a line end each.
-    pub fn field_units(&self) -> usize {
+    /// The bytes the fields take as header lines, `name: value` and a line end each.
+    pub fn field_bytes(&self) -> usize {
         self.entries
             .iter()
-            .map(|(name, value)| name.as_str().len() + 2 + value.units() + 2)
+            .map(|(name, value)| name.as_str().len() + 2 + value.as_bytes().len() + 2)
             .sum()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.entries.iter().map(|(n, v)| (n.as_str(), v.as_str()))
+    }
+
+    /// The values as the bytes that arrived or go out.
+    pub fn iter_bytes(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        self.entries.iter().map(|(n, v)| (n.as_str(), v.as_bytes()))
     }
 
     /// Every field's name, in order.
@@ -421,35 +431,30 @@ mod tests {
     }
 
     #[test]
-    fn wire_fields_read_as_latin1_text_and_go_back_as_they_came() {
+    fn wire_fields_go_back_as_they_came_and_text_goes_out_as_utf_8() {
         let mut h = Headers::new();
-        h.add_wire(HeaderName::from_static("x-a"), HeaderValue::from_static("plain"));
-        h.add_wire(
-            HeaderName::from_static("x-b"),
-            HeaderValue::from_bytes(b"caf\xe9").unwrap(),
-        );
-        h.add("X-C", "caf\u{e9}");
+        for (name, value) in [("x-a", &b"plain"[..]), ("x-b", b"caf\xe9"), ("x-c", b"caf\xc3\xa9")] {
+            h.add_wire(
+                HeaderName::from_static(name),
+                HeaderValue::from_bytes(value).expect("a value"),
+            );
+        }
         h.add("X-D", "\u{20ac}");
+        h.add("X-E", "a\nb");
+        let texts: Vec<_> = h.iter().map(|(_, value)| value).collect();
+        assert_eq!(texts, ["plain", "caf\u{e9}", "caf\u{e9}", "\u{20ac}", "a\nb"]);
+        let bytes: Vec<_> = h.iter_bytes().map(|(_, value)| value).collect();
         assert_eq!(
-            h.iter().collect::<Vec<_>>(),
-            [
-                ("x-a", "plain"),
-                ("x-b", "caf\u{e9}"),
-                ("X-C", "caf\u{e9}"),
-                ("X-D", "\u{20ac}")
-            ]
+            bytes,
+            [&b"plain"[..], b"caf\xe9", b"caf\xc3\xa9", b"\xe2\x82\xac", b"a\nb"]
         );
         let mut map = HeaderMap::new();
-        assert!(
-            !h.write_to(&mut map, |_| false),
-            "a character past U+00FF cannot go out"
-        );
-        assert_eq!(map.get("x-b").unwrap().as_bytes(), b"caf\xe9");
-        assert_eq!(map.get("x-c").unwrap().as_bytes(), b"caf\xe9");
-        assert!(map.get("x-d").is_none());
+        assert!(!h.write_to(&mut map, |_| false), "a line feed cannot go out");
+        assert!(map.remove("x-e").is_none());
+        assert!(map.values().map(HeaderValue::as_bytes).eq(bytes[..4].iter().copied()));
         let mut copy = Headers::new();
         copy.extend_from(&h, |n| n != "x-a");
-        assert_eq!(copy.len(), 3);
+        assert_eq!(copy.len(), 4);
     }
 
     #[test]
@@ -469,7 +474,7 @@ mod tests {
         assert_eq!(copied, shared);
         assert_eq!(copied, moved);
         assert_eq!(moved.get_all("x-a").iter().collect::<Vec<_>>(), ["1", "2"]);
-        assert_eq!(moved.get("x-b").unwrap().as_bytes(), b"caf\xe9");
+        assert_eq!(moved.get("x-b").unwrap().as_bytes(), "caf\u{e9}".as_bytes());
         assert!(!moved.contains_key("x-skip"));
     }
 }

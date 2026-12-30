@@ -7,7 +7,7 @@ use std::time::Instant;
 use r7_journal::events::{Checksum, Fields, IpSource, Level};
 
 /// A header or attribute set in the order it was journaled, repeats included. Names and values
-/// are the bytes that arrived, which the outputs read as ISO-8859-1.
+/// are the bytes that arrived, which the outputs read as [`r7_config::text::read`] does.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Headers {
     /// Name, value, name, value, ...
