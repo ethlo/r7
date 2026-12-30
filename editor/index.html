@@ -881,7 +881,9 @@
 
 
 <h1 id="r7-gateway-configuration-editor">r7 Gateway Configuration Editor</h1>
-<p>Write your <code>routes.yaml</code> here and the editor checks its structure against r7's config schema as you type, with autocomplete for every built-in filter and predicate. The gateway's own check at startup goes further: it also rejects unknown filter names, since the schema has to allow the names of your own plugins.</p>
+<p>Write your <code>routes.yaml</code> here and get autocomplete for every built-in filter and predicate. The editor checks
+the file against r7's schema as you type. The gateway checks more when it starts: it also rejects unknown
+filter names, which the schema has to allow because you may have plug-ins of your own.</p>
 <p><iframe
 src="/editor-app/index.html"
 style="width: 100%; height: 80vh; min-height: 600px; border: 1px solid #303030; border-radius: 8px; margin-top: 1rem; background: #1e1e1e;"
@@ -891,9 +893,9 @@ allowfullscreen>
 </p>
 <h2 id="how-to-use-this-editor">How to use this editor</h2>
 <ul>
-<li><strong>Autocomplete:</strong> Press <code>Ctrl + Space</code> to view available properties.</li>
-<li><strong>Validation:</strong> The editor will flag syntax errors and schema violations in real-time.</li>
-<li><strong>Persistence:</strong> Your work is automatically saved to your local browser storage.</li>
+<li><strong>Autocomplete:</strong> press <code>Ctrl + Space</code> to see the properties you can use.</li>
+<li><strong>Validation:</strong> syntax and schema errors are marked as you type.</li>
+<li><strong>Your work is saved</strong> in the browser's local storage.</li>
 </ul>
 
   

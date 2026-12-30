@@ -714,6 +714,67 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Writing a plug-in">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#paths" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Paths
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#answers" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Answers
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#headers-the-upstream-trusts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Headers the upstream trusts
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#predicates-attachments-levels-and-status" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Predicates, attachments, levels and status
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-it-panics" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        When it panics
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -721,6 +782,17 @@
     <span class="md-ellipsis">
       <span class="md-typeset">
         Never block a worker
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-dashboard-and-the-log" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The dashboard and the log
       </span>
     </span>
   </a>
@@ -922,30 +994,31 @@
   
 
 
-<h1 id="custom-filters-and-predicates">Custom Filters and Predicates</h1>
-<p>A predicate or filter of your own is a Rust crate: a settings struct and the methods of the stages
-it works in. The builder image compiles it into a gateway of your own, without a Rust toolchain
-on your machine, and its name works in <code>routes.yaml</code> like a built-in one, with the same
-validation at startup. A program in Rust loads no code at run time, so nothing is dropped on a
-classpath or loaded from a directory: what runs is what was compiled.</p>
+<h1 id="custom-filters-and-predicates">Custom filters and predicates</h1>
+<p>A filter or predicate of your own is a Rust crate: a struct for the settings, and a method for each
+stage it works in. The builder image compiles it into a gateway of your own, so you don't need a Rust
+toolchain on your machine. After that it works like a built-in one: you use its name in <code>routes.yaml</code>,
+and its settings are checked at startup.</p>
+<p>Nothing is loaded at run time. What runs is what was compiled.</p>
 <h2 id="how-a-request-runs">How a request runs</h2>
-<p>The gateway runs one worker thread per core, and a connection stays on the worker that accepted
-it: each of its requests runs there start to finish, the upstream call included. Every stage is
-a method of the filter, and each stage hands it only what may change at that point, so no filter
-can change the request as the client sent it, and the journal's record of it is what arrived.
-Bodies are streamed through and are not changed by filters. When each stage runs, and in which
-order root, group and route filters run in it, is in
+<p>Each stage of a request is a method on the filter, and the method only gets what may change at that
+point. No filter can change the request as the client sent it, so the journal has what actually
+arrived. Bodies are streamed through, and filters don't change them.</p>
+<p>There is one worker thread per core. A connection stays on the worker that accepted it, and its
+requests run there start to finish, the upstream call included. That is why a filter
+<a href="#never-block-a-worker">must never block</a>.</p>
+<p>When each stage runs, and in which order the root's, the group's and the route's filters run, is in
 <a href="../config/#3-execution-semantics">Execution Semantics</a>.</p>
 <h2 id="writing-a-plug-in">Writing a plug-in</h2>
-<p>Start in an empty folder: the builder image writes a plug-in crate with a filter and its tests,
-<code>plugins.toml</code>, a Dockerfile, a route to try it on, and an <code>AGENTS.md</code> with the rules below for you
-and your coding agent.</p>
+<p>Start in an empty folder. The builder image writes a crate with a filter and its tests,
+<code>plugins.toml</code>, a Dockerfile, a route to try it on, and an <code>AGENTS.md</code> with the rules below for you and
+your coding agent:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="True-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--user<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="s2">:</span><span class="k">$(</span>id<span class="w"> </span>-g<span class="k">)</span><span class="s2">"</span><span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/plugins"</span><span class="w"> </span>ghcr.io/ethlo/r7-builder:1.0.0-beta.5<span class="w"> </span>r7-build<span class="w"> </span>new<span class="w"> </span>tenant-gate
 </span><span id="True-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>docker<span class="w"> </span>build<span class="w"> </span>--target<span class="w"> </span><span class="nb">test</span><span class="w"> </span>--output<span class="w"> </span><span class="nv">type</span><span class="o">=</span>cacheonly<span class="w"> </span>.<span class="w">    </span><span class="c1"># its tests</span>
 </span><span id="True-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span>my-r7<span class="w"> </span>.<span class="w">          </span><span class="c1"># the image</span>
 </span></code></pre></div>
-<p>Every type and method is in the <a href="https://r7.ethlo.com/rust/api/r7/">reference of the <code>r7</code> crate</a>,
-built from the source on each change. A filter implements <code>Filter</code>, and of its stages those it works in:</p>
+<p>Every type and method is in the <a href="https://r7.ethlo.com/rust/api/r7/">reference of the <code>r7</code> crate</a>. A
+filter implements <code>Filter</code>, and only the stages it needs:</p>
 <table>
 <thead>
 <tr>
@@ -1012,40 +1085,57 @@ built from the source on each change. A filter implements <code>Filter</code>, a
 </span><span id="True-1-33"><a id="__codelineno-1-33" name="__codelineno-1-33" href="#__codelineno-1-33"></a><span class="w">    </span><span class="p">}</span>
 </span><span id="True-1-34"><a id="__codelineno-1-34" name="__codelineno-1-34" href="#__codelineno-1-34"></a><span class="p">}</span>
 </span></code></pre></div>
-<p>The settings are a struct that derives <code>Deserialize</code>. A missing setting that is not an <code>Option</code>,
-one the struct does not have, and an <code>Err</code> from <code>new</code> refuse the configuration with the line in
-the file. Declare the crate's dependency on r7 as <code>r7 = { git = "https://github.com/ethlo/r7" }</code>;
-the builder uses its own version of r7 for it, whatever the branch or tag.</p>
-<p><code>register</code> only names what the crate adds. It runs at every start of the program, <code>r7 tail</code> and
-<code>--validate-only</code> included, so anything that needs a setting or a file belongs in <code>new</code>.</p>
-<p><code>exchange.request().path()</code> is decoded, without the query, and has passed the
-<a href="../config/#ambiguous-paths">ambiguous path</a> check: a request with a <code>..</code> segment, <code>//</code>, <code>%2e%2e</code> or an
-encoded slash is refused with 400 before any route or filter sees it. In <code>on_upstream_request</code>,
-<code>exchange.path()</code> is the path r7 will send, percent-encoded, with the changes of the filters before
-it, such as <code>StripPathPrefix</code>. That stage runs on a route without <code>targets</code> too, so a filter that
-answers from it serves the rewritten path. An <code>Answer</code> to <code>HEAD</code> carries the body it would give
-<code>GET</code>: r7 sends its <code>Content-Length</code> and no body.</p>
-<p>A condition implements <code>Predicate</code>, or <code>ResponsePredicate</code> for the journal's <code>on_response</code> rules,
-and is registered with <code>gateway.predicate::&lt;HasHeader&gt;()</code> or <code>gateway.response_predicate::&lt;…&gt;()</code>.
-A filter that sets a header the upstream trusts, such as the tenant or the user it found, first
-calls <code>exchange.remove_header_in_every_spelling("X-Tenant")</code>: many backends read <code>X_Tenant</code> as
-<code>X-Tenant</code>, so removing one spelling lets a client send the other. Values go from one stage or filter to the next in <code>exchange.attachments()</code>, by their type. A filter
-declares where it may be used in <code>LEVELS</code> and reports its health in <code>status()</code>.</p>
-<p>A filter that panics costs that one
-request, which is answered with 500 and journaled. A predicate that panics while a route is sought
-does the same, under the <code>unrouted</code> section with the reason <code>failed</code>; in a journal rule it only
-keeps that rule from firing.</p>
-<h2 id="never-block-a-worker">Never block a worker</h2>
-<p>The gateway runs one worker thread per core, and each serves many connections at once. Every stage
-and every predicate runs on that thread, so a call that blocks stalls every connection on it, not
-only its own request.</p>
-<p>These block: <code>std::fs</code> and <code>std::net</code>, <code>std::thread::sleep</code>, a synchronous HTTP or database
-client (<code>reqwest::blocking</code>, <code>postgres</code>), a <code>std::sync::Mutex</code> held across slow work, and work
-that keeps a core busy, such as hashing a password. Waiting at an <code>.await</code> does not block: the
-worker serves other connections until the answer is there.</p>
+<p>The settings are a struct that derives <code>Deserialize</code>. r7 refuses the configuration, with the line in
+the file, when:</p>
 <ul>
-<li><code>await</code> an async client, and <code>tokio::fs</code> for files;</li>
-<li>put what has no async form, and long computations, in <code>tokio::task::spawn_blocking</code> and <code>await</code> it.</li>
+<li>a setting is missing and is not an <code>Option</code></li>
+<li>a setting is there that the struct doesn't have</li>
+<li><code>new</code> returns an <code>Err</code></li>
+</ul>
+<p>Declare the dependency as <code>r7 = { git = "https://github.com/ethlo/r7" }</code>. The builder replaces it with
+its own version of r7, whatever branch or tag you name.</p>
+<p><code>register</code> only names what the crate adds. It runs every time the program starts, also for <code>r7 tail</code>
+and <code>--validate-only</code>. Anything that needs a setting or a file belongs in <code>new</code>.</p>
+<h3 id="paths">Paths</h3>
+<p><code>exchange.request().path()</code> is decoded and has no query. It has passed the
+<a href="../config/#ambiguous-paths">ambiguous path</a> check: r7 answers 400 to a <code>..</code> segment, <code>//</code>, <code>%2e%2e</code> or
+an encoded slash before any route or filter sees the request.</p>
+<p>In <code>on_upstream_request</code>, <code>exchange.path()</code> is the path r7 will send. It is percent-encoded and has the
+changes of the filters before it, such as <code>StripPathPrefix</code>. The stage runs on a route without
+<code>targets</code> too, so a filter that answers from it can serve the rewritten path.</p>
+<h3 id="answers">Answers</h3>
+<p>An <code>Answer</code> to a <code>HEAD</code> request carries the body it would give a <code>GET</code>. r7 sends its <code>Content-Length</code>
+and no body.</p>
+<h3 id="headers-the-upstream-trusts">Headers the upstream trusts</h3>
+<p>Does your filter set a header that the upstream trusts, such as the tenant or the user? Then call
+<code>exchange.remove_header_in_every_spelling("X-Tenant")</code> first. Many backends read <code>X_Tenant</code> as
+<code>X-Tenant</code>, so if you only remove one spelling, a client can send the other.</p>
+<h3 id="predicates-attachments-levels-and-status">Predicates, attachments, levels and status</h3>
+<ul>
+<li>A condition implements <code>Predicate</code>, and is registered with <code>gateway.predicate::&lt;HasHeader&gt;()</code>. For the
+  journal's <code>on_response</code> rules it is <code>ResponsePredicate</code> and <code>gateway.response_predicate::&lt;…&gt;()</code>.</li>
+<li><code>exchange.attachments()</code> carries values from one stage or filter to the next, by their type.</li>
+<li><code>LEVELS</code> declares where a filter may be used, and <code>status()</code> reports its health.</li>
+</ul>
+<h3 id="when-it-panics">When it panics</h3>
+<p>A filter that panics costs that one request, which is answered with 500 and journaled. A predicate that
+panics while r7 looks for a route does the same, and is journaled under <code>unrouted</code> with the reason
+<code>failed</code>. In a journal rule, a panic only stops that rule.</p>
+<h2 id="never-block-a-worker">Never block a worker</h2>
+<p>Every stage and every predicate runs on the worker thread, and each worker serves many connections. A
+call that blocks stalls all of them, not only its own request.</p>
+<p>These block:</p>
+<ul>
+<li><code>std::fs</code>, <code>std::net</code> and <code>std::thread::sleep</code></li>
+<li>a synchronous HTTP or database client (<code>reqwest::blocking</code>, <code>postgres</code>)</li>
+<li>a <code>std::sync::Mutex</code> that is held across slow work</li>
+<li>anything that keeps a core busy, such as hashing a password</li>
+</ul>
+<p>Waiting at an <code>.await</code> does not block, because the worker serves other connections in the meantime.
+So:</p>
+<ul>
+<li><code>await</code> an async client, and use <code>tokio::fs</code> for files</li>
+<li>put everything else that is slow in <code>tokio::task::spawn_blocking</code>, and <code>await</code> that</li>
 </ul>
 <p><code>r7</code> does not re-export tokio: add <code>tokio = { version = "1", features = ["rt"] }</code> (and <code>"fs"</code> for
 <code>tokio::fs</code>) to the crate's dependencies, and the builder compiles it against the gateway's own.</p>
@@ -1053,23 +1143,23 @@ worker serves other connections until the answer is there.</p>
 </span><span id="True-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">    </span><span class="p">.</span><span class="k">await</span>
 </span><span id="True-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="p">.</span><span class="n">unwrap_or</span><span class="p">(</span><span class="kc">false</span><span class="p">);</span>
 </span></code></pre></div>
-<p>r7 times each call into an extension, each <code>poll</code> of an <code>async</code> stage on its own. A call that
-holds its thread 10 ms or longer is logged with the extension's name and stage:</p>
+<p>r7 times each call into an extension, and each <code>poll</code> of an <code>async</code> stage on its own. If one holds its
+thread for 10 ms or longer, you get its name and stage in the log:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="True-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>2026-12-28T06:40:00.123Z  WARN r7_server::held: BlockToken held thread r7-worker-2 for 48 ms in on_client_request: work that blocks belongs in tokio::task::spawn_blocking
 </span></code></pre></div>
-<p>After that, the same extension and stage gets at most one line a minute, counting the calls since
-and the longest. A call that has held its thread for a second and still does is reported while it
-lasts, and again when it ends. Each such call is counted in <code>r7_extension_blocked_total</code>, by
+<p>After that, the same extension and stage gets at most one line a minute, with the number of calls since
+the last one and the longest of them. A call that is still holding its thread after a second is reported
+while it lasts, and again when it ends. All of them are counted in <code>r7_extension_blocked_total</code>, by
 <code>extension</code> and <code>stage</code>. r7's own filters are not timed.</p>
-<p>The dashboard lists the names of an extension's settings and never their values, since only its
-author knows which are secrets. <code>summary()</code> is the line to show there instead.</p>
-<p>Log with <code>r7::tracing::warn!("…")</code>. <code>R7_LOG</code> sets what is logged: <code>info</code> unless set, or by crate as
-in <code>info,block_token=debug</code>.</p>
+<h2 id="the-dashboard-and-the-log">The dashboard and the log</h2>
+<p>The dashboard lists the names of your settings and never the values, because only you know which are
+secret. Return what you want to show there from <code>summary()</code>.</p>
+<p>Log with <code>r7::tracing::warn!("…")</code>. <code>R7_LOG</code> sets what is logged: <code>info</code> by default, or by crate as in
+<code>info,block_token=debug</code>.</p>
 <h2 id="testing-a-plug-in">Testing a plug-in</h2>
-<p><code>r7::testing</code> runs the gateway in the test's process, with your filters registered and a
-<code>routes.yaml</code> given as text, and sends it requests over HTTP. A test sees what a client gets,
-through the same checks, filter order and journal as production. Add it under
-<code>[dev-dependencies]</code>:</p>
+<p><code>r7::testing</code> runs the gateway in the test's process with your filter and a <code>routes.yaml</code>, and sends it
+requests over HTTP. The test sees what a client would get, with the same checks, filter order and
+journal as in production. Add it under <code>[dev-dependencies]</code>:</p>
 <div class="language-toml highlight"><span class="filename">Cargo.toml</span><pre><span></span><code><span id="True-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="k">[dev-dependencies]</span>
 </span><span id="True-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="n">r7</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">git</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://github.com/ethlo/r7"</span><span class="p">,</span><span class="w"> </span><span class="n">features</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="p">[</span><span class="s2">"testing"</span><span class="p">]</span><span class="w"> </span><span class="p">}</span>
 </span></code></pre></div>
@@ -1086,21 +1176,25 @@ through the same checks, filter order and journal as production. Add it under
 </span><span id="True-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a><span class="w">    </span><span class="fm">assert_eq!</span><span class="p">(</span><span class="n">gateway</span><span class="p">.</span><span class="n">request</span><span class="p">(</span><span class="n">request</span><span class="p">).</span><span class="n">status</span><span class="p">(),</span><span class="w"> </span><span class="mi">403</span><span class="p">);</span>
 </span><span id="True-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a><span class="p">}</span>
 </span></code></pre></div>
-<p><code>start</code> returns what <code>--validate-only</code> would print when the routes are refused, so a test can
-check an <code>Err</code> from <code>new</code> with its line. <code>TestGateway::upstream()</code> answers with the request head it
-got, which shows what <code>on_upstream_request</code> changed, and <code>journal()</code> stops the gateway and returns
-its record as the tailer's JSON lines. A test binary registers one set of filters and predicates,
-as the gateway does. Run the tests against the r7 the builder compiles with a <code>test</code> stage, as the
-example's Dockerfile has it: <code>docker build --target test --output type=cacheonly .</code> runs <code>r7-build test</code>, which tests each
-plug-in that <code>plugins.toml</code> lists by <code>path</code>. Each joins r7's workspace for its run, so a plug-in
-there is one crate, without a <code>[workspace]</code> of its own.</p>
+<ul>
+<li><strong><code>start</code></strong> returns what <code>--validate-only</code> would print when the routes are refused. Use it to test an
+  <code>Err</code> from <code>new</code>, with its line.</li>
+<li><strong><code>TestGateway::upstream()</code></strong> answers with the request head it got, so you see what
+  <code>on_upstream_request</code> changed.</li>
+<li><strong><code>journal()</code></strong> stops the gateway and returns its record as the tailer's JSON lines.</li>
+</ul>
+<p>A test binary registers one set of filters and predicates, as the gateway does.</p>
+<p>Run the tests against the version of r7 that the builder compiles with
+<code>docker build --target test --output type=cacheonly .</code>. The <code>test</code> stage is in the example's Dockerfile.
+It runs <code>r7-build test</code>, which tests each plug-in that <code>plugins.toml</code> lists by <code>path</code>. Each one joins
+r7's workspace for the run, so it has to be a single crate without a <code>[workspace]</code> of its own.</p>
 <h2 id="building-the-image">Building the image</h2>
-<p>List the crates in <code>plugins.toml</code>, each as Cargo's <code>[dependencies]</code> names one:</p>
+<p>List the crates in <code>plugins.toml</code>, written as in Cargo's <code>[dependencies]</code>:</p>
 <div class="language-toml highlight"><span class="filename">plugins.toml</span><pre><span></span><code><span id="True-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">block-token</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"block-token"</span><span class="w"> </span><span class="p">}</span>
 </span><span id="True-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="n">geo</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">git</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"https://github.com/you/r7-geo"</span><span class="p">,</span><span class="w"> </span><span class="n">tag</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s2">"1.2.0"</span><span class="w"> </span><span class="p">}</span>
 </span></code></pre></div>
-<p>Beside it, a Dockerfile that builds them into r7 and puts the result in the published
-image:</p>
+<p>The Dockerfile beside it compiles them into r7 and puts the result in the published image. Use the same
+version for both images:</p>
 <div class="language-dockerfile highlight"><span class="filename">Dockerfile</span><pre><span></span><code><span id="True-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7-builder:1.0.0-beta.5</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="s">build</span>
 </span><span id="True-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="k">COPY</span><span class="w"> </span>.<span class="w"> </span>/plugins
 </span><span id="True-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="k">RUN</span><span class="w"> </span>r7-build
@@ -1108,15 +1202,14 @@ image:</p>
 </span><span id="True-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="k">FROM</span><span class="w"> </span><span class="s">ghcr.io/ethlo/r7:1.0.0-beta.5</span>
 </span><span id="True-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="k">COPY</span><span class="w"> </span>--from<span class="o">=</span>build<span class="w"> </span>/out/r7<span class="w"> </span>/app/r7
 </span></code></pre></div>
-<p><code>docker build -t my-r7 .</code> makes an image that runs as the published one does, <code>tail</code> included, with the names
-<code>BlockToken</code> and whatever <code>geo</code> registers known to <code>routes.yaml</code>. Check a <code>routes.yaml</code> with it as with the published
-image; without a <code>server.yaml</code>, r7 needs <a href="../config/#journal-redaction-storagejournal_security"><code>R7_FINGERPRINT_KEY</code></a>
-for that too:</p>
+<p><code>docker build -t my-r7 .</code> gives you an image that runs like the published one, <code>tail</code> included, and
+knows <code>BlockToken</code> and whatever <code>geo</code> registers. Check a <code>routes.yaml</code> with it before you deploy. r7
+needs the <a href="../config/#journal-redaction-storagejournal_security"><code>R7_FINGERPRINT_KEY</code></a> for that too,
+unless it is in your <code>server.yaml</code>:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="True-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/config:/app/config:ro"</span><span class="w"> </span>-e<span class="w"> </span>R7_FINGERPRINT_KEY<span class="w"> </span>my-r7<span class="w"> </span>--validate-only
 </span></code></pre></div>
-<p>An error names the file and line, also for a setting your plug-in's <code>new</code> refused. Use one version for both images. A
-complete example is in
-<a href="https://github.com/ethlo/r7/tree/main/rust/crates/example-plugin"><code>rust/crates/example-plugin</code></a>.</p>
+<p>An error names the file and line, also when your own <code>new</code> refused the setting. There is a complete
+example in <a href="https://github.com/ethlo/r7/tree/main/rust/crates/example-plugin"><code>rust/crates/example-plugin</code></a>.</p>
 
 
 

@@ -990,31 +990,26 @@
 
 
 <h1 id="performance-tuning">Performance tuning</h1>
-<p>r7's defaults aim for high throughput, a short tail and a small footprint at the same time. Most
-deployments never need to change them. There is nothing to set for threads, memory or start-up:
-the gateway runs one worker thread for each CPU it is given (its cpuset or container limit, not
-the host's), and each worker serves many connections. What is left to tune is the journal: each
-setting below trades one resource for another, and the right side of that trade depends on
-where r7 runs.</p>
-<p>Measure before and after with <code>benchmark/run.sh</code> (see <a href="../benchmarks/">Benchmarks</a>); only the
-passthrough-relative deltas carry over to other hardware.</p>
+<p>You probably don't need this page. The defaults give high throughput and a short tail, and there is
+nothing to set for threads, memory or startup. The gateway runs one worker thread for each CPU it is
+given, by its cpuset or container limit and not the host's.</p>
+<p>What is left to tune is the journal. Each setting below trades one resource for another, and which side
+you want depends on where r7 runs. Measure before and after with <code>benchmark/run.sh</code> (see
+<a href="../benchmarks/">Benchmarks</a>). Only the deltas relative to passthrough carry over to other hardware.</p>
 <hr />
 <h2 id="journal-storage-shard_count-pre_fault-and-where-segments-live">Journal storage: <code>shard_count</code>, <code>pre_fault</code> and where segments live</h2>
 <h3 id="how-the-journal-writes">How the journal writes</h3>
-<p>The journal is split into <code>shard_count</code> shards (by default one per CPU, rounded down to a power
-of two, from 2 to 16). Each request goes to one shard, chosen by its request id. Each shard
-writes into one segment file at a time, <code>shard_size</code> bytes (200 MB by default), with ordinary
-positioned writes through the page cache: segments are not memory-mapped, so a write never
-waits on a page fault. Encoding happens on the request's worker. With compression (the
-default), the shard's own writer thread compresses and places each batch; with
-<code>compression: none</code>, the request's worker places its entry itself.</p>
-<p>What can still hold a shard up is the disk. On a disk, once enough journal pages are dirty, the
-kernel makes the writing thread wait for the disk to catch up. That builds up as dirty pages
-accumulate, so a journal that outruns its disk shows as a slowdown that grows over a run. With
-<code>compression: none</code> the thread that waits is a request worker, and every connection on it waits
-too. When two full
-stages wait for the writer, the shard holds new entries back until it catches up (see
-<a href="#journal-compression-compression-and-compression_level">Journal compression</a>).</p>
+<p>The journal is split into shards, by default one per CPU, rounded down to a power of two, from 2 to 16.
+The request id decides which shard a request goes to. Each shard writes to one segment file at a time
+(200 MB by default), with ordinary positioned writes through the page cache. Segments are not
+memory-mapped, so a write never waits on a page fault.</p>
+<p>The request's worker encodes the entry. With compression, the default, the shard's own writer thread
+compresses and writes it in batches. With <code>compression: none</code> the request's worker writes it.</p>
+<p>What can still hold up a shard is the disk. When enough journal pages are dirty, the kernel makes the
+writing thread wait for the disk to catch up. So a journal that outruns its disk shows as a slowdown
+that grows over a run. With <code>compression: none</code> the thread that waits is a request worker, and every
+connection on it waits too. With compression, the shard holds back new entries when two full stages are
+waiting for the writer.</p>
 <h3 id="the-settings">The settings</h3>
 <table>
 <thead>
@@ -1049,67 +1044,65 @@ stages wait for the writer, the shard holds new entries back until it catches up
 </table>
 <h3 id="recommendations">Recommendations</h3>
 <ul>
-<li><strong>Keep the default of one shard per CPU.</strong> Each shard's batches are compressed by its one
-  writer thread, so the count has to grow with the cores doing the writing. Past 16 CPUs the
-  default stops at 16; set <code>shard_count</code> explicitly to go higher.</li>
-<li><strong>Leave <code>pre_fault</code> off</strong> unless you want a full disk to show at a segment's creation.</li>
-<li><strong>Give a container headroom for page cache.</strong> The journal is written through the page cache,
-  which counts toward the container's memory limit. Up to the limit, that cache is
-  reclaimable. How much stays dirty depends on how fast the disk and your tailer keep up.</li>
+<li><strong>Keep the default of one shard per CPU.</strong> Each shard has one thread that compresses, so the count has
+  to grow with the cores. The default stops at 16. If you have more CPUs than that, set <code>shard_count</code>
+  yourself.</li>
+<li><strong>Leave <code>pre_fault</code> off</strong>, unless you want to find out that the disk is full when a segment is created.</li>
+<li><strong>Give the container headroom for page cache.</strong> The journal goes through it, and it counts against the
+  memory limit. It can be reclaimed, but how much is dirty depends on how fast the disk and your tailer
+  are.</li>
 </ul>
-<p><strong>Never put journals on tmpfs</strong> (<code>emptyDir: {medium: Memory}</code>, <code>--tmpfs</code>, <code>/dev/shm</code>) unless
-something deletes sealed segments as fast as they are written. tmpfs pages cannot be reclaimed
-and count fully against the container's limit, and <a href="../journaling/#4-retention">retention</a> looks
-once a minute, which does not keep up with full load.</p>
+<p><strong>Never put journals on tmpfs</strong> (<code>emptyDir: {medium: Memory}</code>, <code>--tmpfs</code>, <code>/dev/shm</code>) unless something
+deletes sealed segments as fast as they are written. tmpfs can't be reclaimed and counts fully against
+the container's limit. <a href="../journaling/#4-retention">Retention</a> only looks once a minute, and that is too
+slow at full load.</p>
 <h3 id="reading-the-numbers-in-a-container">Reading the numbers in a container</h3>
-<p>The kernel's per-container memory counters (cgroup v2 <code>memory.stat</code>) break the usage down:</p>
+<p>The kernel's memory counters for the container (cgroup v2 <code>memory.stat</code>) show where the memory goes:</p>
 <ul>
 <li><strong><code>file</code> and <code>file_dirty</code>:</strong> journal segments in the page cache, and the part of them not yet
   written to disk. If <code>file_dirty</code> stays high, the disk is the bottleneck, not r7.</li>
 <li><strong><code>anon</code>:</strong> the gateway's own memory: buffers, connections, the compression stages.</li>
 <li><strong><code>shmem</code>:</strong> journals on tmpfs. It should be close to zero.</li>
 </ul>
-<p>A working set near the limit is normal under journaling load and is mostly page cache. An OOM
-kill is not: check <code>shmem</code> for journals on tmpfs.</p>
+<p>A working set near the limit is normal when you journal under load. It is mostly page cache. An OOM kill
+is not normal: check <code>shmem</code> for journals on tmpfs.</p>
 <h3 id="how-to-check-yours">How to check yours</h3>
 <div class="language-bash highlight"><pre><span></span><code><span id="True-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>benchmark/run.sh<span class="w"> </span>--scenario<span class="w"> </span>journal<span class="w"> </span>--journal-levels<span class="w"> </span>HEADERS,FULL<span class="w"> </span>--workload<span class="w"> </span>browser<span class="w"> </span>--repeat<span class="w"> </span><span class="m">3</span>
 </span></code></pre></div>
-<p>Run it once with your current <code>storage</code> settings and once with the change, against the same
-backend. Compare the <code>vs r7</code> column, and the p99 at the rate you actually serve, not only
-saturation throughput. In a container, also watch <code>memory.stat</code> while it runs.</p>
+<p>Run it once with your current <code>storage</code> settings and once with the change, against the same backend.
+Compare the <code>vs r7</code> column, and the p99 at the rate you actually serve, not only the throughput at
+saturation. In a container, watch <code>memory.stat</code> while it runs.</p>
 <hr />
 <h2 id="journal-compression-compression-and-compression_level">Journal compression: <code>compression</code> and <code>compression_level</code></h2>
 <h3 id="what-it-does">What it does</h3>
-<p>With <code>compression: zstd</code>, the default, the request does not wait for compression. Its entry is
-copied into its shard's stage, a 32 KB buffer, and the shard's writer thread compresses the
-stage as one zstd frame and places it in the segment as one batch: when the stage is full, or
-10 ms after its first entry. A whole batch compresses far better than any entry would on its
-own, because the entries in it repeat each other's headers and bodies, and it costs a fraction
-of the CPU of compressing them one at a time.</p>
+<p>The request does not wait for compression. With <code>compression: zstd</code>, the default, its entry is copied
+into a stage, a 32 KB buffer that each shard has. The shard's writer thread compresses the stage as one
+zstd frame and writes it as one batch, when it is full or 10 ms after its first entry.</p>
+<p>A batch compresses far better than single entries, because the entries repeat each other's headers and
+bodies. It also takes a fraction of the CPU.</p>
 <h3 id="what-it-costs">What it costs</h3>
 <ul>
-<li><strong>A tailer sees an entry when its batch is placed:</strong> at low traffic, 10 ms after the write
-  plus the time to compress and place the batch; sooner as traffic fills the stage.</li>
-<li><strong>A crash loses what is staged,</strong> usually up to about 128 KB of entries per shard: the stage
-  being filled and up to two full ones waiting for the writer. An entry larger than a stage, and
-  the records that end an exchange, are not held back by that limit, so a writer stalled on its
-  disk can have more waiting. At low traffic it is the last 10 ms of entries. A graceful
-  shutdown places them first.</li>
-<li><strong>Damage costs a batch,</strong> about 32 KB of entries before compression, where uncompressed it
-  costs the rest of a 32 KB block.</li>
-<li><strong>One writer thread per shard,</strong> busy in proportion to the bytes journaled. It also
-  compresses an entry larger than a stage, as a batch of its own.</li>
-<li><strong>A full disk stops the shard</strong> until the gateway restarts, rather than failing the requests
-  whose entries were staged; gateway health shows it as <code>ERROR</code> (see the <a href="../config/#paths">management paths</a>).</li>
+<li><strong>The tailer sees an entry a little later.</strong> At low traffic it is 10 ms plus the time to compress and
+  write the batch. The more traffic, the sooner a stage fills.</li>
+<li><strong>A crash loses what is staged</strong>, usually up to about 128 KB of entries per shard: the stage being
+  filled, up to two full ones waiting, and the one being written. At low traffic it is the last 10 ms.
+  Entries larger than a stage, and the records that end an exchange, are not held back by that limit, so
+  more can be waiting when the disk stalls. A graceful shutdown writes everything first.</li>
+<li><strong>Damage costs a batch</strong>, about 32 KB of entries before compression. Uncompressed, it costs the rest of
+  a 32 KB block.</li>
+<li><strong>One writer thread per shard</strong>, busy in proportion to the bytes journaled.</li>
+<li><strong>A full disk stops the shard</strong> until the gateway restarts. The requests whose entries were staged have
+  already completed, so they can't be failed. Gateway health shows it as <code>ERROR</code> (see the
+  <a href="../config/#paths">management paths</a>).</li>
 </ul>
-<p>What it saves is everything downstream of the write: most of the disk, of the page cache
-charged to a container's memory limit, of the writeback, and of what a tailer reads.</p>
+<p>What you save is everything after the write: most of the disk, the page cache, the writeback, and what a
+tailer has to read.</p>
 <h3 id="recommendations_1">Recommendations</h3>
 <ul>
-<li><strong>Leave it on.</strong> At any load a real deployment sees, the cost does not show, and the
-  journal is a fraction of the size.</li>
-<li><strong>Turn it off (<code>compression: none</code>) only where an entry must be on disk the moment its
-  request completes,</strong> or where disk and page cache are cheap and every core is busy.</li>
+<li><strong>Leave it on.</strong> You won't notice the cost at any normal load, and the journal is a fraction of the
+  size.</li>
+<li><strong>Use <code>compression: none</code> only when an entry must be written the moment its request completes</strong>, or
+  when disk and page cache are cheap and every core is busy.</li>
 <li><strong>Leave <code>compression_level</code> at 1.</strong></li>
 </ul>
 
