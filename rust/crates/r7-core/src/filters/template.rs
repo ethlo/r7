@@ -99,7 +99,8 @@ pub fn parse(template: &str, groups: &Groups, wire: bool) -> Result<Vec<Part>, S
             }
             let Some(mut reference) = chars.get(i + 1).and_then(|d| d.to_digit(10)).map(|d| d as usize) else {
                 return Err(format!(
-                    "Illegal group reference in: {template} (write \\$ for a literal $)"
+                    "Illegal group reference in: {} (write \\$ for a literal $)",
+                    masked(template)
                 ));
             };
             if groups.pattern.is_none() || reference > group_count {
@@ -120,7 +121,8 @@ pub fn parse(template: &str, groups: &Groups, wire: bool) -> Result<Vec<Part>, S
         } else if c == '{' {
             let Some(close) = chars[i..].iter().position(|c| *c == '}').map(|p| p + i) else {
                 return Err(format!(
-                    "Unterminated {{ in: {template} (write \\{{ for a literal brace)"
+                    "Unterminated {{ in: {} (write \\{{ for a literal brace)",
+                    masked(template)
                 ));
             };
             let name: String = chars[i + 1..close].iter().collect();
@@ -156,6 +158,72 @@ pub fn parse(template: &str, groups: &Groups, wire: bool) -> Result<Vec<Part>, S
     }
     parts.push(Part::Literal(literal, component));
     Ok(parts)
+}
+
+/// `template` as it may be shown: the value of each query parameter as `******`, unless all of it
+/// is one reference, such as `{id}` or `$1`. An escaped `?`, `&` or `=` is text, as in `parse`.
+pub fn masked(template: &str) -> String {
+    const MASK: &str = "******";
+    let mut shown = String::new();
+    let mut rest = template;
+    // The path, up to the ? that starts the query
+    loop {
+        let Some(token) = next_token(rest) else {
+            return shown;
+        };
+        shown.push_str(token);
+        rest = &rest[token.len()..];
+        if token == "?" {
+            break;
+        }
+    }
+    let (mut name, mut value) = (String::new(), None::<Vec<&str>>);
+    loop {
+        let token = next_token(rest);
+        match token {
+            Some("&") | None => {
+                match value.take().as_deref() {
+                    Some([one]) if is_reference(one) => shown.push_str(&format!("{name}={one}")),
+                    Some(_) => shown.push_str(&format!("{name}={MASK}")),
+                    None if name.is_empty() => {}
+                    None => shown.push_str(MASK),
+                }
+                name.clear();
+            }
+            Some("=") if value.is_none() => value = Some(Vec::new()),
+            Some(text) => match &mut value {
+                Some(value) => value.push(text),
+                None => name.push_str(text),
+            },
+        }
+        let Some(token) = token else {
+            return shown;
+        };
+        if token == "&" {
+            shown.push('&');
+        }
+        rest = &rest[token.len()..];
+    }
+}
+
+/// The first of `text`: an escaped character, a reference or a character.
+fn next_token(text: &str) -> Option<&str> {
+    let mut chars = text.chars();
+    let first = chars.next()?;
+    let second = chars.next();
+    let length = match (first, second) {
+        ('\\', Some(escaped)) => 1 + escaped.len_utf8(),
+        // One digit: which of the digits after it are part of the number, only the pattern tells
+        ('$', Some(digit)) if digit.is_ascii_digit() => 2,
+        ('{', _) => text.find('}').map_or(1, |close| close + 1),
+        _ => first.len_utf8(),
+    };
+    Some(&text[..length])
+}
+
+/// Whether a token is a reference, not a character.
+fn is_reference(token: &str) -> bool {
+    token.len() > 1 && token.starts_with(['$', '{'])
 }
 
 fn flush(parts: &mut Vec<Part>, literal: &mut String, component: Component) {
@@ -231,6 +299,29 @@ mod tests {
         assert!(parse("/x/{id}?q={query.q}", &Groups::of(&p), true).is_ok());
         assert!(parse("{nope}", &Groups::of(&p), true).is_err());
         assert!(parse("{query.}", &Groups::of(&p), true).is_err());
+    }
+
+    #[test]
+    fn a_shown_template_keeps_names_and_references() {
+        for (template, shown) in [
+            ("/x/$1", "/x/$1"),
+            ("/x\\?a=b", "/x\\?a=b"),
+            (
+                "/{a}?a={query.a&b}&b=$1&c={a}pw&d=$pw&e={a}pw{b}&",
+                "/{a}?a={query.a&b}&b=$1&c=******&d=******&e=******&",
+            ),
+            ("/x?key=first\\&hunter2=value&b=å", "/x?key=******&b=******"),
+            ("/x?a\\=b=pw=pw&&pw", "/x?a\\=b=******&&******"),
+            ("/x?a=$12345&b=\\$&c={pw&d=", "/x?a=******&b=******&c=******&d=******"),
+            ("/x?a=pw\\", "/x?a=******"),
+        ] {
+            assert_eq!(masked(template), shown, "{template}");
+        }
+        let p = pattern("/(.*)");
+        for refused in ["/x?key=hunter2$$", "/x?key=hunter2{"] {
+            let message = parse(refused, &Groups::of(&p), false).unwrap_err();
+            assert!(!message.contains("hunter2"), "{message}");
+        }
     }
 
     #[test]

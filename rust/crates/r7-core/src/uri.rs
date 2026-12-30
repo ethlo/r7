@@ -134,11 +134,18 @@ pub fn has_user_info(url: &str) -> bool {
 
 /// The URL as a message shows it: everything before its last `@`, and its query or fragment, as
 /// `******`. What is refused may not be the URL it was meant to be (`user:pw@host`, or a password
-/// with a `/` in it), so an `@` anywhere counts as the end of user info.
+/// with a `/` in it), so an `@` anywhere counts as the end of user info. With a `?` or `#` before
+/// that `@`, either side can be the secret, and only the scheme is shown.
 pub fn redacted(url: &str) -> std::borrow::Cow<'_, str> {
     const MASK: &str = "******";
     let (before, rest) = match url.rfind('@') {
-        Some(at) => (&url[..authority_start(url).unwrap_or(0)], &url[at..]),
+        Some(at) => {
+            let before = &url[..authority_start(url).unwrap_or(0)];
+            if url[..at].contains(['?', '#']) {
+                return format!("{before}{MASK}").into();
+            }
+            (before, &url[at..])
+        }
         None => ("", url),
     };
     let end = rest.find(['?', '#']).map_or(rest.len(), |at| at + 1);
@@ -153,27 +160,17 @@ pub fn redacted(url: &str) -> std::borrow::Cow<'_, str> {
 }
 
 /// `text` with the value of each parameter after its first `?` as `******`: a query can carry a
-/// key, and the names say enough of what it is. A value a template takes from the request, such as
-/// `{id}` or `$1`, stays.
+/// key, and the names say enough of what it is. For a template, see `template::masked`.
 pub fn with_masked_query(text: &str) -> std::borrow::Cow<'_, str> {
     let Some((before, query)) = text.split_once('?') else {
         return text.into();
     };
     let parameters = query.split('&').map(|parameter| match parameter.split_once('=') {
-        Some((_, value)) if is_reference(value) => parameter.to_owned(),
         Some((name, _)) => format!("{name}=******"),
         None if parameter.is_empty() => String::new(),
         None => "******".to_owned(),
     });
     format!("{before}?{}", parameters.collect::<Vec<_>>().join("&")).into()
-}
-
-/// Whether all of `value` is one reference of a template.
-fn is_reference(value: &str) -> bool {
-    let braced = value.strip_prefix('{').and_then(|v| v.strip_suffix('}'));
-    let number = value.strip_prefix('$').unwrap_or("");
-    braced.is_some_and(|name| !name.contains(['{', '}']))
-        || (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Where the authority starts: after a leading `//` (a scheme-relative URL), or after the
@@ -282,8 +279,8 @@ mod tests {
             "/h?key=******&b=******&&******&e=******"
         );
         assert_eq!(
-            with_masked_query("/h?a={query.a}&b=$1&c={a}pw&d=$pw&e={a}pw{b}"),
-            "/h?a={query.a}&b=$1&c=******&d=******&e=******"
+            with_masked_query("https://h/x?key=$12345&b={pw}"),
+            "https://h/x?key=******&b=******"
         );
         assert_eq!(with_masked_query("https://h/x"), "https://h/x");
     }
@@ -298,7 +295,10 @@ mod tests {
         assert_eq!(redacted("http://user:pw@backend:8080"), "http://******@backend:8080");
         assert_eq!(redacted("http://user:pa ss@word@backend/x@y"), "http://******@y");
         assert_eq!(redacted("http://user:p/w@backend/x"), "http://******@backend/x");
-        assert_eq!(redacted("http://user:p?w@backend/x"), "http://******@backend/x");
+        assert_eq!(redacted("http://user:p?w@backend/x"), "http://******");
+        assert_eq!(redacted("https://backend/x?token=user@pw"), "https://******");
+        assert_eq!(redacted("https://user:pw@backend/x#a@pw"), "https://******");
+        assert_eq!(redacted("/x?token=user@pw"), "******");
         assert_eq!(redacted("user:pw@backend/x"), "******@backend/x");
         assert_eq!(redacted("https:/user:pw@backend/x"), "******@backend/x");
         assert_eq!(redacted("//svc:pw@backend/x"), "//******@backend/x");

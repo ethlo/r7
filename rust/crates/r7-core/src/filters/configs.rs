@@ -651,7 +651,7 @@ impl FilterConfig for RewritePath {
         format!(
             "{name}: {} -> {}",
             text(&self.regexp),
-            uri::with_masked_query(text(&self.replacement))
+            template::masked(text(&self.replacement))
         )
     }
 

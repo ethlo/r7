@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::build::{BuiltRoute, JournalPolicy, JournalRule, Snapshot};
-use crate::filters::Filter;
+use crate::filters::{Filter, template};
 use crate::predicates::Condition;
 use crate::routes::{JournalLevel, TargetStateOverride, UpstreamConfig};
 use crate::uri;
@@ -348,7 +348,8 @@ fn masked_args(filter: &Filter, safe: &SafeHeaders<'_>) -> Value {
 /// `issuers`, and what `RewritePath` makes of the path.
 fn without_queries(name: &str, value: Value) -> Value {
     match value {
-        Value::String(url) if matches!(name, "jwks_url" | "replacement") => json!(uri::with_masked_query(&url)),
+        Value::String(url) if name == "jwks_url" => json!(uri::with_masked_query(&url)),
+        Value::String(replacement) if name == "replacement" => json!(template::masked(&replacement)),
         Value::Array(items) => items.into_iter().map(|item| without_queries(name, item)).collect(),
         Value::Object(entries) => entries
             .into_iter()
