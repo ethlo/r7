@@ -477,9 +477,13 @@ pub fn answers(mut bytes: &[u8], asked: &[Message]) -> Result<(Vec<Message>, boo
             Err(Unread::Malformed(why)) => return Err(format!("the client was sent {why}: {:?}", shown())),
         }
     }
-    // After the last one the gateway may close, if either side said so
+    // After the last one the gateway may close, if either side said so or the client is of HTTP/1.0
     let closes = |message: &Message| message.all("connection").any(|c| c.eq_ignore_ascii_case(b"close"));
-    let closed = all.last().is_some_and(closes) || all.len().checked_sub(1).is_some_and(|last| closes(&asked[last]));
+    let closed = all.last().is_some_and(closes)
+        || all
+            .len()
+            .checked_sub(1)
+            .is_some_and(|last| closes(&asked[last]) || asked[last].line[2] == wire::OLD);
     let cut = all.len() < asked.len() && !closed;
     Ok((all, cut))
 }
