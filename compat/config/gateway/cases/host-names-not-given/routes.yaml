@@ -1,0 +1,37 @@
+filters:
+  - TemplateRedirect: {source: '^/old$', target: '/{host.tenant}'}
+upstream:
+  targets:
+    - url: http://127.0.0.1:9
+routes:
+  - id: no-host
+    match:
+      - PathPrefix: {prefix: /a}
+    filters:
+      - RewritePath: {regexp: '^', replacement: '/{host.tenant}'}
+  - id: some-entries
+    match:
+      - Host: {hosts: ['{tenant}.example.com', www.example.com]}
+  - id: under-or
+    match:
+      - or:
+          - Host: {hosts: ['{tenant}.example.com']}
+          - Path: {path: /b}
+  - id: under-not
+    match:
+      - not:
+          Host: {hosts: ['{tenant}.example.com']}
+  - id: only-a-fallback
+    match: []
+  - group: tenants
+    match:
+      - Host: {hosts: ['{tenant}.example.com']}
+    filters:
+      - RewritePath: {regexp: '^', replacement: '/{host.tenant}/{host.service}'}
+    routes:
+      - id: given-by-the-group
+        match:
+          - PathPrefix: {prefix: /c}
+      - id: twice
+        match:
+          - Host: {hosts: ['{tenant}.{service}.example.com']}

@@ -6,6 +6,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use r7_config::cidr::CidrRange;
+use r7_core::hosts::HostName;
 use r7_core::predicates::{Condition, Predicate};
 
 use crate::extension::{self, AnyPredicate};
@@ -64,7 +65,7 @@ pub enum Pred {
     PathPrefix(String),
     Path(String),
     Method(Vec<String>),
-    Host(Vec<String>),
+    Host(Vec<HostName>),
     Cookie {
         name: String,
         value: String,
@@ -98,20 +99,13 @@ pub enum Pred {
     Extension(Arc<dyn AnyPredicate>),
 }
 
-/// A host as it is compared: no brackets, no trailing dot.
-fn normalise(host: &str) -> String {
-    let mut name = host;
-    if name.len() >= 2 && name.starts_with('[') && name.ends_with(']') {
-        name = &name[1..name.len() - 1];
-    }
-    if name.len() > 1 && name.ends_with('.') {
-        name = &name[..name.len() - 1];
-    }
-    name.to_owned()
+/// The host a request names, without its port and trailing dot.
+pub fn request_host(headers: &Headers) -> Option<&str> {
+    headers.first("Host").and_then(host_part)
 }
 
 /// The host part of a `Host` value; `None` for an unclosed bracket.
-fn request_host(value: &str) -> Option<&str> {
+fn host_part(value: &str) -> Option<&str> {
     if let Some(rest) = value.strip_prefix('[') {
         return rest.find(']').map(|close| &rest[..close]);
     }
@@ -210,7 +204,12 @@ impl Pred {
             Predicate::PathPrefix { prefix } => Pred::PathPrefix(prefix.clone()),
             Predicate::Path { path } => Pred::Path(path.clone()),
             Predicate::Method { include } => Pred::Method(include.iter().flatten().cloned().collect()),
-            Predicate::Host { names, .. } => Pred::Host(names.iter().map(|n| normalise(n)).collect()),
+            Predicate::Host { names, .. } => Pred::Host(
+                names
+                    .iter()
+                    .map(|n| HostName::parse(n).map_err(|e| format!("'{n}' {e}")))
+                    .collect::<Result<_, _>>()?,
+            ),
             Predicate::Cookie { name, value } => Pred::Cookie {
                 name: name.clone(),
                 value: value.clone(),
@@ -250,11 +249,9 @@ impl Pred {
             Pred::PathPrefix(prefix) => r.path.starts_with(prefix.as_str()),
             Pred::Path(path) => r.path == path,
             Pred::Method(include) => include.iter().any(|m| m == r.method),
-            Pred::Host(names) => r
-                .headers
-                .first("Host")
-                .and_then(request_host)
-                .is_some_and(|host| names.iter().any(|n| n.eq_ignore_ascii_case(host))),
+            Pred::Host(names) => {
+                request_host(r.headers).is_some_and(|host| names.iter().any(|name| name.matches(host)))
+            }
             Pred::Cookie { name, value } => {
                 params::cookie(&params::cookies(r.headers), name).is_some()
                     && params::all_cookies(r.headers, name, |v| v == value)
@@ -280,11 +277,9 @@ mod tests {
 
     #[test]
     fn hosts_compare_without_case_port_or_trailing_dot() {
-        assert_eq!(request_host("API.example.com.:8080"), Some("API.example.com"));
-        assert_eq!(request_host("[::1]:80"), Some("::1"));
-        assert_eq!(request_host("[::1"), None);
-        assert_eq!(normalise("[::1]"), "::1");
-        assert_eq!(normalise("a.example."), "a.example");
+        assert_eq!(host_part("API.example.com.:8080"), Some("API.example.com"));
+        assert_eq!(host_part("[::1]:80"), Some("::1"));
+        assert_eq!(host_part("[::1"), None);
     }
 
     #[test]

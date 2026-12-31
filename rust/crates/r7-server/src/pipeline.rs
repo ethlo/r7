@@ -50,6 +50,7 @@ const X_CORRELATION_ID: &str = "X-Correlation-Id";
 const UNEXPECTED_ERROR: &str = "Internal Server Error";
 const CONTROL_IN_QUERY_VALUE: &[u8] = b"A query parameter used to rewrite the request has a control character in it";
 const MISSING_QUERY_VALUE: &[u8] = b"Query parameter needed to rewrite the request is missing or ambiguous";
+const MISSING_HOST_NAME: &[u8] = b"Host needed to rewrite the request does not match";
 const INVALID_REDIRECT: &[u8] = b"Redirect target could not be computed for this request";
 const REGEX_BUDGET_EXCEEDED: &str =
     "Internal Server Error: a configured regular expression could not be evaluated for this request";
@@ -1304,7 +1305,7 @@ async fn request_filters(ex: &mut Exchange, route: &Route, start: usize) -> Opti
                 parts,
                 status,
             } => {
-                if let Err(OverBudget) = template_redirect(ex, source.as_ref(), target, parts, *status) {
+                if let Err(OverBudget) = template_redirect(ex, route, source.as_ref(), target, parts, *status) {
                     refuse_regex_budget(ex);
                 }
             }
@@ -1425,11 +1426,13 @@ enum Rewrite {
     Unchanged,
     Path(String),
     MissingValue,
+    MissingHost,
 }
 
 /// The decoded path to send, after the query it sets.
 fn rewrite_path(
     ex: &mut Exchange,
+    route: &Route,
     regexp: &filters::Search,
     parts: &[Part],
     sets_query: bool,
@@ -1439,7 +1442,7 @@ fn rewrite_path(
         let Some(found) = regexp.captures(&path)? else {
             return Ok(Rewrite::Unchanged);
         };
-        return Ok(rewrite_with_query(ex, &found, parts, &path));
+        return Ok(rewrite_with_query(ex, route, &found, parts, &path));
     }
     let all = regexp.captures_all(&path)?;
     if all.is_empty() {
@@ -1457,6 +1460,10 @@ fn rewrite_path(
                     Some(value) => out.push_str(value),
                     None => return Ok(Rewrite::MissingValue),
                 },
+                Part::Host(name, _) => match route.host_label(name, &ex.client_headers) {
+                    Some(label) => out.push_str(&label),
+                    None => return Ok(Rewrite::MissingHost),
+                },
                 Part::Group(group, _) => out.push_str(found.get(*group).map_or("", |m| m.as_str())),
                 Part::QueryStart | Part::Data(_) => {}
             }
@@ -1469,7 +1476,13 @@ fn rewrite_path(
 
 /// The template's query replaces the parameters it names; what follows the match goes into its last
 /// value.
-fn rewrite_with_query(ex: &mut Exchange, found: &filters::Found<'_>, parts: &[Part], path: &str) -> Rewrite {
+fn rewrite_with_query(
+    ex: &mut Exchange,
+    route: &Route,
+    found: &filters::Found<'_>,
+    parts: &[Part],
+    path: &str,
+) -> Rewrite {
     let whole = found.get(0).map_or(0..0, |m| m.range());
     let mut new_path = path[..whole.start].to_owned();
     let mut query = QueryBuilder::default();
@@ -1495,6 +1508,10 @@ fn rewrite_with_query(ex: &mut Exchange, found: &filters::Found<'_>, parts: &[Pa
             Part::Query(name, _) => match filters::query_value(ex.client_query.get_all(name)) {
                 Some(value) => Some(value.to_owned()),
                 None => return Rewrite::MissingValue,
+            },
+            Part::Host(name, _) => match route.host_label(name, &ex.client_headers) {
+                Some(label) => Some(label),
+                None => return Rewrite::MissingHost,
             },
             Part::Group(group, _) => found.get(*group).map(|m| m.as_str().to_owned()),
         };
@@ -1564,6 +1581,7 @@ impl QueryBuilder {
 
 fn template_redirect(
     ex: &mut Exchange,
+    route: &Route,
     source: Option<&filters::Search>,
     target: &str,
     parts: &[Part],
@@ -1603,6 +1621,15 @@ fn template_redirect(
                 };
                 raw.push_str(value);
                 encoded.push_str(&encode(*component, value));
+                last = *component;
+            }
+            Part::Host(name, component) => {
+                let Some(label) = route.host_label(name, &ex.client_headers) else {
+                    ex.short = Some(ShortCircuit::text(400, INVALID_REDIRECT));
+                    return Ok(());
+                };
+                raw.push_str(&label);
+                encoded.push_str(&encode(*component, &label));
                 last = *component;
             }
             Part::Group(group, component) => {
@@ -1708,7 +1735,7 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
                 regexp,
                 parts,
                 sets_query,
-            } => match rewrite_path(ex, regexp, parts, *sets_query) {
+            } => match rewrite_path(ex, route, regexp, parts, *sets_query) {
                 Ok(Rewrite::Unchanged) => {}
                 // The path guard refused these in the client's path, so they are a query value's
                 Ok(Rewrite::Path(path)) if path.chars().any(|c| c < ' ' || c == '\u{7f}') => {
@@ -1716,6 +1743,7 @@ async fn continue_upstream(rt: &Runtime, ex: &mut Exchange, route: &Arc<Route>) 
                 }
                 Ok(Rewrite::Path(path)) => ex.upstream_uri = Some(encode_path(&path)),
                 Ok(Rewrite::MissingValue) => ex.short = Some(ShortCircuit::text(400, MISSING_QUERY_VALUE)),
+                Ok(Rewrite::MissingHost) => ex.short = Some(ShortCircuit::text(400, MISSING_HOST_NAME)),
                 Err(OverBudget) => refuse_regex_budget(ex),
             },
             _ => {}

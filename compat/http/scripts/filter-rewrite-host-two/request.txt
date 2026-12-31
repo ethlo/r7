@@ -1,0 +1,4 @@
+GET /f/customer/items?service=old HTTP/1.1\r\n
+Host: orders.tenant-a.example.com\r\n
+Connection: close\r\n
+\r\n

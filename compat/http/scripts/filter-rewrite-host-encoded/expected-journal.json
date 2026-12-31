@@ -1,0 +1,36 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "<unrouted>",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "HEADERS",
+    "method" : "GET",
+    "path" : "/f/service/x",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "host" : [ "a%2Fb.tenant-a.example.com" ],
+      "connection" : [ "close" ]
+    },
+    "header_bytes" : 82,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "HEADERS",
+    "protocol" : "HTTP/1.1",
+    "status" : 404,
+    "reason" : "Not Found",
+    "headers" : {
+      "content-type" : [ "text/plain; charset=utf-8" ],
+      "x-content-type-options" : [ "nosniff" ]
+    },
+    "header_bytes" : 90,
+    "body_bytes" : 26
+  },
+  "attributes" : {
+    "gateway.unrouted.reason" : [ "no_route" ]
+  }
+} ]

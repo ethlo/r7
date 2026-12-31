@@ -1,0 +1,4 @@
+GET /f/customer/items HTTP/1.1\r\n
+Host: tenant-a.orders.example.net\r\n
+Connection: close\r\n
+\r\n

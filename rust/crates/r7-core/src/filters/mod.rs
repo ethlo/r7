@@ -107,6 +107,8 @@ pub struct Filter {
     pub args: std::sync::Arc<Node>,
     /// For RewritePath: whether its replacement sets the query.
     pub sets_query: bool,
+    /// The wildcards of the host its template uses, which the match of every route it runs on must give.
+    pub host_names: Vec<String>,
     /// The one line the management view shows for it, any secret masked.
     pub summary: String,
     /// The filter itself, when it is not one of r7's own.
@@ -135,6 +137,11 @@ trait FilterConfig: DeserializeOwned {
         false
     }
 
+    /// The names in the `{host.NAME}` of its template, once validated.
+    fn host_names(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// The filter's summary, once validated: its name unless the filter says more.
     fn summary(&self, name: &str) -> String {
         name.to_owned()
@@ -154,12 +161,13 @@ pub fn create(name: &str, args: &Node, v: &mut Validation) -> Option<Filter> {
             name: name.to_owned(),
             args: std::sync::Arc::new(args.clone()),
             sets_query: false,
+            host_names: Vec::new(),
             summary,
             extension: Some(instance),
         });
     }
     use configs::*;
-    let (sets_query, summary) = match name {
+    let checked = match name {
         "AddCorrelationId" => check::<AddCorrelationId>(name, args, v),
         "AddQueryParameter" | "SetQueryParameter" => check::<QueryValue>(name, args, v),
         "AddRequestHeader" | "AddResponseHeader" | "SetRequestHeader" | "SetResponseHeader" => {
@@ -193,15 +201,22 @@ pub fn create(name: &str, args: &Node, v: &mut Validation) -> Option<Filter> {
     Some(Filter {
         name: name.to_owned(),
         args: std::sync::Arc::new(args.clone()),
-        sets_query,
-        summary,
+        sets_query: checked.sets_query,
+        host_names: checked.host_names,
+        summary: checked.summary,
         extension: None,
     })
 }
 
-/// Binds and validates `C`: whether the filter's replacement sets the query, and its summary, or
-/// `None` with its problems on `v`.
-fn check<C: FilterConfig>(name: &str, args: &Node, v: &mut Validation) -> Option<(bool, String)> {
+/// What `create` keeps of a filter's settings beside the settings.
+struct Checked {
+    sets_query: bool,
+    host_names: Vec<String>,
+    summary: String,
+}
+
+/// Binds and validates `C`, or `None` with its problems on `v`.
+fn check<C: FilterConfig>(name: &str, args: &Node, v: &mut Validation) -> Option<Checked> {
     let config: C = match bind_value(args, v.path()) {
         Ok(config) => config,
         Err(problem) => {
@@ -211,5 +226,9 @@ fn check<C: FilterConfig>(name: &str, args: &Node, v: &mut Validation) -> Option
     };
     config.validate(v);
     crate::names::check(name, config.target(), v);
-    (!v.has_errors()).then(|| (config.sets_query(), config.summary(name)))
+    (!v.has_errors()).then(|| Checked {
+        sets_query: config.sets_query(),
+        host_names: config.host_names(),
+        summary: config.summary(name),
+    })
 }

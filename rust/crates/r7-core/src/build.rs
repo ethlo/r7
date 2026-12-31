@@ -14,6 +14,7 @@ use r7_config::validation::Validation;
 use r7_config::yaml::{Document, Node, parse};
 
 use crate::filters::{self, DeclarationLevel, Filter};
+use crate::hosts::{self, HostName};
 use crate::predicates::{self, Condition, Scope, UnroutedReason};
 use crate::routes::{
     ConditionDefinition, FilterDefinition, GroupDefinition, JournalDefinition, JournalDirectionDefinition,
@@ -107,6 +108,15 @@ impl fmt::Debug for JournalRule {
             .field("request", &self.request)
             .field("response", &self.response)
             .finish_non_exhaustive()
+    }
+}
+
+impl BuiltRoute {
+    /// The entries of each `Host` that all of its requests have passed, the group's first.
+    pub fn required_hosts(&self) -> Vec<Vec<HostName>> {
+        let mut hosts = self.group_match.as_ref().map_or_else(Vec::new, |g| g.required_hosts());
+        hosts.extend(self.own_match.required_hosts());
+        hosts
     }
 }
 
@@ -282,6 +292,12 @@ pub fn build(config: &RoutesDefinition, source_digest: Option<String>) -> Result
         .as_ref()
         .and_then(|u| u.journal.as_ref())
         .map(|journal| unrouted_policy(journal, &mut v));
+    // Only once all else is right: a `Host` that was refused gives no names
+    if !v.has_errors() {
+        for (route, placed) in routes.iter().zip(&placed) {
+            check_host_names(route, &mut v.nested(&placed.path));
+        }
+    }
     drop(v);
     fail(problems)?;
     Ok(Snapshot {
@@ -838,6 +854,52 @@ fn check_query_rewrites(filters: &[Filter], v: &mut Validation) {
             "filters",
             "A RewritePath that sets the query (a ? in its replacement) must be the only RewritePath on the route, counting the root's and the group's: give each rewrite a route of its own.",
         );
+    }
+}
+
+/// Every `{host.NAME}` a route's filters use is a label that the match of each of its requests
+/// gives, so that no request is refused for a name that is not there. A filter of the root or the
+/// group runs on every route under it, and has to hold on each.
+fn check_host_names(route: &BuiltRoute, v: &mut Validation) {
+    let hosts = route.required_hosts();
+    let mut named: HashSet<&str> = HashSet::new();
+    for list in &hosts {
+        let names: HashSet<&str> = list.iter().flat_map(HostName::names).collect();
+        let mut twice: Vec<&&str> = names.iter().filter(|name| named.contains(*name)).collect();
+        twice.sort_unstable();
+        for name in twice {
+            v.field_error(
+                "match",
+                format!("two Host conditions name a wildcard {{{name}}}, counting the group's: give one of them another name"),
+            );
+        }
+        named.extend(names);
+    }
+    let own = route.root_filters + route.group_filters;
+    for (i, filter) in route.filters.iter().enumerate() {
+        for name in &filter.host_names {
+            if hosts.iter().any(|list| hosts::always_names(list, name)) {
+                continue;
+            }
+            let field = match i.checked_sub(own) {
+                Some(index) => format!("filters[{index}].{}", filter.name),
+                None => "filters".to_owned(),
+            };
+            let whose = if i < route.root_filters {
+                " of the root"
+            } else if i < own {
+                " of the group"
+            } else {
+                ""
+            };
+            v.field_error(
+                &field,
+                format!(
+                    "{}{whose} uses {{host.{name}}}, which this route's requests may not have: its match, or its group's, needs a Host with {{{name}}} in every entry of hosts, and not under or / not",
+                    filter.name
+                ),
+            );
+        }
     }
 }
 

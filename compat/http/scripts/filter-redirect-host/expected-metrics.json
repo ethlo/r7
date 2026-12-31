@@ -1,0 +1,11 @@
+{
+  "f-host-redirect.client_statuses.302" : 1,
+  "f-host-redirect.egress.header_bytes" : 109,
+  "f-host-redirect.egress.total_bytes" : 109,
+  "f-host-redirect.ingress.header_bytes" : 87,
+  "f-host-redirect.ingress.total_bytes" : 87,
+  "f-host-redirect.total" : 1,
+  "listener.bytes_received" : 87,
+  "listener.bytes_sent" : 109,
+  "listener.request_count" : 1
+}

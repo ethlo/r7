@@ -3,12 +3,13 @@
 
 use r7_config::bind::{bind_value, closest};
 use r7_config::cidr::CidrRange;
-use r7_config::validation::{Validation, is_host_name, is_token_char};
+use r7_config::validation::{Validation, is_token_char};
 use r7_config::yaml::Node;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use crate::extensions::{self, Instance};
+use crate::hosts::{self, HostName};
 use crate::names;
 use crate::regex;
 use crate::routes::ConditionDefinition;
@@ -153,6 +154,18 @@ impl Condition {
         match self {
             Condition::And(children) | Condition::Or(children) => children.iter().collect(),
             Condition::Not(child) => vec![child],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The entries of each `Host` that every request it matches has passed: not those under `or` or
+    /// `not`, which a request can match without.
+    pub fn required_hosts(&self) -> Vec<Vec<HostName>> {
+        match self {
+            Condition::And(children) => children.iter().flat_map(Condition::required_hosts).collect(),
+            Condition::Request(Predicate::Host { names, .. }) => {
+                vec![names.iter().filter_map(|n| HostName::parse(n).ok()).collect()]
+            }
             _ => Vec::new(),
         }
     }
@@ -321,7 +334,7 @@ impl Predicate {
             // As the filter holds them: split, trimmed, without brackets or a trailing dot
             Predicate::Host { names, .. } => format!(
                 "{name}: {}",
-                names.iter().map(|n| normalise_host(n)).collect::<Vec<_>>().join(", ")
+                names.iter().map(|n| hosts::normalise(n)).collect::<Vec<_>>().join(", ")
             ),
             Predicate::MatchPath { regexp } => format!("{name}: {regexp}"),
             Predicate::Method { include } | Predicate::Status { include, .. } => {
@@ -333,19 +346,6 @@ impl Predicate {
             Predicate::RemoteAddr { source, .. } => format!("{name}: {source}"),
             Predicate::Extension(extension) => extension.summary.clone(),
         }
-    }
-}
-
-/// An IPv6 literal without its brackets, a name without its trailing dot.
-fn normalise_host(host: &str) -> &str {
-    let name = host
-        .strip_prefix('[')
-        .and_then(|h| h.strip_suffix(']'))
-        .filter(|_| host.len() >= 2)
-        .unwrap_or(host);
-    match name.strip_suffix('.') {
-        Some(stripped) if name.len() > 1 => stripped,
-        _ => name,
     }
 }
 
@@ -776,12 +776,8 @@ impl Validate for HostConfig {
             );
         }
         for name in self.names() {
-            if !is_host_name(normalise_host(&name)) {
-                v.invalid_text(
-                    "hosts",
-                    Some(&name),
-                    "must be a host name or an IP address, without a scheme, port, path or wildcard: the port is not compared, and a name outside ASCII is written as xn--...",
-                );
+            if let Err(message) = HostName::parse(&name) {
+                v.invalid_text("hosts", Some(&name), message);
             }
         }
     }
@@ -1098,7 +1094,7 @@ mod tests {
             assert!(path_problem(path, false).is_some(), "{path}");
         }
         for host in ["a_b.example.com", "10.0.0.1", "::1", "[::1]", "xn--bcher-kva.example"] {
-            assert!(is_host_name(host), "{host}");
+            assert!(HostName::parse(host).is_ok(), "{host}");
         }
     }
 }

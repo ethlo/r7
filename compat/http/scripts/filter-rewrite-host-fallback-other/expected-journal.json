@@ -1,0 +1,39 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "f-host-down",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/f/down/x",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "host" : [ "orders.tenant-a.example.com" ],
+      "connection" : [ "close" ]
+    },
+    "header_bytes" : 80,
+    "body_bytes" : 0
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 400,
+    "reason" : "Bad Request",
+    "headers" : {
+      "content-type" : [ "text/plain; charset=utf-8" ],
+      "x-content-type-options" : [ "nosniff" ]
+    },
+    "header_bytes" : 90,
+    "body_bytes" : 49,
+    "body" : "SG9zdCBuZWVkZWQgdG8gcmV3cml0ZSB0aGUgcmVxdWVzdCBkb2VzIG5vdCBtYXRjaA==",
+    "checksum" : "crc32c:88bbc7d8"
+  },
+  "attributes" : {
+    "gateway.fallback.id" : [ "f-host-fallback" ],
+    "gateway.shortcircuit.name" : [ "RewritePath" ]
+  }
+} ]
