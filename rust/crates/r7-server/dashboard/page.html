@@ -757,9 +757,15 @@ footer b { font: 400 0.8rem var(--mono); color: var(--dim); }
         const src = data.route_source || {};
         const rows = problems.map(p => {
             const cls = HEALTH_CLASS[p.health] || '';
-            // A rejected routes.yaml is the one problem with neither a route nor a position: a
+            // A routes.yaml that is not loaded is the one problem with neither a route nor a position: a
             // root filter has a position, so a custom filter named routes.yaml is still listed.
             if (p.route == null && p.position == null && p.component === 'routes.yaml') {
+                if (src.unreadable_since) {
+                    return `<div class="alert"><span class="pill ${cls}">${esc(p.health)}</span><span class="where">routes.yaml</span>
+                        <span class="what"><b>Can't be read since ${esc(localTime(src.unreadable_since))}.</b> No edit is loaded until it can.
+                        The gateway still runs version <b>${esc(data.route_version || 'unversioned')}</b>, loaded ${esc(localTime(src.loaded_at))}.
+                        The reason is in the gateway log.</span></div>`;
+                }
                 return `<div class="alert"><span class="pill ${cls}">${esc(p.health)}</span><span class="where">routes.yaml</span>
                     <span class="what"><b>Change rejected ${esc(ago(src.rejected_at))}.</b> The file was edited but did not load,
                     so the gateway still runs version <b>${esc(data.route_version || 'unversioned')}</b>, loaded ${esc(localTime(src.loaded_at))}.
@@ -1275,9 +1281,10 @@ footer b { font: 400 0.8rem var(--mono); color: var(--dim); }
                 <label><input type="checkbox" id="changed-only"${document.body.classList.contains('changed-only') ? ' checked' : ''}> Changed only</label>
             </div>
             <div class="masonry">${sections}</div>`;
-        // A rejected edit changes only rejected_at, not the revision the shell is keyed on
+        // Neither a rejected edit nor an unreadable file changes the revision the shell is keyed on
         const live = () => ({
-            'c-edit': src.rejected_at ? `<span class="warn">rejected ${esc(ago(src.rejected_at))}</span>` : '<span class="ok">loaded</span>'
+            'c-edit': src.unreadable_since ? `<span class="warn">can't be read since ${esc(localTime(src.unreadable_since))}</span>`
+                : src.rejected_at ? `<span class="warn">rejected ${esc(ago(src.rejected_at))}</span>` : '<span class="ok">loaded</span>'
         });
         return {key: 'config|' + configRevision(data), shell, live};
     }

@@ -98,7 +98,17 @@ pub struct GatewayHealth {
 impl GatewayHealth {
     fn of(routes: &Status, mut journal: Vec<Problem>, components: &[Component]) -> Self {
         let mut problems = Vec::new();
-        if let Some(at) = routes.rejected_at {
+        // One of the two: what the file holds is unknown while it cannot be read
+        if let Some(since) = routes.unreadable_since {
+            problems.push(Problem::of_gateway(
+                "routes.yaml",
+                Health::Warn,
+                format!(
+                    "Cannot be read since {}: the previous routes still run, and no edit is loaded; the reason is in the gateway log",
+                    instant(since)
+                ),
+            ));
+        } else if let Some(at) = routes.rejected_at {
             problems.push(Problem::of_gateway(
                 "routes.yaml",
                 Health::Warn,
@@ -292,6 +302,7 @@ impl Report {
                 "file": fixed.routes_file,
                 "loaded_at": instant(routes_status.loaded_at),
                 "rejected_at": routes_status.rejected_at.map(instant),
+                "unreadable_since": routes_status.unreadable_since.map(instant),
             },
             "route_configs": route_configs,
             "health": health,
@@ -307,7 +318,7 @@ impl Report {
             "When the process started, in seconds since the epoch.",
         )
         .sample("r7_start_time_seconds", &[], since.as_secs());
-        out.metric("r7_gateway_health", "gauge", "The gateway in one number: the worst any component reports, a rejected routes.yaml or a journal disk short of two segments per shard counting as WARN, a stopped journal shard as ERROR. 0 OK, 1 WARN, 2 ERROR.")
+        out.metric("r7_gateway_health", "gauge", "The gateway in one number: the worst any component reports, a rejected or unreadable routes.yaml or a journal disk short of two segments per shard counting as WARN, a stopped journal shard as ERROR. 0 OK, 1 WARN, 2 ERROR.")
             .sample("r7_gateway_health", &[], health.health as u8);
         out.metric(
             "r7_routes_config_rejected",

@@ -24,9 +24,9 @@ If something is wrong in the file, r7 doesn't start, and says which line it is. 
 [run the same check in CI](server.md#checking-a-configuration-before-it-ships).
 
 **Changes are live when you save.** r7 loads the new file within about two seconds, without dropping a
-request. If it has an error, the old routes keep serving and the reason is in the log. Rate limits and circuit
-breakers start over on a reload. Set `version` at the top of the file, and the log and the dashboard show which
-one is running.
+request. If it has an error or can't be read, the old routes keep serving. The dashboard shows it, and the
+reason is in the log. Rate limits and circuit breakers start over on a reload. Set `version` at the top of the
+file, and the log and the dashboard show which one is running.
 
 ## How a request is handled { #execution-semantics }
 

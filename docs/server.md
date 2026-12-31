@@ -124,7 +124,7 @@ Both say what is wrong:
 
 | Health | Because |
 | --- | --- |
-| `WARN` | Some targets of a service are down, the last edit of `routes.yaml` was rejected, the journal's disk is almost full, or a `RateLimiter` has more clients than it can count |
+| `WARN` | Some targets of a service are down, the last edit of `routes.yaml` was rejected or the file can't be read, the journal's disk is almost full, or a `RateLimiter` has more clients than it can count |
 | `ERROR` | All targets of a service are down, a circuit breaker is open, or the journal has stopped |
 
 **Don't use `/ready` if all your replicas depend on the same service.** When it goes down, they all stop getting

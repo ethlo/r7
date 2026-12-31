@@ -85,6 +85,12 @@ async fn a_settled_change_goes_live_and_a_refused_one_leaves_the_routes() {
     std::fs::remove_file(&file).unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(ids(&gateway), ["a", "b", "c"], "nor does a missing file");
+    // It is told once the file has been away for some polls, and until it is back
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(gateway.status().unreadable_since.is_some());
+    std::fs::write(&file, routes(&["a", "b", "c"])).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(gateway.status().unreadable_since.is_none());
     watcher.abort();
     let _ = std::fs::remove_dir_all(&dir);
 }

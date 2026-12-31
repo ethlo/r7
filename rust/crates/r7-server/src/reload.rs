@@ -17,6 +17,9 @@ pub const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// The least time between the two polls that must agree before a change is loaded: polls that
 /// fell behind and run back to back could both see the same half-written file
 pub const SETTLE_TIME: Duration = Duration::from_millis(500);
+/// How many polls in a row cannot read the file before it is told: one that is being replaced is
+/// gone for a moment
+const UNREADABLE_POLLS: u32 = 5;
 
 /// The routes in service, replaced whole on a reload.
 pub struct Gateway {
@@ -31,11 +34,13 @@ pub struct Gateway {
 /// How long the requests in flight get to finish once the gateway is stopping.
 pub const SHUTDOWN_GRACE: Duration = Duration::from_millis(500);
 
-/// When the running routes were loaded, and when an edit was last refused.
+/// When the running routes were loaded, when an edit was last refused, and since when the file cannot be
+/// read.
 #[derive(Debug, Clone, Copy)]
 pub struct Status {
     pub loaded_at: SystemTime,
     pub rejected_at: Option<SystemTime>,
+    pub unreadable_since: Option<SystemTime>,
 }
 
 impl Gateway {
@@ -53,6 +58,7 @@ impl Gateway {
             status: Mutex::new(Status {
                 loaded_at: SystemTime::now(),
                 rejected_at: None,
+                unreadable_since: None,
             }),
         })
     }
@@ -103,11 +109,19 @@ impl Gateway {
         *self.status.lock().unwrap_or_else(PoisonError::into_inner) = Status {
             loaded_at: SystemTime::now(),
             rejected_at: None,
+            unreadable_since: None,
         };
     }
 
     fn rejected(&self) {
         self.status.lock().unwrap_or_else(PoisonError::into_inner).rejected_at = Some(SystemTime::now());
+    }
+
+    fn unreadable(&self, since: Option<SystemTime>) {
+        self.status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .unreadable_since = since;
     }
 }
 
@@ -179,15 +193,37 @@ pub fn watch_every(
         let mut ticks = tokio::time::interval(interval);
         ticks.tick().await;
         let mut pending: Option<(Fingerprint, Instant)> = None;
+        // The polls in a row that could not read the file, and when the first of them was
+        let mut failed: Option<(u32, SystemTime)> = None;
         loop {
             ticks.tick().await;
             // Between an unlink and the rename that replaces it, or deleted: keep the running
             // routes and look again next time
             let reading = path.clone();
-            let Ok(Ok((current, content))) = tokio::task::spawn_blocking(move || read(&reading)).await else {
-                pending = None;
-                continue;
+            let read = tokio::task::spawn_blocking(move || read(&reading)).await;
+            let (current, content) = match read.unwrap_or_else(|e| Err(std::io::Error::other(e))) {
+                Ok(read) => read,
+                Err(e) => {
+                    pending = None;
+                    let (polls, since) = failed.map_or((1, SystemTime::now()), |(polls, since)| {
+                        (polls.saturating_add(1), since)
+                    });
+                    // Told once
+                    if polls == UNREADABLE_POLLS {
+                        gateway.unreadable(Some(since));
+                        tracing::warn!(
+                            "{} cannot be read, the running routes stay and no edit is loaded until it can: {e}",
+                            path.display()
+                        );
+                    }
+                    failed = Some((polls, since));
+                    continue;
+                }
             };
+            if failed.take().is_some_and(|(polls, _)| polls >= UNREADABLE_POLLS) {
+                gateway.unreadable(None);
+                tracing::info!("{} can be read again", path.display());
+            }
             // The whole fingerprint, not a newer time: `cp -p` restores an older one
             if known.as_ref() == Some(&current) {
                 pending = None;

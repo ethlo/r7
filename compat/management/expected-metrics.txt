@@ -4,7 +4,7 @@ r7_info{version="<version>"} 1
 # HELP r7_start_time_seconds When the process started, in seconds since the epoch.
 # TYPE r7_start_time_seconds gauge
 r7_start_time_seconds <number>
-# HELP r7_gateway_health The gateway in one number: the worst any component reports, a rejected routes.yaml or a journal disk short of two segments per shard counting as WARN, a stopped journal shard as ERROR. 0 OK, 1 WARN, 2 ERROR.
+# HELP r7_gateway_health The gateway in one number: the worst any component reports, a rejected or unreadable routes.yaml or a journal disk short of two segments per shard counting as WARN, a stopped journal shard as ERROR. 0 OK, 1 WARN, 2 ERROR.
 # TYPE r7_gateway_health gauge
 r7_gateway_health 2
 # HELP r7_routes_config_rejected 1 while the latest edit of routes.yaml was rejected and the previous routes still run.

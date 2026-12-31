@@ -493,7 +493,8 @@
   "route_source" : {
     "file" : "<directory>/routes.yaml",
     "loaded_at" : "<time>",
-    "rejected_at" : null
+    "rejected_at" : null,
+    "unreadable_since" : null
   },
   "route_configs" : [ {
     "id" : "limited",
