@@ -1336,9 +1336,9 @@ limits and storage are in <a href="../server/"><code>server.yaml</code></a>, and
 <p>If something is wrong in the file, r7 doesn't start, and says which line it is. You can
 <a href="../server/#checking-a-configuration-before-it-ships">run the same check in CI</a>.</p>
 <p><strong>Changes are live when you save.</strong> r7 loads the new file within about two seconds, without dropping a
-request. If it has an error, the old routes keep serving and the reason is in the log. Rate limits and circuit
-breakers start over on a reload. Set <code>version</code> at the top of the file, and the log and the dashboard show which
-one is running.</p>
+request. If it has an error or can't be read, the old routes keep serving. The dashboard shows it, and the
+reason is in the log. Rate limits and circuit breakers start over on a reload. Set <code>version</code> at the top of the
+file, and the log and the dashboard show which one is running.</p>
 <h2 id="execution-semantics">How a request is handled</h2>
 <ol>
 <li>Routes are tried from the top, and <strong>the first match wins</strong>. If none matches, the answer is <code>404</code>.</li>
