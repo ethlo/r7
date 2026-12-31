@@ -2,7 +2,7 @@
 """Soak test: r7 and its tailer under mixed traffic, faults and reloads, for hours or days.
 
     soak/soak.py                       # 24 hours on ghcr.io/ethlo/r7:main
-    soak/soak.py --image ghcr.io/ethlo/r7:1.0.0-beta.5 --duration 72h
+    soak/soak.py --image ghcr.io/ethlo/r7:1.0.0-beta.6 --duration 72h
     soak/soak.py --duration 20m --cycle 2m    # is everything in place?
 
 Needs Docker and Python 3.11 on Linux, and no root. Everything listens on loopback, on free ports.

@@ -51,7 +51,7 @@ Put both in a `config` directory, next to this Compose file. Your backend goes i
 ```yaml title="docker-compose.yaml"
 services:
   r7:
-    image: ghcr.io/ethlo/r7:1.0.0-beta.5
+    image: ghcr.io/ethlo/r7:1.0.0-beta.6
     ports:
       - "8888:8888"
     environment:
@@ -62,7 +62,7 @@ services:
       - r7-checkpoints:/checkpoints:ro
 
   r7-tailer:
-    image: ghcr.io/ethlo/r7:1.0.0-beta.5
+    image: ghcr.io/ethlo/r7:1.0.0-beta.6
     command: ["tail"]
     volumes:
       - r7-journals:/journals:ro

@@ -32,7 +32,7 @@ Run this in CI. It makes the same checks as a start, and then exits:
 ```bash
 docker run --rm --env-file .env \
   -v "$PWD/routes.yaml:/app/config/routes.yaml:ro" \
-  ghcr.io/ethlo/r7:1.0.0-beta.5 --validate-only
+  ghcr.io/ethlo/r7:1.0.0-beta.6 --validate-only
 ```
 
 It exits `0` when all is well. If not, it exits `1` and says what is wrong and where:
