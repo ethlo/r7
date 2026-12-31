@@ -81,7 +81,7 @@ docker run --rm -p 8888:8888 -p 127.0.0.1:18888:18888 \
   --env-file .env \
   -v "$PWD/routes.yaml:/app/config/routes.yaml:ro" \
   -v r7-journals:/journals \
-  ghcr.io/ethlo/r7:1.0.0-beta.5
+  ghcr.io/ethlo/r7:1.0.0-beta.6
 ```
 
 That's the whole setup. The dashboard on `http://localhost:18888` shows your routes, their traffic and

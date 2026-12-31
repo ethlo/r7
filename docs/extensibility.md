@@ -8,7 +8,7 @@ and you use it in `routes.yaml` like any other. You need Docker, not a Rust tool
 Start in an empty folder:
 
 ```bash
-docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/plugins" ghcr.io/ethlo/r7-builder:1.0.0-beta.5 r7-build new tenant-gate
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/plugins" ghcr.io/ethlo/r7-builder:1.0.0-beta.6 r7-build new tenant-gate
 ```
 
 You get a filter that works, its tests, a Dockerfile and a route to try it on. There is an `AGENTS.md` too,
@@ -154,11 +154,11 @@ geo = { git = "https://github.com/you/r7-geo", tag = "1.2.0" }
 The project's Dockerfile puts them in the published image. Use the same version for both images:
 
 ```dockerfile title="Dockerfile"
-FROM ghcr.io/ethlo/r7-builder:1.0.0-beta.5 AS build
+FROM ghcr.io/ethlo/r7-builder:1.0.0-beta.6 AS build
 COPY . /plugins
 RUN r7-build
 
-FROM ghcr.io/ethlo/r7:1.0.0-beta.5
+FROM ghcr.io/ethlo/r7:1.0.0-beta.6
 COPY --from=build /out/r7 /app/r7
 ```
 
