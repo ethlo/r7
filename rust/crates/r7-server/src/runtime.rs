@@ -8,13 +8,15 @@ use std::sync::{Arc, OnceLock};
 use r7_config::cidr::CidrRange;
 use r7_config::server::ServerConfig;
 use r7_core::build::{BuiltRoute, Level, Snapshot};
+use r7_core::hosts::{self, HostName};
 use r7_core::routes::{TargetStateOverride, UNROUTED_ROUTE_ID};
 use r7_core::view;
 
 use crate::filters::{RtFilter, SimpleMetrics};
+use crate::headers::Headers;
 use crate::health::HealthSpec;
 use crate::journaling::{Policy, Rules};
-use crate::matching::{Cond, OverBudget, RequestView};
+use crate::matching::{Cond, OverBudget, RequestView, request_host};
 use crate::metrics::{Bucket, Registry};
 use crate::recording::Journaling;
 use crate::remote::RemoteAddressResolver;
@@ -84,6 +86,8 @@ pub struct Route {
     pub journal: Option<Arc<Policy>>,
     pub group_match: Option<Arc<Cond>>,
     pub own_match: Arc<Cond>,
+    /// The entries of each `Host` its requests have passed, for the names a template uses.
+    hosts: Arc<[Vec<HostName>]>,
     /// Every filter, in order; root and group filters are shared with the routes that share them.
     pub filters: Vec<Arc<RtFilter>>,
     pub client_request: Vec<Arc<RtFilter>>,
@@ -117,6 +121,7 @@ impl Route {
             journal: None,
             group_match,
             own_match,
+            hosts: Arc::default(),
             client_request: of(RtFilter::on_client_request),
             upstream_request: of(RtFilter::on_upstream_request),
             response: of(RtFilter::on_response),
@@ -127,6 +132,12 @@ impl Route {
             fallback,
             counters: OnceLock::new(),
         }
+    }
+
+    /// What `{host.name}` stands for in a request with these headers. The match gives it to every
+    /// request but one that fell back to this route, whose host can be another.
+    pub fn host_label(&self, name: &str, client: &Headers) -> Option<String> {
+        hosts::label(&self.hosts, name, request_host(client)?)
     }
 
     pub fn counters(&self, filter: &SimpleMetrics) -> &Arc<Bucket> {
@@ -323,6 +334,7 @@ impl Routes {
             .filter(|id| !id.trim().is_empty());
         let mut route = Route::new(built.id.clone(), group_match, own_match, filters, 0, upstream, fallback);
         route.group = built.group.clone();
+        route.hosts = built.required_hosts().into();
         route.journal = journal_policy(&built.journal, rules).map_err(in_route)?;
         Ok(route)
     }
@@ -346,7 +358,7 @@ impl Routes {
         chain.extend(fallback.filters.iter().filter(|f| !contains(&carried, f)).cloned());
         let started_count = carried.iter().filter(|f| contains(&started, f)).count();
         // Its journal is never asked for: the exchange's was opened by the route first matched
-        Route::new(
+        let mut built = Route::new(
             fallback.id.clone(),
             fallback.group_match.clone(),
             fallback.own_match.clone(),
@@ -354,7 +366,9 @@ impl Routes {
             started_count,
             fallback.upstream.clone(),
             fallback.fallback.clone(),
-        )
+        );
+        built.hosts = fallback.hosts.clone();
+        built
     }
 
     /// The first route whose `match` the request meets.

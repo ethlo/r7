@@ -161,7 +161,7 @@ A predicate is a condition in `match`. All of them must be true, unless you comb
 | `Path` | The exact path | `Path: { path: /health }` |
 | `PathPrefix` | The start of the path | `PathPrefix: { prefix: /api/ }` |
 | `MatchPath` | The path, with a regex | `MatchPath: { regexp: "/users/[0-9]+" }` |
-| `Host` | One of the hosts, with any port | `Host: { hosts: [api.example.com] }` |
+| `Host` | One of the hosts, with any port. [`{name}` takes any label](#host-wildcards) | `Host: { hosts: [api.example.com] }` |
 | `Method` | One of the methods | `Method: { include: [GET, HEAD] }` |
 | `RemoteAddr` | The client's address | `RemoteAddr: { source: 10.0.0.0/8 }` |
 | `RequestHeader` | A header's exact value | `RequestHeader: { name: X-Version, value: "2" }` |
@@ -202,6 +202,38 @@ match:
 - **Header names ignore case.** Values don't.
 - **`RemoteAddr` behind a proxy** needs the proxy in
   [`trusted_proxies`](server.md#limits-configuration-limits). Without it you match the proxy's address.
+
+### Any host under a domain { #host-wildcards }
+
+Your services answer at `/orders` and `/invoices` on one server, and each should have a host of its own. Name the
+part of the host that varies, and put it in the path:
+
+```yaml
+routes:
+  - id: services
+    match:
+      - Host:
+          hosts: ["{service}.example.com"]
+    filters:
+      - RewritePath:
+          regexp: "^"
+          replacement: "/{host.service}"
+    upstream:
+      targets:
+        - url: http://apps:8080
+```
+
+`orders.example.com/items/7` goes to `http://apps:8080/orders/items/7`. The next service needs no change here.
+
+- **A wildcard is one whole label.** `{service}.example.com` takes `orders.example.com`, but not `example.com` or
+  `a.b.example.com`. Use several for several labels: `{service}.{tenant}.example.com`.
+- **It takes letters, digits and `-` only**, so a client can't add a `/` or a `..` to your path. It is lower case
+  in the path, however the client wrote it.
+- **Every name is sent on.** Your service answers for those it doesn't know. To treat one differently, put its
+  route above this one.
+- **The name must always be there.** r7 refuses to start if a filter uses `{host.service}` and a request could
+  match without it: when an entry in `hosts` has no `{service}`, or the `Host` is under `or` or `not`.
+- **Quote it.** YAML reads `{` as the start of a mapping.
 
 ### Send a share of the traffic somewhere else { #sample }
 
@@ -316,6 +348,7 @@ The scheme and the host must be written out in `target`, so a client can't choos
 | `$1`, `$2` | A numbered group of the regex |
 | `{name}` | A named group, `(?<name>...)` |
 | `{query.NAME}` | The client's query parameter |
+| `{host.NAME}` | A [part of the host](#host-wildcards) that `Host` names |
 | `\$`, `\{` | The character itself |
 
 Whatever the client sends is encoded, so it can't add a parameter or change where the URL goes.

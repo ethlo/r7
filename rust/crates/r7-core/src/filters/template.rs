@@ -1,10 +1,11 @@
 //! The replacement syntax of RewritePath and TemplateRedirect: `$1` for a numbered group, `{name}`
-//! for a named one, `{query.NAME}` for a query parameter and `\x` for the literal character x: the
-//! parts, and the refusals loading reports.
+//! for a named one, `{query.NAME}` for a query parameter, `{host.NAME}` for a label of the host and
+//! `\x` for the literal character x: the parts, and the refusals loading reports.
 
 use fancy_regex::Regex;
 
 const QUERY_PREFIX: &str = "{query.";
+const HOST_PREFIX: &str = "{host.";
 
 /// The groups a template can name: none for a filter with no source pattern.
 pub struct Groups<'r> {
@@ -48,6 +49,8 @@ pub enum Part {
     Group(usize, Component),
     /// A query parameter of the request (`{query.NAME}`).
     Query(String, Component),
+    /// The label of the request's host that a wildcard of the route's `Host` names (`{host.NAME}`).
+    Host(String, Component),
     /// The unescaped `?` of a decoded template, where the query starts.
     QueryStart,
     /// An escaped character in the query of a decoded template: text, never structure.
@@ -130,11 +133,14 @@ pub fn parse(template: &str, groups: &Groups, wire: bool) -> Result<Vec<Part>, S
             let query = name
                 .strip_prefix(&QUERY_PREFIX[1..])
                 .filter(|parameter| !parameter.is_empty());
+            let host = name.strip_prefix(&HOST_PREFIX[1..]).filter(|label| !label.is_empty());
             match query {
                 Some(parameter) => parts.push(Part::Query(parameter.to_owned(), component)),
-                None => match groups.named(&name) {
-                    Some(group) => parts.push(Part::Group(group, component)),
-                    None => {
+                None => match (groups.named(&name), host) {
+                    (Some(group), _) => parts.push(Part::Group(group, component)),
+                    // Whether the route's match gives it is checked with the route
+                    (None, Some(label)) => parts.push(Part::Host(label.to_owned(), component)),
+                    (None, None) => {
                         return Err(format!(
                             "{{{name}}} needs a source pattern with that named group (write \\{{ for a literal brace)."
                         ));
@@ -158,6 +164,19 @@ pub fn parse(template: &str, groups: &Groups, wire: bool) -> Result<Vec<Part>, S
     }
     parts.push(Part::Literal(literal, component));
     Ok(parts)
+}
+
+/// The names in the `{host.NAME}` of a template, each once.
+pub fn host_names(parts: &[Part]) -> Vec<String> {
+    let mut names = Vec::new();
+    for part in parts {
+        if let Part::Host(name, _) = part
+            && !names.contains(name)
+        {
+            names.push(name.clone());
+        }
+    }
+    names
 }
 
 /// `template` as it may be shown: the value of each query parameter as `******`, unless all of it
@@ -266,10 +285,10 @@ pub fn rewrite_parts(pattern: &Regex, replacement: &str) -> Result<Vec<Part>, St
                     }
                 }
             }
-            Part::Group(..) | Part::Query(..) if !in_value => {
-                return Err("A capture or {query.NAME} after the ? must be in a parameter value (name=$1), so a request can not name a parameter.".to_owned());
+            Part::Group(..) | Part::Query(..) | Part::Host(..) if !in_value => {
+                return Err("A capture, {query.NAME} or {host.NAME} after the ? must be in a parameter value (name=$1), so a request can not name a parameter.".to_owned());
             }
-            Part::Group(..) | Part::Query(..) => {}
+            Part::Group(..) | Part::Query(..) | Part::Host(..) => {}
         }
     }
     if in_query && !in_value {

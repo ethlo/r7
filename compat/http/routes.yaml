@@ -334,6 +334,52 @@ routes:
       targets:
         - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
 
+  - id: f-host-path
+    match:
+      - PathPrefix: { prefix: /f/service }
+      - Host: { hosts: ["{service}.tenant-a.example.com"] }
+    filters:
+      - RewritePath: { regexp: "^", replacement: "/{host.service}" }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-host-query
+    match:
+      - PathPrefix: { prefix: /f/customer/ }
+      - Host: { hosts: ["{service}.{customer}.example.com", "{customer}.{service}.example.net"] }
+    filters:
+      - RewritePath: { regexp: "^/f/customer/", replacement: "/{host.customer}/?service={host.service}&rest=" }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
+  - id: f-host-redirect
+    match:
+      - Path: { path: /f/moved-by-host }
+      - Host: { hosts: ["{service}.{customer}.example.com"] }
+    filters:
+      - TemplateRedirect: { target: "https://www.example.com/{host.service}?customer={host.customer}" }
+
+  - id: f-host-down
+    match:
+      - PathPrefix: { prefix: /f/down }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+      health_check: { override: FORCE_DOWN }
+      fallback: { route_id: f-host-fallback }
+
+  - id: f-host-fallback
+    match:
+      - Path: { path: /f/only-as-fallback }
+      - Host: { hosts: ["{service}.tenant-b.example.com"] }
+    filters:
+      - RewritePath: { regexp: "^", replacement: "/{host.service}" }
+    upstream:
+      targets:
+        - url: http://127.0.0.1:${COMPAT_UPSTREAM_PORT}
+
   - id: f-rewrite-query
     match:
       - PathPrefix: { prefix: /f/search }

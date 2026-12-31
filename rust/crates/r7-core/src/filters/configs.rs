@@ -666,6 +666,13 @@ impl FilterConfig for RewritePath {
     fn sets_query(&self) -> bool {
         matches!(self.parts(), Some(Ok(parts)) if parts.contains(&Part::QueryStart))
     }
+
+    fn host_names(&self) -> Vec<String> {
+        match self.parts() {
+            Some(Ok(parts)) => template::host_names(&parts),
+            _ => Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -680,7 +687,28 @@ const REDIRECT_STATUSES: [u16; 5] = [301, 302, 303, 307, 308];
 /// A target with no safe origin.
 const NO_AUTHORITY: isize = -2;
 
+impl TemplateRedirect {
+    /// The target read against the groups of `source`; `None` without a target, or when `source`
+    /// does not compile, which is reported as its own.
+    fn parts(&self) -> Option<Result<Vec<Part>, String>> {
+        // No source, or a blank one, gives the template no groups
+        let pattern = match self.source.as_deref().filter(|s| !is_blank(s)) {
+            None => None,
+            Some(source) => Some(regex::compile(source).ok()?),
+        };
+        let groups = pattern.as_ref().map_or_else(Groups::none, Groups::of);
+        Some(template::parse(self.target.as_deref()?, &groups, true))
+    }
+}
+
 impl FilterConfig for TemplateRedirect {
+    fn host_names(&self) -> Vec<String> {
+        match self.parts() {
+            Some(Ok(parts)) => template::host_names(&parts),
+            _ => Vec::new(),
+        }
+    }
+
     fn summary(&self, name: &str) -> String {
         format!("{name}: {} -> {}", self.status.map_or(302, |s| s.0), text(&self.target))
     }
@@ -702,17 +730,8 @@ impl FilterConfig for TemplateRedirect {
         let Some(target) = self.target.as_deref() else {
             return;
         };
-        // No source, or a blank one, gives the template no groups; one that does not compile
-        // has been reported, and the template is not read against it
-        let compiled = match self.source.as_deref().filter(|s| !is_blank(s)) {
-            None => Some(None),
-            Some(source) => regex::compile(source).ok().map(Some),
-        };
-        if let Some(pattern) = compiled {
-            let groups = pattern.as_ref().map_or_else(Groups::none, Groups::of);
-            if let Err(message) = template::parse(target, &groups, true) {
-                v.field_error("target", message);
-            }
+        if let Some(Err(message)) = self.parts() {
+            v.field_error("target", message);
         }
         let separator = target.find("://");
         let first = target.chars().next();

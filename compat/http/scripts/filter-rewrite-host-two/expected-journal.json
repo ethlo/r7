@@ -1,0 +1,66 @@
+[ {
+  "request_id" : "<request-id>",
+  "route_id" : "f-host-query",
+  "start" : "<time>",
+  "end" : "<time>",
+  "duration" : "<duration>",
+  "remote_address" : "127.0.0.1",
+  "remote_address_source" : "SOCKET",
+  "client_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/f/customer/items",
+    "query" : "service=fp:k1egM1S_mGc",
+    "protocol" : "HTTP/1.1",
+    "headers" : {
+      "host" : [ "orders.tenant-a.example.com" ],
+      "connection" : [ "close" ]
+    },
+    "header_bytes" : 100,
+    "body_bytes" : 0
+  },
+  "upstream_request" : {
+    "level" : "FULL",
+    "method" : "GET",
+    "path" : "/tenant-a/",
+    "query" : "service=fp:NpMR6Udxdzo&rest=fp:MVrnAOqiaLQ",
+    "protocol" : "HTTP/1.1",
+    "targets" : [ "http://127.0.0.1:<upstream-port>" ],
+    "headers" : {
+      "host" : [ "127.0.0.1:<upstream-port>" ],
+      "x-forwarded-for" : [ "127.0.0.1" ],
+      "x-forwarded-host" : [ "orders.tenant-a.example.com" ],
+      "x-forwarded-proto" : [ "http" ],
+      "x-forwarded-server" : [ "fp:H0QRiQYE4cc" ],
+      "x-forwarded-port" : [ "80" ]
+    }
+  },
+  "upstream_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 200,
+    "reason" : "OK",
+    "headers" : {
+      "content-type" : [ "text/plain" ],
+      "content-length" : [ "2" ]
+    },
+    "start" : "<time>",
+    "first_byte" : "<time>",
+    "end" : "<time>",
+    "duration" : "<duration>"
+  },
+  "client_response" : {
+    "level" : "FULL",
+    "protocol" : "HTTP/1.1",
+    "status" : 200,
+    "reason" : "OK",
+    "headers" : {
+      "content-type" : [ "text/plain" ],
+      "content-length" : [ "2" ]
+    },
+    "header_bytes" : 61,
+    "body_bytes" : 2,
+    "body" : "b2s=",
+    "checksum" : "crc32c:6ecb6070"
+  }
+} ]

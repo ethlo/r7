@@ -110,6 +110,20 @@ short-circuits. `Sample` draws once per exchange per decision (routing, journali
 that contract within an exchange. `leg` is handled by the condition builder; no response
 predicate implements it.
 
+## Wildcards in a host
+
+`{name}` in a `Host` entry takes one label, and a template of the route uses it as `{host.name}`.
+
+- **Named, not `*`.** With two wildcards, a position (`{host.1}`) changes meaning when one is added.
+- **Letters, digits and `-` only.** A `Host` can hold `%`, `;` and `&`, and the label goes into a path as
+  it is. It is made lower case, or two spellings of one host would be two paths.
+- **A name that could be missing is refused at startup.** It counts only from a `Host` that every request of
+  the route has passed: one of the route or its group, not under `or` or `not`, with the name in every
+  entry. A fallback route is reached without its match, so it is the one place where the host can differ;
+  that request gets `400`.
+- **Only the path, a query value, or those of a redirect.** The upstream's address is never made from what a
+  client sends.
+
 ## Unrouted
 
 `unrouted.journal` covers requests r7 answers itself before or instead of routing. It does not

@@ -1,0 +1,14 @@
+{
+  "f-host-path.client_statuses.200" : 1,
+  "f-host-path.egress.body_bytes" : 2,
+  "f-host-path.egress.header_bytes" : 61,
+  "f-host-path.egress.total_bytes" : 63,
+  "f-host-path.ingress.header_bytes" : 99,
+  "f-host-path.ingress.total_bytes" : 99,
+  "f-host-path.total" : 1,
+  "f-host-path.upstream" : 1,
+  "f-host-path.upstream_statuses.200" : 1,
+  "listener.bytes_received" : 99,
+  "listener.bytes_sent" : 63,
+  "listener.request_count" : 1
+}

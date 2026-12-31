@@ -1,0 +1,4 @@
+GET /f/service/a%20b?full=1 HTTP/1.1\r\n
+Host: ORDERS.Tenant-A.example.com:8080\r\n
+Connection: close\r\n
+\r\n
