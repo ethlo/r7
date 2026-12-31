@@ -14,8 +14,8 @@ use crate::runtime::{Runtime, Shared};
 
 /// How often the file is looked at
 pub const POLL_INTERVAL: Duration = Duration::from_secs(1);
-/// The least time between the two polls that must agree before a change is loaded: polls that
-/// fell behind and run back to back could both see the same half-written file
+/// The least time between the two polls that must agree before a change is loaded: two close together
+/// could both see the same half-written file
 pub const SETTLE_TIME: Duration = Duration::from_millis(500);
 /// How many polls in a row cannot read the file before it is told: one that is being replaced is
 /// gone for a moment
@@ -191,6 +191,8 @@ pub fn watch_every(
     let mut known = Some(Fingerprint::of(loaded.modified, loaded.content));
     tokio::spawn(async move {
         let mut ticks = tokio::time::interval(interval);
+        // Polls that fell behind are not made up for: several at once would see one moment, not a while
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         ticks.tick().await;
         let mut pending: Option<(Fingerprint, Instant)> = None;
         // The polls in a row that could not read the file, and when the first of them was
