@@ -13,7 +13,7 @@ jiff.workspace = true
 tracing.workspace = true
 # With tracing-log, what a library or plug-in says through the log crate is logged too
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "registry", "std", "tracing-log"] }
-saphyr-parser = "0.4.1"
+saphyr-parser = "0.5.0"
 serde.workspace = true
 serde_json.workspace = true
 
