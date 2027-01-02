@@ -8,7 +8,7 @@
 # Builds from the sources alone, for the platform it runs on: a profile of the program at work goes
 # into the build, so cross-building needs a machine (or a slow emulation) of the other kind.
 
-FROM rust:1.100.1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS source
+FROM rust:1.101.0-slim-trixie@sha256:80ef3a39857119e38e07dec5b547e64e0834a0454a94786fd3b4addf82d18f97 AS source
 WORKDIR /src/rust
 # The compiler is the one this file names, whatever the image has
 COPY rust/rust-toolchain.toml ./
